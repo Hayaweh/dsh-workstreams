@@ -86,6 +86,8 @@ What decides whether a session may start now:
 
 If not, the objective waits and says why. It takes no place meanwhile: with automatic starts, the next backlog item whose first session can start goes ahead. At most five items per project wait like this before new starts stop.
 
+A running session may use the last 5% too. If its model then runs out, the objective stays in progress as **Waiting for quota** and its place goes to other work. The same session goes on by itself once more than 5% is left again and a place is free, before anything new starts. If the reading still shows quota although the provider refused, it tries again after 1, 5 and 20 minutes, then every 30. Discord gets one message per wait: at once when the reading confirms it, otherwise after 15 minutes.
+
 Workstreams never swaps a chosen model for another one, and never stops a running session because of quota.
 
 `openai` and `codex-runtime` count as the same subscription. Change `same` in `src/quota/quota.js` if you have other routes like that.

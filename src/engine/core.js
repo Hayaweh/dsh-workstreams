@@ -141,13 +141,16 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
   // A milestone that is being merged with the project first is not a starting point yet either.
   const held=(p,o)=>{const m=parent(p,o);return !!m&&(['paused','blocked'].includes(m.state)||!!m.items[m.index])}
   // m.limit: how many sessions a milestone runs at once, within the limit for everything. Returns the milestone that is at its limit.
-  const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].filter(x=>x.live).length>=m.limit?m:undefined}
+  const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].filter(x=>x.live&&!x.dry).length>=m.limit?m:undefined}
   function complete(p,o,note){
     if(o.parent)return mark(o,'merging',note)
     if(o.milestone&&parts(p,o).some(x=>x.state!=='accepted'))return mark(o,o.state==='paused'?'paused':'running',note)
     return mark(o,'verification',note)
   }
   const live=()=>all().filter(({o})=>o.live)
+  // Sessions that take a place. One that waits for quota (o.dry) keeps its session, but gives its place to other work.
+  const working=()=>live().filter(({o})=>!o.dry)
+  const refill=o=>{const w=o.runs.at(-1)?.waits?.findLast(x=>x.why==='quota'&&!x.end);if(w)w.end=Date.now();delete o.dry}
   async function source(p,name){
     if(!name)return {}
     const b=(await branches(p.cwd)).find(x=>x.ref===name||x.name===name)
@@ -218,7 +221,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     const row=rows.find(x=>x.provider===s.provider&&x.model===s.model),id=account(s.provider),target=db.pace??5
     if(!row)return `Waiting: ${s.model} has 5% quota or less, or no fresh reading.`
     if(row.left===null)return ''
-    const kept=reads(item)?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),need=Math.max(5,kept)+live().filter(x=>account(x.o.live.selection.provider)===id).length
+    const kept=reads(item)?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),need=Math.max(5,kept)+working().filter(x=>account(x.o.live.selection.provider)===id).length
     if(!(row.left>need))return kept>5?`Waiting for quota: ${row.left}% left, and ${kept}% is kept for reviews.`:`Waiting for quota: ${row.left}% left, needs more than ${need}% while other sessions run.`
     if(p?.pace&&row.pace?.left<target)return `Waiting for pacing: ${row.plan} is on course ${row.pace.left<0?'to run out before it resets':`for ${row.pace.left}% left at its reset`}. Target: ${target}% left.`
     return ''
@@ -442,11 +445,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     }
     if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused','No new assignments; active session may finish')
     if(a.op==='cancel'&&o.live){
-      mark(o,'stopping');tests.stop(o.live.sid);await api.cancel({sessionId:o.live.sid});return
+      return halt(o)
     }
     if(a.op==='cancel'&&o.milestone){
       if(o.state==='running')mark(o,'paused','The owner stopped all sessions')
-      for(const x of parts(p,o).filter(x=>x.live&&x.state!=='stopping')){mark(x,'stopping');tests.stop(x.live.sid);await api.cancel({sessionId:x.live.sid})}
+      for(const x of parts(p,o).filter(x=>x.live&&x.state!=='stopping'))await halt(x)
       return
     }
     if(a.op==='width'){
@@ -744,26 +747,47 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     // An assignment that DSH saved but never started would be ignored when sent again. That session is told to go on instead.
     if(!last)return page.hasMore&&events[0]?.seq>r.cursor+1||r.ask&&events.some(e=>e.seq>r.cursor&&JSON.stringify(e.data??'').includes(r.ask.id))?'open':'none'
     const end=last.type==='turn/end'&&last.data.reason
+    if(end?.kind==='error'&&/quota|usage.?limit|rate.?limit|too many requests|\b429\b/i.test(end.error?.code+' '+end.error?.message))return 'quota'
     return !end?'open':end.kind!=='aborted'?end.kind:end.reason?.kind==='disposed'?'interrupted':'stopped'
   }
-  const cutOff=kind=>['open','interrupted','error'].includes(kind)
-  function abandon(o,r,state,note){tests.stop(r.sid);r.void=true;r.endedAt=Date.now();o.live=null;delete o.testing;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
+  const cutOff=kind=>['open','interrupted','error','quota'].includes(kind)
+  // Nothing runs in a session that waits for quota, and DSH may not have it open.
+  async function halt(o){
+    if(o.dry)return abandon(o,o.live,'blocked','Stopped. Inspect partial changes.')
+    mark(o,'stopping');tests.stop(o.live.sid);await api.cancel({sessionId:o.live.sid})
+  }
+  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();o.live=null;delete o.testing;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
   // Lets a session go on that stopped before its report: DSH went down or the provider failed. The same session
   // continues, because it knows what it already did. unsent: its assignment never arrived, so that is sent again.
+  // Without quota it waits in o.dry: at, low (the reading says so), back (the reset), next (no try before this) and
+  // ready (there is quota again, but no free place).
   async function revive(p,o,r,kind,unsent){
     if(o.state==='paused')return abandon(o,r,'paused','Its session was cut off. Continue starts a new one from what is in the worktree.')
     const pace=later.get(r.sid)??{at:0,n:0},soon=(ms,n=pace.n)=>later.set(r.sid,{at:Date.now()+ms,n})
     if(reviving||Date.now()<Math.max(calm,pace.at)||held(p,o))return
+    const room=()=>working().length<(db.limit||2)&&!full(p,o),limited=kind==='quota'
+    if(o.dry?.ready&&!room())return
     reviving=true
     try{
-      const cuts=(r.cuts||[]).filter(x=>x.at>Date.now()-6*3600000).length
-      if(unsent?(r.ask.tries||0)>=5:cuts>=3)return abandon(o,r,'blocked',unsent?r.role+' did not accept its assignment. Inspect its session.':r.role+' was cut off three times in six hours. Inspect its session.')
-      if(!unsent&&kind==='error'){
+      const recent=(r.cuts||[]).filter(x=>x.at>Date.now()-6*3600000),dried=recent.filter(x=>x.why==='quota').length,cuts=recent.length-dried
+      if(unsent?(r.ask.tries||0)>=5:cuts>=3&&!limited&&!o.dry)return abandon(o,r,'blocked',unsent?r.role+' did not accept its assignment. Inspect its session.':r.role+' was cut off three times in six hours. Inspect its session.')
+      if(!unsent&&kind==='error'&&!o.dry){
         if(!r.brokeAt){r.brokeAt=Date.now();commit()}
         if(Date.now()<r.brokeAt+[1,5,20][cuts]*60000)return wait(o,r.role+' was cut off by an error from the provider. It goes on by itself in a few minutes.')
       }
-      const row=(await route().catch(()=>[])).find(x=>x.provider===r.selection.provider&&x.model===r.selection.model)
-      if(!row||row.left!==null&&!(row.left>5)){soon(30000);return wait(o,`${r.role} was cut off. It goes on when ${r.selection.model} has quota again.`)}
+      const row=(await route(true)).find(x=>x.provider===r.selection.provider&&x.model===r.selection.model),low=!!row&&row.left!==null&&!(row.left>5)
+      if(!o.dry&&(low||limited)){
+        // Another refusal soon after going on belongs to the same wait. Readings lag, so the tries get further apart.
+        const last=recent.at(-1),same=last?.why==='quota'&&Date.now()-last.at<1800000
+        o.dry={at:same?last.since:Date.now(),...(limited?{next:Date.now()+([1,5,20][dried]??30)*60000}:{})};(r.waits??=[]).push({at:Date.now(),why:'quota'});commit()
+      }
+      const dry=o.dry
+      if(!row||row.empty||low){
+        if(dry&&(dry.ready||low&&(!dry.low||dry.back!==row.back))){delete dry.ready;if(low){dry.low=true;if(row.back)dry.back=row.back;else delete dry.back}commit()}
+        soon(30000);return wait(o,dry?`${r.role} was cut off: ${r.selection.model} ran out of quota. The same session goes on by itself when it has quota again.`:`${r.role} was cut off. It goes on when ${r.selection.model} has quota again.`)
+      }
+      if(Date.now()<(dry?.next||0)){soon(Math.min(30000,dry.next-Date.now()));return wait(o,`${r.role} was cut off: ${r.selection.model} reached a usage limit. The same session tries again by itself.`)}
+      if(dry&&!room()){if(!dry.ready){dry.ready=true;commit()}return wait(o,`${r.selection.model} has quota again. ${r.role} goes on when a place is free.`)}
       await workspace(p,o)
       await api.resolveAgent(r.sid);const agent=ctx.agents.get(r.sid);if(!agent)throw Error('Session unavailable')
       unchanged(ctx,r);await agent.model.select({...r.selection})
@@ -771,10 +795,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       if(now.running||now.pendingInput.length||now.queue?.some(x=>x.placement!=='context'))return
       if(unsent)r.ask.tries=(r.ask.tries||0)+1
       else{
-        delete r.parked;r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:kind});delete r.brokeAt
-        r.ask={id:uid(),text:'You were cut off before you finished: '+(kind==='error'?'the model provider returned an error.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
+        delete r.parked;r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt
+        r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
       }
-      soon(30000,0);o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
+      refill(o);soon(30000,0);o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
       await tell(r)
     }catch(e){
       if(closed)throw e
@@ -856,6 +880,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       if(input)waits.push({at:Date.now()});else if(waits.length)waits.at(-1).end=Date.now()
       commit()
     }
+    if(o.dry&&(input||state.running)){refill(o);commit()}
     // The full text is only needed until the session has surely started and DSH has saved that.
     if(state.running&&r.ask&&Date.now()-Math.max(r.at,r.cuts?.at(-1)?.at||0)>60000){delete r.ask;commit()}
     // A session may end its turn while its test run waits or goes on. DSH wakes it with the result.
@@ -873,7 +898,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     if(o.state!=='stopping'){
       const kind=await turnOf(r,state.cursor);if(!kind)return
       // It waited for a test run and nobody woke it: DSH was restarted.
-      if(r.parked!==undefined){if(at<=r.parked)return revive(p,o,r,'interrupted');delete r.parked}
+      if(r.parked!==undefined){if(at<=r.parked)return revive(p,o,r,cutOff(kind)?kind:'interrupted');delete r.parked}
       if(kind==='none'&&!whole&&r.ask)return revive(p,o,r,kind,true)
       if(cutOff(kind)&&!(whole&&/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/.test(reply)))return revive(p,o,r,kind)
     }
@@ -881,7 +906,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     // Evidence for the 5-point step per extra session.
     const after=await route().catch(()=>[]);if(r.quota)r.quota[1]=after.find(x=>x.provider===r.selection.provider&&x.model===r.selection.model)?.left
     r.reply=reply
-    o.live=null
+    refill(o);o.live=null
     if(o.state==='stopping'){r.void=true;return mark(o,'blocked','Stopped. Inspect partial changes.')}
     if(!whole){r.void=true;return mark(o,'blocked','No final answer. Inspect session.')}
     r.actual={provider:msg.source?.provider,model:msg.source?.model}
@@ -934,11 +959,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     let rows;const quotas=async()=>rows??=await route()
     // Work that cannot go on until a model has quota again. It takes no place from work that needs another model.
     const step=o=>({s:o.items[o.index]?.selection??o.planner,item:o.items[o.index]})
-    const starved=async(p,o)=>o.state==='queued'&&!o.live&&!held(p,o)&&!!shortage(p,step(o).s,step(o).item,await quotas())
+    const starved=async(p,o)=>!!o.dry||o.state==='queued'&&!o.live&&!held(p,o)&&!!shortage(p,step(o).s,step(o).item,await quotas())
     const stalled=async(p,o)=>{
       const list=parts(p,o);if(!list.length||o.live||o.items[o.index])return starved(p,o)
       let dry=false
-      for(const x of list){if(x.live||['running','stopping','merging'].includes(x.state))return false;if(x.state==='queued'){if(!await starved(p,x))return false;dry=true}}
+      for(const x of list){if(x.dry){dry=true;continue}if(x.live||['running','stopping','merging'].includes(x.state))return false;if(x.state==='queued'){if(!await starved(p,x))return false;dry=true}}
       return dry
     }
     for(const p of db.projects.filter(x=>x.auto)){
@@ -964,7 +989,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       if(busy.length-active>=5){say(`Nothing new starts: ${busy.length-active} are waiting for quota.`);continue}
       // Otherwise a backlog could be burnt through while nobody looks.
       if(waiting.length>=3){say(`Nothing new starts: ${waiting.length} are waiting for you.`);continue}
-      if(live().length>=(db.limit||2))continue
+      if(working().length>=(db.limit||2))continue
       let queued=false;for(const {p,o} of all())if(o.state==='queued'&&!held(p,o)&&!full(p,o)&&!await starved(p,o)){queued=true;break}
       if(queued)continue
       const ready=o=>needs(p,o).every(x=>x.state==='accepted'&&(x.merged||!x.tree?.head))
@@ -1039,7 +1064,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     }).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
     let rows
     const begun=o=>o.runs.some(r=>r.index>=0),able=(p,o)=>(later.get(o.id)?.at||0)<=Date.now()&&!shortage(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows)
-    if(closed||!queue.length||live().length>=(db.limit||2)||Date.now()<retryAt)return
+    if(closed||!queue.length||working().length>=(db.limit||2)||Date.now()<retryAt)return
+    // A session that has quota again goes before new ones.
+    if(live().some(({p,o})=>o.dry?.ready&&o.state==='running'&&!held(p,o)&&!full(p,o)&&(later.get(o.live.sid)?.at||0)<=Date.now()))return
     rows=await route()
     for(const {p,o} of queue){
       if((later.get(o.id)?.at||0)>Date.now())continue

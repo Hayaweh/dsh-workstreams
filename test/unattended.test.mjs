@@ -87,10 +87,10 @@ try{
   console.log('PASS prompt receipts and lost sessions')
 
   // Provider errors: wait, go on, and stop after three
-  const [m2,d,e]=await start('Beta',[['Beta one'],['Beta two','0']]);const error={kind:'error',error:{message:'429'}},fail=async()=>{say(sid(d),'Step',true);stop(sid(d),error);await ticks()}
+  const [m2,d,e]=await start('Beta',[['Beta one'],['Beta two','0']]);const error={kind:'error',error:{message:'overloaded'}},fail=async()=>{say(sid(d),'Step',true);stop(sid(d),error);await ticks()}
   let k=started.length;await fail();assert.match(get(d).note,/error from the provider/);assert.equal(started.length,k);await minutes(2);assert.equal(started.length,k+1);assert.match(started.at(-1)[1],/provider returned an error/)
   windows[0].leftPct=4;await fail();await minutes(1);await minutes(6);assert.equal(started.length,k+1);assert.match(get(d).note,/quota again/);windows[0].leftPct=90;await minutes(1);assert.equal(started.length,k+2)
-  await fail();await minutes(1);await minutes(21);assert.equal(started.length,k+3);await fail();await minutes(1);assert.equal(get(d).state,'blocked');assert.match(get(d).note,/three times/)
+  for(const [i,m] of [[3,6],[4,21]]){await fail();await minutes(1);await minutes(m);assert.equal(started.length,k+i)}await fail();await minutes(1);assert.equal(get(d).state,'blocked');assert.match(get(d).note,/three times/)
   // The owner stopped the session, or changed what it may do
   await act('resume',d,{selection:claude});await ticks();assert.match(started.at(-1)[1],/cut off during this assignment/);say(sid(d),'Hm',true);stop(sid(d),{kind:'aborted',reason:{kind:'user'}});await ticks();assert.equal(get(d).state,'blocked')
   await act('resume',d,{selection:claude});await ticks();S(sid(d)).mode='danger-full-access';k=started.length;crash();await ticks();assert.equal(get(d).state,'blocked');assert.match(get(d).note,/permissions/);assert.equal(started.length,k)
@@ -101,6 +101,30 @@ try{
   put(get(d).tree.cwd,'one.txt','1\n');sessions.delete(sid(d));await ticks();assert.equal(get(d).state,'blocked');assert.match(get(d).note,/no longer exists/);assert.ok(existsSync(join(get(d).tree.cwd,'one.txt')))
   await act('resume',d,{selection:claude});await ticks();await answer(d,'Built\nWORK_DONE');await answer(d,'Good\nWORK_DONE');assert.equal(get(d).state,'accepted')
   console.log('PASS provider errors, owner stops, changed permissions and unclear work')
+
+  // Out of quota: the session waits without taking a place, and goes on when there is quota and a place
+  {
+    const others=P().objectives.filter(o=>o.live).length;await app.action({op:'settings',limit:others+1})
+    const [m3,g1,g2]=await start('Gamma',[['Gamma one'],['Gamma two']]),one=sid(g1),out=async(id,error)=>{say(sid(id),'Step',true);stop(sid(id),{kind:'error',error});ahead+=31000;await ticks()}
+    assert.ok(!get(g2).live,'one place left');k=started.length
+    await out(g1,{message:'Too much',code:'QUOTA'});assert.equal(get(g1).state,'running');assert.ok(get(g1).dry&&!get(g1).dry.low);assert.match(get(g1).note,/usage limit/);assert.ok(get(g2).live,'other work takes the place');assert.equal(started.length,k+1)
+    await minutes(2);assert.equal(get(g1).dry.ready,true);assert.match(get(g1).note,/goes on when a place is free/);assert.equal(started.length,k+1)
+    crash();await ticks();assert.equal(get(g1).dry.ready,true,'kept over a restart');k=started.length
+    // The place that comes free goes to the session that waited, not to a new one
+    await answer(g2,'Built\nWORK_DONE');assert.equal(started.length,k+1);assert.equal(started.at(-1)[0],one,'the same session');assert.match(started.at(-1)[1],/quota of your model had run out/);assert.ok(!get(g1).dry);assert.equal(get(g2).state,'queued')
+    const first=get(g1).live.cuts.at(-1);assert.equal(first.why,'quota');assert.ok(get(g1).live.waits.at(-1).end)
+    // Refused again and again: later tries, one wait, never blocked
+    await app.action({op:'settings',limit:20});await ticks()
+    for(const m of [6,21,31,31]){k=started.length;await out(g1,{message:'You have hit your usage limit.',code:'UNKNOWN'});assert.equal(get(g1).dry.at,first.since);await minutes(m-3);assert.equal(started.length,k);await minutes(4);assert.equal(started.length,k+1);assert.equal(started.at(-1)[0],one)}
+    // The reading says it is empty: wait for the reset, however long that takes
+    windows[0].leftPct=3;await minutes(40);k=started.length;await out(g1,{message:'429 rate_limit_error',code:'RATE_LIMIT'});assert.equal(get(g1).dry.low,true);assert.equal(get(g1).dry.back,windows[0].resetsAt);assert.notEqual(get(g1).dry.at,first.since);assert.match(get(g1).note,/ran out of quota/)
+    await minutes(600);assert.equal(started.length,k);assert.equal(get(g1).state,'running');windows[0].leftPct=90;await minutes(1);assert.equal(started.length,k+1);assert.equal(sid(g1),one)
+    // Stopped while it waits
+    windows[0].leftPct=3;await out(g1,{message:'x',code:'QUOTA'});assert.ok(get(g1).dry);k=sid(g1);await act('cancel',g1);assert.ok(get(g1).runs.find(r=>r.sid===k).void);assert.equal(get(g1).state,'blocked');assert.ok(!get(g1).dry&&!get(g1).live);windows[0].leftPct=90
+    await act('resume',g1,{selection:claude});await ticks();put(get(g1).tree.cwd,'gamma.txt','1\n');for(const id of [g1,g2])while(get(id).live)await answer(id,'Good\nWORK_DONE')
+    assert.equal(get(m3).state,'verification');await act('accept',m3,{merge:true})
+  }
+  console.log('PASS waiting for quota without taking a place')
 
   // Cut off while a merge was being prepared: the leftover merge is dropped and started again
   const t=get(e).tree.cwd;put(t,'car.txt','beta\n');await answer(e,'Built\nWORK_DONE');await answer(e,'Good\nWORK_DONE');assert.equal(get(m2).state,'verification')

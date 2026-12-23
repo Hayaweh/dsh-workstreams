@@ -9,11 +9,15 @@ const api='https://discord.com/api/v10',red=0xED4245,orange=0xE67E22,green=0x57F
 const short=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s}
 const title=o=>short(o.goal.trim().split('\n')[0],180)
 
-// What the owner has to act on now. Things the owner did (pause, stop) are left out. q: the open question, if any.
+// What the owner has to act on now, or should know: work that stopped because the quota ran out. Things the owner did (pause, stop) are left out. q: the open question, if any.
 export function needs(o,q){
   const at=o.history?.length||0
   if(o.live&&q)return {key:`${o.id}:input:${o.live.sid}:${q.id}`,input:true,q:q.id,head:'Needs your answer',text:`${o.live.role} asks:\n${questionText(q.questions)}`,color:orange}
   if(o.live&&o.input)return {key:`${o.id}:input:${o.live.sid}`,input:true,head:'Needs your decision',text:`${o.live.role} is waiting for you in its session. Open it in DSH.`,color:orange}
+  if(o.live&&o.dry&&o.state==='running'){
+    const back=Date.parse(o.dry.back)
+    return {key:`${o.id}:quota:${o.dry.at}`,patient:!o.dry.low,head:'Waiting for quota',text:`${o.live.role} was cut off: ${o.live.selection.model} ran out of quota.${back?` It resets <t:${Math.floor(back/1000)}:f>.`:''}\nNothing to do. The same session goes on by itself when there is quota again, and other work can use its place meanwhile.`,color:orange}
+  }
   if(o.state==='staffing')return {key:`${o.id}:plan:${at}`,head:'Plan ready to approve',text:o.note,color:orange}
   if(o.state==='verification')return {key:`${o.id}:ready:${at}`,head:'Ready to accept',text:o.note||'All assignments are finished.',color:orange}
   if(o.state==='blocked'&&o.asks?.question)return {key:`${o.id}:blocked:${at}`,head:'Needs your decision',text:`${o.asks.role} asks:\n${o.asks.question}${o.asks.team?`\nSuggested team: ${o.asks.team.join(', ')}`:''}`,color:orange}
@@ -150,6 +154,8 @@ export function notifier({file,board,credentials,run=fn=>fn(),action:change,fetc
       const denied=board().denied;if(denied)alert(null,null,{key:'folder:'+createHash('sha256').update(denied.path).digest('hex').slice(0,16),head:'No session can start',text:`DSH does not have full control of the worktree folder ${denied.path}. Workstreams shows how to fix it.`,color:red})
       for(const p of board().projects)for(const o of p.objectives){
         alert(p,o,need(o))
+        // It tried again a moment ago. If that is refused too, it is still the same wait and not posted twice.
+        const cut=o.live&&!o.dry&&o.live.cuts?.at(-1);if(cut?.why==='quota'&&now()-cut.at<1800000)current.add(`${o.id}:quota:${cut.since}`)
         if(o.state==='accepted'&&o.acceptedAt>=cfg.since){
           const d=finished(p,o);current.add(d.key)
           if(!seen.has(d.key))due.push([cfg.projects[p.id]||cfg.progress||cfg.attention,p,o,d])

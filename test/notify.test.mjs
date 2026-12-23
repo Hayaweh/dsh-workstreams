@@ -54,6 +54,13 @@ try{
   fail={11111:429};m.state='staffing';m.history.push({at:9});await n.tick();time+=20;await n.tick();time+=59000;calls=0;await n.tick();assert.equal(calls,0);time+=2000;fail={11111:'net'};await n.tick();assert.equal(calls,1)
   const problem=(await n.action({op:'discord'})).problem;assert.match(problem,/could not be reached/);assert.ok(!problem.includes(token))
   fail={};time+=300000;await n.tick();assert.match(sent.at(-1).embeds[0].title,/Plan ready/)
+  // Out of quota: posted once per wait, also when it tried again in between; later when no reading confirms it
+  {
+    const had=sent.length,live={sid:'q',role:'Engineer',selection:{model:'opus'},cuts:[]},q=part('q','S-7','running',{live,runs:[live],dry:{at:5,low:true,back:'2026-12-27T14:00:00.000Z'}});p.objectives.push(q)
+    await n.tick();time+=20;await n.tick();assert.equal(sent.length,had+1);assert.match(sent.at(-1).embeds[0].title,/S-7 · Waiting for quota/);assert.match(sent.at(-1).embeds[0].description,/opus ran out of quota\. It resets <t:1798380000:f>/);assert.equal(sent.at(-1).c,'11111');assert.equal(sent.at(-1).components,undefined)
+    delete q.dry;live.cuts.push({at:time,why:'quota',since:5});await n.tick();q.dry={at:5,low:true};await n.tick();time+=99;await n.tick();assert.equal(sent.length,had+1)
+    q.dry={at:6};await n.tick();time+=99;await n.tick();assert.equal(sent.length,had+1);time+=900000;await n.tick();assert.equal(sent.length,had+2);p.objectives.pop();await n.tick()
+  }
   await n.action({op:'discordTest'});assert.equal(sent.filter(x=>/Test/.test(x.embeds[0].title)).length,2)
   assert.ok(!readFileSync(file,'utf8').includes(token));s=await n.action({op:'discordRemove'});assert.deepEqual([s.token,vault],[false,{}]);calls=0;await n.tick();assert.equal(calls,0)
   // Sync problems: once per problem, tagged as attention, a lost connection only when it lasts, and none when switched off

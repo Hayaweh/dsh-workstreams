@@ -56,6 +56,7 @@ Off by default, per project. Each step includes the ones before it: start approv
 
 - Every prompt has an ID that is saved before it is sent. DSH ignores a repeated ID, so no assignment is carried out twice.
 - An idle session is judged by how its last turn ended in DSH's log. If it was cut off, the same session goes on.
+- A session that ran out of quota keeps its context and worktree, but not its place. It is never a problem for the owner to solve, however long it takes. Other provider errors stop after three in six hours.
 - When the log does not make clear what happened, the objective pauses and says so.
 - Do not also turn on DSH's own "Session auto-resume". Both would tell the session to go on.
 
