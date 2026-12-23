@@ -619,6 +619,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     }
     return h('div',{className:'stages'},...steps.map((xs,i)=>h('div',{key:i,className:'stage'},h('h3',null,i?'Step '+(i+1):steps.length>1?'Step 1 · nothing to wait for':'Objectives',h('span',{className:'count'},`${xs.filter(x=>x.state==='accepted').length} of ${xs.length} done`)),...xs.map(line))))
   }
+  const ends={returned:'Changes requested',overruled:'Continued anyway',regrouped:'Asked for another team'}
   // Every step with its assignment and what came out of it. Long histories fold up to the last two finished steps.
   function Steps({o,asks,rounds,act}){
     const done=Math.max(0,o.index),newest=o.runs.at(-1),plans=o.runs.filter(r=>r.index<0),extra=o.runs.filter(r=>r.index>=o.items.length)
@@ -632,7 +633,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         ...(runs.some(r=>r.reply)?[...runs.slice().reverse().map(report),x.task&&h('details',{key:'task',className:'task1'},h('summary',null,'Assignment'),h('div',{className:'prose'},...prose(x.task)))]:[x.task&&h('div',{key:'task',className:'task1'},h('h4',null,'Assignment'),h('div',{className:'prose'},...prose(x.task))),...runs.slice().reverse().map(report)]))
     }
     const steps=o.items.map((x,i)=>line(i,`${i+1}. ${x.role}${x.round>1?' · Round '+x.round:''}`,o.runs.filter(r=>r.index===i),{task:x.task,selection:x.selection,off:i>done,
-      tone:colors[i<done?x.result?2:3:i===done?lane(o):0],label:i<done?({returned:'Changes requested',overruled:'Continued anyway',regrouped:'Asked for another team'})[x.result]||'✓ Done':i===done?status(o):'Not started'}))
+      tone:colors[i<done?ends[x.result]?2:3:i===done?lane(o):0],label:i<done?ends[x.result]||'✓ Done':i===done?status(o):'Not started'}))
     const fold=Math.min(done,steps.length)-2,past=fold>2?steps.splice(0,fold):[]
     const limit=!o.milestone&&!['accepted','staffing'].includes(o.state)&&o.items.some(x=>x.scope==='read only')
     return h('div',{className:'steps'},...plans.map((r,i)=>line('p'+i,'Planning'+(i?' · Again':''),[r],{tone:colors[o.live?.sid===r.sid?1:3],label:o.live?.sid===r.sid?status(o):'✓ Done'})),
