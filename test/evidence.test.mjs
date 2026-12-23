@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {engine} from '../src/engine/core.js'
 import {catalog} from '../src/quota/quota.js'
 import {evidence,prose,demands} from '../src/engine/review.js'
-import {slot} from '../src/engine/slot.js'
+import {slot,slotTool,jobsOf} from '../src/engine/slot.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
@@ -47,6 +47,29 @@ console.log('PASS quota from a service, a tool or nowhere')
   assert.match(await s.take('a','A'),/yours.*Up to 2 full runs.*run it again alone/);assert.match(await s.take('b','B'),/Old has had it.*A has had it/);n=3;assert.match(await s.take('b','B'),/yours/)
   n=1;s.done('old');s.done('a');assert.match(await s.take('c','C'),/B has had it/,'fewer from now on, but nothing is stopped');const c=s.take('c','C');s.done('b');const last=await c;assert.match(last,/yours/);assert.ok(!/Up to/.test(last));s.close()}
 console.log('PASS test slot: limit, extension, fair turns and several at once')
+
+// A run holds the slot exactly as long as its process lives
+{
+  let t=0,id=0,bad='';const min=60000,live=new Map(),killed=[],told=[],store={},jobs={start:async(sid,x)=>{if(bad)throw Error(bad);live.set('j'+ ++id,sid);return 'j'+id},alive:(sid,j)=>live.get(j)===sid,kill:(sid,j)=>{killed.push(j);live.delete(j)},busy:sid=>[...live.values()].includes(sid),tell:(sid,x)=>told.push([sid,x])}
+  const opts={now:()=>t,store,wait:20,max:60*min,jobs},spec={command:'npm test',description:'All tests'},settle=()=>new Promise(r=>setImmediate(r));let s=slot(opts)
+  assert.match(await s.run('a','A',spec),/Started as background job j1/);assert.match(await s.run('b','B',spec),/In line: A has had it.*starts by itself/);assert.match(await s.run('b','B',spec),/takes its place/);assert.match(await s.run('c','C',spec),/1 more in front/)
+  assert.deepEqual(['a','b','x'].map(s.testing),['running','waiting',undefined]);assert.match(await s.take('a','A'),/until it ends/);assert.match(s.done('a'),/still going.*job_kill j1/)
+  s.ended('a');s.ended('b');s.look();assert.equal(live.size,1,'ending the turn changes nothing')
+  s.close();s=slot(opts);live.delete('j1');assert.equal(s.testing('a'),'running');s.look();await settle();assert.equal(live.get('j2'),'b','the next one starts after the end, also after a reload');assert.equal(s.testing('a'),'over');s.ended('a');assert.equal(s.testing('a'),undefined,'it was woken')
+  // Too long, but only when somebody waits
+  t=59*min;s.look();assert.equal(killed.length,0);t=61*min;s.look();assert.deepEqual(killed,['j2']);s.look();await settle();assert.equal(live.get('j3'),'c');t=300*min;s.look();assert.equal(killed.length,1)
+  // Cannot start: whoever waits is told and the next one goes on
+  await s.run('d','D',spec);await s.run('e','E',spec);bad='no shell';live.delete('j3');s.look();await settle();await settle();assert.deepEqual(told.map(x=>x[0]),['d','e']);assert.match(told[0][1],/All tests.*no shell/);await assert.rejects(s.run('d','D',spec),/no shell/);bad=''
+  // Leaving the line, and being stopped
+  await s.run('a','A',spec);await s.run('b','B',spec);assert.match(s.done('b'),/out of the line/);await s.run('b','B',spec);s.ended('b',true);assert.equal(s.testing('b'),undefined);s.drop('a');s.look();assert.equal(killed.length,2);assert.equal(s.testing('b'),undefined)
+  // Taken by hand: used for a run, and given back when nothing runs while others wait
+  s.ended('a');assert.match(await s.take('a','A'),/yours/);await s.run('b','B',spec);assert.match(await s.run('a','A',spec),/Started/,'its own slot');live.clear();s.look();await settle();assert.equal(s.testing('b'),'running');live.clear();s.look()
+  assert.match(await s.take('c','C'),/yours/);live.set('x','c');await s.run('a','A',spec);t+=20*min;s.look();assert.equal(s.testing('a'),'waiting');live.delete('x');t+=4*min;s.look();assert.equal(s.testing('a'),'waiting');t+=2*min;s.look();assert.equal(s.testing('a'),'running');s.close()
+  // The tool, and DSH's answer
+  const tool=slotTool({run:(...a)=>a},()=>'N');await assert.rejects(tool.execute({op:'run'},{agent:{session:{id:'q'}}}),/needs the command/);assert.deepEqual((await tool.execute({op:'run',command:'x'},{agent:{session:{id:'q'}}}))[2],{command:'x',description:'Full test run'})
+  let said='started background job pwsh-12ab',got;const real=jobsOf({get:()=>({get:()=>({status:'running'}),list:()=>[{owner:'q',status:'completed'}]}),agents:{get:()=>({})},tools:{execute:async x=>{got=x;return {results:[{message:{content:[{type:'text',text:said}]}}]}}}});assert.equal(await real.start('q',spec),'pwsh-12ab');assert.equal(JSON.parse(got.calls[0].arguments).run_in_background,true);assert.ok(real.alive('q','x')&&!real.busy('q'));said='denied by policy';await assert.rejects(real.start('q',spec),/denied by policy/)
+  console.log('PASS a test run holds the slot from its start to its end')
+}
 
 // --- In the engine, against real Git worktrees and two subscriptions
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-evidence-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')

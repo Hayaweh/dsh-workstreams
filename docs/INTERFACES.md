@@ -146,7 +146,13 @@ From another plugin, use DSH's `tools/pre-execute` event in the same way.
 
 ## Test slot
 
-Workstreams registers the tool `test_slot`. A session calls `take` before a full test suite and `done` after it, so that suites do not slow each other down. Each `take` is for one run; the next one goes to the back of the line. How many runs may go at once (1 at first) and how long a turn may last (60 minutes at first) are set in Settings. Calling `take` while holding the slot starts that time anew only when nobody waits. Other DSH sessions can use it too.
+Workstreams registers the tool `test_slot`, so that full test suites do not slow each other down. Every DSH session can use it.
+
+- `run` with `command`, and optionally `description` and `workdir`: the command waits in line and starts by itself, as a background job of DSH's own shell tool, in the session's sandbox. The slot is free again as soon as the process has ended, with any result. DSH then tells the session, also when it has ended its turn. Each command is one place in line.
+- `take` and `done`: for a run that cannot be one command. The slot also goes back when the turn ends, when the time is up, or when others wait and no command of the session has run for five minutes.
+- `done` also takes a waiting command out of the line.
+
+How many runs may go at once (1 at first) and the longest time for one (60 minutes at first) are set in Settings. A run over that time is stopped only when others wait. An objective whose session waits for its tests shows **Waiting to test** or **Testing**. After a restart of DSH the session is told to go on.
 
 ## Review evidence
 

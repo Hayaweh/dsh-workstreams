@@ -21,7 +21,8 @@ function render(){
   }
   walk(Page());return nodes
 }
-const click=label=>render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick()
+// Another tab is another component, so its hooks start anew. What the page remembers is kept.
+const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|timeline|agents|teams|usage|history|projects|settings)$/.test(label))state.length=2}
 assert.equal(render().filter(x=>x.props?.className==='lane').length,4)
 assert.ok(JSON.stringify(render()).includes('Requires: Task 0'))
 {
@@ -52,6 +53,13 @@ fresh();click('project');press('Project settings')
 const removal=()=>render().find(x=>x.type==='button'&&x.children[0]==='Remove project')
 assert.ok(removal().props.disabled);control('Type Alpha to confirm').props.onChange({target:{value:'alpha'}});assert.ok(removal().props.disabled)
 control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert.ok(!removal().props.disabled)
+// The counters open the list behind them
+{
+  fresh();const counter=x=>render().find(y=>/^metric/.test(y.props?.className||'')&&y.children.includes(x)),lines=()=>render().filter(x=>x.props?.className==='event'),text=x=>JSON.stringify(x.children)
+  assert.equal(lines().length,0);for(const [name,has] of [['Projects',project.name],['Live sessions','Task 0'],['Need attention','Task 0']]){const n=counter(name).children.at(-1).children[0];counter(name).props.onClick();assert.equal(lines().length,Math.min(10,n),name);assert.ok(lines().some(x=>text(x).includes(has)),name)}
+  assert.equal(counter('Projects').props['aria-expanded'],false);assert.ok(lines().some(x=>text(x).includes('has a question')))
+  lines().find(x=>text(x).includes('Task 0')).children[0].props.onClick();assert.ok(render().some(x=>x.props?.className==='headline'),'leads to the item');fresh();counter('Accepted').props.onClick();assert.ok(lines().length);counter('Accepted').props.onClick();assert.equal(lines().length,0);fresh()
+}
 // Agents and History: what counts first, and only as much as one can read
 {
   const flat=x=>x==null||x===false||x===true?'':Array.isArray(x)?x.map(flat).join(' '):typeof x==='object'?flat(x.children):String(x),M=60000,noon=new Date().setHours(12,0,0,0)-864e5

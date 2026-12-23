@@ -157,6 +157,15 @@ try{
   assert.equal(by('Seven').state,'backlog');assert.match(P().pilot,/4 are waiting for you/)
   console.log('PASS backlog in order, plans and merges only as far as allowed')
 
+  // A session that ended its turn for a test run is still working, also across a restart
+  {
+    let phase;const tests={of:()=>phase,stop:()=>{phase=undefined}};app.close();app=engine(ctx,file,trees,{tests});for(let i=0;i<4;i++)await minutes(1)
+    const o=P().objectives.find(x=>x.live&&x.state==='running'&&S(x.live.sid).running);assert.ok(o,'someone works');const id=o.id,at=sid(id);phase='waiting';say(at,'The tests are in line.');stop(at);await ticks();assert.equal(get(id).live?.sid,at);assert.equal(get(id).testing,'waiting');phase='running';await ticks();assert.equal(get(id).testing,'running')
+    phase='over';await ticks();assert.equal(get(id).live?.sid,at);assert.equal(get(id).testing,undefined)
+    log(S(at),'turn/start');S(at).running=true;phase=undefined;await ticks();phase='waiting';say(at,'Once more.');stop(at);await ticks();const before=started.length;phase=undefined;await minutes(1);assert.equal(get(id).live?.sid,at,get(id).note);assert.equal(started.length,before+1);assert.match(started.at(-1)[1],/start a test run again/)
+    const i=get(id).index;await answer(id,'ok\nWORK_DONE');assert.ok(get(id).index!==i||get(id).state!=='running'||get(id).live?.sid!==at,'its report counts');console.log('PASS a session may end its turn while its tests wait or run')
+  }
+
   // The test slot
   let at=0;const store={},s=slot({wait:50,max:1000,now:()=>at,store});assert.match(await s.take('a','AB-1 QA'),/yours/);assert.match(await s.take('a','AB-1 QA'),/You have the test slot/)
   at=300000/1000;const q1=s.take('b','AB-2 QA');assert.match(await q1,/AB-1 QA has had it/);const q2=s.take('c','GR-3 QA'),q3=s.take('b','AB-2 QA');s.done('a');assert.match(await q3,/yours/,'keeps its place');assert.match(await q2,/AB-2 QA has had it/)

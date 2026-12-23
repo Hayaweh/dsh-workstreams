@@ -285,7 +285,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
 }
   const parts=(p,o)=>o.milestone?p.objectives.filter(x=>x.parent===o.id):[]
   const progress=(p,o)=>{const k=parts(p,o);return k.length?[k.filter(x=>x.state==='accepted').length,k.length,'objectives']:[Math.max(0,o.index),o.items.length,'assignments']}
-  const status=o=>o.input?'Input required':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
+  const status=o=>o.input?'Input required':o.live&&o.testing&&o.state==='running'?o.testing==='running'?'Testing':'Waiting to test':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
   const lane=o=>attention(o)?2:['backlog','waiting'].includes(o.state)?0:o.state==='accepted'?3:1
   const colors=['#8796b7','#528ff2','#db982f','#24ae8b']
   const title=o=>o.goal.trim().split('\n')[0],named=(o,n=90)=>(o.key?o.key+' · ':'')+title(o).slice(0,n)
@@ -625,12 +625,28 @@ const Waits=({p,ids,set,skip=new Set()})=>{
               row(btn(c.o.milestone?'Go to milestone':'Go to objective',()=>visit(c.p,c.o)))))))
       }),!shown.length&&empty(rows.length?'Nothing here matches.':'No activity yet.'),shown.length>days&&btn('Show earlier days',()=>more(shown.slice(0,days).reduce((n,x)=>n+x[1].length,60)),'later')))
   }
+  // The four numbers. Each opens the list behind it, and a line there leads to the page of that item.
+  function Counters({projects,all,visit}){
+    const [open,setOpen]=K('counter open',''),[most,more]=S(10),since=o=>o.history.at(-1).at,ago=at=>lasted(Math.max(1000,Date.now()-at))
+    const doneAt=o=>o.acceptedAt||since(o),of=f=>all.filter(x=>f(x.o))
+    const lists=[
+      ['Projects',projects.map(p=>{const n=f=>p.objectives.filter(f).length,live=n(o=>o.live),you=n(attention);return {p,name:p.name,said:[p.objectives.length?n(o=>o.state==='accepted')+' of '+p.objectives.length+' accepted':'No objectives yet',you&&you+' need'+(you===1?'s':'')+' you'],mark:live?plural(live,'live session'):'',tone:live?'now':'none'}})],
+      ['Live sessions',of(o=>o.live).sort((a,b)=>a.o.live.at-b.o.live.at).map(({p,o})=>({p,o,said:[o.live.role,withEffort(o.live.selection)],mark:status(o),tone:o.input?'back':'now',time:o.live.at?ago(o.live.at):''}))],
+      // What waits longest comes first.
+      ['Need attention',of(attention).sort((a,b)=>since(a.o)-since(b.o)).map(({p,o})=>({p,o,said:[o.input?(o.live?.role||'A session')+' has a question':o.note],mark:status(o),tone:['blocked','paused'].includes(o.state)?'bad':'back',time:ago(since(o))}))],
+      ['Accepted',of(o=>o.state==='accepted').sort((a,b)=>doneAt(b.o)-doneAt(a.o)).map(({p,o})=>({p,o,said:[(o.note||'').match(/^Merged into [^.]+/)?.[0]],mark:dayName(dayOf(doneAt(o))),tone:'good',time:clock(doneAt(o))}))]]
+    const list=lists.find(x=>x[0]===open&&x[1].length)?.[1]
+    return h('div',null,h('div',{className:'metrics'},...lists.map(([label,items],i)=>h('button',{className:'metric'+(list&&label===open?' on':''),key:label,disabled:!items.length,'aria-expanded':!!list&&label===open,onClick:()=>{more(10);setOpen(label===open?'':label)}},symbol(i),label,h('b',null,items.length)))),
+      list&&h('div',{className:'journal counted'},h('section',{'aria-label':open},...list.slice(0,most).map(({p,o,name,said,mark,tone,time})=>{
+        const up=o?.parent&&p.objectives.find(x=>x.id===o.parent)
+        return h('div',{className:'event',key:o?.id||p.id,style:{'--tone':hue[tone]}},h('button',{className:'entry',onClick:()=>visit(p,o)},h('span',{className:'dot'}),tag(p,o?o.key:p.key),h('span',{className:'what'},h('strong',null,name||title(o),o?.milestone&&h('span',{className:'count'},'Milestone')),h('small',null,[...said,up&&!said.join().endsWith(' '+up.key)&&'part of '+(up.key||title(up))].filter(Boolean).join(' · '))),h('span',{className:'mark'},mark),h('small',{className:'time'},time),h('i',{className:'turn','aria-hidden':true},'›')))
+      }),list.length>most&&btn(`Show ${Math.min(30,list.length-most)} more`,()=>more(most+30),'later'))))
+  }
   function Dashboard({db,models,visit,tab,change,run,busy,create}){
     const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
     const projects=db.projects.filter(p=>!filter||p.id===filter)
     const all=projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at)
     const rows=tab==='usage'?all:all.filter(({p,o})=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-    const active=all.filter(x=>x.o.live),alerts=all.filter(x=>attention(x.o))
     const groups=new Map()
     if(tab==='usage')for(const {o} of all)for(const r of o.runs){const s=r.actual||r.selection,k=s.provider+' / '+s.model;groups.set(k,(groups.get(k)||0)+1)}
     const portfolio=h('div',{className:'grid portfolio'},...projects.map(p=>{
@@ -650,7 +666,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     }))
     return h('div',null,row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),tab!=='usage'&&h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
       tab==='timeline'&&h(Timeline,{db,rows,visit,searching:!!query.trim()}),
-      ['board','usage'].includes(tab)&&h('div',{className:'metrics'},...[[projects.length,'Projects'],[active.length,'Live sessions'],[alerts.length,'Need attention'],[all.filter(x=>x.o.state==='accepted').length,'Accepted']].map(([n,label],i)=>h('div',{className:'metric',key:label},symbol(i),label,h('b',null,n)))),
+      ['board','usage'].includes(tab)&&h(Counters,{projects,all,visit}),
       tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),board)),
       tab==='agents'&&h(Agents,{all,query,visit}),
       tab==='history'&&h(History,{rows,visit}),
@@ -1073,6 +1089,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .roles .bar{display:flex;gap:3px;height:26px}.wsb .roles .bar i{display:grid;place-items:center;flex:1 1 0;min-width:24px;border-radius:5px;background:color-mix(in srgb,var(--tone) 62%,transparent);color:var(--dsw-alias-label-primary);font-size:12.5px;font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
   .wsb .roles .few{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding-top:12px;border-top:1px solid var(--edge)}.wsb .roles .few>small{margin-right:6px}.wsb .roles .few span{display:flex;gap:5px;align-items:center;padding:4px 5px 4px 11px;border:1px solid var(--edge);border-radius:99px;font-size:12.5px;color:var(--quiet)}.wsb .roles .few i{display:grid;place-items:center;min-width:20px;height:20px;border-radius:99px;background:color-mix(in srgb,var(--tone) 62%,transparent);color:var(--dsw-alias-label-primary);font-size:11.5px;font-style:normal;font-weight:600}
   .wsb .roles .share strong{display:block;font-size:16px;font-weight:600;line-height:1.2}.wsb .roles .usual{font-size:13px;font-variant-numeric:tabular-nums}.wsb .roles .usual span{display:block;height:4px;margin-top:5px;border-radius:9px;background:var(--soft)}.wsb .roles .usual i{display:block;height:4px;border-radius:9px;background:#528ff2}
+  .wsb button.metric{margin:-14px 0;padding-block:14px;background:none;text-align:left;font-weight:400;color:inherit;opacity:1}.wsb button.metric:first-child{border-radius:13px 0 0 13px}.wsb button.metric:last-child{border-radius:0 13px 13px 0}.wsb button.metric:not(:disabled):hover,.wsb button.metric.on{background:var(--soft)}.wsb button.metric.on{box-shadow:inset 0 -2px #528ff2}.wsb button.metric:disabled{cursor:default}
+  .wsb .counted{margin-top:-10px}.wsb .counted>section{padding:8px 14px 12px}.wsb .counted .event:first-child .entry{border-top:0}.wsb .counted .event>.entry{grid-template-columns:9px 58px minmax(0,1fr) auto 78px 10px}.wsb .counted .what small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  @container(max-width:900px){.wsb .metrics button.metric{margin:0;border-radius:0}}
   @container(max-width:1100px){.wsb .journal .entry{grid-template-columns:9px 58px minmax(0,1fr) 150px 105px auto}.wsb .journal .entry>.model{display:none}}
   @container(max-width:760px){.wsb .roles .head,.wsb .roles .score{grid-template-columns:minmax(0,1fr) 104px 76px;gap:8px 18px}.wsb .roles .head .keys,.wsb .roles .score .bar{grid-column:1/-1}.wsb .roles .head .keys{order:2}.wsb .roles .head>small{grid-column:3}.wsb .roles .score .bar{order:2}.wsb .journal>section{padding:14px}.wsb .journal .entry{grid-template-columns:9px 50px minmax(0,1fr) auto;gap:6px 10px}.wsb .journal div.entry>.time{display:none}.wsb .journal .entry>button:last-child{grid-column:3/-1;justify-self:start}.wsb .journal div.entry>.what{display:grid;gap:0}.wsb .journal .why{grid-column:3/-1}.wsb .journal .event>.entry{grid-template-columns:9px 50px minmax(0,1fr) auto}.wsb .journal .event .time,.wsb .journal .turn{display:none}.wsb .steps1{padding-left:10px}.wsb .line1{grid-template-columns:52px minmax(0,1fr) auto;padding:5px 0}.wsb .line1 button{grid-column:2;justify-self:start}}
   .wsb .proof{display:grid;gap:10px;margin:4px 0 12px}.wsb .proof .chips{display:flex;flex-wrap:wrap;gap:6px}.wsb .proofChip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;color:color-mix(in srgb,var(--tone) 72%,CanvasText);background:color-mix(in srgb,var(--tone) 15%,transparent)}
@@ -1128,7 +1147,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         setting('Conflicts',btn(db.autoresolve===false?'Resolve them for me':'Ask me each time',()=>run('settings',{autoresolve:db.autoresolve===false})),db.autoresolve===false?'Conflicts wait until you choose Resolve conflict.':'When finished work conflicts with other work, a session combines both and the reviews run again. The model that did the work does this. You are asked only when the two goals contradict each other. Merging into your project stays your decision.'),
         setting('Extra review rounds',h(NumberField,{key:'rounds'+(db.rounds??2),label:'Extra review rounds',value:db.rounds??2,min:0,max:100,save:rounds=>run('settings',{rounds})}),'0 to 100. Press Enter to save. When a reviewer asks for changes, the engineer fixes them and the review runs again. After this many extra rounds you decide. With 0 you are always asked.'),
         setting('Full test runs at once',h(NumberField,{key:'suites'+(db.suites??1),label:'Full test runs at once',value:db.suites??1,min:1,max:8,save:suites=>run('settings',{suites})}),'1 to 8, across all projects. Press Enter to save. More runs mean less waiting, but they share this computer: with more than one, tests that measure speed can fail although nothing is wrong. Lowering this never stops a run.'),
-        setting('Time for a full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Time for a full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'How long a session can keep its turn for a full test run. One turn is for one run; for another run it goes to the back of the line. A session can only get more time when nobody waits.'),
+        setting('Longest full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Longest full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'The next session starts as soon as a run has ended. A run that takes longer than this is stopped, but only when others wait.'),
         h(Sources,{db,run}),h(Home,{home:db.home||'',run,pick}),
         setting('Clean up worktrees',row((db.cleanup??24)>0&&h(NumberField,{key:'cleanup'+(db.cleanup??24),label:'Hours until a merged worktree is removed',value:db.cleanup??24,min:1,max:8760,unit:'hours after the merge',save:cleanup=>run('settings',{cleanup})}),btn((db.cleanup??24)>0?'Turn off':'Turn on',()=>run('settings',{cleanup:(db.cleanup??24)>0?0:24}))),
           (db.cleanup??24)>0?'Removes the folder of finished work this long after it was merged into its milestone or your project. Its branch, commits and reports stay. Files that Git ignores, such as build output and logs, are deleted with it. A folder with changes that are not committed, or that a program is using, is kept.':'Worktrees stay until you remove them on the page of the objective.'),h(Discord,{db}))),

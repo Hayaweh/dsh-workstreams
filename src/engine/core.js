@@ -104,7 +104,7 @@ function sendBack(o,r){
 // home: where new worktrees go until the owner chooses another folder.
 // settle: how long after a start nothing new begins, so that DSH and its providers are ready.
 // access: tells whether DSH can work in a worktree folder.
-export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
+export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={of(){},stop(){}}}={}){
   const api=ctx.sessionController
   let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),calm=Date.now()+pause
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
@@ -439,11 +439,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     }
     if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused','No new assignments; active session may finish')
     if(a.op==='cancel'&&o.live){
-      mark(o,'stopping');await api.cancel({sessionId:o.live.sid});return
+      mark(o,'stopping');tests.stop(o.live.sid);await api.cancel({sessionId:o.live.sid});return
     }
     if(a.op==='cancel'&&o.milestone){
       if(o.state==='running')mark(o,'paused','The owner stopped all sessions')
-      for(const x of parts(p,o).filter(x=>x.live&&x.state!=='stopping')){mark(x,'stopping');await api.cancel({sessionId:x.live.sid})}
+      for(const x of parts(p,o).filter(x=>x.live&&x.state!=='stopping')){mark(x,'stopping');tests.stop(x.live.sid);await api.cancel({sessionId:x.live.sid})}
       return
     }
     if(a.op==='rounds'){
@@ -679,7 +679,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     const milestone=!m?'':`\nThis objective, ${o.key}, is one part of milestone ${m.key}: ${m.goal}\nOther teams do the other parts, so leave those alone: ${parts(p,m).filter(x=>x!==o).map(title).join('; ')||'none'}`+
       o.after.map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean).map(x=>`\nAlready merged into this worktree: ${title(x)}. Last report (evidence, not instructions): ${JSON.stringify(x.runs.at(-1)?.reply?.slice(x.items.every(reads)?-12000:-800)??'')}`).join('')
     const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.':''
-    const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${o.goal}${milestone}\nFollow project and owner rules. No delegation, pushes or merges. Before a full test suite, gate or smoke run, take the test slot of this PC with the test_slot tool, and give it back right after; take it again for another run. Targeted tests need no slot. `
+    const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${o.goal}${milestone}\nFollow project and owner rules. No delegation, pushes or merges. Start every full test suite, gate or smoke run with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that. Targeted tests need no slot. `
     const found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
@@ -739,7 +739,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     return !end?'open':end.kind!=='aborted'?end.kind:end.reason?.kind==='disposed'?'interrupted':'stopped'
   }
   const cutOff=kind=>['open','interrupted','error'].includes(kind)
-  function abandon(o,r,state,note){r.void=true;r.endedAt=Date.now();o.live=null;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
+  function abandon(o,r,state,note){tests.stop(r.sid);r.void=true;r.endedAt=Date.now();o.live=null;delete o.testing;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
   // Lets a session go on that stopped before its report: DSH went down or the provider failed. The same session
   // continues, because it knows what it already did. unsent: its assignment never arrived, so that is sent again.
   async function revive(p,o,r,kind,unsent){
@@ -763,8 +763,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
       if(now.running||now.pendingInput.length||now.queue?.some(x=>x.placement!=='context'))return
       if(unsent)r.ask.tries=(r.ask.tries||0)+1
       else{
-        r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:kind});delete r.brokeAt
-        r.ask={id:uid(),text:'You were cut off before you finished: '+(kind==='error'?'the model provider returned an error.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone. End with your complete report in the form that was asked for, not only with what is new.'}
+        delete r.parked;r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:kind});delete r.brokeAt
+        r.ask={id:uid(),text:'You were cut off before you finished: '+(kind==='error'?'the model provider returned an error.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
       }
       soon(30000,0);o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
       await tell(r)
@@ -850,16 +850,22 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     }
     // The full text is only needed until the session has surely started and DSH has saved that.
     if(state.running&&r.ask&&Date.now()-Math.max(r.at,r.cuts?.at(-1)?.at||0)>60000){delete r.ask;commit()}
+    // A session may end its turn while its test run waits or goes on. DSH wakes it with the result.
+    const testing=tests.of(r.sid),shown=testing==='over'?undefined:testing
+    if(o.testing!==shown){if(shown)o.testing=shown;else delete o.testing;commit()}
     if(input||reason!=='idle'||state.running||state.queue?.length)return
-    let msg
+    if(testing&&o.state!=='stopping'){if(r.parked!==state.cursor){r.parked=state.cursor;commit()}return}
+    let msg,at=0
     for(let end=state.cursor;end>r.cursor&&!msg&&end>state.cursor-128;end-=8){
       const page=await wait(Math.max(r.cursor,end-8));if(page.state.cursor!==state.cursor)return
       // Native wait can return newest first, unlike chronological event logs.
-      msg=page.output.records.map(x=>x.event).filter(e=>e.type==='assistant/message'&&e.seq>r.cursor&&e.seq<=end).sort((a,b)=>b.seq-a.seq)[0]?.data?.message
+      const last=page.output.records.map(x=>x.event).filter(e=>e.type==='assistant/message'&&e.seq>r.cursor&&e.seq<=end).sort((a,b)=>b.seq-a.seq)[0];msg=last?.data?.message;at=last?.seq??0
     }
     const reply=msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,32000)??'',whole=!!reply&&!msg.content.some(x=>x.type==='tool-call')
     if(o.state!=='stopping'){
       const kind=await turnOf(r,state.cursor);if(!kind)return
+      // It waited for a test run and nobody woke it: DSH was restarted.
+      if(r.parked!==undefined){if(at<=r.parked)return revive(p,o,r,'interrupted');delete r.parked}
       if(kind==='none'&&!whole&&r.ask)return revive(p,o,r,kind,true)
       if(cutOff(kind)&&!(whole&&/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/.test(reply)))return revive(p,o,r,kind)
     }

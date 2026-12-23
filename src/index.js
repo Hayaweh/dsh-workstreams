@@ -3,7 +3,7 @@ import {engine} from './engine/core.js'
 import {refuse,stay} from './guards/guard.js'
 import {budget} from './quota/budget.js'
 import {notifier} from './discord/notify.js'
-import {slot,slotTool} from './engine/slot.js'
+import {slot,slotTool,jobsOf} from './engine/slot.js'
 import {take} from './engine/import.js'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
@@ -46,7 +46,7 @@ export function apply(ctx){
   mkdirSync(dir,{recursive:true,mode:0o700})
   const own=machine(ctx,dir)
   ctx.effect(()=>{
-    const app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000})
+    const app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,tests:{of:sid=>slots.testing(sid),stop:sid=>slots.drop(sid)}})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
     const discord=notifier({file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a)})
     let tail=Promise.resolve(),pending=false,picking=false
@@ -57,8 +57,9 @@ export function apply(ctx){
       return reason?{kind:'deny',reason}:next()
     })
     const unstay=ctx.on('working-directory/access',async({agent,path},next)=>{stay(app.find,agent.session,path);return next()})
-    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
-    const untool=ctx.tools?.register(slotTool(slots,name)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id);app.used(session.id)}})
+    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1,jobs:jobsOf(ctx)}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
+    const untool=ctx.tools?.register(slotTool(slots,name)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
+    const watch=setInterval(()=>slots.look(),3000)
     // Prepended, so it sees a question before DSH's own card does.
     const unask=ctx.on('user-questions/request',(request,next)=>discord.question(request,next),true)
     const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){
@@ -96,6 +97,6 @@ export function apply(ctx){
     const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
     // Hourly, so usage survives sessions and worktrees that are deleted later.
     const meter=setInterval(spend.scan,3600000)
-    return ()=>{clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();app.close();slots.close();untool?.();unslot();unguard();unstay();unask();off()}
+    return ()=>{clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();app.close();slots.close();untool?.();unslot();unguard();unstay();unask();off()}
   },'Workstreams board')
 }
