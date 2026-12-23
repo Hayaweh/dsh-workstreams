@@ -92,10 +92,19 @@ fresh();click('board');assert.match(JSON.stringify(render()),/Conflicts with oth
 render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 5')).props.onClick()
 assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSON.stringify(render()),/a\.tscn/)
 fresh();click('usage');assert.match(JSON.stringify(render()),/Reading your session history/)
+// Quota per subscription with its forecast, and the cost of each day
+{
+  const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),was=state[1],all=()=>words(render().find(x=>x.props?.className==='usage')),soon=new Date(Date.now()+2*864e5).toISOString(),row=(left,pace,more)=>({...selection,left,account:'local',plan:'My plan',efforts:[],...(pace?{pace:{window:'7d',used:100-left,resetsAt:soon,left:pace}}:{}),...more})
+  state[1]=[row(60,20),row(60,20,{model:'second'}),row(9,undefined,{model:'third'})];assert.match(all(),/My plan60% left/);assert.match(all(),/On course for 20% left at the reset/);assert.match(all(),/sample, second/);assert.match(all(),/third: 9% left/);assert.ok(!/Runs out/.test(all()))
+  state[1]=[row(60,-12)];assert.match(all(),/Runs out before the reset, around/);assert.match(all(),/back above 5% around/);state[1]=[row(60)];assert.match(all(),/No forecast yet/)
+  db.metered=true;const run=db.projects[0].objectives.find(o=>o.runs.length).runs[0],at=run.at,from=run.selection;Object.assign(run,{at:Date.now(),selection:{provider:'codex-runtime',model:'x'}});assert.match(all(),/ChatGPT5% or less left, or no fresh reading/);Object.assign(run,{at,selection:from});delete db.metered;state[1]=was
+  window.dshWorkstreams.set('usage',{since:'2026-08-16',total:[30,30,30,30],projects:[{id:'a',name:'Alpha',cost:[20,20,20,20],guessed:0}],other:{cost:[10,10,10,10],folders:[]},providers:[],unpriced:[],skipped:0,days:[{day:'2026-12-22',own:{},other:0},{day:'2026-12-23',own:{a:20},other:10}]})
+  state.length=2;const cols=render().filter(x=>/^col/.test(x.props?.className||''));assert.equal(cols.length,2);assert.match(cols[1].props.title,/\$30\.00\nAlpha \$20\.00\nEverything else \$10\.00/);assert.match(all(),/\$30\.00 per active day/);window.dshWorkstreams.delete('usage');fresh();click('usage');render()
+}
 const at=state.findIndex((x,i)=>i>1&&x===null),spend={since:'2026-08-16',total:[1,2,3,1234.5],projects:[{id:'a',name:'Alpha',cost:[0,0,3,1200],guessed:5}],other:{cost:[1,2,0,34.5],folders:[{name:'X',cost:[0,0,0,34.5]}]},providers:[{name:'Anthropic',cost:[1,2,3,1234.5],models:[{name:'opus',cost:[1,2,3,1234.5],source:'list'}]}],unpriced:[{name:'local/q',calls:2}],skipped:0}
 const slot=state.map((x,i)=>x===null?i:-1).filter(i=>i>1);assert.ok(slot.length)
 let seen='';for(const i of slot){const keep=[...state];state[i]=spend;try{seen+=JSON.stringify(render())}catch{ /* Not the usage slot. */ }state.length=0;state.push(...keep)}
-for(const text of ['$1,234.50','$1,200.00','includes $5.00 matched','Anthropic','not your bill','local/q (2 calls)'])assert.ok(seen.includes(text),text)
+for(const text of ['$1,235','$1,200','$34.50','includes $5.00 matched','Anthropic','not your bill','local/q (2 calls)'])assert.ok(seen.includes(text),text)
 // A failed review shows its findings and the three choices
 const fail=project.objectives[2];Object.assign(fail,{review:{sid:'r',role:'QA',fixer:'Engineer'},asks:{sid:'r',role:'QA',changes:true},items:[{...fail.items[0]},{role:'QA',task:'T',mandate:'M',scope:'read only',selection}],index:1,runs:[{sid:'r',role:'QA',selection,at:1,reply:'The wheel is square\nCHANGES_NEEDED'}]})
 fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()

@@ -11,12 +11,13 @@ export function cost(price,step,n){
   const tier=price.tiers.filter(t=>t[0]<=floor[step]).sort((a,b)=>b[0]-a[0])[0],r=tier?tier.slice(1):price.rate
   return (n[0]*r[0]+n[1]*r[1]+n[2]*r[2]+n[3]*r[3])/1e6
 }
-/** Spend per project and provider: today, this week (from Monday), this month, all time. */
+/** Spend per project and provider: today, this week (from Monday), this month, all time. Also per project for each of the last 30 days. */
 export function summarize(db,projects,now=Date.now(),shared=[]){
   const d=new Date(now),monday=new Date(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7)
   const from=[day(now),day(monday),day(new Date(d.getFullYear(),d.getMonth(),1)),'']
   const zero=()=>[0,0,0,0],add=(a,at,x)=>from.forEach((f,i)=>{if(at>=f)a[i]+=x})
-  const total=zero(),own=new Map(projects.map(p=>[p.id,zero()])),guessed=new Map(projects.map(p=>[p.id,zero()])),folders=new Map(),providers=new Map(),unpriced=new Map();let since=''
+  const total=zero(),own=new Map(projects.map(p=>[p.id,zero()])),guessed=new Map(projects.map(p=>[p.id,zero()])),folders=new Map(),providers=new Map(),unpriced=new Map(),days=new Map();let since=''
+  for(let i=29;i>=0;i--)days.set(day(new Date(d.getFullYear(),d.getMonth(),d.getDate()-i)),{own:{},other:0})
   const roots=projects.flatMap(p=>{const home=resolve(p.cwd).toLowerCase();return [home,...(db.roots?.[home]??[])].map(top=>[top,p.id])}).sort((a,b)=>b[0].length-a[0].length)
   const owner=new Map(),find=cwd=>{if(!owner.has(cwd)){const at=cwd?resolve(cwd).toLowerCase():'';owner.set(cwd,roots.find(([top])=>under(at,top))?.[1])}return owner.get(cwd)}
   // Counts only when at least 80% of the project files a session used belong to one project.
@@ -32,6 +33,7 @@ export function summarize(db,projects,now=Date.now(),shared=[]){
     if(!price){unpriced.set(model,(unpriced.get(model)||0)+n[4]);continue}
     const x=cost(price,Number(step),n),known=find(cwd),id=known??(s.paths&&sharing(shared)(cwd)?guess(s):undefined),provider=names[model.split('/')[0]]??model.split('/')[0]
     add(total,at,x)
+    const then=days.get(at);if(then)if(id)then.own[id]=(then.own[id]||0)+x;else then.other+=x
     if(id){add(own.get(id),at,x);if(!known)add(guessed.get(id),at,x)}
     else{if(!folders.has(cwd))folders.set(cwd,zero());add(folders.get(cwd),at,x)}
     if(!providers.has(provider))providers.set(provider,{name:provider,cost:zero(),models:new Map()})
@@ -42,7 +44,7 @@ export function summarize(db,projects,now=Date.now(),shared=[]){
   return {since,total,projects:projects.map(p=>({id:p.id,name:p.name,cost:own.get(p.id),guessed:guessed.get(p.id)[3]})).sort(most),
     other:{cost:other.reduce((a,x)=>a.map((v,i)=>v+x.cost[i]),zero()),folders:other.slice(0,12)},
     providers:[...providers.values()].map(p=>({...p,models:[...p.models.values()].sort(most)})).sort(most),
-    unpriced:[...unpriced].map(([name,calls])=>({name,calls})),skipped:db.skipped||0}
+    days:[...days].map(([day,x])=>({day,...x})),unpriced:[...unpriced].map(([name,calls])=>({name,calls})),skipped:db.skipped||0}
 }
 export function budget(dir,file,projects,shared=[]){
   let child,scannedAt=0,failed=false,closed=false,cache,stamp

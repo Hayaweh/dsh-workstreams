@@ -17,6 +17,7 @@ const game='W:\\Fake\\Game',pc='C:\\x\\hub\\workspace',shared=['hub']
 const projects=[{cwd:game,trees:['W:\\Fake\\Game-pc\\a','W:\\Fake\\Game-pc\\b','W:\\Fake\\Game-pc\\c']},{cwd:'W:\\Fake\\Other\\Other',trees:[]}]
 const list=[{id:'g',name:'Game',cwd:game},{id:'o',name:'Other',cwd:projects[1].cwd}]
 const read=()=>JSON.parse(readFileSync(file,'utf8'))
+const perDay=x=>{assert.equal(x.days.length,30);const sum=x.days.reduce((n,d)=>n+d.other+Object.values(d.own).reduce((a,b)=>a+b,0),0);assert.ok(sum>0&&sum<=x.total[3]+1e-9);const t=x.days.at(-1);assert.ok(Math.abs(t.other+Object.values(t.own).reduce((a,b)=>a+b,0)-x.total[0])<1e-9)}
 const priced=()=>{const db=read();db.prices={'anthropic/m':{rate:[1,0,0,0],tiers:[],source:'test'}};return summarize(db,list,now,shared)}
 try{
   const f=log('parent',frame(head('parent',game,now-40*D),call(now-40*D,'m',M(1),'1')),frame(call(now-10*D,'m',M(2),'2'),call(now-2*D,'m',M(4),'3')),frame(call(now,'m',M(8),'4')))
@@ -30,7 +31,7 @@ try{
   log('renamed',frame(head('renamed','C:\\elsewhere',now-D),{type:'workspace-root/change',time:now,data:{cwd:'W:\\Fake\\Unowned'}},call(now,'mystery',M(1),'12')))
   log('unknown',frame(head('unknown','C:\\elsewhere',now-D),call(now,'mystery',M(1),'10')))
   assert.equal(await scan(dir,file,projects,{web:false,shared}),7)
-  let s=priced()
+  let s=priced();perDay(s)
   assert.deepEqual(s.projects.find(p=>p.id==='g').cost,[88,92,94,95]) // today, week from Monday, December, all
   assert.deepEqual(s.projects.find(p=>p.id==='o').cost,[128,128,128,128]);assert.equal(s.projects.find(p=>p.id==='o').guessed,128)
   assert.equal(s.other.cost[3],288);assert.equal(s.total[3],511);assert.deepEqual(s.unpriced,[{name:'anthropic/mystery',calls:2}])

@@ -374,7 +374,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   const usd=n=>n>0&&n<.01?'<$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
   // Counts up from the last value shown.
-  function Counter({value}){
+  function Counter({value,show:text=usd}){
     const [shown,show]=S(value)
     E(()=>{
       if(shown===value)return
@@ -382,24 +382,80 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       let frame;const from=shown,start=performance.now(),step=now=>{const k=Math.min(1,(now-start)/900);show(from+(value-from)*(1-(1-k)**3));if(k<1)frame=requestAnimationFrame(step)}
       frame=requestAnimationFrame(step);return()=>cancelAnimationFrame(frame)
     },[value])
-    return usd(shown)
+    return text(shown)
   }
   const spans=['Today','This week','This month','All time']
+  // Cents only where they matter.
+  const money=n=>!n?'–':n>=100?'$'+Math.round(n).toLocaleString('en-US'):usd(n)
+  // Each provider has its own colour on the whole page.
+  const brand=x=>/anthropic|claude/i.test(x)?'#dd7c5a':/openai|chatgpt|gpt|codex/i.test(x)?'#45b0dc':/kimi|moonshot/i.test(x)?'#8d7be8':'#8796b7'
+  const dab=tone=>h('i',{className:'spot',style:{'--tone':tone},'aria-hidden':true})
+  // A number with a thin bar below it, so that a column can be compared at a glance.
+  const level=(v,max,tone,said)=>h('span',{className:'level'+(v>0?'':' none'),style:{'--tone':tone}},said,v>0&&h('i',{'aria-hidden':true},h('i',{style:{width:Math.max(3,v/max*100)+'%'}})))
+  const keysOf=list=>h('div',{className:'keys'},...list.map(([name,tone])=>h('span',{key:name},h('i',{style:{'--tone':tone}}),name)))
+  const nice=n=>{const p=10**Math.floor(Math.log10(n));return [1,2,2.5,5,10].map(x=>x*p).find(x=>x>=n)}
+  const dayText=(d,style)=>new Date(d+'T12:00').toLocaleDateString([],style??{weekday:'short',day:'numeric',month:'short'})
+  // What each of the last 30 days cost, one colour per project.
+  function Days({days,who}){
+    const sums=days.map(d=>who.reduce((n,x)=>n+x.of(d),0)),all=sums.reduce((a,b)=>a+b,0);if(!all)return null
+    const used=who.filter(x=>days.some(d=>x.of(d)>0)),top=nice(Math.max(...sums)),active=sums.filter(x=>x>0).length
+    return h('section',{className:'daily'},h('div',{className:'top'},h('h2',null,'Last 30 days'),keysOf(used.map(x=>[x.name,x.tone])),h('small',null,money(all)+' in total · '+money(all/active)+' per active day')),
+      h('div',{className:'chart'},h('div',{className:'scale','aria-hidden':true},h('small',null,money(top)),h('small',null,money(top/2)),h('small',null,'$0')),
+        h('div',{className:'plot'},...days.map((d,i)=>h('div',{key:d.day,className:'col'+(i===days.length-1?' now':''),title:dayText(d.day)+': '+money(sums[i])+used.filter(x=>x.of(d)>0).map(x=>'\n'+x.name+' '+money(x.of(d))).join('')},
+          h('div',{className:'stack',style:{height:sums[i]/top*100+'%'}},...used.filter(x=>x.of(d)>0).map(x=>h('i',{key:x.name,style:{'--tone':x.tone,flexGrow:x.of(d)}}))),
+          h('small',null,i===days.length-1?'Today':(days.length-1-i)%7===0?dayText(d.day,{day:'numeric',month:'short'}):''))))))
+  }
   function Spend({visit,db}){
     const [u,store]=S(kept.get('usage')??null),load=v=>{kept.set('usage',v);store(v)}
     E(()=>{let live=true,timer;const read=()=>post('usage').then(v=>{if(live)load(v);return v.scanning&&!v.total?2000:10000},()=>10000).then(ms=>{if(live)timer=setTimeout(read,ms)});read();return()=>{live=false;clearTimeout(timer)}},[])
     if(!u?.total)return card('Cost at API prices',empty(u?.failed?'Could not read the session history.':'Reading your session history. The first time takes about a minute.'))
-    const cells=cost=>cost.map((n,i)=>h('td',{key:i},usd(n)))
+    const cells=(cost,tone)=>cost.map((n,i)=>h('td',{key:i},level(n,u.total[i]||1,tone,money(n))))
     const table=(first,rows)=>h('div',{className:'spend'},h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},first),...spans.map(x=>h('th',{key:x,scope:'col'},x)))),h('tbody',null,...rows)))
-    const folder=x=>h('div',{key:x.name,className:'line'},h('div',null,x.name),h('b',null,usd(x.cost[3])))
-    return h('div',{className:'spread'},
-      h('section',{className:'total'},h('h2',null,'Cost at API prices'),h('strong',null,h(Counter,{value:u.total[3]})),h('small',null,'All DSH usage since '+u.since+(u.failed?' · last update failed':'')),
-        h('div',{className:'metrics'},...spans.slice(0,3).map((x,i)=>h('div',{key:x,className:'metric'},x,h('b',null,h(Counter,{value:u.total[i]})))))),
-      h('aside',null,'What this usage would cost at API list prices. Usage covered by a subscription is included, so this is not your bill.'),
-      card('By project',table('Project',[...u.projects.map(p=>h('tr',{key:p.id},h('th',{scope:'row'},h('button',{onClick:()=>visit(db.projects.find(x=>x.id===p.id)||p)},p.name),p.guessed>=.01&&h('small',null,`includes ${usd(p.guessed)} matched by files used`)),...cells(p.cost))),h('tr',{key:'other'},h('th',{scope:'row'},'Everything else'),...cells(u.other.cost))]),
+    const folder=x=>h('div',{key:x.name,className:'line'},h('div',null,x.name),h('b',null,money(x.cost[3]))),rest=colors[0]
+    const who=[...u.projects.map(p=>({name:p.name,tone:identity(p.name).tone,of:d=>d.own[p.id]||0})),{name:'Everything else',tone:rest,of:d=>d.other}]
+    return h('div',null,
+      h('h2',{className:'heading'},'Cost at API prices'),
+      h('div',{className:'bills'},...[3,0,1,2].map(i=>h('div',{key:i,className:i===3?'all':''},h('small',null,i===3?'All DSH usage since '+dayText(u.since,{day:'numeric',month:'long'}):spans[i]),h('strong',null,h(Counter,{value:u.total[i],show:money}))))),
+      h('aside',null,'What this usage would cost at API list prices. Usage covered by a subscription is included, so this is not your bill.'+(u.failed?' The last update failed.':'')),
+      u.days&&h(Days,{days:u.days,who}),
+      h('div',{className:'spread'},card('By project',table('Project',[...u.projects.map((p,i)=>h('tr',{key:p.id},h('th',{scope:'row'},dab(who[i].tone),h('button',{className:'plain',onClick:()=>visit(db.projects.find(x=>x.id===p.id)||p)},p.name),p.guessed>=.01&&h('small',null,`includes ${usd(p.guessed)} matched by files used`)),...cells(p.cost,who[i].tone))),h('tr',{key:'other'},h('th',{scope:'row'},dab(rest),'Everything else'),...cells(u.other.cost,rest))]),
         u.other.folders.length>0&&h('details',null,h('summary',null,'Largest folders in everything else'),...u.other.folders.map(folder))),
-      card('By provider',table('Provider',u.providers.flatMap(p=>[h('tr',{key:p.name},h('th',{scope:'row'},p.name),...cells(p.cost)),...p.models.filter(m=>m.cost[3]>0).map(m=>h('tr',{key:p.name+m.name,className:'model'},h('th',{scope:'row',title:'Price: '+m.source},m.name),...cells(m.cost)))])),
-        u.unpriced.length>0&&h('aside',null,'Not counted, no known price: '+u.unpriced.map(x=>`${x.name} (${x.calls} calls)`).join(', ')),u.skipped>0&&h('aside',null,`${u.skipped} session logs could not be read.`)))
+      card('By provider',table('Provider',u.providers.filter(p=>p.cost[3]>0).flatMap(p=>[h('tr',{key:p.name},h('th',{scope:'row'},dab(brand(p.name)),p.name),...cells(p.cost,brand(p.name))),...p.models.filter(m=>m.cost[3]>0).map(m=>h('tr',{key:p.name+m.name,className:'model'},h('th',{scope:'row',title:'Price: '+m.source},m.name),...cells(m.cost,brand(p.name))))])),
+        u.unpriced.length>0&&h('aside',null,'Not counted, no known price: '+u.unpriced.map(x=>`${x.name} (${x.calls} calls)`).join(', ')),u.skipped>0&&h('aside',null,`${u.skipped} session logs could not be read.`))))
+  }
+  // One card per subscription: what is left now, and where it is heading.
+  function Quota({db,models}){
+    const groups=new Map(),free=models.filter(m=>m.left===null),accountOf=x=>x==='codex-runtime'?'openai':x,recent=Date.now()-7*day
+    for(const m of models)if(m.left!==null)groups.set(m.account,[...groups.get(m.account)||[],m])
+    // Used lately, but not offered now.
+    const gone=!models.length||!db.metered?[]:[...new Set(db.projects.flatMap(p=>p.objectives).flatMap(o=>o.runs).filter(r=>r.at>recent&&(!db.providers||db.providers.includes(r.selection?.provider))).map(r=>accountOf(r.selection?.provider)))].filter(x=>x&&!models.some(m=>m.account===x))
+    const when=at=>new Date(at).toLocaleString([],{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}),target=db.pace??5
+    const plan=([id,list])=>{
+      const same=new Map();for(const m of list)same.set(m.left,[...same.get(m.left)||[],m])
+      const [[left,main],...other]=[...same].sort((a,b)=>b[1].length-a[1].length),x=main.find(m=>m.pace)?.pace,keep=db.reserves?.[id]||0
+      const tone=left<=10?hue.bad:left<=25||x?.left<0?hue.back:hue.good,low=x&&x.left<target,after=x?Math.max(0,Math.min(left,x.left)):left
+      const part=x&&x.used/(100-x.left),span=x&&parseInt(x.window)*day,room=x&&Date.now()+span*(x.used/(100-target)-part),out=x&&Date.now()+left*span*part/x.used
+      return h('section',{key:id,className:'plan',style:{'--tone':tone}},h('div',{className:'top'},h('h2',null,dab(brand(id+' '+main[0].plan)),main[0].plan),h('strong',null,left+'%',h('small',null,' left'))),
+        h('div',{className:'tank',role:'img','aria-label':left+'% left'+(x?', '+after+'% expected at the reset':'')},h('i',{className:'soon',style:{width:left+'%'}}),h('i',{style:{width:after+'%'}}),keep>0&&h('b',{style:{left:keep+'%'},title:keep+'% kept for reviews'})),
+        x?h('p',{className:low?'low':''},x.left<0?'Runs out before the reset, around '+when(out):`On course for ${x.left}% left at the reset`):h('p',null,'No forecast yet. It needs some use since the last reset.'),
+        x&&h('small',null,'Resets '+when(Date.parse(x.resetsAt))+(low?' · back above '+target+'% around '+when(room)+' if nothing else uses it':'')),
+        keep>0&&h('small',null,keep+'% is kept for reviews (the line in the bar)'),
+        h('small',null,main.map(m=>m.model).join(', ')),...other.map(([n,l])=>h('small',{key:n},l.map(m=>m.model).join(', ')+': '+n+'% left')))
+    }
+    return h('div',null,h('h2',{className:'heading'},'Quota left'),
+      h('div',{className:'plans'},...[...groups].map(plan),...gone.map(x=>h('section',{key:x,className:'plan',style:{'--tone':hue.bad}},h('div',{className:'top'},h('h2',null,dab(brand(x)),plans[x]||x)),h('p',{className:'low'},'5% or less left, or no fresh reading'),h('small',null,'Nothing new starts on it until there is more.'))),
+        free.length>0&&h('section',{key:'free',className:'plan'},h('div',{className:'top'},h('h2',null,'No quota data')),h('small',null,free.map(m=>m.model).join(', ')))),
+      !models.length&&empty('No eligible models right now.'),
+      [...groups.values()].flat().some(m=>m.pace)&&h('div',{className:'under'},keysOf([['Expected to be left at the reset',hue.good],['Expected to be used until then','color-mix(in srgb,'+hue.good+' 38%,transparent)']])))
+  }
+  // Which models did the work, and what kind of work.
+  function Starts({db}){
+    const groups=new Map(),kindOf=(o,r)=>r.index<0?'plan':o.items[r.index]?.scope==='read only'?'review':'edit',list=['plan','edit','review']
+    for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs){const s=r.actual||r.selection,x=groups.get(s.model)??{n:0,plan:0,edit:0,review:0};x.n++;x[kindOf(o,r)]++;groups.set(s.model,x)}
+    const rows=[...groups].sort((a,b)=>b[1].n-a[1].n),most=rows[0]?.[1].n,sum=rows.reduce((n,x)=>n+x[1].n,0)
+    return h('section',{className:'starts'},h('div',{className:'top'},h('h2',null,'Sessions by model'),rows.length>0&&keysOf(list.map(k=>kinds[k]))),
+      ...rows.map(([name,x])=>h('div',{key:name,className:'start'},h('strong',null,dab(brand(name)),name),h('div',{className:'bar',style:{width:Math.max(12,x.n/most*100)+'%'}},...list.filter(k=>x[k]).map(k=>h('i',{key:k,style:{'--tone':kinds[k][1],flexGrow:x[k]},title:kinds[k][0]+': '+x[k]},x[k]/most>.03?x[k]:''))),h('b',null,x.n,h('small',null,' · '+Math.round(x.n/sum*100)+'%')))),
+      !rows.length&&empty('No sessions yet.'),h('aside',null,'Workstreams sessions only, repeated tries included.'))
   }
   // --- Timeline: what each step took, and what the time between steps was spent on.
   const kinds={plan:['Planning','#7c5fd3'],edit:['Building','#3a76dd'],review:['Reviewing','#1b8a6d'],you:['Waiting for you','#dd8f26'],quota:['Waiting for quota','#d4557a'],slot:['Waiting for a free session','#8f99b3'],other:['Waiting for another objective','#66718c'],span:['Parts in progress','#3a76dd']}
@@ -646,9 +702,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
     const projects=db.projects.filter(p=>!filter||p.id===filter)
     const all=projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at)
-    const rows=tab==='usage'?all:all.filter(({p,o})=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-    const groups=new Map()
-    if(tab==='usage')for(const {o} of all)for(const r of o.runs){const s=r.actual||r.selection,k=s.provider+' / '+s.model;groups.set(k,(groups.get(k)||0)+1)}
+    const rows=all.filter(({p,o})=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
     const portfolio=h('div',{className:'grid portfolio'},...projects.map(p=>{
       const done=p.objectives.filter(x=>x.state==='accepted').length
       const {tone}=identity(p.name)
@@ -664,14 +718,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const items=cards.filter(x=>place(x.p,x.o)===i)
       return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?items.map(x=>group(x,o=>visit(x.p,o),query.trim()?hits:undefined)):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
     }))
-    return h('div',null,row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),tab!=='usage'&&h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
+    return h('div',null,tab!=='usage'&&row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
       tab==='timeline'&&h(Timeline,{db,rows,visit,searching:!!query.trim()}),
-      ['board','usage'].includes(tab)&&h(Counters,{projects,all,visit}),
+      tab==='board'&&h(Counters,{projects,all,visit}),
       tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),board)),
       tab==='agents'&&h(Agents,{all,query,visit}),
       tab==='history'&&h(History,{rows,visit}),
-      tab==='usage'&&h('div',null,h(Spend,{visit,db}),h('div',{className:'spread'},h(Reviews,{db}),h(Reserve,{db,models,run,busy}),h(Pacing,{db,models,run,busy}),card('Session starts by model',...Array.from(groups,([key,count])=>h('div',{key,className:'line'},h('div',null,key),h('b',null,count))),!groups.size&&empty('No sessions yet.'),h('aside',null,'Workstreams sessions only. Counts include attempts. Requested model shown until confirmed.')),
-        card('Eligible models · shared plan quota',...models.map(m=>h('div',{key:m.provider+m.model,className:'line'},h('div',null,m.model,h('small',null,m.provider)),m.left!==null&&h('meter',{min:0,max:100,value:m.left}),m.left===null?'No quota data':m.left+'% left')),h('aside',null,'Lowest applicable window at refresh. Models may share the same allowance.')))))
+      tab==='usage'&&h('div',{className:'usage'},h(Quota,{db,models}),h(Spend,{visit,db}),h('h2',{className:'heading'},'Models at work'),h(Reviews,{db}),h(Starts,{db}),h('h2',{className:'heading'},'Limits'),h('div',{className:'spread'},h(Reserve,{db,models,run,busy}),h(Pacing,{db,run,busy}))))
   }
   // First line of the goal as the title, then status, progress and the reason on separate lines.
   function headline(p,o,brief){
@@ -987,31 +1040,25 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       if(r.quota?.length>1&&r.quota.every(q=>q!=null)&&r.quota[0]>=r.quota[1]){x.read++;x.quota+=r.quota[0]-r.quota[1]}
       list.set(key,x)
     }
-    const each=(a,n,digits=1)=>n?(a/n).toFixed(digits):'–',head=['Reviews','Sent back','To fix, each','Optional, each','Tests, each','Overruled','Minutes','Quota']
+    const each=(a,n,digits=1)=>n?(a/n).toFixed(digits):'–',per=(a,n)=>n?a/n:0,big=f=>Math.max(...[...list.values()].filter(x=>x.n>4||list.size<2).map(f),1e-9),head=['Reviews','Sent back','To fix, each','Optional, each','Tests, each','Overruled','Minutes','Quota']
     return card('Reviewers compared',!list.size?empty('No finished reviews yet.'):h('div',{className:'spend'},h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Model'),...head.map(x=>h('th',{key:x,scope:'col'},x)))),
-      h('tbody',null,...[...list].sort((a,b)=>b[1].n-a[1].n).map(([key,x])=>h('tr',{key},h('th',{scope:'row'},key,x.form<x.n&&h('small',null,`${x.form} in the fixed form`)),...[x.n,`${x.back} (${Math.round(x.back/x.n*100)}%)`,each(x.must,x.form),each(x.other,x.form),each(x.tests,x.form),x.over,Math.round(x.time/x.n/60000),x.read?'≈'+each(x.quota,x.read)+'%':'–'].map((v,i)=>h('td',{key:i},v))))))),
-      h('aside',null,'Averages per review. Findings and tests count only reviews in the fixed form. Overruled: you went on despite the findings. Quota includes other sessions that ran on the same subscription at the time, so compare it only roughly.'))
+      h('tbody',null,...[...list].sort((a,b)=>b[1].n-a[1].n).map(([key,x])=>h('tr',{key,className:x.n<5?'few':''},h('th',{scope:'row'},dab(brand(key)),key,x.form<x.n&&h('small',null,`${x.form} in the fixed form`)),...[[x.n,y=>y.n,colors[0]],[`${x.back} (${Math.round(x.back/x.n*100)}%)`,y=>y.back/y.n,hue.back,1],[each(x.must,x.form),y=>per(y.must,y.form),hue.bad],[each(x.other,x.form),y=>per(y.other,y.form),colors[0]],[each(x.tests,x.form),y=>per(y.tests,y.form),hue.good],[x.over,y=>y.over,kinds.plan[1]],[Math.round(x.time/x.n/60000),y=>y.time/y.n,hue.now],[x.read?'≈'+each(x.quota,x.read)+'%':'–',y=>per(y.quota,y.read),hue.now]].map(([v,f,tone,max],i)=>h('td',{key:i},level(Math.min(f(x),max??big(f)),max??big(f),tone,v)))))))),
+      h('aside',null,'Averages per review. Longer bars mean more, not better. Pale rows have fewer than five reviews. Findings and tests count only reviews in the fixed form. Overruled: you went on despite the findings. Quota includes other sessions that ran on the same subscription at the time, so compare it only roughly.'))
   }
   const plans={openai:'ChatGPT',anthropic:'Claude'}
   function Reserve({db,models,run,busy}){
     const kept=db.reserves||{},metered=models.filter(m=>m.left!==null),names=new Map(metered.map(m=>[m.account,m.plan])),own=Object.keys(kept).filter(k=>k.includes('/'))
     for(const k of Object.keys(kept))if(!k.includes('/')&&!names.has(k))names.set(k,plans[k]||k)
-    const keep=(key,label,all)=>h('div',{key,className:'line'},h('div',null,h('strong',null,label),h('small',null,all?'All its models':'This model only')),h(NumberField,{key:key+(kept[key]||0),label:'Kept for reviews: '+label,value:kept[key]||0,min:0,max:90,unit:'%',save:n=>run('settings',{reserve:{key,keep:n}})}))
+    const keep=(key,label,all)=>h('div',{key,className:'line'},h('div',null,h('strong',null,dab(brand(key+' '+label)),label),h('small',null,all?'All its models':'This model only')),h(NumberField,{key:key+(kept[key]||0),label:'Kept for reviews: '+label,value:kept[key]||0,min:0,max:90,unit:'%',save:n=>run('settings',{reserve:{key,keep:n}})}))
     const more=metered.filter(m=>!own.includes(m.account+'/'+m.model)).filter((m,i,l)=>l.findIndex(x=>x.model===m.model&&x.account===m.account)===i)
     return card('Kept for reviews',h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},...(names.size?[...names].map(([k,label])=>keep(k,label,true)):[empty('No subscription with quota data.')]),...own.map(k=>keep(k,k.slice(k.indexOf('/')+1))),
         more.length>0&&select('Add a limit for one model',more.map(m=>[m.account+'/'+m.model,m.model]),'',key=>key&&run('settings',{reserve:{key,keep:20}}))),
       h('aside',null,'Below this share, only reviews and QA start on that model. Planning and building wait, and backlog items that can start on another model go first. 0 keeps nothing. Sessions already running finish.'))
   }
-  // The target, where each subscription is heading, and which projects hold back for it.
-  function Pacing({db,models,run,busy}){
-    const target=db.pace??5,seen=new Map()
-    for(const m of models)if(m.pace){const name=m.plan||m.provider;seen.set(name+m.pace.window,{name,...m.pace})}
-    const line=x=>{
-      const part=x.used/(100-x.left),room=Date.now()+parseInt(x.window)*864e5*(x.used/(100-target)-part),low=x.left<target
-      return h('div',{key:x.name+x.window,className:'line'},h('div',null,h('strong',null,x.name+' · '+x.window),h('small',null,'Resets '+stamp(Date.parse(x.resetsAt)))),h('div',{className:low?'warn':''},x.left<0?'Runs out before the reset':`On course for ${x.left}% left`,low&&h('small',null,'Room again around '+stamp(room)+' if nothing else uses it')))
-    }
+  // The target, and which projects hold back for it. The forecasts are with the quota.
+  function Pacing({db,run,busy}){
+    const target=db.pace??5
     return card('Quota pacing',h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},h('div',{className:'row'},h('strong',null,'Keep at least'),h(NumberField,{key:'pace'+target,label:'Pacing target',value:target,min:0,max:90,unit:'% until each reset',save:pace=>run('settings',{pace})})),
-      ...(seen.size?[...seen.values()].map(line):[empty('No forecast yet. It needs some use since the last reset.')]),
       h('div',{className:'paced'},...db.projects.map(p=>h('label',{key:p.id},h('input',{type:'checkbox','aria-label':'Pace '+p.name,checked:!!p.pace,onChange:e=>run('pacing',{project:p.id,on:e.target.checked})}),p.name)))),
       h('aside',null,'A paced project starts no new session while the subscription it needs is heading below the target. Running sessions finish, and waiting work starts by itself once there is room. Projects that are not ticked ignore this. The forecast uses the average pace since the last reset, including use outside Workstreams.'))
   }
@@ -1088,6 +1135,20 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .more{max-width:1000px}.wsb .desk .task .maker{max-width:1000px;padding:24px 28px}.wsb .desk .maker>h2{margin:0 0 16px;font-size:20px}.wsb .maker .where{display:flex;align-items:center;gap:12px;margin:0 0 12px;font-size:13px;color:var(--quiet)}.wsb .maker .kinds button{padding:14px 16px}.wsb .maker .kinds small{margin-top:3px}.wsb .maker .length{display:block;text-align:right}.wsb .maker .over{color:#e06d49}
   .wsb .maker .waits{display:grid;gap:4px;justify-items:start;margin-top:14px}.wsb .maker .waits>.line{width:100%}.wsb .maker .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin-top:20px}.wsb .maker .ways>div{padding:16px 18px;border:1px solid var(--edge);border-radius:12px}.wsb .maker .ways h3{margin:0;font-size:14px}
   @container(max-width:760px){.wsb .task .piece{grid-template-columns:9px 52px minmax(0,1fr) auto}.wsb .task .piece .far{display:none}.wsb .desk .task .step>summary{grid-template-columns:9px minmax(0,1fr) auto 12px}.wsb .task .step .model,.wsb .task .step .time{display:none}.wsb .task ol.past li{grid-template-columns:1fr}.wsb .task .task1,.wsb .task .report{margin-left:12px}}`
+  const usageCSS=`
+  .wsb .usage>div:first-child>.heading{margin-top:4px}.wsb .usage section{margin:0 0 14px;padding:18px 22px}.wsb .usage aside{font-size:13px}.wsb .usage .top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0 0 14px}.wsb .usage .top h2{margin:0}.wsb .usage .top>small,.wsb .usage .top>strong{margin-left:auto}
+  .wsb .spot{display:inline-block;width:10px;height:10px;margin-right:9px;border-radius:3px;background:var(--tone)}.wsb .usage .keys{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--quiet)}.wsb .usage .keys span{display:flex;align-items:center;gap:7px}.wsb .usage .keys i{width:10px;height:10px;border-radius:3px;background:var(--tone)}.wsb .usage .under{margin:0 2px 8px}
+  .wsb .plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}.wsb .usage .plan{margin:0 0 10px;border-top:3px solid var(--tone,var(--edge))}.wsb .plan .top>strong{font-size:30px;line-height:1.1;font-weight:650;color:var(--tone);font-variant-numeric:tabular-nums}.wsb .plan .top strong small{font-size:13px;font-weight:400}.wsb .plan p{margin:12px 0 4px;font-weight:600}.wsb .plan p.low{color:color-mix(in srgb,#e8962c 72%,var(--dsw-alias-label-primary))}.wsb .plan>small{display:block;margin-top:3px}
+  .wsb .tank{position:relative;height:14px;border-radius:7px;background:var(--soft);overflow:hidden}.wsb .tank i{position:absolute;inset:0 auto 0 0;background:var(--tone)}.wsb .tank .soon{opacity:.38}.wsb .tank b{position:absolute;top:0;bottom:0;width:2px;background:var(--dsw-alias-label-primary)}
+  .wsb .bills{display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:14px;margin:0 0 12px}.wsb .bills>div{padding:14px 18px;border:1px solid var(--edge);border-radius:14px}.wsb .bills small{display:block}.wsb .bills strong{font-size:24px;line-height:1.3;font-weight:650;font-variant-numeric:tabular-nums}.wsb .bills .all{background:color-mix(in srgb,#528ff2 13%,transparent);border-color:color-mix(in srgb,#528ff2 40%,transparent)}.wsb .bills .all strong{font-size:32px;line-height:1.15}
+  .wsb .chart{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}.wsb .scale{display:flex;flex-direction:column;justify-content:space-between;height:170px;text-align:right}.wsb .scale small{line-height:1;font-size:11.5px;font-variant-numeric:tabular-nums}
+  .wsb .plot{display:flex;gap:4px;height:170px;margin:5px 0 24px;background:linear-gradient(var(--edge),var(--edge)) 0 0/100% 1px no-repeat,linear-gradient(var(--edge),var(--edge)) 0 50%/100% 1px no-repeat,linear-gradient(var(--edge),var(--edge)) 0 100%/100% 1px no-repeat}.wsb .col{position:relative;display:flex;flex:1 1 0;flex-direction:column;justify-content:flex-end;min-width:0}.wsb .col:hover{background:var(--soft)}
+  .wsb .stack{display:flex;flex-direction:column-reverse;gap:1px;min-height:0;border-radius:4px 4px 0 0;overflow:hidden}.wsb .stack i{flex:1 1 0;min-height:1px;background:var(--tone);opacity:.88}.wsb .col.now .stack i{opacity:1}.wsb .col>small{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);font-size:11.5px;white-space:nowrap}.wsb .col.now>small{color:var(--dsw-alias-label-primary);font-weight:600}
+  .wsb .level{display:inline-block;min-width:62px}.wsb .level.none{color:var(--quiet)}.wsb .level>i{display:block;height:4px;margin-top:5px;border-radius:9px;background:var(--soft);overflow:hidden}.wsb .level>i>i{display:block;height:4px;margin-left:auto;border-radius:9px;background:var(--tone)}.wsb .spend .model .level>i{height:3px;opacity:.7}.wsb .spend .few{opacity:.55}.wsb .usage .spend th small{margin-left:19px}.wsb .usage .spend .model th{padding-left:27px}.wsb .usage .spend tbody tr:hover{background:var(--soft)}
+  .wsb .usage button.plain{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600}.wsb .usage button.plain:hover{text-decoration:underline}.wsb .usage .bills+aside{margin:0 0 14px}.wsb .usage .spend :is(th,td){vertical-align:top}.wsb .usage .spend .model :is(th,td){padding-block:3px 5px;border:0}.wsb .usage .spend tr:has(+.model) :is(th,td){border:0;padding-bottom:4px}.wsb .usage .spend .model:has(+tr:not(.model)) :is(th,td),.wsb .usage .spend .model:last-child :is(th,td){padding-bottom:11px;border-bottom:1px solid var(--edge)}
+  .wsb .start{display:grid;grid-template-columns:200px minmax(0,1fr) 90px;gap:18px;align-items:center;padding:7px 0}.wsb .start strong{font-weight:600}.wsb .start>b{font-variant-numeric:tabular-nums}.wsb .start b small{font-weight:400}.wsb .start .bar{display:flex;gap:3px;height:26px}.wsb .start .bar i{display:grid;place-items:center;flex:1 1 0;min-width:4px;border-radius:5px;background:color-mix(in srgb,var(--tone) 78%,transparent);color:#fff;font-size:12.5px;font-style:normal;font-weight:600}
+  @container(max-width:760px){.wsb .bills{grid-template-columns:repeat(3,1fr);gap:10px}.wsb .bills>div{padding:10px 12px}.wsb .bills .all{grid-column:1/-1}.wsb .bills strong{font-size:19px}.wsb .usage section{padding:14px}.wsb .plot{gap:2px}.wsb .start{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.wsb .start .bar{grid-column:1/-1;order:2}.wsb .spend :is(th,td){padding-inline:6px}.wsb .level{min-width:44px}}
+  `
   const newCSS=`
   .wsb .choices{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.wsb .choices button{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px;border-radius:99px;font-size:13px}.wsb .choices .count{font-size:11px}
   .wsb .journal{margin-top:14px}.wsb .journal>section{margin:0 0 18px;padding:20px 22px}.wsb .journal h2{display:flex;align-items:center;gap:9px;margin:0 0 12px}.wsb .journal .day{margin:0 0 22px}.wsb .journal .day h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0;padding:8px 0;font-size:14px;font-weight:600}.wsb .journal .day h3 small{font-weight:400}.wsb .journal .later{display:block;margin:6px auto 0}
@@ -1148,7 +1209,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       path(folder)
       if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
     }
-    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)))),
+    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)))),
       h('nav',{className:'tabs'},...['board','timeline','agents','teams','usage','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>{change(k);if(k==='project')point('')}},t(k),navIcon(k==='teams'?'agents':k)))),
       ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
       ...waiting.map(({project,o})=>h('div',{key:o.id,className:'line attention',role:'status'},h('div',null,project.name+' · Input required',h('small',null,named(o,100))),btn('View objective',()=>visit(project,o)),o.live&&sessionButton(o.live))),
