@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {dirname,join} from 'node:path'
-import {realpathSync,lstatSync,existsSync,mkdirSync} from 'node:fs'
+import {dirname,join,relative,isAbsolute,basename} from 'node:path'
+import {realpathSync,lstatSync,existsSync,mkdirSync,readdirSync,readFileSync,statSync} from 'node:fs'
 import {rm} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
 
@@ -305,8 +305,9 @@ export async function land(p,m,o,commit){
   commit()
 }
 /** Merges accepted work into the branch open in the project folder and returns its name, or nothing if it conflicts.
- *  Git refuses, changing nothing, when local edits are in the way. Never pushes. */
-export async function deliver(p,o){
+ *  Git refuses, changing nothing, when local edits are in the way. Never pushes.
+ *  approved: the commit whose changed hook files the owner accepted. */
+export async function deliver(p,o,approved){
   const cwd=p.cwd,common=await root(cwd),into=await git(cwd,'symbolic-ref','--short','HEAD'),target=await tip(cwd,branchOf(o))
   const pending=join(real(await git(cwd,'rev-parse','--absolute-git-dir')),'MERGE_HEAD')
   requireSafe(target,'The branch '+o.tree.branch+' no longer exists')
@@ -314,6 +315,8 @@ export async function deliver(p,o){
   if(await within(cwd,target,'HEAD'))return into
   if((await compare(cwd,'HEAD',target)).conflict)return
   const own=await hooked(cwd,common),merge=(...args)=>[...own,'merge',...args]
+  const files=approved===target?[]:await selfRunning(cwd,own,target)
+  if(files.length)throw Object.assign(new RangeError(`This changes files that Git hooks run by themselves, outside the sandbox and with your full rights: ${files.slice(0,5).join(', ')}${files.length>5?` and ${files.length-5} more`:''}. Check them, then merge from the objective's page.`),{files,target})
   try{await run(merge('-q','--no-ff','--no-edit','-m',`${o.key??'Workstreams'}: ${o.goal.trim().split('\n')[0].slice(0,60)}`,target),'Git could not merge into the project folder. Commit or discard local changes to the same files, then try again.',600000)}
   catch(e){if(existsSync(pending))await call(merge('--abort'),'The merge stopped halfway. Check the project folder.',120000);throw e}
   return into
@@ -351,6 +354,38 @@ export async function cancelMerge(p,o){
 async function hooked(cwd,common){
   let hooks='';for(const scope of ['--local','--global'])hooks||=(await call(['-C',cwd,'config',scope,'--get','core.hooksPath'],'Could not read the Git settings.',30000,[0,1])).out
   return ['-C',cwd,'-c','core.hooksPath='+(hooks||join(common,'hooks')),'-c','commit.gpgSign=false']
+}
+// Hook tools read what to run from a file in the project.
+const setups=/^(\.?lefthook(-local)?\.|\.pre-commit-config\.|\.?lint-?staged|\.huskyrc|husky\.config\.|\.?simple-git-hooks\.|\.overcommit\.|captainhook\.|\.lfsconfig$)/
+const runners=[[/\b(npm|npx|pnpm|pnpx|yarn|bunx?|husky|node_modules)\b/,/^package\.json$/],[/\bg?make\b/,/^(gnu)?makefile$/],[/\bjust\b/,/^\.?justfile$/],[/\bcomposer\b/,/^composer\.json$/]]
+// Files this merge would change that the project's Git hooks run: the hooks themselves when they are kept among the project
+// files, scripts that a hook names, and the setup of hook tools. Hooks run outside DSH's sandbox, so an agent's change to
+// one needs the owner. What those scripts load in turn is not followed.
+async function selfRunning(cwd,own,target){
+  const failed='Could not check the Git hooks. Nothing was merged.',tree=(await run(['-C',cwd,'merge-tree','--write-tree','--no-messages','HEAD',target],failed,60000)).trim()
+  requireSafe(/^[0-9a-f]{40,64}$/.test(tree),failed)
+  const changed=(await run(['-C',cwd,'diff-tree','-r','--name-only','--no-renames','-z','HEAD',tree],failed,60000)).split('\0').filter(Boolean)
+  const dir=await run([...own,'rev-parse','--path-format=absolute','--git-path','hooks'],failed)
+  // Relative to the project, or undefined when outside it or in .git.
+  const inside=path=>{const r=relative(cwd,path).replaceAll('\\','/').toLowerCase();return isAbsolute(r)||r==='..'||r.startsWith('../')||/^\.git(\/|$)/.test(r)?undefined:r}
+  let folders=[dir],texts=[];const linked=new Set()
+  try{
+    if(existsSync(dir))folders.push(real(dir))
+    // Husky keeps its own files in "_" and the project's hooks beside it.
+    folders.push(...folders.filter(x=>basename(x)==='_').map(dirname))
+    folders=[...new Set(folders)]
+    for(const f of folders)if(existsSync(f))for(const name of readdirSync(f)){
+      const at=join(f,name);if(name.endsWith('.sample')||!statSync(at).isFile())continue
+      const rel=inside(real(at));if(rel)linked.add(rel)
+      texts.push(readFileSync(at,'latin1').slice(0,200000),readFileSync(at,'utf8').slice(0,200000))
+    }
+  }catch{throw new RangeError(failed)}
+  const kept=folders.map(inside).filter(x=>x!==undefined),text=texts.join('\n').toLowerCase()
+  const named=name=>{for(let i=text.indexOf(name);i>=0;i=text.indexOf(name,i+1))if(!/[\w.-]/.test(text[i-1]??' ')&&!/[\w-]/.test(text[i+name.length]??' '))return true;return false}
+  return changed.filter(f=>{
+    const path=f.toLowerCase(),name=path.slice(path.lastIndexOf('/')+1)
+    return linked.has(path)||kept.some(k=>!k||path===k||path.startsWith(k+'/'))||texts.length>0&&(setups.test(name)||named(name)||runners.some(([tool,file])=>file.test(name)&&tool.test(text)))
+  })
 }
 /** Where the branch open in the project folder is kept online, or undefined if nowhere. No network. */
 export async function link(cwd){

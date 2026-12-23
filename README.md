@@ -23,7 +23,7 @@ Sessions use your model subscriptions or paid keys. **Without a quota source, Wo
 
 1. Clone this repository to a folder that can stay there: `git clone https://github.com/Hayaweh/dsh-workstreams.git`
 2. In DSH, ask: "Install the local plugin bundle in `<that folder>`". DSH links the folder, so it must not be moved afterwards.
-3. Open **Workstreams** in the sidebar. The tour starts by itself on an empty board. Later you find it under **Tour**.
+3. Open **Workstreams** in the sidebar. The first time, a tour starts by itself. Later you find it under **Tour**.
 
 To update, pull the repository, then turn the plugin off and on in DSH. Running sessions continue.
 
@@ -37,6 +37,13 @@ The tour covers these steps with the real controls:
 4. **Projects → Milestone.** Describe the result you want and press **Request plan**.
 5. Check the plan, change what you like and press **Approve plan & start**.
 6. When everything has passed, press **Accept & merge into project**.
+
+## What you should know about safety
+
+- Worker sessions run in DSH's sandbox. **What they make does not once it is merged:** building or running your project runs their code with your rights.
+- **Git hooks** in your project also run with your rights when Workstreams merges or pushes. If the work changes a hook, a script that a hook names or the setup of a hook tool such as Husky or Lefthook, the merge stops and you are asked first. This also counts for automatic merging.
+- Workstreams does not follow what those scripts load in turn. If a hook runs your whole test suite, for example `npm test`, it runs changed test code. Leave automatic merging off in such a project if you want to see the code first.
+- With syncing on, new commits from your Git remote are taken in as `git pull` would, without this check.
 
 ## Your data
 

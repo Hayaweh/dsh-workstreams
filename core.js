@@ -41,7 +41,7 @@ export function team(items,models){
   return crew(roster(items,models).map((x,i)=>({...x,task:text(items[i].task)})))
 }
 export const crew=items=>items.flatMap(({count,...role})=>Array.from({length:count},(_,j)=>({...role,instance:j+1,instances:count})))
-// "SpaceRacer" becomes SR and "Parallel trial" PT.
+// "SpaceRacer" becomes SR and "Recipe book" RB.
 export function acronym(name,taken=()=>false){
   const plain=name.replace(/[^a-z0-9]+/gi,' ').trim().replace(/^[\d ]+/,''),words=plain.split(/ +|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean)
   let key=words.map(w=>w[0]).join('').toUpperCase().slice(0,4)
@@ -113,7 +113,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     o.state=state;o.note=note;review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
   }
   // Owner approval time decides the order; an objective keeps its place between assignments.
-  function enqueue(o,note){o.queuedAt=Date.now();mark(o,'queued',note)}
+  function enqueue(o,note){o.queuedAt=Date.now();delete o.scripts;mark(o,'queued',note)}
   const all=()=>db.projects.flatMap(p=>p.objectives.map(o=>({p,o})))
   // A milestone is an objective whose branch collects its parts. The parts point to it with o.parent.
   const parent=(p,o)=>o.parent?p.objectives.find(x=>x.id===o.parent):undefined
@@ -282,6 +282,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
   }
   async function action(a){
     retryAt=0
+    // Where the owner is in the tour; step -1 is ended. Kept here because the page's address, and so its storage, can change.
+    if(a.op==='tour'){
+      const {step,base}=a;check(Number.isInteger(step)&&step>=-1&&step<=50&&Number.isInteger(base?.at)&&Number.isInteger(base?.projects),'Unknown tour step')
+      db.tour={step,base:{at:base.at,projects:base.projects}};return commit()
+    }
     if(a.op==='settings'){
       check(a.limit===undefined||Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=100,'Choose 1–100 sessions')
       check(a.rounds===undefined||Number.isInteger(a.rounds)&&a.rounds>=0&&a.rounds<=100,'Choose 0–100 extra rounds')
@@ -536,7 +541,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
       if(a.op==='merge'||a.merge===true){
         check(o.tree?.head,'There are no changes to merge')
         const {blocked}=await receive(p,0);check(!blocked,blocked)
-        const into=await deliver(p,o)
+        let into
+        try{into=await deliver(p,o,a.scripts)}
+        catch(e){if(e.files){o.scripts={files:e.files.slice(0,50),more:Math.max(0,e.files.length-50),at:e.target};commit()}throw e}
+        delete o.scripts
         if(!into){await survey(p,o);commit();check(false,'This conflicts with the current project version. Resolve the conflict first.')}
         o.merged={into,at:Date.now()};await publish(p,o)
         for(const x of p.objectives)if(!x.parent&&!x.merged)await survey(p,x)

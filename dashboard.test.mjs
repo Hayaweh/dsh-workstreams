@@ -239,14 +239,15 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   delete db.reserves;await render().find(x=>x.props?.['aria-label']==='Add a limit for one model').props.onChange({target:{value:'local/sample'}});assert.deepEqual(sent.find(x=>x.op==='settings').reserve,{key:'local/sample',keep:20})
   // The tour: offered on an empty board, goes on when a step is done, and ends for good
   db.projects.length=0;db.rev=1;state[1]=[{...selection,left:60,efforts:[]}];fresh()
-  const disk=new Map(),press=async label=>{click(label);state.length=2};window.localStorage={getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v)}
+  global.fetch=async(_,q)=>{const a=JSON.parse(q.body);if(a.op==='tour')db.tour={step:a.step,base:a.base};return {ok:true,json:async()=>db}}
+  const press=async label=>{click(label);state.length=2}
   const tour=()=>render().find(x=>x.props?.className==='tour'),heading=()=>{const l=render(),i=l.findIndex(x=>x.props?.className==='tour');return i<0?undefined:l.slice(i).find(x=>x.type==='h2').children[0]}
   assert.equal(heading(),'Welcome to Workstreams');press('Next');assert.match(heading(),/where the work happens/);assert.ok(render().some(x=>x.props?.['data-tour']==='home'),'the control it points at is on the page');press('Next')
   assert.equal(heading(),'Add your project');assert.ok(render().some(x=>x.props?.['data-tour']==='add'));assert.ok(render().some(x=>x.children[0]==='Skip this step'));db.projects.push(p);state.length=2;assert.ok(render().some(x=>x.children[0]==='✓ Done'));press('Next')
   const marks=()=>render().map(x=>x.props?.['data-tour']).filter(Boolean),seen=[];for(let i=0;i<20&&tour();i++){seen.push(heading());const next=render().find(x=>['Next','Skip this step','Finish'].includes(x.children[0]));if(/planner may read/.test(heading()))assert.ok(marks().includes('memory'));if(/team/.test(heading()))assert.ok(marks().includes('starter'));if(/Describe/.test(heading()))assert.ok(marks().includes('compose'));if(/run by itself/.test(heading()))assert.ok(marks().includes('auto'));if(/Follow/.test(heading()))assert.ok(marks().includes('lanes'));next.props.onClick();state.length=2}
   assert.equal(seen.length,9);assert.equal(tour(),undefined);db.projects.length=0;state.length=2;assert.equal(tour(),undefined,'does not come back by itself');press('Tour');assert.equal(heading(),'Welcome to Workstreams');click('Hide');assert.equal(tour(),undefined);assert.ok(render().some(x=>x.props?.className==='tourPill'));click('Tour · 1 of 12');click('End tour');assert.equal(tour(),undefined)
   db.denied={path:'W:\\Trees',fix:'icacls "W:\\Trees" /grant "me:(OI)(CI)F"'};assert.match(all(),/full control of this folder/);assert.match(all(),/icacls/);delete db.denied
-  delete db.rev;delete window.localStorage;global.fetch=old;db.projects.push(...was);state[1]=[{...selection,left:60,efforts:[]}];fresh()
+  delete db.rev;delete db.tour;global.fetch=old;db.projects.push(...was);state[1]=[{...selection,left:60,efforts:[]}];fresh()
 }
 console.log('PASS evidence, reviewer comparison, kept quota and tour')
 console.log('PASS dashboard lanes, timeline, typed project removal, session navigation, quota, activity, dependency detail and team editor')

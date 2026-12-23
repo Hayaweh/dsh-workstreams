@@ -1,5 +1,5 @@
 {
-  "name":"@local/dsh-workstreams","version":"0.2.0","private":true,"type":"module",
+  "name":"@local/dsh-workstreams","version":"0.2.1","private":true,"type":"module",
   "license":"MIT","author":"Hayaweh","repository":{"type":"git","url":"git+https://github.com/Hayaweh/dsh-workstreams.git"},
   "description":"Project board for DeepSeek Harness: AI sessions plan, build and review in separate Git worktrees",
   "keywords":["deepseek-harness","dsh","plugin","agents","git-worktree"],

@@ -647,7 +647,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):o.index<0?o.planner:o.items[o.index]?.selection,at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false)
     const clash=o.clash||[],merging=o.items[o.index]?.merge,find=c=>p.objectives.find(x=>x.id===c.id),rival=c=>c.id?find(c)?named(find(c)):'another objective':'the current project version'
     const done=Math.max(0,o.index),up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
-    const resolvable=c=>!up||c.id===up.id
+    const resolvable=c=>!up||c.id===up.id,asking=['verification','accepted'].includes(o.state)&&!o.merged&&o.tree?.head&&o.scripts
     if(o.state==='backlog'){
       const deps=needs(p,o),waits=deps.some(x=>x.state!=='accepted'),plan=o.proposal?.objectives.map(x=>x.goal.trim().split('\n')[0])??o.items.map(x=>x.role+': '+x.task.split('\n')[0])
       const turn=p.auto&&(p.auto.level>1||o.ready)&&h('div',null,h('aside',null,o.hold?'On hold: it does not start by itself.':'Starts by itself when it is its turn.'),row(!o.hold&&btn('Do this next',()=>act('first')),btn(o.hold?'Release':'Hold',()=>act('hold',{on:!o.hold}))))
@@ -665,10 +665,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       o.live?.access&&h('small',null,`At dispatch: ${o.live.access.sandbox} · ${o.live.access.approval}`),
       o.input&&h('p',{role:'alert'},'Input required — review the request in the active session.'),
       o.live&&row(o.live.role,sessionButton(o.live)),
+      asking&&h('div',{role:'alert',className:'decide'},h('strong',null,'This changes scripts that run by themselves'),
+        h('p',null,'Git hooks in this project run these files, outside the sandbox and with your full rights. An agent changed them, so check them before you merge.'),
+        h('ul',null,...o.scripts.files.map(x=>h('li',{key:x},h('code',null,x))),o.scripts.more>0&&h('li',{key:'more'},`and ${o.scripts.more} more`)),
+        h('small',null,'The changed versions are in ',h('code',null,o.tree.cwd)),
+        row(btn('I checked them. Merge into project',()=>act(o.state==='accepted'?'merge':'accept',{merge:true,scripts:o.scripts.at})))),
       row(['running','queued'].includes(o.state)&&btn(running?'Pause milestone':'Pause after current',()=>act('pause')),o.live&&btn('Stop session',()=>act('cancel')),
-        o.state==='verification'&&o.tree?.head&&btn('Accept & merge into project',()=>act('accept',{merge:true}),'primary'),o.state==='verification'&&btn(o.tree?.head?'Accept without merging':'Accept outcome',()=>act('accept'),o.tree?.head?'':'primary'),
-        o.state==='accepted'&&!up&&!o.merged&&o.tree?.head&&btn('Merge into project',()=>act('merge'))),
-      ['verification','accepted'].includes(o.state)&&!up&&!o.merged&&o.tree?.head&&h('aside',null,'Merging adds this work to the branch open in your project folder. '+(synced(p)?`It gets the newest commits from ${p.sync.remote} first and pushes the result, including commits of yours that are not pushed yet. `:'It is not pushed. ')+'It stops if local edits or conflicts are in the way.'),
+        o.state==='verification'&&o.tree?.head&&!asking&&btn('Accept & merge into project',()=>act('accept',{merge:true}),'primary'),o.state==='verification'&&btn(o.tree?.head?'Accept without merging':'Accept outcome',()=>act('accept'),o.tree?.head?'':'primary'),
+        o.state==='accepted'&&!up&&!o.merged&&o.tree?.head&&!asking&&btn('Merge into project',()=>act('merge'))),
+      ['verification','accepted'].includes(o.state)&&!up&&!o.merged&&o.tree?.head&&h('aside',null,'Merging adds this work to the branch open in your project folder. '+(synced(p)?`It gets the newest commits from ${p.sync.remote} first and pushes the result, including commits of yours that are not pushed yet. `:'It is not pushed. ')+'It stops if local edits or conflicts are in the way, or if the work changes scripts that Git hooks run.'),
       resting&&o.state==='paused'&&h('div',null,h('aside',null,'Sessions that were already running may still finish. Nothing new starts until you continue.'),btn('Continue milestone',()=>act('continue'),'primary'))),
       asks&&h(Decide,{key:o.runs.length,o,up,act,report:asked}),
       merging&&['paused','blocked'].includes(o.state)&&h('div',null,h('aside',null,drop?'Discards this merge attempt and its edits. Earlier commits stay.':'A merge is in progress in this worktree.'),
@@ -857,7 +862,6 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     {title:'Let it run by itself',tab:'project',spot:'auto',body:()=>[h('p',{key:1},'Under Unattended work you choose how far Workstreams goes without a click: start approved plans, approve plans too, or also merge.'),h('p',{key:2},'Usage shows what is left of your subscriptions. There you can keep quota for reviews. Settings can connect Discord, so that you hear when you are needed.')]},
     {title:'That was the whole round',tab:'board',body:()=>[h('p',{key:1},'Add ideas to the backlog whenever you have them. Tour at the top of the page brings this back.')]}
   ]
-  const memo={get(){try{return JSON.parse(window.localStorage.getItem('dsh-workstreams-tour'))}catch{return null}},set(v){try{window.localStorage.setItem('dsh-workstreams-tour',JSON.stringify(v))}catch{ /* It then starts over next time. */ }}}
   function Tour({db,at,go}){
     const [small,fold]=S(false),x=steps[at.step],{step,base}=at,done=x.done?.(db,base)
     E(()=>{
@@ -890,11 +894,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const store=v=>{kept.set('models',v);offer(v)}
     const p=db.projects.find(x=>x.id===pid)??db.projects[0]
     const [tab,change]=K('tab','board'),[target,point]=K('objective','')
-    const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[tour,setTour]=S(memo.get)
+    const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[moved,setTour]=S(null)
     // Offered by itself on an empty board. step -1: ended, so only the button brings it back.
-    const loaded=db.rev>=0,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
+    const loaded=db.rev>=0,tour=moved??db.tour,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
     const go=n=>{
-      const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];memo.set(v);setTour(v)
+      const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];setTour(v);post('tour',v).then(update).catch(()=>{})
       if(x?.tab)change(x.tab);if(x?.tab==='project')point('');if(x?.open)add(true)
     }
     useReturn(db.projects.length>0,[tab,p?.id,target].join())

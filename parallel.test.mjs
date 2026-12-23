@@ -203,7 +203,7 @@ try{
   console.log('PASS review rounds, limits, owner choices, idle rounds, stuck reviewers, pause and restart')
 
   // IDs: defaults, uniqueness, collisions, renaming, and boards from before IDs
-  assert.deepEqual(['SpaceRacer','Parallel trial','SandGarden','.dsh','x','3D 日本'].map(x=>acronym(x)),['SR','PT','SG','DSH','WS','WS'])
+  assert.deepEqual(['SpaceRacer','Recipe book','SandGarden','.dsh','x','3D 日本'].map(x=>acronym(x)),['SR','RB','SG','DSH','WS','WS'])
   assert.equal(acronym('SpaceRacer',k=>['SR','SR2'].includes(k)),'SR3')
   const twin=join(temp,'twin');mkdirSync(twin);await app.action({op:'project',name:'Trial',cwd:twin});assert.equal(P().key,'TRI2')
   await assert.rejects(app.action({op:'key',project:P().id,prev:P().rev||0,key:'TRI'}),/already uses/);await assert.rejects(app.action({op:'key',project:P().id,prev:P().rev||0,key:'A-B'}),/2–6/)

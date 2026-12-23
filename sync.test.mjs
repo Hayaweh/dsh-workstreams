@@ -91,6 +91,13 @@ try{
   // Off means off
   await act('autosync',null,{on:false});theirs=other('g.txt','g\n');git(cwd,'fetch','-q');[id,base]=await work('w8.txt','x');assert.notEqual(base,theirs);await act('accept',id,{merge:true});await app.tick();assert.equal(get(id).merged.push,undefined);assert.equal(online(),theirs);await assert.rejects(act('sync'),/Turn syncing on/)
   await act('autosync',null,{on:true});await act('sync');await until(()=>online()===here(),'on again')
+  // Work that changes a script a hook runs is never merged by itself, and the approval counts for that version only
+  put(join(cwd,'.git','hooks'),'post-merge','#!/bin/sh\nsh check.sh\n');save(cwd,'check.sh','echo old >> ran.log\n');put(join(cwd,'.git','info'),'exclude','pushed.log\nran.log\n')
+  ;[id]=await work('check.sh','echo new >> ran.log\n');was=here();await act('auto',null,{level:3,at:1});await until(()=>get(id).scripts,'asks');await app.tick();assert.equal(get(id).state,'verification');assert.equal(here(),was)
+  assert.match(get(id).note,/Not done automatically: This changes files that Git hooks run.*check\.sh/);assert.deepEqual(get(id).scripts.files,['check.sh']);assert.ok(!existsSync(join(cwd,'ran.log')))
+  await assert.rejects(act('accept',id,{merge:true}),/check\.sh/);await assert.rejects(act('accept',id,{merge:true,scripts:was}),/check\.sh/);assert.equal(here(),was)
+  await act('accept',id,{merge:true,scripts:get(id).scripts.at});assert.equal(get(id).state,'accepted');assert.equal(get(id).scripts,undefined);assert.equal(readFileSync(join(cwd,'ran.log'),'utf8'),'new\n')
+  ;[id]=await work('w9.txt','x');await until(()=>get(id).state==='accepted','other work still merges by itself');rmSync(join(cwd,'.git','hooks','post-merge'));await act('auto',null,{level:0,at:1});await until(()=>online()===here(),'pushed');console.log('PASS changed hook scripts wait for the owner')
   // Passwords in the address are never shown, and a fork setup is left to the owner
   git(cwd,'remote','set-url','origin','https://me:secret@example.invalid/x.git');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().sync.url,'https://example.invalid/x.git');assert.ok(!readFileSync(file,'utf8').includes('secret'))
   git(cwd,'config','remote.pushDefault','fork');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().sync,undefined)

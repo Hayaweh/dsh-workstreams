@@ -55,4 +55,5 @@ Off by default, per project. Each step includes the ones before it: start approv
 - The worktree folder must be outside every repository.
 - Nothing is deleted without showing what would be lost.
 - The page talks to the plugin over DSH's local web server. Only this computer can reach it.
+- Git hooks run in the project folder during a merge and a push, so that Git LFS and similar tools work. They run outside the sandbox. A merge that changes what they run waits for the owner, and the approval counts for that commit only. Hooks never run for merges and commits in worktrees.
 - From Discord, people you choose can answer, continue, pause and ask for a revised plan. Approving, accepting, merging and deleting are only possible on the page.
