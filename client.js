@@ -1,0 +1,945 @@
+window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
+  const R=require('react'),h=R.createElement,S=R.useState,E=R.useEffect,id='local-workstreams'
+  // DSH removes this page when another one is opened. What the owner was doing is kept in the window's memory, never on disk.
+  const kept=window.dshWorkstreams??=new Map()
+  // Like useState, but survives leaving the page. A value is dropped when what it started from has changed meanwhile.
+  // Confirmations and secrets use S on purpose, so they reset.
+  function K(key,init){
+    const first=typeof init==='function'?init:()=>init,base=()=>JSON.stringify(first())
+    const [v,set]=S(()=>{const k=kept.get(key);if(k&&k.base===base())return k.v;kept.delete(key);return first()})
+    return [v,n=>{const b=base();if(JSON.stringify(n)===b)kept.delete(key);else kept.set(key,{v:n,base:b});set(()=>n)}]
+  }
+  // Every collapsible section with a name that stays the same between visits.
+  function sections(root){
+    const seen=new Map(),names=new Map()
+    for(const x of root.querySelectorAll('details')){
+      const s=x.querySelector(':scope>summary'),walk=s&&document.createTreeWalker(s,4);let label=''
+      while(walk&&!label&&walk.nextNode())label=walk.currentNode.data.trim()
+      const up=x.parentElement.closest('details,[data-keep]'),name=(up?.tagName==='DETAILS'?names.get(up):up?.dataset.keep)+'>'+label,n=seen.get(name)||0
+      seen.set(name,n+1);names.set(x,name+'#'+n)
+    }
+    return names
+  }
+  let root,spot
+  // Runs before the first paint, so returning does not flicker.
+  function useReturn(ready,place){
+    const L=R.useLayoutEffect||E;spot=place
+    L(()=>{
+      const el=root;if(!el)return
+      const toggled=e=>{if(e.target.tagName==='DETAILS'&&el.contains(e.target))kept.set('open '+sections(el).get(e.target),e.target.open)}
+      el.addEventListener('toggle',toggled,true);return()=>el.removeEventListener('toggle',toggled,true)
+    },[])
+    L(()=>{if(root)for(const [x,name] of sections(root)){const open=kept.get('open '+name);if(open!==undefined&&x.open!==open)x.open=open}},[ready,place])
+    L(()=>{
+      const el=root;if(!el||!ready)return
+      const last=kept.get('scroll');let goal=last?.place===place?last.top:0,tries=0
+      const scrolled=()=>{if(!goal)kept.set('scroll',{place:spot,top:el.scrollTop})},stop=()=>{goal=0}
+      // Some parts load a moment later, so try again until the page is long enough.
+      const go=()=>{if(!goal)return;el.scrollTop=goal;if(Math.abs(el.scrollTop-goal)<2||++tries>30)goal=0}
+      go();const timer=setInterval(go,100),inputs=['wheel','pointerdown','keydown']
+      el.addEventListener('scroll',scrolled);for(const k of inputs)el.addEventListener(k,stop)
+      return()=>{scrolled();clearInterval(timer);el.removeEventListener('scroll',scrolled);for(const k of inputs)el.removeEventListener(k,stop)}
+    },[ready])
+  }
+  const css=`.wsb{height:100%;overflow:auto;flex:1;min-width:0;color:var(--dsw-alias-label-primary);font-size:14px;line-height:1.55;padding:clamp(16px,4vw,48px);box-sizing:border-box}
+  .wsb article{max-width:1120px;margin:auto}.wsb header,.wsb .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.wsb header{justify-content:space-between}.wsb h1{font-size:26px;font-weight:650;letter-spacing:-.7px}.wsb h2{font-size:16px;font-weight:600;margin:0 0 8px}
+  .wsb section,.wsb details{border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px;margin:12px 0;overflow-wrap:anywhere}.wsb .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:16px}.wsb .rail{display:grid;grid-template-columns:minmax(180px,26%) minmax(0,1fr);gap:22px}@media(max-width:820px){.wsb .rail{display:block}}
+  .wsb input,.wsb textarea,.wsb select,.wsb button{border:1px solid var(--dsw-alias-border-l1);border-radius:9px;padding:8px 11px;background:var(--dsw-alias-bg-layer-1);color:inherit;max-width:100%;font:inherit;margin:4px 0;box-sizing:border-box}.wsb textarea,.wsb input{display:block;width:100%}.wsb textarea{resize:vertical;min-height:84px}.wsb button,.wsb summary{cursor:pointer}.wsb button:hover,.wsb .on{background:var(--dsw-alias-fill-hover)}.wsb .on{border-color:currentColor}.wsb .primary{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);font-weight:600}.wsb small,.wsb aside{color:var(--dsw-alias-label-secondary)}.wsb .pill{font-size:12px;border-radius:20px;padding:4px 10px;background:var(--dsw-alias-fill-hover)}.wsb .nav{width:100%;text-align:left;overflow-wrap:anywhere}.wsb pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:350px;overflow:auto}.wsb button:disabled{opacity:.5;cursor:wait}.wsb progress{width:100%;height:7px}.wsb [role=alert]{padding:12px;border-left:3px solid currentColor}`
+  const dashboardCSS=`.wsb{--edge:var(--dsw-alias-border-l1);--quiet:var(--dsw-alias-label-secondary);--wash:var(--dsw-alias-fill-hover);container-type:inline-size}
+  .wsb article{max-width:1380px}.wsb header{margin-bottom:16px}.wsb h1{margin:0}.wsb .tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--edge);padding-bottom:10px;margin-bottom:16px}.wsb .tabs button{border:0;background:transparent}.wsb .tabs button:hover,.wsb .tabs button.on{background:var(--wash);font-weight:600}
+  .wsb .lanes,.wsb .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}.wsb .metric,.wsb .lane{min-width:0;padding:14px;border:1px solid var(--edge);border-radius:14px}.wsb .metric b{display:block;font-size:26px;font-variant-numeric:tabular-nums}.wsb .lane{background:color-mix(in srgb,var(--tone) 5%,transparent);padding:11px;min-height:160px}.wsb .lane h2{font-size:14px}.wsb .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--tone);margin-right:7px}.wsb .tile{display:grid;gap:5px;width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal;padding:13px;border-radius:12px}.wsb .tile strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.wsb .tile:hover{border-color:var(--tone,currentColor)}.wsb .tile progress{accent-color:var(--tone,#349f8b)}
+  .wsb .line{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--edge);padding:12px 0;overflow-wrap:anywhere}.wsb .line>div:first-child{flex:1 1 200px;min-width:0}.wsb .line small{display:block}.wsb .attention{border-left:3px solid #d89433;padding-left:14px}.wsb .empty{color:var(--quiet);padding:16px 2px;font-size:13px}.wsb .chain{border-left:2px solid var(--edge);margin:14px 0 18px 12px;padding-left:18px}.wsb .chain section{position:relative;margin:8px 0}.wsb .chain section:before{content:'';position:absolute;left:-25px;top:21px;width:11px;height:11px;border-radius:50%;background:var(--tone,#8491a7)}.wsb .chain h2{font-size:14px}.wsb .grid>*{min-width:0}.wsb .rail>*{min-width:0}.wsb .rail{align-items:start}.wsb .stats{font-variant-numeric:tabular-nums;color:var(--quiet);font-size:12px}
+  @container(max-width:900px){.wsb .lanes,.wsb .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.wsb .rail{display:flex;flex-direction:column-reverse}.wsb .rail>*{width:100%}}@container(max-width:500px){.wsb .lanes{grid-template-columns:1fr}.wsb .lane{min-height:0}}`
+  const polish=`
+  .wsb{--pad:clamp(16px,3vw,40px);padding:var(--pad);--surface:var(--dsw-alias-bg-layer-1);--soft:color-mix(in srgb,currentColor 4%,transparent)}
+  .wsb article{max-width:1260px}.wsb header{margin-bottom:20px}.wsb h1{letter-spacing:-1px;font-size:28px}.wsb small{font-size:12px}.wsb button{transition:background-color .15s,border-color .15s,box-shadow .15s}.wsb button:focus-visible{outline:2px solid #568ee9;outline-offset:3px}.wsb .primary:hover{background:var(--dsw-alias-label-primary);opacity:.84}
+  .wsb .tabs{gap:16px;padding:0;margin-bottom:20px}.wsb .tabs button{border-radius:0;margin:0;padding:9px 3px;color:var(--quiet);border-bottom:2px solid transparent;font-size:13px;font-weight:550}.wsb .tabs button.on,.wsb .tabs button:hover{background:none;color:inherit;border-color:#6292ef}
+  .wsb .metrics{gap:0;border:1px solid var(--edge);border-radius:14px;padding:14px 0;margin:15px 0 24px}.wsb .metric{display:flex;align-items:center;gap:10px;padding:0 16px;border:0;border-radius:0;font-size:13px}.wsb .metric+.metric{border-left:1px solid var(--edge)}.wsb .metric b{margin-left:auto;font-size:21px;font-weight:600}.wsb .symbol{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:10px;color:color-mix(in srgb,var(--tone) 77%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--tone) 13%,transparent)}
+  .wsb .heading{display:flex;align-items:center;gap:9px;font-size:16px;margin:22px 0 10px;letter-spacing:-.3px}.wsb .count{font-size:12px;font-weight:500;line-height:20px;padding:0 7px;border-radius:7px;background:var(--soft);font-variant-numeric:tabular-nums}
+  .wsb .portfolio{gap:14px}.wsb .projectCard{position:relative;overflow:hidden;padding:0;gap:0;margin:0;border-radius:15px;background:var(--surface);align-content:space-between}.wsb .cover{position:relative;display:grid;gap:4px;padding:20px;background:linear-gradient(112deg,color-mix(in srgb,var(--tone) 5%,transparent),color-mix(in srgb,var(--tone) 17%,transparent))}.wsb .contour{position:absolute;right:0;top:0;width:48%;height:100%;mask-image:linear-gradient(to right,transparent,#000 65%);pointer-events:none}.wsb .cover strong{font-size:19px;letter-spacing:-.55px;max-width:76%}.wsb .cover small{max-width:80%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}.wsb .cover>*{position:relative}.wsb .cover svg.contour{position:absolute}.wsb .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:13px 20px;font-size:13px}.wsb .foot b{font-weight:550}.wsb .projectCard:hover{background:var(--surface);box-shadow:0 4px 14px #0000000c}.wsb .projectCard progress{border-radius:8px;height:4px;max-width:85%}.wsb progress{appearance:none;border:0;background:var(--soft)}.wsb progress::-webkit-progress-bar{background:transparent}.wsb progress::-webkit-progress-value{background:var(--tone,#24ae8b);border-radius:6px}
+  .wsb .lanes{margin-top:0}.wsb .lane{padding:12px;border:0;background:var(--soft);min-height:0}.wsb .lane h2{display:flex;align-items:center;font-size:13px;margin:2px 2px 12px}.wsb .lane .count{margin-left:auto}.wsb .lane .empty{display:grid;justify-items:center;gap:9px;text-align:center;padding:22px 8px;border:1px dashed var(--edge);border-radius:10px;font-size:12px}.wsb .lane .tile{box-shadow:0 1px 3px #00000008}.wsb .line:hover{background:var(--soft)}.wsb .line{padding:12px 8px}.wsb summary{font-weight:550}.wsb .rail summary{line-height:1.75}.wsb .rail pre{background:var(--soft);padding:14px;border-radius:10px;font-size:13px}
+  @container(max-width:900px){.wsb .metrics{row-gap:12px}.wsb .metric:nth-child(3){border:0}}@container(max-width:540px){.wsb .metric{padding:0 9px;font-size:12px}.wsb .metric .symbol{display:none}.wsb .tabs{gap:8px}.wsb .tabs button{font-size:12px}.wsb .cover{padding:16px}.wsb .foot{padding:12px 16px}}`
+  // Columns with one meaning each, as far as the window is wide enough. The smallest layout is the default.
+  const wideCSS=`
+  .wsb article{max-width:2600px}.wsb :is(aside,.goal,.prose>p,.prose>ul){max-width:95ch}
+  .wsb .desk.project{display:flex;flex-direction:column;gap:0;margin:0;align-items:stretch}.wsb .side{display:contents}.wsb .side>.more{order:3}.wsb .side>.objectives{margin-bottom:18px}
+  .wsb .task{display:grid;gap:0 22px;grid-template-columns:minmax(0,1fr);align-items:start}.wsb .task>div{min-width:0}.wsb .column{font-size:12px;font-weight:600;color:var(--quiet);margin:2px 0 10px}
+  .wsb .decide{border-color:color-mix(in srgb,#db982f 60%,transparent);background:color-mix(in srgb,#db982f 6%,transparent)}.wsb .decide .question{font-size:15px;line-height:1.6;margin:0 0 12px}.wsb .decide textarea{min-height:92px}.wsb .decide .findings{max-height:340px;overflow:auto}
+  .wsb .prose{font-size:14px;line-height:1.6;overflow-wrap:anywhere}.wsb .prose :is(p,ul,pre,table){margin:0 0 10px}.wsb .prose ul{padding-left:20px}.wsb .prose p{white-space:pre-wrap}.wsb .prose h4{margin:14px 0 6px;font-size:14px}.wsb .prose code{font:12.5px ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 4px;border-radius:4px}.wsb .prose pre{white-space:pre-wrap;background:var(--soft);padding:10px;border-radius:8px;font-size:12.5px}.wsb .prose .scroll{overflow-x:auto}.wsb .prose table{border-collapse:collapse}.wsb .prose :is(td,th){text-align:left;vertical-align:top;padding:6px 12px 6px 0;border-bottom:1px solid var(--edge);font-size:13px}.wsb .prose .ref{border-bottom:1px dotted var(--quiet)}
+  .wsb .whole .stages{margin-top:0}.wsb .whole>div>.heading:first-child{margin-top:0}.wsb .planItem>.teamBar:first-child{flex-wrap:nowrap}.wsb .planItem>.teamBar button{flex:none}
+  .wsb .task .chain{margin-top:4px}.wsb .task .chain details{border:0;padding:0;margin:6px 0 0}.wsb .task .chain summary{font-size:12px;font-weight:500;color:var(--quiet)}.wsb .task .chain details p{margin:0;white-space:pre-wrap;font-size:13px}.wsb .task .chain details[open]>summary{margin-bottom:6px}
+  @container(min-width:700px){.wsb .planGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:0 16px;align-items:start}}
+  @container(min-width:1050px){.wsb .task{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-areas:'now steps' 'now evidence';grid-template-rows:auto 1fr}.wsb .task.plain{grid-template-areas:'now evidence';grid-template-rows:auto}.wsb .task.whole{grid-template-columns:minmax(300px,.55fr) minmax(0,1fr);grid-template-areas:'now whole' 'evidence whole'}.wsb .now{grid-area:now}.wsb .steps{grid-area:steps}.wsb .evidence{grid-area:evidence}.wsb .whole>.whole{grid-area:whole}.wsb .stages{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}.wsb .stages .picks{grid-template-columns:1fr}}
+  @container(min-width:1400px){.wsb .desk.project{display:grid;grid-template-columns:320px minmax(0,1fr);gap:22px;align-items:start}.wsb .side{display:block;position:sticky;top:0;max-height:calc(100vh - 24px);overflow:auto;scrollbar-width:thin;padding:2px}.wsb .side .cover{min-height:112px;padding:18px 20px}.wsb .side .hero .cover h2{font-size:22px;max-width:75%}.wsb .side .hero .foot{padding:11px 20px;gap:6px 14px;font-size:12px}.wsb .side .picks{grid-template-columns:1fr;max-height:none}.wsb .side details{padding:13px 15px}.wsb .side .symbol{display:none}
+    .wsb .overview{display:grid;grid-template-columns:320px minmax(0,1fr);gap:22px;align-items:start}.wsb .overview .heading{margin-top:8px}.wsb .overview .portfolio{grid-template-columns:1fr}
+    .wsb .spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;align-items:start}.wsb .spread>:is(h2,aside,.empty,.total){grid-column:1/-1}.wsb .options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px;align-items:start}.wsb .options .setting:last-child{grid-column:2;grid-row:1/span 9;border-top:0;padding-top:4px}}
+  @container(min-width:1850px){.wsb .task{grid-template-columns:minmax(0,1.1fr) minmax(280px,.6fr) minmax(0,1.15fr);grid-template-areas:'now steps evidence';grid-template-rows:auto}.wsb .task.plain{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.wsb .task.whole{grid-template-columns:minmax(0,.5fr) minmax(0,1fr);grid-template-areas:'now whole' 'evidence whole';grid-template-rows:auto 1fr}.wsb .desk.project,.wsb .overview{grid-template-columns:350px minmax(0,1fr)}}`
+  const timeCSS=`
+  .wsb .tlBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:14px 0 10px}.wsb .tlBar strong{margin-right:auto;font-size:14px;font-variant-numeric:tabular-nums}.wsb .tlBar button{margin:0;padding:6px 11px;font-size:13px}.wsb .tlBar button.on{border-color:#568ee9}
+  .wsb .mini{position:relative;height:30px;margin:0 0 12px;border-radius:8px;background:var(--soft);overflow:hidden;cursor:pointer;touch-action:none}.wsb .mini i{position:absolute;top:9px;height:12px;min-width:1px;background:var(--tone);opacity:.75}.wsb .mini i.wait{top:23px;height:4px}.wsb .mini span{position:absolute;top:0;bottom:0;min-width:10px;box-sizing:border-box;border:2px solid #568ee9;border-radius:7px;background:color-mix(in srgb,#568ee9 14%,transparent)}
+  .wsb .tl{position:relative;user-select:none;touch-action:pan-y;border:1px solid var(--edge);border-radius:12px;overflow:clip;outline-offset:3px}.wsb .tlRow{display:grid;grid-template-columns:clamp(190px,24%,340px) minmax(0,1fr);align-items:stretch;position:relative}
+  .wsb .tlRow>.who{min-width:0;margin:0;border:0;border-radius:0;background:none;text-align:left;padding:6px 12px 6px 30px;display:grid;gap:1px;align-content:center;font-size:13px}.wsb .who>span{display:flex;gap:7px;align-items:center;min-width:0}.wsb .who b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsb .who small{color:var(--quiet);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsb .tlRow.part>.who{padding-left:48px}
+  .wsb .tlRow.alt{background:color-mix(in srgb,currentColor 5%,transparent)}.wsb .tlRow:not(.axis):not(.tlGrid):not(.group):hover{background:color-mix(in srgb,#568ee9 13%,transparent)}
+  .wsb .tlRow>.fold{position:absolute;z-index:1;left:5px;top:6px;width:22px;height:22px;margin:0;padding:0;border:0;border-radius:6px;background:none;color:var(--quiet);display:grid;place-items:center}.wsb .tlRow>.fold:hover{background:var(--soft);color:inherit}.wsb .fold svg{transition:transform .15s}.wsb .fold[aria-expanded=true] svg{transform:rotate(90deg)}.wsb button.who:hover b{text-decoration:underline}
+  .wsb .tlRow.group{background:color-mix(in srgb,var(--tone) 17%,transparent);font-size:12px;font-weight:650}.wsb .tlRow.group>.who{padding:5px 12px;display:flex;align-items:center;gap:8px}.wsb .tlRow.group .dot{margin:0}
+  .wsb .track{position:relative;min-height:42px;overflow:hidden;cursor:grab;border-left:1px solid var(--edge)}.wsb .tl.moving .track{cursor:grabbing}.wsb .group .track{min-height:26px}.wsb .axis{position:sticky;top:calc(-1*var(--pad));z-index:3;background:var(--surface);border-bottom:1px solid var(--edge)}.wsb .axis .track{min-height:30px}.wsb .axis .track span{position:absolute;top:8px;transform:translateX(5px);font-size:11.5px;color:var(--quiet);white-space:nowrap;font-variant-numeric:tabular-nums}.wsb .axis .track span.day{font-weight:650;color:inherit}
+  .wsb .tlGrid{position:absolute;inset:0;pointer-events:none;align-items:stretch}.wsb .tlGrid>div{position:relative;overflow:hidden}.wsb .tlGrid i{position:absolute;top:30px;bottom:0;width:1px;background:var(--edge);opacity:.7}.wsb .tlGrid i.day{opacity:1;width:2px}.wsb .tlGrid i.now{background:#e5534b;opacity:1;top:0;width:2px}
+  .wsb .track>.bar{position:absolute;margin:0;padding:0 6px;border:0;border-radius:5px;min-width:3px;height:24px;top:calc(50% - 12px);background:var(--tone);color:#fff;font-size:11.5px;line-height:24px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;box-shadow:inset 0 0 0 1px #0002}.wsb .track>.bar.slim{padding:0}
+  .wsb .track>.bar.wait{height:10px;top:calc(50% - 5px);border-radius:3px;opacity:.85;background:repeating-linear-gradient(115deg,var(--tone) 0 5px,color-mix(in srgb,var(--tone) 55%,transparent) 5px 9px)}.wsb .track>.bar.wait.inside{top:calc(50% + 2px);height:10px;opacity:1;z-index:1}.wsb .track>.bar.span{height:6px;top:calc(50% - 3px);opacity:.35;pointer-events:none}.wsb .track>.bar.busy{height:12px;top:calc(50% - 6px);opacity:1;border-radius:3px;box-shadow:none}.wsb .track>.bar.bad{box-shadow:inset 0 -4px 0 #f0a33c}.wsb .track>.bar.live{border-radius:5px 0 0 5px}.wsb .track>.bar:hover{filter:brightness(1.15)}.wsb .track>.bar.on{outline:2px solid currentColor;outline-color:var(--dsw-alias-label-primary,#fff);outline-offset:1px;z-index:2}
+  .wsb .tl+aside{margin:10px 0}.wsb .legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:14px 0;font-size:13px}.wsb .legend span{display:flex;align-items:center;gap:7px}.wsb .legend i{width:14px;height:12px;border-radius:3px;background:var(--tone)}.wsb .legend i.wait{height:7px}.wsb .legend b{font-variant-numeric:tabular-nums}.wsb .legend .off{opacity:.45}
+  .wsb .longest{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:0 28px}.wsb .longest button{display:flex;gap:9px;align-items:center;width:100%;margin:0;padding:8px 4px;border:0;border-bottom:1px solid var(--edge);border-radius:0;background:none;text-align:left;font-size:13px}.wsb .longest button>span:nth-of-type(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsb .longest button:hover{background:var(--soft)}.wsb .longest .dot{margin:0;flex:none}.wsb .longest b{font-variant-numeric:tabular-nums}
+  @container(max-width:700px){.wsb .tlRow{grid-template-columns:minmax(0,1fr)}.wsb .tlRow>.who{padding-bottom:0}.wsb .tlGrid>span,.wsb .axis>span{display:none}.wsb .track{border-left:0}.wsb .group .track{display:none}}`
+  function symbol(i){
+    const paths=['M3 5h7l2 3h9v11H3Z M3 11h18','M2 12h5l3-8 4 16 3-8h5','M12 3 2 20h20Z M12 9v4m0 3v.2','M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6']
+    return h('span',{className:'symbol',style:{'--tone':colors[i]},'aria-hidden':true},h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:paths[i]})))
+  }
+  function identity(name){
+    const seed=[...name].reduce((n,c)=>(n*31+c.codePointAt(0))>>>0,0)
+    const kind=/rac(er|ing)|rally|motorsport/i.test(name)?0:/sand|desert|dune/i.test(name)?1:2+seed%2
+    return {seed,kind,tone:['#518cf7','#e59641','#9a7ce8','#25ac99'][kind]}
+  }
+  const projectCSS=`
+  .wsb .projects{margin:0;width:100%;font-size:14px}.wsb .switcher{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:14px}.wsb .switcher button{display:flex;align-items:center;gap:8px;margin:0;padding:7px 12px;font-size:13px;border-color:transparent}.wsb .switcher .dot{margin:0}.wsb .switcher .on{background:color-mix(in srgb,var(--tone) 10%,transparent);border-color:color-mix(in srgb,var(--tone) 48%,transparent)}.wsb .switcher .add{margin-left:auto;border-color:var(--edge)}
+  .wsb .hero{border:1px solid var(--edge);border-radius:16px;overflow:hidden}.wsb .hero .cover{padding:24px;gap:6px}.wsb .hero h2{font-size:25px;letter-spacing:-.75px;line-height:1.25;margin:0;overflow-wrap:anywhere}.wsb .hero .foot{justify-content:flex-start;gap:22px;padding:13px 24px;color:var(--quiet)}.wsb .hero .foot b{font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary);margin-right:5px}
+  .wsb .desk{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(295px,1fr);gap:18px;margin-top:18px;align-items:start}.wsb .desk>div{min-width:0}.wsb .desk details,.wsb .desk section,.wsb .projects>.addForm{margin:0 0 14px;padding:18px}.wsb .desk summary,.wsb .desk section>h2{font-size:15px;letter-spacing:-.2px}.wsb .desk summary{display:flex;align-items:center;gap:10px;list-style:none}.wsb .desk summary:after{content:'›';font-size:19px;margin-left:auto;color:var(--quiet)}.wsb .desk details[open]>summary:after{transform:rotate(90deg)}.wsb .desk details[open]>summary{margin-bottom:14px}.wsb .projects textarea{padding:13px;min-height:120px;background:var(--soft);margin:8px 0}.wsb .projects button,.wsb .projects select{font-size:13px}.wsb .projects aside{font-size:13px;margin:10px 0}.wsb .projects .warn{background:color-mix(in srgb,#db982f 14%,transparent);font-size:12px;padding:3px 8px;border-radius:6px}.wsb .sources{max-height:340px;overflow:auto;margin:12px 0;border-block:1px solid var(--edge);scrollbar-width:thin}.wsb .sources .source{border:0;border-bottom:1px solid var(--edge);border-radius:0;padding:11px 5px;margin:0}.wsb .source summary{font-size:13px;font-weight:500;letter-spacing:0}.wsb .source summary span{flex:none;color:var(--quiet);font-size:11px;min-width:66px}.wsb .source pre{font-size:13px;margin:6px 0 0}.wsb .projects .composer{margin-top:14px;border-top:1px solid var(--edge);padding-top:12px}.wsb .composer .row{gap:6px}.wsb .desk .chain section{padding:14px}.wsb .desk .chain section:before{left:-25px}.wsb .projects .row{overflow-wrap:anywhere}
+  @container(max-width:850px){.wsb .desk{grid-template-columns:1fr;gap:0}.wsb .hero .foot{gap:12px}.wsb .hero .cover{padding:18px}.wsb .hero .foot{padding:12px 18px}}`
+  const finish=`
+  .wsb .cover{isolation:isolate;min-height:116px;box-sizing:border-box;align-content:center;background:linear-gradient(110deg,color-mix(in srgb,var(--tone) 6%,var(--surface)),color-mix(in srgb,var(--tone) 19%,var(--surface)))}
+  .wsb .hero .cover{min-height:152px;padding:26px 30px}.wsb .cover .scene{position:absolute;inset:0 0 0 auto;height:100%;width:min(70%,490px);mask-image:linear-gradient(90deg,transparent,#000 52%);z-index:-1;pointer-events:none}.wsb .hero .scene{width:min(67%,640px)}
+  .wsb .cover strong,.wsb .hero .cover h2{max-width:60%;line-height:1.2}.wsb .cover strong{font-size:21px}.wsb .hero .cover h2{font-size:29px;letter-spacing:-1px}.wsb .cover small{max-width:48%;color:inherit;opacity:.75;font-size:11px;direction:rtl;text-align:left;unicode-bidi:plaintext}.wsb .hero .cover small{max-width:55%;font-size:12px}.wsb .cover progress{max-width:43%;margin-top:7px}.wsb .projectCard .foot{padding:14px 20px}.wsb .foot b{font-weight:600}.wsb .hero .foot{padding:15px 28px}.wsb .hero .foot span{display:inline-flex;align-items:center;gap:7px}.wsb .hero .foot b{margin:0}.wsb .hero .foot .dot{margin:0}
+  .wsb .projectCard,.wsb .hero,.wsb .desk>div>details,.wsb .metrics{box-shadow:0 2px 5px #00000005,0 6px 24px #00000004}.wsb .projectCard:hover{box-shadow:0 5px 20px color-mix(in srgb,var(--tone) 14%,transparent)}
+  .wsb .lane{border-top:2px solid color-mix(in srgb,var(--tone) 65%,transparent);background:linear-gradient(color-mix(in srgb,var(--tone) 6%,transparent),var(--soft))}.wsb .lane .empty{border:0;gap:8px;padding:14px 4px 18px}.wsb .lane .empty .symbol{background:none}.wsb .heading{margin-top:26px}.wsb .heading .count{font-size:11px}.wsb .tabs{gap:clamp(8px,2.4cqw,26px)}.wsb .tabs button{display:inline-flex;align-items:center;gap:7px}.wsb .tabs .on svg{color:#6292ef}.wsb .tabs svg{opacity:.9}.wsb button:focus-visible,.wsb summary:focus-visible,.wsb :is(textarea,input,select):focus-visible{outline:2px solid #6292ef;outline-offset:2px}
+  .wsb .desk>div>details{padding:18px 20px}.wsb .desk>div>details:not([open]):hover{background:var(--soft)}.wsb .desk>div>details>summary{font-size:15px;letter-spacing:-.3px}.wsb .desk .source summary{font-size:12px;gap:8px}.wsb .desk .source summary span{font-size:10px;font-weight:600;padding:3px 5px;background:var(--soft);border-radius:5px;text-align:center}.wsb .desk .source[open]{background:var(--soft);padding:10px;border-radius:8px}.wsb .source pre{white-space:pre-wrap;line-height:1.65}.wsb .desk .composer{margin-top:18px;padding-top:16px}.wsb .desk .composer select{flex:auto;min-width:0}.wsb .composer .primary{margin-top:10px}.wsb .projects textarea{min-height:144px;line-height:1.6;border-radius:12px;padding:16px}.wsb .projects .warn{white-space:nowrap}.wsb .desk .symbol{width:28px;height:28px;border-radius:8px}.wsb .desk .save{justify-content:space-between}.wsb .desk .save small{font-variant-numeric:tabular-nums}.wsb .desk .save .over{color:#e06d49}.wsb .desk button:disabled{cursor:not-allowed}
+  @media(prefers-reduced-motion:no-preference){.wsb .projectCard .scene{transition:transform .35s ease;transform-origin:75% 65%}.wsb .projectCard:hover .scene{transform:scale(1.045)}.wsb .projectCard .foot b{transition:transform .2s}.wsb .projectCard:hover .foot b{transform:translateX(3px)}}
+  @container(max-width:600px){.wsb .tabs svg{display:none}.wsb .hero .cover{padding:20px;min-height:120px}.wsb .hero .foot{padding:12px 16px;gap:10px;font-size:12px}.wsb .hero .cover h2{font-size:22px}.wsb .desk>div>details{padding:14px}.wsb .desk summary{flex-wrap:wrap}.wsb .projectCard .foot{padding:12px 16px}}`
+  function navIcon(key){
+    const icons={timeline:'M3 5h9M8 12h11M5 19h8',board:'M3 4h18v16H3z M9 4v16 M15 4v16',agents:'M15 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M5 20v-1a6.5 5 0 0 1 13 0v1M18 5q5 3 0 6M20 15l2 4',usage:'M4 20v-6m7 6V4m7 16V9',history:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2',project:'M3 5h7l2 3h9v12H3zM3 11h18',settings:'M4 7h9m5 0h2M4 17h2m5 0h9M18 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M11 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0'}
+    return h('svg',{width:16,height:16,style:{order:-1},viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinejoin:'round',strokeLinecap:'round','aria-hidden':true},h('path',{d:icons[key]}))
+  }
+  function scene({seed,kind}){
+    const path=(d,fill,props)=>h('path',{d,fill,...props})
+    const disk=(cx,cy,r,fill,opacity=1)=>h('circle',{cx,cy,r,fill,opacity})
+    const sand=kind===1,sky=['#85b9ef','#ffbe79','#aaa0ea','#71cbbf'][kind],ridge=['#5079b6','#dc7846','#7863b4','#358f8a'][kind],ink=['#183662','#783746','#342d6a','#124c57'][kind]
+    const sun= sand?284:320,light=sand?'#fff1ba':'#fdf7df'
+    return h('svg',{className:'scene',style:{width:'auto',maxWidth:'70%',aspectRatio:'460 / 160'},viewBox:'0 0 460 160',preserveAspectRatio:'xMaxYMid slice','aria-hidden':true},
+      path('M0 0H460V160H0Z',sky),...Array.from({length:20},(_,i)=>h('rect',{key:i,x:0,y:i*7,width:460,height:7.5,fill:light,opacity:(i/22)**2})),
+      disk(sun,60,55,light,.12),disk(sun,60,40,light,.22),disk(sun,60,29,light),
+      path('M86 46h99l-24 3H78ZM339 36h76l-14 2h-49ZM187 69h72l-28 2h-60Z',light,{opacity:.65}),
+      sand?h('g',null,
+        path('M0 122Q137 55 215 85T350 81L391 63 407 64 417 79 460 85V160H0Z','#e99a57'),
+        path('M0 130C181 149 195 56 313 98S410 108 460 76V160H0Z',ridge),
+        path('M19 141C223 122 210 63 313 98Q224 78 252 137Z','#ffcf80'),
+        path('M94 160Q201 161 341 108Q412 78 460 102V160Z','#ffb660'),
+        path('M219 160Q336 134 374 98Q418 84 460 102V160Z','#b55340'),
+        path('M292 160Q371 124 460 130V160Z',ink),
+        ...Array.from({length:7},(_,i)=>path(`M${311+i*12} 152q35 -14 86 -14`,'none',{key:i,stroke:'#ffb660',opacity:.23,transform:`translate(0 ${i*3})`})),
+        path('M348 57q5 -2 9 2q2 -5 9 -5 M367 46q4 -1 6 2q2 -4 6 -4','none',{stroke:ink,strokeWidth:1.6})):
+        h('g',null,
+          path(`M0 128L196 67 229 84 266 ${40+seed%20} 318 91 377 39 414 74 460 49V160H0Z`,ridge),
+          path(`M240 70L266 ${40+seed%20} 293 71 270 61 264 67 261 59ZM345 67L377 39 406 67 380 55 374 61 368 55Z`,light,{opacity:.85}),
+          path('M0 147L190 90 225 95 264 74 335 101 405 78 460 61V160H0Z',ink,{opacity:.55}),
+          path('M0 104Q236 131 460 90V160H0Z',ridge),
+          ...Array.from({length:31},(_,i)=>{const x=310+i*5,y=109-i*.7,s=5+(i*17+seed)%18+i*.5;return path(`M${x} ${y-s}l${-s*.27} ${s}h${s*.54}Z`,ink,{key:i})}),
+          path('M0 160Q190 119 307 123L460 86V160Z',ink),
+          kind===0?h('g',null,path('M310 160C266 127 413 120 305 105C455 116 327 137 402 160Z','#d4e5ff'),path('M322 160C273 125 419 120 305 105C442 117 318 137 389 160Z','#303e60'),path('M353 160C304 124 413 122 305 105','none',{stroke:light,strokeWidth:2,strokeDasharray:'9 7'})):path('M98 123L401 110 271 136 340 142 122 160Z',sky,{opacity:.8})))
+  }
+  async function post(op,data={}){
+    const r=await fetch('/local-workstreams',{method:'POST',headers:{'Content-Type':'application/json','x-workstreams':'1'},body:JSON.stringify({op,...data})})
+    const v=await r.json();if(!r.ok)throw Error(v.error);return v
+  }
+  const row=(...children)=>h('div',{className:'row'},...children)
+  const card=(title,...children)=>h('section',null,h('h2',null,title),...children)
+  const spread=(title,...children)=>h('section',{className:'spread'},h('h2',null,title),...children)
+  const input=(label,value,set,multi=false)=>h(multi?'textarea':'input',{placeholder:label,'aria-label':label,value,onChange:e=>set(e.target.value)})
+  const btn=(label,onClick,className='')=>h('button',{className,onClick},label)
+  function select(label,values,value,change){return h('select',{'aria-label':label,value,onChange:e=>change(e.target.value)},h('option',{value:''},label),values.map(([k,v])=>h('option',{key:k,value:k},v)))}
+  function picker(models,s,set){
+    const i=models.findIndex(x=>x.model===s?.model&&x.provider===s.provider)
+    return row(select('Select model',models.map((m,j)=>[j,`${m.model} · ${m.provider}${m.left===null?'':' · '+m.left+'%'}`]),i<0?'':i,v=>set(v===''?null:models[v])),
+      i>=0&&models[i].efforts.length>0&&select('Default effort',models[i].efforts.map(e=>[e,e]),s.reasoningEffort||'',v=>set({...s,reasoningEffort:v})))
+  }
+  // Unfinished work on other branches. Undefined while loading.
+  function useBranches(p){
+    const [list,set]=S()
+    E(()=>{let live=true;post('branches',{project:p?.id}).then(v=>{if(live)set(v)}).catch(()=>{if(live)set([])});return()=>{live=false}},[p?.id])
+    return list
+  }
+  const branchName=ref=>ref.replace(/^refs\/(heads|remotes)\//,'')
+  const branchPicker=(label,list,value,set)=>(value||list?.length>0)&&select(label,[...(value&&!list?.some(x=>x.ref===value)?[[value,branchName(value)]]:[]),...(list||[]).map(x=>[x.ref,'Continue '+x.name+' · '+x.date])],value||'',set)
+  // A picker that starts on the model used last, while it is still offered. Undefined means untouched, null means cleared.
+  function remembered(models,last,key){
+    const [picked,set]=K(key),m=last&&models.find(x=>x.provider===last.provider&&x.model===last.model)
+    return [picked!==undefined?picked:m?{provider:m.provider,model:m.model,...(m.efforts.includes(last.reasoningEffort)?{reasoningEffort:last.reasoningEffort}:{})}:null,set]
+  }
+  const latest=(list,test)=>list.flatMap(o=>o.runs).filter(test).sort((a,b)=>b.at-a.at)[0]?.selection
+  // The model that last planned in this project, or else in any project.
+  const lastPlanner=(p,projects=[])=>latest(p.objectives,r=>r.index===-1)??latest(projects.flatMap(x=>x.objectives),r=>r.index===-1)
+  function available(db,p){
+    const local=db.presets.filter(x=>x.project===p.id)
+    return [...local,...db.presets.filter(x=>!x.project&&!local.some(y=>y.name===x.name))]
+  }
+  const blank=()=>({role:'',mandate:'',task:'',count:1})
+  const teamCSS=`
+  .wsb .teams{container-type:inline-size}.wsb .teamBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0}.wsb .teamBar h2{margin:0;font-size:19px;letter-spacing:-.5px}.wsb .teams .teamBar input{width:min(300px,100%)}
+  .wsb .starter{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:14px}.wsb .starter button{display:grid;text-align:left;overflow:hidden;padding:0;border-radius:16px}.wsb .starter .cover{min-height:105px;gap:8px}.wsb .starter .cover strong{font-size:18px}.wsb .starter .foot{font-size:12px}.wsb .starter button:hover,.wsb .roster button:hover{border-color:var(--tone)}
+  .wsb .chan{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,340px);gap:12px;align-items:center;margin:8px 0}.wsb .chan select{width:100%;min-width:0}.wsb .people{margin:18px 0}.wsb .people .row>span{min-width:150px}.wsb .people .row label{display:inline-flex;flex-direction:row;align-items:center;gap:7px;margin:0 8px 0 0}.wsb .people .row label input{width:auto;margin:0}
+  .wsb .teams .preset{margin:0;padding:0;overflow:hidden;align-self:start}.wsb .preset .teamBar{margin:0;padding:16px;background:color-mix(in srgb,var(--tone) 10%,transparent)}.wsb .preset .teamBar h2{font-size:16px}.wsb .preset .line{margin:0 12px}.wsb .preset>.row{padding:9px 16px}.wsb .teams label{display:grid;gap:2px;min-width:0;font-size:12px;font-weight:600}.wsb .teams :is(input,textarea,select){font-size:13px;font-weight:400;width:100%;min-width:0}.wsb .teams textarea{min-height:94px}.wsb .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.wsb .builder{display:grid;grid-template-columns:minmax(180px,26%) minmax(0,1fr);gap:18px;align-items:start}.wsb .builder section{margin:0;display:grid;gap:10px;padding:20px}.wsb .roster button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;overflow-wrap:anywhere;padding:12px}.wsb .roster .on{background:color-mix(in srgb,var(--tone) 9%,transparent);border-color:var(--tone)}.wsb .roster small{display:block}.wsb .builder .row select{flex:1 1 155px}.wsb .builder .teamBar{margin:0}.wsb .clash{border:1px solid color-mix(in srgb,#db982f 55%,transparent);border-radius:12px;padding:14px;margin:12px 0}.wsb .clash pre{margin:8px 0;white-space:pre-wrap}.wsb .clash .findings{max-height:340px;overflow:auto}.wsb .headline{display:grid;gap:10px;margin-bottom:14px}.wsb .headline :is(h2,p){margin:0}.wsb .headline h2{font-size:18px;line-height:1.35}.wsb .headline .state{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.wsb .headline .pill{font-weight:600;background:color-mix(in srgb,var(--tone) 18%,transparent)}.wsb .headline small{font-variant-numeric:tabular-nums}.wsb .headline .reason{padding-left:10px;border-left:3px solid var(--tone)}.wsb .headline .goal{white-space:pre-wrap;line-height:1.6;font-size:14px;overflow-wrap:anywhere}.wsb .headline details .goal{margin:0}.wsb textarea{field-sizing:content}.wsb .key{font:600 11px/18px ui-monospace,Consolas,monospace;letter-spacing:.2px;padding:0 6px;border-radius:6px;white-space:nowrap;background:color-mix(in srgb,var(--tone) 15%,transparent);color:color-mix(in srgb,var(--tone) 70%,var(--dsw-alias-label-primary))}.wsb .numberField{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.wsb .numberField input{width:96px;flex:none}.wsb .paced{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0}.wsb .paced label{display:flex;align-items:center;gap:7px}.wsb .paced input{width:auto;margin:0}
+  .wsb .group{border:1px solid color-mix(in srgb,var(--tone) 40%,var(--edge));border-radius:14px;background:color-mix(in srgb,var(--tone) 5%,var(--surface));margin:4px 0;min-width:0}.wsb .group>.tile,.wsb .picks .group>.tile{border-color:transparent;background:none;box-shadow:none;margin:0}.wsb .group>.tile:hover{border-color:var(--tone)}.wsb .picks .group>.tile.on{border-color:var(--tone);box-shadow:0 0 0 1px var(--tone)}
+  .wsb .kids{display:grid;gap:7px;margin:2px 9px 9px 14px;padding-left:9px;border-left:2px solid color-mix(in srgb,var(--tone) 45%,transparent)}.wsb .kids .tile{margin:0;padding:10px 11px;background:var(--surface)}.wsb .kids .tile strong{font-weight:550}.wsb .kids details{margin:0;padding:0;border:0;background:none;box-shadow:none}.wsb .kids summary{padding:4px 2px;font-size:12px;font-weight:500}
+  .wsb .kid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;align-items:center;width:100%;margin:0;padding:6px 4px;border:0;background:none;text-align:left;font-size:12px}.wsb .kid>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wsb .tile .top{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.wsb .cover .key{background:color-mix(in srgb,var(--surface) 78%,transparent);vertical-align:middle;margin-left:8px;letter-spacing:.4px}.wsb .objectives{margin-top:20px}.wsb .objectives .teamBar{margin:0 0 10px}.wsb .objectives .heading{margin:0}.wsb .picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(225px,100%),1fr));gap:10px;max-height:356px;overflow:auto;padding:2px;scrollbar-width:thin}.wsb .picks .tile{margin:0;align-content:start;background:var(--surface)}.wsb .picks .tile strong{-webkit-line-clamp:2;font-weight:550}.wsb .picks .tile.on{background:color-mix(in srgb,var(--tone) 8%,var(--surface));border-color:var(--tone);box-shadow:0 0 0 1px var(--tone)}.wsb .setting{display:grid;gap:5px;justify-items:start;padding:16px 0;border-top:1px solid var(--edge)}.wsb .setting:first-child{border-top:0;padding-top:4px}.wsb .setting .path{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}.wsb .setting .path input{flex:1 1 260px;width:auto;max-width:520px}.wsb .stages{display:grid;gap:16px;margin:16px 0}.wsb .stages h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--quiet)}.wsb .stages .picks{max-height:none}.wsb .kinds{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.wsb .kinds button{flex:1 1 200px;text-align:left}.wsb .kinds small{display:block}.wsb .kinds .on{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,transparent)}.wsb .planItem{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.wsb .planItem>*,.wsb .planItem .row>*{min-width:0}.wsb .planItem .row select{max-width:min(100%,420px);text-overflow:ellipsis}.wsb .planItem label{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;font-size:12px;font-weight:600}.wsb .planItem textarea{min-height:70px;font-weight:400;font-size:14px}.wsb .planItem .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wsb .planItem .chips button{margin:0;padding:4px 10px;border-radius:20px;font-size:12px}.wsb .planItem .chips .on{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}.wsb .planItem .role{display:grid;grid-template-columns:minmax(130px,28%) minmax(0,1fr);gap:6px 14px;align-items:center;border-top:1px solid var(--edge);padding-top:8px}.wsb .planItem .role small{display:block}.wsb .clashTag{color:#db982f}.wsb .total>strong{display:block;font-size:44px;line-height:1.2;font-weight:650;font-variant-numeric:tabular-nums}.wsb .total .metrics{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}.wsb .spend{overflow-x:auto}.wsb .spend table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.wsb .spend :is(th,td){padding:9px 8px;text-align:right;border-bottom:1px solid var(--edge);white-space:nowrap}.wsb .spend th:first-child{text-align:left;font-weight:600}.wsb .spend th small{display:block;font-weight:400}.wsb .spend thead th{font-size:12px;color:var(--quiet)}.wsb .spend .model :is(th,td){font-size:12px;color:var(--quiet);font-weight:400}.wsb .spend .model th{padding-left:22px}.wsb :is(.teams,.desk) .danger{color:color-mix(in srgb,#ea554d 75%,currentColor)}.wsb .teams button:disabled{cursor:not-allowed}.wsb .teams .actions{padding-top:12px;border-top:1px solid var(--edge)}
+  @container(max-width:700px){.wsb .builder{grid-template-columns:1fr;gap:8px}.wsb .roster{display:flex;gap:6px;overflow:auto}.wsb .roster button{flex:0 0 170px}.wsb .builder section{padding:14px}}@container(max-width:450px){.wsb .pair{grid-template-columns:1fr}}`
+  const field=(title,control)=>h('label',null,title,control)
+  const bar=(...kids)=>h('div',{className:'teamBar'},...kids)
+  const pair=(...kids)=>h('div',{className:'pair'},...kids)
+  const starters=[
+    ['Feature team',['Engineer','Implement the approved change and run targeted tests.','workspace edits'],['Reviewer','Inspect the change for correctness and regressions.','read only'],['QA','Verify acceptance criteria and report reproducible failures.','read only']],
+    ['3D Art',['3D Artist','Create and change 3D models with their UVs, materials and textures. Render them from several sides and compare with the references before reporting.','workspace edits'],['Look reviewer','Judge the renders and the in-engine look against the references. Check scale, topology and import.','read only']],
+    ['Investigation',['Researcher','Trace the issue and collect evidence without editing files.','read only'],['Analyst','Check the evidence and recommend next steps.','read only']]
+  ]
+  function Teams({db,models,run,busy}){
+    const [draft,edit]=K('team draft',null),[confirm,ask]=S(false)
+    const [query,search]=K('team query',''),[chosen,filterBy]=K('team filter',''),[active,focus]=K('team role',0)
+    const filter=chosen==='global'||db.projects.some(p=>p.id===chosen)?chosen:''
+    const scope=x=>db.projects.find(p=>p.id===x.project)?.name||'Global'
+    const start=(x,replace=false)=>{ask(false);focus(0);edit({...x,replace})}
+    const projects=db.projects.map(p=>[p.id,p.name])
+    const visible=db.presets.filter(x=>(!filter||filter===(x.project||'global'))&&[x.name,...x.roles.map(r=>r.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    function library(){
+      const suggestions=h('div',{className:'starter','data-tour':'starter'},...starters.map(([name,...list],i)=>h('button',{key:name,style:{'--tone':colors[i?3:1]},onClick:()=>start({name,about:name==='3D Art'?'All 3D art content: models, UVs, materials, textures, rigs and 3D animation':'',roles:list.map(([role,mandate,scope])=>({...blank(),role,mandate,scope}))})},
+        h('span',{className:'cover'},scene({kind:i?3:2,seed:37}),h('strong',null,name),h('small',null,list.length+' roles')),
+        h('span',{className:'foot'},list.map(r=>r[0]).join(' → '),h('b',null,'Customize →')))))
+      return h('div',null,bar(h('h2',null,'Team library ',h('span',{className:'count'},db.presets.length)),btn('+ New preset',()=>start({name:'',roles:[blank()]}),'primary')),
+        h('aside',null,'Save one specialist or a sequence of roles. Creating a preset never starts a session. All 3D art goes to the team with a 3D Artist, so choose the model you want for it there.'),
+        db.presets.length>0&&bar(input('Search teams or roles',query,search),select('All scopes',[['global','Global'],...projects],filter,filterBy)),
+        h('div',{className:'grid'},...visible.map(x=>h('section',{className:'preset',style:{'--tone':identity(x.name).tone},key:JSON.stringify([x.project,x.name])},bar(h('h2',null,x.name),h('span',{className:'pill'},scope(x))),x.about&&h('div',{className:'line'},h('small',null,x.about)),
+          ...x.roles.map((r,i)=>h('div',{key:i,className:'line'},h('div',null,h('strong',null,`${r.count||1} × ${r.role}`),h('small',null,r.mandate),h('small',null,[r.selection?.model||'Choose at staffing',r.scope,r.tools].filter(Boolean).join(' · '))))),
+          row(btn('Edit',()=>start(x,true)),btn('Copy / override',()=>start({...x,project:'',name:x.name}))))),db.presets.length>0&&!visible.length&&empty('No matching presets.')),
+        h('h2',{className:'heading'},'Start from a template'),suggestions)
+    }
+    function editor(){
+      const list=draft.roles,r=list[active],total=list.reduce((n,x)=>n+(x.count||1),0)
+      const change=patch=>{ask(false);edit({...draft,...patch})}
+      const update=patch=>change({roles:list.map((x,i)=>i===active?{...x,...patch}:x)})
+      const insert=x=>{change({roles:[...list,x]});focus(list.length)}
+      function move(to){const roles=list.slice();roles.splice(to,0,...roles.splice(active,1));change({roles});focus(to)}
+      const invalid=list.findIndex(x=>!x.role.trim()||!x.mandate.trim()||x.role.trim().length>80||x.mandate.trim().length>1000||(x.tools||'').trim().length>400)
+      const clash=!draft.replace&&db.presets.some(x=>x.name===draft.name.trim()&&(x.project||'')===(draft.project||''))
+      const issue=clash?'Name already used here. Rename or choose a different project.':!draft.name.trim()||draft.name.trim().length>60?'Use a preset name of 1–60 characters.':total>12?'Reduce instances to 12 or fewer.':invalid>=0?`Check role ${invalid+1}: name (1–80), responsibilities (1–1000), tools (up to 400).`:''
+      const saved=db.presets.flatMap(x=>x.roles.map(role=>[`${scope(x)} · ${x.name} · ${role.role}`,role]))
+      return h('div',null,bar(h('h2',null,draft.replace?draft.name+' · '+scope(draft):'New preset'),row(h('span',{className:total>12?'warn':'pill'},`${total} / 12 serial sessions`),btn('Cancel',()=>edit(null)))),
+        !draft.replace&&pair(field('Preset name',input('Preset name',draft.name,name=>change({name}))),field('Available in',select('Global',projects,draft.project||'',project=>change({project})))),
+        field('Use for (helps the planner choose this team)',input('e.g. Features that change both code and pages',draft.about||'',about=>change({about}))),
+        h('aside',null,'Same-name project presets override global ones. Changes apply to future staffing only.'),
+        h('div',{className:'builder'},h('div',{className:'roster'},...list.map((x,i)=>h('button',{key:i,style:{'--tone':colors[i%4]},className:i===active?'on':'','aria-pressed':i===active,onClick:()=>focus(i)},h('span',{className:'count'},i+1),h('span',null,x.role||'Untitled role',h('small',null,`${x.count||1} × ${x.selection?.model||'Choose later'}`)))),total<12&&btn('+ Role',()=>insert(blank()))),
+          h('section',null,bar(h('strong',null,`Role ${active+1} of ${list.length}`),row(active>0&&btn('Move up',()=>move(active-1)),active<list.length-1&&btn('Move down',()=>move(active+1)),total<12&&btn('Duplicate',()=>insert({...r,count:1})),list.length>1&&btn('Remove',()=>{change({roles:list.filter((_,i)=>i!==active)});focus(Math.max(0,active-1))}))),
+            saved.length>0&&select('Replace with saved role',saved.map(([label],i)=>[i,label]),'',v=>{if(v!=='')update({...blank(),selection:null,tools:'',scope:'inherit',...saved[v][1]})}),
+            pair(field('Role name',input('Role',r.role,role=>update({role}))),field('Serial instances',select('Instances',Array.from({length:12},(_,i)=>[i+1,i+1]),r.count||1,v=>update({count:Number(v)||1})))),
+            field('Responsibilities',input('Responsibilities',r.mandate,mandate=>update({mandate}),true)),
+            h('small',null,'Model and reasoning · optional until staffing'),picker(models,r.selection,selection=>update({selection})),
+            r.selection&&!models.some(m=>m.provider===r.selection.provider&&m.model===r.selection.model)&&row('Unavailable: '+r.selection.model,btn('Clear model',()=>update({selection:null}))),
+            pair(field('Scope',select('DSH default · may edit files',[['read only','Read only'],['workspace edits','Workspace edits']],r.scope==='inherit'?'':r.scope||'',v=>update({scope:v||'inherit'}))),field('Tool instructions',input('e.g. Read and search only',r.tools||'',tools=>update({tools})))),
+            h('small',null,'Scope and tool instructions are not enforced sandbox limits.'))),
+        h('div',{className:'teamBar actions'},draft.replace&&btn(confirm?'Confirm removal':'Remove preset',async()=>{if(!confirm)return ask(true);if(await run('removePreset',{project:draft.project,name:draft.name,replace:true}))edit(null)},'danger'),h('small',{role:'status'},issue),
+          h('button',{className:'primary',disabled:!!issue,onClick:async()=>{if(await run('savePreset',draft)){edit(null);search('');filterBy('')}}},'Save preset')))
+    }
+    return h('fieldset',{disabled:busy,className:'projects teams',style:{border:0,minWidth:0,padding:0}},h('style',null,teamCSS),draft?editor():library())
+  }
+  function Staffing({o,models,presets,act,initial,submit}){
+    const revise=o&&o.state!=='staffing'
+    const at=`staff ${o?.id} ${o?.runs.length} ${!!revise} `,[items,set]=K(at+'items',initial||o.items.slice(revise?o.index:0)),[name,save]=K(at+'name',!revise&&o?.from?.fresh?o.from.name:'')
+    function update(i,patch){set(items.map((x,j)=>i===j?{...x,...patch}:x))}
+    const roles=presets.flatMap(p=>p.roles.map(r=>({count:1,tools:'',scope:'inherit',selection:null,...r,label:p.name+(p.project?' · project':'')+' · '+r.role})))
+    const total=items.reduce((n,x)=>n+(x.count||1),0),limit=12-(revise?o.items.slice(0,o.index).filter(x=>!x.round&&!x.merge).length:0)
+    return card(`${total} / ${limit} serial sessions`,h('aside',null,'Each instance runs in order in a fresh session. Read only is enforced. Tool instructions are guidance only. '+(submit?'Models are optional until approval.':'Check each assignment before approving.')),
+      !submit&&presets.length>0&&select('Replace team · retain tasks by position',presets.map((x,i)=>[i,x.name+' · '+x.roles.length+' roles']),'',v=>{if(v!=='')set(presets[v].roles.map((r,i)=>({...r,task:items[i]?.task||''})))}),
+      ...items.map((x,i)=>h('section',{key:i},row(h('strong',null,`0${i+1}`.slice(-2)),roles.length>0&&select('Reuse role',roles.map((r,j)=>[j,r.label]),'',v=>{if(v!=='')update(i,roles[v])}),btn('Remove',()=>set(items.filter((_,j)=>j!==i))),i>0&&btn('Move up',()=>{const a=items.slice();a.splice(i-1,0,...a.splice(i,1));set(a)})),
+         input('Role',x.role,v=>update(i,{role:v})),input('Responsibilities',x.mandate,v=>update(i,{mandate:v})),
+         row(select('DSH default · may edit files',[['read only','Read only'],['workspace edits','Workspace edits']],x.scope==='inherit'?'':x.scope||'',v=>update(i,{scope:v||'inherit'})),select('Instances',Array.from({length:12},(_,j)=>[j+1,`${j+1} × serial`]),x.count||1,v=>update(i,{count:Number(v)||1}))),
+         input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),picker(models,x.selection,v=>update(i,{selection:v})),
+         x.selection&&!models.some(m=>m.provider===x.selection.provider&&m.model===x.selection.model)&&h('small',null,x.selection.model+' cannot start now. This step waits until it has quota again.'))),
+       btn('+ Role',()=>set([...items,blank()])),!submit&&h('aside',null,name.trim()?'Saved to your team library when you approve, so later work can reuse it. Clear the name to skip that.':'Give the team a name to save it to your library.'),!submit&&input('Save team as global preset (optional)',name,save),
+       h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},submit?'Save preset':revise?'Approve remaining sessions & resume':'Approve & start'),
+       !submit&&!revise&&h('button',{disabled:!total||total>limit,onClick:()=>act('approve',{items,preset:name,later:true})},'Approve, start later'))
+  }
+  let openSession
+  const sessionButton=r=>btn(t('open'),()=>openSession(r.sid))
+  const setting=(name,control,help,tour)=>h('div',{className:'setting','data-tour':tour},h('strong',null,name),control,h('aside',null,help))
+  function Home({home,run,pick}){
+    const [value,set]=K('folder',home),same=value.trim()===home
+    return setting('Worktree folder',h('div',{className:'path'},input('Worktree folder',value,set),btn(t('browse'),async()=>{const at=await pick();if(at)set(at)}),
+      h('button',{className:'primary',disabled:same||!value.trim(),onClick:()=>run('settings',{home:value})},'Save folder')),
+      'Each objective gets its own folder here, such as WEB-1. It is created when needed and must be outside your projects. Changing it does not move existing worktrees.','home')
+  }
+  const synced=p=>p.autosync!==false&&p.sync?.known
+  const pending=p=>p.memoryError||((p.memory?.draft||p.approved)&&p.reviewed!==p.memory?.draft)
+  const attention=o=>o.input||['blocked','paused','staffing','verification'].includes(o.state)
+  // Standalone objectives wait for at most one other; parts of a milestone can wait for several.
+  const needs=(p,o)=>[].concat(o.after||[]).map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean)
+// Everything has to be finished before this one starts. Finished and merged work is not offered: it holds nothing up.
+const Waits=({p,ids,set,skip=new Set()})=>{
+  const chosen=needs(p,{after:ids}),open=p.objectives.filter(x=>!x.parent&&!skip.has(x.id)&&!chosen.includes(x)&&!(x.state==='accepted'&&(x.merged||!x.tree?.head)))
+  return h('div',{className:'waits'},h('strong',null,chosen.length>1?'Prerequisites':'Prerequisite'),
+    ...chosen.map(x=>h('div',{key:x.id,className:'line'},h('div',null,(x.state==='accepted'?'✓ After: ':'Requires: ')+named(x,85),h('small',null,status(x))),h('button',{'aria-label':'Remove prerequisite '+(x.key||title(x)),onClick:()=>set(ids.filter(id=>id!==x.id))},'Remove'))),
+    open.length>0&&select(chosen.length?'Add another prerequisite':'No prerequisite',open.map(x=>[x.id,named(x,85)]),'',id=>id&&set([...chosen.map(x=>x.id),id])))
+}
+  const parts=(p,o)=>o.milestone?p.objectives.filter(x=>x.parent===o.id):[]
+  const progress=(p,o)=>{const k=parts(p,o);return k.length?[k.filter(x=>x.state==='accepted').length,k.length,'objectives']:[Math.max(0,o.index),o.items.length,'assignments']}
+  const status=o=>o.input?'Input required':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
+  const lane=o=>attention(o)?2:['backlog','waiting'].includes(o.state)?0:o.state==='accepted'?3:1
+  const colors=['#8796b7','#528ff2','#db982f','#24ae8b']
+  const title=o=>o.goal.trim().split('\n')[0],named=(o,n=90)=>(o.key?o.key+' · ':'')+title(o).slice(0,n)
+  const tag=(p,key)=>key&&h('span',{className:'key',style:{'--tone':identity(p.name).tone}},key)
+  // One objective as a card: on the board, and inside a project to switch between objectives.
+  function tile({p,o},open,inside,on){
+    const nested=inside==='nested',[done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
+    return h('button',{key:o.id,className:'tile'+(on?' on':''),style:{'--tone':colors[lane(o)]},'aria-pressed':inside?on:undefined,onClick:open},
+      h('span',{className:'top'},inside&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(inside?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone')),h('strong',null,title(o)),
+      up&&!nested&&inside!=='part'&&h('small',null,'Part of '+named(up,60)),
+      ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
+      o.live&&h('span',null,o.live.role+' · '+o.live.selection.model),
+      o.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag'},'⚠ Conflicts with other work'),
+      (!inside||nested)&&o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note),
+      total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
+      h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
+      (!inside||nested)&&attention(o)&&o.note&&h('span',null,o.note))
+  }
+  const orphan=(p,o)=>!o.parent||!p.objectives.some(x=>x.id===o.parent)
+  // Where a card belongs: a milestone needs the owner as soon as one of its objectives does.
+  const place=(p,o)=>parts(p,o).some(attention)?2:lane(o)
+  // A milestone and its objectives as one card. Working ones and those that need the owner are shown in full,
+  // the rest in a list that opens. found: objectives a search is looking for.
+  function group({p,o},open,inside,picked,found){
+    const list=parts(p,o);if(!list.length)return tile({p,o},()=>open(o),inside,inside?o===picked:undefined)
+    const full=x=>x===picked||found?.has(x)||attention(x)||lane(x)===1,rest=list.filter(x=>!full(x))
+    return h('div',{key:o.id,className:'group','data-keep':'group '+o.id,style:{'--tone':colors[place(p,o)]}},tile({p,o},()=>open(o),inside,inside?o===picked:undefined),
+      h('div',{className:'kids'},...list.filter(full).map(x=>tile({p,o:x},()=>open(x),'nested',x===picked)),
+        rest.length>0&&h('details',null,h('summary',null,'Other objectives',h('span',{className:'count'},rest.length)),...rest.map(x=>h('button',{key:x.id,className:'kid',onClick:()=>open(x)},tag(p,x.key),h('span',null,title(x)),h('small',null,(x.state==='accepted'?'✓ ':'')+status(x)))))))
+  }
+  function inline(s){
+    const out=[],find=/\[([^\]\n]+)\]\((?:<([^>\n]+)>|([^)\s]+))\)|`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]+)*)\*\*/g;let at=0
+    for(const m of s.matchAll(find)){
+      if(m.index>at)out.push(s.slice(at,m.index));at=m.index+m[0].length;const to=m[2]||m[3]
+      out.push(to?/^https?:/.test(to)?h('a',{key:at,href:to,target:'_blank',rel:'noreferrer'},m[1]):h('span',{key:at,className:'ref',title:to},m[1]):m[4]?h('code',{key:at},m[4]):h('strong',{key:at},...inline(m[5])))
+    }
+    if(at<s.length)out.push(s.slice(at));return out
+  }
+  // The fixed evidence of a review. Older reports are plain text only.
+  const bad='#d5484f',tones={must:bad,should:'#db982f',idea:'#8796b7',pass:'#24ae8b',fail:bad,skipped:'#8796b7'}
+  const chip=(label,tone,title)=>h('span',{key:label,className:'proofChip',style:{'--tone':tone},title},label)
+  const many=(n,one)=>n+' '+one+(n===1?'':'s')
+  function proof(r){
+    const v=r.review;if(!v)return null
+    const other=v.commit&&r.target&&!r.target.startsWith(v.commit)&&!v.commit.startsWith(r.target),count=k=>v.tests.filter(x=>x.result===k).length,must=v.findings.filter(x=>x.severity==='must').length
+    return h('div',{className:'proof'},h('div',{className:'chips'},
+        v.commit?chip((other?'⚠ Checked another version: ':'Checked ')+v.commit.slice(0,10),other?bad:'#24ae8b',other?'This session had '+r.target.slice(0,10)+' in front of it':'The version this session had in front of it'):chip('No commit named','#db982f'),
+        v.tests.length?chip([count('pass')&&count('pass')+' passed',count('fail')&&count('fail')+' failed',count('skipped')&&count('skipped')+' skipped'].filter(Boolean).join(', '),count('fail')?bad:'#24ae8b'):chip('No tests listed','#db982f'),
+        must?chip(must+' to fix',bad):v.findings.length?chip(many(v.findings.length,'optional finding'),'#8796b7'):chip('No findings','#24ae8b')),
+      v.findings.length>0&&h('ul',{className:'found'},...['must','should','idea'].flatMap(k=>v.findings.filter(x=>x.severity===k)).map((x,i)=>h('li',{key:i},h('div',null,chip({must:'Must fix',should:'Should',idea:'Idea'}[x.severity],tones[x.severity]),h('strong',null,x.title)),x.where&&h('code',null,x.where),x.detail&&h('p',null,...inline(x.detail))))),
+      v.tests.length>0&&h('details',{open:count('fail')>0},h('summary',null,'Tests',h('span',{className:'count'},v.tests.length)),h('div',{className:'scroll'},h('table',null,h('tbody',null,...v.tests.map((x,i)=>h('tr',{key:i},h('td',null,chip({pass:'Passed',fail:'Failed',skipped:'Skipped'}[x.result],tones[x.result])),h('td',null,x.name),h('td',null,x.detail))))))))
+  }
+  // A report without its evidence block and its closing line, which are shown separately.
+  function prose(text){
+    const lines=String(text).replace(/(^|\n)[ \t]*```+[ \t]*review[^\n]*\n[\s\S]*?\n[ \t]*```+[ \t]*(?=\n|$)/gi,'').trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,'').trim().split('\n'),out=[];let i=0
+    const take=test=>{const x=[];while(i<lines.length&&test(lines[i]))x.push(lines[i++]);return x},cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim())
+    const special=l=>/^\s*(```|#{1,6} |[-*] |\d+\. |\|)/.test(l)||!l.trim()
+    while(i<lines.length){
+      const l=lines[i],key=i
+      if(!l.trim()){i++;continue}
+      if(/^\s*```/.test(l)){i++;const code=take(x=>!/^\s*```/.test(x));i++;out.push(h('pre',{key},code.join('\n')));continue}
+      if(/^#{1,6} /.test(l)){i++;out.push(h('h4',{key},...inline(l.replace(/^#+ /,''))));continue}
+      if(/^\s*\|/.test(l)){const rows=take(x=>/^\s*\|/.test(x)).filter(x=>!/^[\s|:-]+$/.test(x)).map(cells);out.push(h('div',{key,className:'scroll'},h('table',null,h('tbody',null,...rows.map((r,n)=>h('tr',{key:n},...r.map((c,k)=>h(n?'td':'th',{key:k},...inline(c)))))))));continue}
+      if(/^\s*([-*]|\d+\.) /.test(l)){out.push(h('ul',{key,...(/^\s*\d/.test(l)?{style:{listStyle:'none',paddingLeft:4}}:{})},...take(x=>/^\s*([-*]|\d+\.) /.test(x)||/^\s+\S/.test(x)).map((x,n)=>h('li',{key:n,style:/^\s{2,}/.test(x)?{marginLeft:16}:undefined},...inline(x.replace(/^\s*[-*] /,'').trim())))));continue}
+      out.push(h('p',{key},...inline([lines[i++],...take(x=>!special(x))].join('\n'))))
+    }
+    return out
+  }
+  const stamp=at=>new Date(at).toLocaleString()
+  const empty=msg=>h('div',{className:'empty'},msg)
+  const timing=(r,live)=>{
+    if(!live&&!r.endedAt)return stamp(r.at)
+    const seconds=Math.max(0,Math.floor(((r.endedAt||Date.now())-r.at)/1000))
+    return `${stamp(r.at)} · ${Math.floor(seconds/60)}m ${seconds%60}s`
+  }
+  const usd=n=>n>0&&n<.01?'<$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
+  // Counts up from the last value shown.
+  function Counter({value}){
+    const [shown,show]=S(value)
+    E(()=>{
+      if(shown===value)return
+      if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return show(value)
+      let frame;const from=shown,start=performance.now(),step=now=>{const k=Math.min(1,(now-start)/900);show(from+(value-from)*(1-(1-k)**3));if(k<1)frame=requestAnimationFrame(step)}
+      frame=requestAnimationFrame(step);return()=>cancelAnimationFrame(frame)
+    },[value])
+    return usd(shown)
+  }
+  const spans=['Today','This week','This month','All time']
+  function Spend({visit,db}){
+    const [u,store]=S(kept.get('usage')??null),load=v=>{kept.set('usage',v);store(v)}
+    E(()=>{let live=true,timer;const read=()=>post('usage').then(v=>{if(live)load(v);return v.scanning&&!v.total?2000:10000},()=>10000).then(ms=>{if(live)timer=setTimeout(read,ms)});read();return()=>{live=false;clearTimeout(timer)}},[])
+    if(!u?.total)return card('Cost at API prices',empty(u?.failed?'Could not read the session history.':'Reading your session history. The first time takes about a minute.'))
+    const cells=cost=>cost.map((n,i)=>h('td',{key:i},usd(n)))
+    const table=(first,rows)=>h('div',{className:'spend'},h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},first),...spans.map(x=>h('th',{key:x,scope:'col'},x)))),h('tbody',null,...rows)))
+    const folder=x=>h('div',{key:x.name,className:'line'},h('div',null,x.name),h('b',null,usd(x.cost[3])))
+    return h('div',{className:'spread'},
+      h('section',{className:'total'},h('h2',null,'Cost at API prices'),h('strong',null,h(Counter,{value:u.total[3]})),h('small',null,'All DSH usage since '+u.since+(u.failed?' · last update failed':'')),
+        h('div',{className:'metrics'},...spans.slice(0,3).map((x,i)=>h('div',{key:x,className:'metric'},x,h('b',null,h(Counter,{value:u.total[i]})))))),
+      h('aside',null,'What this usage would cost at API list prices. Usage covered by a subscription is included, so this is not your bill.'),
+      card('By project',table('Project',[...u.projects.map(p=>h('tr',{key:p.id},h('th',{scope:'row'},h('button',{onClick:()=>visit(db.projects.find(x=>x.id===p.id)||p)},p.name),p.guessed>=.01&&h('small',null,`includes ${usd(p.guessed)} matched by files used`)),...cells(p.cost))),h('tr',{key:'other'},h('th',{scope:'row'},'Everything else'),...cells(u.other.cost))]),
+        u.other.folders.length>0&&h('details',null,h('summary',null,'Largest folders in everything else'),...u.other.folders.map(folder))),
+      card('By provider',table('Provider',u.providers.flatMap(p=>[h('tr',{key:p.name},h('th',{scope:'row'},p.name),...cells(p.cost)),...p.models.filter(m=>m.cost[3]>0).map(m=>h('tr',{key:p.name+m.name,className:'model'},h('th',{scope:'row',title:'Price: '+m.source},m.name),...cells(m.cost)))])),
+        u.unpriced.length>0&&h('aside',null,'Not counted, no known price: '+u.unpriced.map(x=>`${x.name} (${x.calls} calls)`).join(', ')),u.skipped>0&&h('aside',null,`${u.skipped} session logs could not be read.`)))
+  }
+  // --- Timeline: what each step took, and what the time between steps was spent on.
+  const kinds={plan:['Planning','#7c5fd3'],edit:['Building','#3a76dd'],review:['Reviewing','#1b8a6d'],you:['Waiting for you','#dd8f26'],quota:['Waiting for quota','#d4557a'],slot:['Waiting for a free session','#8f99b3'],other:['Waiting for another objective','#66718c'],span:['Parts in progress','#3a76dd']}
+  const works=['plan','edit','review'],minute=60000,hour=60*minute,day=24*hour
+  const lasted=ms=>{const m=Math.round(ms/minute);return ms<minute?Math.max(1,Math.round(ms/1000))+' s':m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d'+(Math.floor(m%1440/60)?' '+Math.floor(m%1440/60)+' h':'')}
+  function segments(p,o,now){
+    const out=[],h=o.history,runs=o.runs.map((r,i)=>{
+      const live=o.live?.sid===r.sid,item=o.items[r.index],round=item?.role===r.role&&item.round>1?' · Round '+item.round:''
+      const kind=r.index<0?'plan':r.access?.sandbox==='read-only'?'review':'edit',bad=!live&&!r.passed&&r.index>=0
+      return {kind,r,live,bad,label:r.role+round,from:r.at,to:live?now:r.endedAt??h.find(e=>e.at>r.at&&e.state!=='running')?.at??r.at,
+        result:live?'Working now':r.void?'Stopped or not usable':r.index<0?'Plan made':r.passed?'Passed':/CHANGES_NEEDED\W*$/.test(r.reply||'')?'Asked for changes':'Ended without passing'}
+    })
+    const add=(kind,label,from,to,more)=>{
+      if(!(to-from>=(kind==='slot'?15000:1000)))return
+      const last=out.at(-1);if(last?.kind===kind&&last.label===label&&from-last.to<1000)last.to=to;else out.push({kind,label,from,to,...more})
+    }
+    // A pause does not end the session that is running, so that time is work.
+    const idle=(kind,label,from,to)=>{for(const x of runs)if(x.to>from&&x.from<to){add(kind,label,from,x.from);from=Math.max(from,x.to)}add(kind,label,from,to)}
+    const before=needs(p,o),ready=Math.max(0,...before.map(x=>x.state==='accepted'?x.acceptedAt||0:now))
+    h.forEach((e,i)=>{
+      const from=e.at,to=h[i+1]?.at??now
+      if(e.state==='queued'){
+        const a=o.parent||o.milestone?from:Math.min(to,Math.max(from,ready)),q=Math.min(to,Math.max(a,e.quota??to))
+        idle('other','Waiting for '+before.map(x=>x.key||title(x)).join(', '),from,a);idle('slot',kinds.slot[0],a,q);idle('quota',kinds.quota[0],q,to)
+      }else if(e.state==='waiting')idle('other','Waiting for '+(before.map(x=>x.key||title(x)).join(', ')||'another objective'),from,to)
+      else if(e.state==='running'&&o.milestone&&i)idle('span',kinds.span[0],from,to)
+      else{
+        const why={staffing:o.milestone?'Plan ready to approve':'Team ready to approve',verification:'Ready to accept',blocked:'Blocked',paused:'Paused'}[e.state]
+        if(why)idle('you',why,from,to)
+      }
+    })
+    for(const {r,to} of runs)for(const w of r.waits||[])if((w.end??to)-w.at>=1000)out.push({kind:'you',label:'Question from '+r.role,from:w.at,to:Math.min(w.end??to,to),inside:true,under:r.access?.sandbox==='read-only'?'review':'edit'})
+    return [...runs,...out].filter(x=>x.to>x.from).map(x=>({...x,id:[o.id,x.kind,x.from].join()}))
+  }
+  // Round local times, also across a change to or from summer time.
+  function ticks(from,end,most){
+    const step=[1,2,5,10,15,30,60,120,180,360,720].find(m=>(end-from)/(m*minute)<=most),out=[],d=new Date(from)
+    const days=step?0:[1,2,7,14,28,56,112].find(n=>(end-from)/(n*day)<=most)??365
+    for(let k=0;out.length<400;k++){
+      const x=step?new Date(d.getFullYear(),d.getMonth(),d.getDate(),0,k*step):new Date(d.getFullYear(),d.getMonth(),d.getDate()-(days%7?0:(d.getDay()+6)%7)+k*days),at=+x
+      if(at>end)break
+      if(at<from||at===out.at(-1)?.at)continue
+      const midnight=!x.getHours()&&!x.getMinutes()
+      out.push({at,day:midnight,label:midnight?x.toLocaleDateString([],{weekday:days%7?'short':undefined,day:'numeric',month:'short'}):x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})})
+    }
+    return out
+  }
+  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
+  function Timeline({db,rows,visit,searching}){
+    // span 0: a fitting start. end null: follows the present.
+    const [view,setView]=K('timeline',{span:0,end:null}),[picked,pick]=S(''),[folded,fold]=K('timeline folded',{}),[wide,measure]=S(900),[me]=S(()=>({}))
+    // Milestones start collapsed, except during a search, which must not hide what it found. What the owner opened or closed by hand stays that way.
+    const closed=o=>folded[o.id]??!searching
+    const now=Date.now(),list=rows.map(({p,o})=>({p,o,bars:segments(p,o,now)})).filter(x=>x.bars.length)
+    // One listener set for as long as the chart is on the page. React cannot stop the page from zooming on Ctrl + wheel.
+    me.ref??=el=>{
+      me.off?.();me.off=undefined;if(!el)return
+      const box=()=>el.querySelector('.track').getBoundingClientRect(),share=e=>{const b=box();return clamp((e.clientX-b.left)/b.width,0,1)}
+      const wheel=e=>{
+        const zoom=e.ctrlKey||e.metaKey;if(!zoom&&!e.shiftKey&&Math.abs(e.deltaX)<=Math.abs(e.deltaY))return
+        e.preventDefault();const px=(e.shiftKey&&!e.deltaX?e.deltaY:zoom?e.deltaY:e.deltaX)*(e.deltaMode?16:1)
+        if(zoom)me.zoom(Math.exp(clamp(px,-150,150)*.0025),share(e));else me.pan(px/box().width)
+      }
+      const down=e=>{
+        me.moved=false;if(e.button||!e.target.closest('.track'))return
+        const x=e.clientX,{span,end}=me.view,width=box().width
+        const move=v=>{if(!me.moved&&Math.abs(v.clientX-x)<5)return;me.moved=true;el.classList.add('moving');me.show(span,end-(v.clientX-x)/width*span)}
+        const up=()=>{for(const [k,f] of [['pointermove',move],['pointerup',up],['pointercancel',up]])window.removeEventListener(k,f);el.classList.remove('moving');setTimeout(()=>{me.moved=false})}
+        for(const [k,f] of [['pointermove',move],['pointerup',up],['pointercancel',up]])window.addEventListener(k,f)
+      }
+      const seen=new ResizeObserver(()=>measure(box().width||900));seen.observe(el)
+      el.addEventListener('wheel',wheel,{passive:false});el.addEventListener('pointerdown',down)
+      me.off=()=>{seen.disconnect();el.removeEventListener('wheel',wheel);el.removeEventListener('pointerdown',down)}
+    }
+    if(!list.length)return empty('Nothing to show yet. Steps appear here once an objective is planned.')
+    const bars=list.flatMap(x=>x.bars.map(b=>({...b,p:x.p,o:x.o})))
+    let first=now,last=0;for(const b of bars){first=Math.min(first,b.from);last=Math.max(last,b.to)}
+    const total=Math.max(now-first,hour),fit=s=>clamp(s,2*minute,total*1.06),edge=s=>now+s*.03
+    const place=(s,e)=>({span:s,end:Math.min(edge(s),Math.max(e??edge(s),first+s*.97))})
+    const span=fit(view.span||(total<=2*day?total*1.06:day)),{end}=me.view=place(span,view.end??(!view.span&&last<now-span?last+span*.03:null)),from=end-span
+    me.show=(s,e)=>{s=fit(s);me.view=place(s,e);setView({span:s,end:me.view.end>=edge(s)-s*.002?null:me.view.end})}
+    me.zoom=(f,x=.5)=>{const v=me.view,at=v.end-v.span*(1-x),s=fit(v.span*f);me.show(s,at+s*(1-x))}
+    me.pan=x=>me.show(me.view.span,me.view.end+me.view.span*x)
+    const inside=b=>Math.max(0,Math.min(b.to,end)-Math.max(b.from,from)),seen=b=>b.to>from&&b.from<end
+    const spent=(list,ks)=>list.reduce((n,b)=>n+(ks.includes(b.kind)?inside(b):0)-(b.inside&&ks.includes(b.under)?inside(b):0),0)
+    const x=at=>(at-from)/span*100,marks=ticks(from,end,Math.max(3,wide/85))
+    const when=(a,b)=>{const A=new Date(a),B=new Date(b),d=x=>x.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'}),t=x=>x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});return d(A)+' '+t(A)+' – '+(d(A)===d(B)?'':d(B)+' ')+t(B)}
+    const waits=k=>!works.includes(k)&&k!=='span'
+    const spot=b=>{const a=Math.max(b.from,from-span*.01);return {left:x(a)+'%',width:(Math.min(b.to,end+span*.01)-a)/span*100+'%','--tone':kinds[b.kind][1]}}
+    function bar(b){
+      const style=spot(b),width=parseFloat(style.width),text=b.label+' · '+lasted(b.to-b.from),slim=width*wide/100<44
+      return h('button',{key:b.id,className:['bar',b.kind==='span'?'span':waits(b.kind)&&'wait',b.inside&&'inside',b.bad&&'bad',b.live&&'live',slim&&'slim',picked===b.id&&'on'].filter(Boolean).join(' '),style,title:text+(b.result?' · '+b.result:''),'aria-label':text,tabIndex:b.kind==='span'?-1:undefined,onClick:()=>{if(!me.moved)pick(picked===b.id?'':b.id)}},!slim&&!waits(b.kind)&&b.kind!=='span'&&b.label)
+    }
+    const start=x=>x.o.runs[0]?.at??x.o.history[0].at,order=a=>a.sort((a,b)=>start(a)-start(b))
+    const chosen=bars.find(b=>b.id===picked)
+    let lane=0
+    // A collapsed milestone counts its parts and shows when they worked.
+    const line=(x,parts=[],part)=>{
+      const shut=parts.length>0&&closed(x.o),own=x.bars.filter(seen),inner=shut?parts.flatMap(y=>y.bars).filter(seen):[],shown=[...own,...inner];if(!shown.length)return
+      const work=spent(shown,works),wait=spent(shown,['you','quota','slot'])
+      const toggle=()=>{if(!shut&&chosen?.o.parent===x.o.id)pick('');fold({...folded,[x.o.id]:!shut})}
+      return h('div',{key:x.o.id,className:'tlRow'+(part?' part':'')+(lane++%2?' alt':'')},
+        parts.length>0&&h('button',{className:'fold','aria-expanded':!shut,'aria-label':(shut?'Show':'Hide')+' the objectives of '+(x.o.key||title(x.o)),title:shut?'Show objectives':'Hide objectives',onClick:toggle},h('svg',{width:12,height:12,viewBox:'0 0 12 12',fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round'},h('path',{d:'M4 2l4 4-4 4'}))),
+        h('button',{className:'who',title:title(x.o),onClick:()=>visit(x.p,x.o)},h('span',null,tag(x.p,x.o.key),h('b',null,title(x.o))),h('small',null,[shut&&parts.length+(parts.length>1?' objectives':' objective'),work&&'Work '+lasted(work),wait&&'waited '+lasted(wait)].filter(Boolean).join(' · ')||status(x.o))),h('div',{className:'track'},own.map(bar),inner.filter(b=>works.includes(b.kind)).map(b=>h('i',{key:b.id,'aria-hidden':true,className:'bar busy',style:spot(b)}))))
+    }
+    const groups=db.projects.map(p=>{
+      const own=list.filter(x=>x.p===p),up=x=>x.o.parent&&own.find(y=>y.o.id===x.o.parent)
+      lane=0
+      const lines=order(own.filter(x=>!up(x))).flatMap(x=>{const parts=order(own.filter(y=>up(y)===x));return [line(x,parts),...closed(x.o)?[]:parts.map(y=>line(y,[],true))]}).filter(Boolean)
+      return lines.length>0&&[h('div',{key:p.id,className:'tlRow group',style:{'--tone':identity(p.name).tone}},h('div',{className:'who'},h('span',{className:'dot',style:{'--tone':identity(p.name).tone}}),p.name),h('div',{className:'track'})),...lines]
+    }).filter(Boolean)
+    const current=bars.filter(b=>b.kind!=='span'&&seen(b))
+    const top=test=>current.filter(b=>test(b.kind)).sort((a,b)=>b.to-b.from-(a.to-a.from)).slice(0,5)
+    const longest=(name,found)=>h('div',null,h('h2',{className:'heading'},name),found.length?found.map(b=>h('button',{key:b.id,onClick:()=>{const n=b.to-b.from;pick(b.id);if(b.o.parent)fold({...folded,[b.o.parent]:false});me.show(Math.max(n*1.6,10*minute),b.to+Math.max(n*.3,5*minute))}},h('span',{className:'dot',style:{'--tone':kinds[b.kind][1]}}),h('span',null,(b.o.key||title(b.o))+' · '+b.label),h('b',null,lasted(b.to-b.from)))):empty('None in this period'))
+    const jump=e=>{
+      const el=e.currentTarget,b=el.getBoundingClientRect(),at=v=>first+clamp((v.clientX-b.left)/b.width,0,1)*(now-first),t=at(e),v=me.view,grip=t>v.end-v.span&&t<v.end?v.end-t:v.span/2
+      const move=n=>me.show(me.view.span,at(n)+grip),up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up)}
+      e.preventDefault();move(e);window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up)
+    }
+    const small=at=>clamp((at-first)/Math.max(1,now-first)*100,0,100)
+    const keys=e=>{const f={ArrowLeft:()=>me.pan(-.2),ArrowRight:()=>me.pan(.2),'+':()=>me.zoom(.67),'=':()=>me.zoom(.67),'-':()=>me.zoom(1.5),Home:()=>me.show(span,first),End:()=>me.show(span),Escape:picked&&(()=>pick(''))}[e.key];if(f&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();f()}}
+    const preset=(name,s)=>h('button',{key:name,className:Math.abs(span-fit(s))<1000?'on':'',onClick:()=>me.show(s,view.end)},name)
+    return h('div',null,
+      h('div',{className:'tlBar'},h('strong',null,when(from,Math.min(end,now))),h('button',{'aria-label':'Earlier',onClick:()=>me.pan(-.5)},'←'),h('button',{'aria-label':'Later',onClick:()=>me.pan(.5)},'→'),h('button',{'aria-label':'Zoom out',onClick:()=>me.zoom(1.5)},'−'),h('button',{'aria-label':'Zoom in',onClick:()=>me.zoom(.67)},'+'),
+        ...[['1 hour',hour],['6 hours',6*hour],['1 day',day],['1 week',7*day]].filter(([,s])=>s<total).map(x=>preset(...x)),preset('All',total*1.06),h('button',{disabled:end>=edge(span)-span*.002,onClick:()=>me.show(span)},'Now')),
+      h('div',{className:'mini',title:'All work so far. Drag to move through time.',onPointerDown:jump},...bars.filter(b=>b.kind!=='span'&&b.kind!=='other').map(b=>h('i',{key:b.id,className:waits(b.kind)?'wait':'',style:{left:small(b.from)+'%',width:small(b.to)-small(b.from)+'%','--tone':kinds[b.kind][1]}})),h('span',{style:{left:Math.min(small(from),99)+'%',width:small(end)-small(from)+'%'}})),
+      h('div',{className:'tl',ref:me.ref,tabIndex:0,role:'group','aria-label':'Timeline. Arrow keys move, plus and minus zoom.',onKeyDown:keys,onClick:e=>{if(picked&&!me.moved&&!e.target.closest('button'))pick('')}},
+        h('div',{className:'tlRow axis'},h('span'),h('div',{className:'track'},marks.map(m=>h('span',{key:m.at,className:m.day?'day':'',style:{left:x(m.at)+'%'}},m.label)))),
+        h('div',{className:'tlRow tlGrid','aria-hidden':true},h('span'),h('div',null,marks.map(m=>h('i',{key:m.at,className:m.day?'day':'',style:{left:x(m.at)+'%'}})),h('i',{key:'now',className:'now',style:{left:x(now)+'%'}}))),
+        groups.length?groups:empty('Nothing happened in this period.')),
+      h('aside',null,'Drag to move through time, or use Shift + mouse wheel. Ctrl + mouse wheel zooms. Select a bar for details, and empty space to close them. An orange edge marks a step that did not pass.'),
+      chosen&&h('section',null,h('h2',null,named(chosen.o)),h('strong',null,chosen.label+' · '+lasted(chosen.to-chosen.from)),h('p',null,[kinds[chosen.kind][0],chosen.result,when(chosen.from,chosen.to),chosen.r?.selection.model].filter(Boolean).join(' · ')),row(btn('View objective',()=>visit(chosen.p,chosen.o)),chosen.r&&sessionButton(chosen.r))),
+      h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=spent(current,[k]);return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
+      h('div',{className:'longest'},longest('Longest steps',top(k=>works.includes(k))),longest('Longest waits',top(k=>['you','quota','slot'].includes(k)))))
+  }
+  function Dashboard({db,models,visit,tab,change,run,busy}){
+    const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
+    const projects=db.projects.filter(p=>!filter||p.id===filter)
+    const all=projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at)
+    const rows=tab==='usage'?all:all.filter(({p,o})=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    const runs=rows.flatMap(({p,o})=>o.runs.map(r=>({p,o,r}))).sort((a,b)=>b.r.at-a.r.at)
+    const active=all.filter(x=>x.o.live),alerts=all.filter(x=>attention(x.o))
+    const events=rows.flatMap(({p,o})=>o.history.map(e=>({p,o,e}))).sort((a,b)=>b.e.at-a.e.at)
+    const groups=new Map()
+    for(const {r} of runs){const s=r.actual||r.selection,k=s.provider+' / '+s.model;groups.set(k,(groups.get(k)||0)+1)}
+    function agent({p,o,r}){
+      const live=o.live?.sid===r.sid
+      return h('div',{className:'line'+(live&&o.input?' attention':''),key:r.sid},h('div',null,h('strong',null,r.role+' · '+p.name),h('small',null,named(o,100)),h('small',null,timing(r,live)+(r.quota?.every(x=>x!=null)&&r.quota.length>1?` · quota ${r.quota[0]}% → ${r.quota[1]}%`:''))),
+        h('div',null,live?status(o):r.passed?'Passed'+(r.commit?' · '+r.commit.slice(0,10):''):r.reply?'Reported':'Ended',h('small',null,r.selection.model+' · '+(r.selection.reasoningEffort||'default'))),btn('Objective',()=>visit(p,o)),sessionButton(r))
+    }
+    const portfolio=h('div',{className:'grid portfolio'},...projects.map(p=>{
+      const done=p.objectives.filter(x=>x.state==='accepted').length
+      const {tone}=identity(p.name)
+      const total=p.objectives.length,live=p.objectives.filter(x=>x.live)
+      return h('button',{className:'tile projectCard',key:p.id,style:{'--tone':tone},onClick:()=>visit(p)},
+        h('span',{className:'cover'},scene(identity(p.name)),h('strong',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd),total>0&&h('progress',{value:done,max:total,'aria-label':'Accepted objectives'})),
+        h('span',{className:'foot'},h('small',null,live.length?'Running · '+live.map(x=>x.live.role).join(', '):total?`${done} of ${total} accepted`:`${p.memory?.sources.length||0} sources`),h('b',null,(pending(p)?'Review memory':total?'Open project':'Add objective')+' →')))
+    }))
+    // One card per milestone or separate objective, newest activity first. A search also finds a milestone by its parts.
+    const hits=new Set(rows.map(x=>x.o)),fresh=({p,o})=>Math.max(...[o,...parts(p,o)].map(x=>x.history.at(-1).at))
+    const cards=all.filter(({p,o})=>orphan(p,o)&&(hits.has(o)||parts(p,o).some(x=>hits.has(x)))).sort((a,b)=>fresh(b)-fresh(a))
+    const board=h('div',{className:'lanes','data-tour':'lanes'},...['Backlog','In progress','Needs attention','Accepted'].map((title,i)=>{
+      const items=cards.filter(x=>place(x.p,x.o)===i)
+      return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?items.map(x=>group(x,o=>visit(x.p,o),false,undefined,query.trim()?hits:undefined)):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
+    }))
+    return h('div',null,row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),tab!=='usage'&&h('div',{style:{flex:'1 1 180px'}},input('Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0]))),
+      tab==='timeline'&&h(Timeline,{db,rows,visit,searching:!!query.trim()}),
+      tab!=='timeline'&&h('div',{className:'metrics'},...[[projects.length,'Projects'],[active.length,'Live sessions'],[alerts.length,'Need attention'],[all.filter(x=>x.o.state==='accepted').length,'Accepted']].map(([n,label],i)=>h('div',{className:'metric',key:label},symbol(i),label,h('b',null,n)))),
+      tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),board)),
+      tab==='agents'&&spread('Sessions · newest first',...runs.map(agent),!runs.length&&empty('No matching sessions. Start with a project and request a plan.')),
+      tab==='history'&&spread('Activity',...events.map(({p,o,e},i)=>h('div',{key:i,className:'line'},h('div',null,h('strong',null,p.name+' · '+named(o)),h('small',null,stamp(e.at)+' · '+e.state+' · '+e.note)),btn('View',()=>visit(p,o)))),!events.length&&empty('No matching activity.')),
+      tab==='usage'&&h('div',null,h(Spend,{visit,db}),h('div',{className:'spread'},h(Reviews,{db}),h(Reserve,{db,models,run,busy}),h(Pacing,{db,models,run,busy}),card('Session starts by model',...Array.from(groups,([key,count])=>h('div',{key,className:'line'},h('div',null,key),h('b',null,count))),!groups.size&&empty('No sessions yet.'),h('aside',null,'Workstreams sessions only. Counts include attempts. Requested model shown until confirmed.')),
+        card('Eligible models · shared plan quota',...models.map(m=>h('div',{key:m.provider+m.model,className:'line'},h('div',null,m.model,h('small',null,m.provider)),m.left!==null&&h('meter',{min:0,max:100,value:m.left}),m.left===null?'No quota data':m.left+'% left')),h('aside',null,'Lowest applicable window at refresh. Models may share the same allowance.')))))
+  }
+  // First line of the goal as the title, then status, progress and the reason on separate lines.
+  function headline(p,o,...extra){
+    const text=o.goal.trim().split('\n').slice(1).join('\n').trim(),[done,n,unit]=progress(p,o)
+    return h('div',{className:'headline',style:{'--tone':colors[lane(o)]}},h('h2',null,title(o)),
+      h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},status(o)),n>0&&h('small',null,`${done} of ${n} ${unit} done`)),
+      n>0&&h('progress',{value:done,max:n,'aria-label':'Finished '+unit}),
+      o.note&&h('p',{className:'reason'},o.note),text&&(text.length>500?h('details',{open:['backlog','staffing'].includes(o.state)},h('summary',null,'Full description'),h('p',{className:'goal'},text)):h('p',{className:'goal'},text)),...extra)
+  }
+  // The proposed split of a milestone, for the owner to edit and approve once.
+  function Plan({p,o,models,presets,act}){
+    const branches=useBranches(p)
+    const copy=x=>JSON.parse(JSON.stringify(x)),at=`plan ${o.id} ${o.runs.length} `,[plan,set]=K(at+'edits',()=>copy(o.proposal)),[wish,say]=K(at+'wish',''),[planner,choose]=K(at+'planner',o.planner)
+    const {objectives:list,teams}=plan,used=teams.filter(t=>list.some(x=>x.team===t.name)),label=(x,n=40)=>{const t=x.goal.trim().split('\n')[0]||'Untitled';return x.id+' · '+(t.length>n?t.slice(0,n).trim()+'…':t)}
+    const edit=(x,patch)=>set({...plan,objectives:list.map(y=>y===x?{...y,...patch}:y)})
+    const team=(t,patch)=>set({teams:teams.map(y=>y===t?{...y,...patch}:y),objectives:'name' in patch?list.map(x=>x.team===t.name?{...x,team:patch.name}:x):list})
+    const options=[...teams,...presets.filter(x=>!teams.some(t=>t.name===x.name))]
+    function pick(x,name){
+      const t=options.find(y=>y.name===name);if(!t)return edit(x,{team:'',tasks:[]})
+      set({teams:teams.includes(t)?teams:[...teams,{name:t.name,about:t.about||'',fresh:false,roles:copy(t.roles)}],objectives:list.map(y=>y===x?{...y,team:t.name,tasks:t.roles.map((_,i)=>y.tasks[i]||'')}:y)})
+    }
+    const add=()=>{let n=list.length+1;while(list.some(x=>x.id===String(n)))n++;set({...plan,objectives:[...list,{id:String(n),goal:'',after:[],team:'',tasks:[]}]})}
+    const loops=()=>{let rest=list;for(;;){const next=rest.filter(x=>x.after.some(a=>rest.some(y=>y.id===a)));if(next.length===rest.length)return rest.length>0;rest=next}}
+    const names=used.map(t=>t.name.trim().toLowerCase())
+    const issue=!list.length?'Add an objective.':list.some(x=>!x.goal.trim())?'Describe every objective.':list.some(x=>!x.team)?'Choose a team for every objective.':loops()?'Some objectives wait for each other in a circle.':
+      used.some(t=>!t.name.trim()||t.name.trim().length>60)||new Set(names).size<names.length?'Give each new team its own name of 1–60 characters.':used.some(t=>t.roles.some(r=>!r.selection))?'Choose a model for every role.':''
+    const empty=used.flatMap(t=>t.roles).filter(r=>!r.selection).length
+    return h('div',null,
+      h('details',{className:'revise'},h('summary',null,'Revise plan'),h('aside',null,'Say what should be different and the planner makes a new version. It replaces this proposal, including your edits below.'),input('What should be different? (optional)',wish,say,true),row(picker(models,planner,choose),btn('Request revised plan',()=>act('replan',{selection:planner,feedback:wish})))),
+      h('h2',{className:'heading'},'Proposed objectives',h('span',{className:'count'},list.length)),
+      h('aside',null,'Objectives without a prerequisite start together, within your session limit. The others start once the ones they wait for have passed review and are merged.'),
+      h('div',{className:'planGrid'},...list.map((x,i)=>{const t=teams.find(y=>y.name===x.team);return h('section',{key:x.id,className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},h('h2',null,label(x,160)),list.length>1&&btn('Remove',()=>set({...plan,objectives:list.filter(y=>y!==x).map(y=>({...y,after:y.after.filter(a=>a!==x.id)}))}))),
+        h('label',null,'Goal and acceptance criteria',input('Goal '+(i+1),x.goal,goal=>edit(x,{goal}),true)),
+        list.length>1&&h('div',{className:'chips'},h('small',null,x.after.length?'Waits for':'Starts right away. Wait for:'),...list.filter(y=>y!==x).map(y=>{const on=x.after.includes(y.id);return h('button',{key:y.id,className:on?'on':'','aria-pressed':on,onClick:()=>edit(x,{after:on?x.after.filter(a=>a!==y.id):[...x.after,y.id]})},label(y))})),
+        row(select('Choose a team',options.map(y=>[y.name,y.name+(y.fresh?' · new':'')]),x.team,v=>pick(x,v)),branchPicker('Starts from this milestone',branches,x.branch,branch=>edit(x,{branch}))),
+        t&&h('details',null,h('summary',null,'Assignments',h('span',{className:'count'},t.roles.length)),...t.roles.map((r,j)=>h('label',{key:j},r.role,input(r.role+' assignment '+(i+1),x.tasks[j]||'',v=>edit(x,{tasks:t.roles.map((_,k)=>k===j?v:x.tasks[k]||'')}),true)))))})),
+      list.length<10&&btn('+ Objective',add),
+      h('h2',{className:'heading'},'Teams',h('span',{className:'count'},used.length)),
+      h('aside',null,'Teams from your library are reused. New ones are saved to it when you approve, with the models you pick here.'),
+      empty>0&&row(h('small',null,`${empty} role${empty>1?'s':''} without a model. Fill all with`),picker(models,null,s=>s&&set({...plan,teams:teams.map(t=>({...t,roles:t.roles.map(r=>r.selection?r:{...r,selection:s})}))}))),
+      h('div',{className:'planGrid'},...used.map(t=>h('section',{key:teams.indexOf(t),className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},t.fresh?input('Name of the new team',t.name,name=>team(t,{name})):h('h2',null,t.name),h('span',{className:'pill'},t.fresh?'New team':'From your library')),
+        t.about&&h('small',null,t.about),
+        ...t.roles.map((r,j)=>h('div',{key:j,className:'role'},h('div',null,h('strong',null,(r.count>1?r.count+' × ':'')+r.role),h('small',null,r.scope)),h('div',null,h('small',null,r.mandate),picker(models,r.selection,s=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,selection:s}:y)})))))))),
+      h('div',{className:'teamBar actions'},h('small',{role:'status'},issue),h('button',{className:'primary',disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used})},'Approve plan & start'),h('button',{disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,later:true})},'Approve, start later')))
+  }
+  // Parts of a milestone in the order they can run.
+  function Stages({p,o,show}){
+    const list=parts(p,o),depth=x=>Math.max(-1,...needs(p,x).map(depth))+1,steps=[];for(const x of list)(steps[depth(x)]??=[]).push(x)
+    return h('div',{className:'stages'},...steps.map((xs,i)=>h('div',{key:i},h('h3',null,i?'Step '+(i+1):steps.length>1?'Step 1 · nothing to wait for':'Objectives'),h('div',{className:'picks'},...xs.map(x=>tile({p,o:x},()=>show(x.id),'part'))))))
+  }
+  // Shows what would be lost before anything can be deleted.
+  function Delete({p,o,act,show}){
+    const [sure,ask]=S(false),kids=parts(p,o),live=[...kids,o].filter(x=>x.live),up=o.parent&&p.objectives.find(x=>x.id===o.parent),x=o.losses,name=(o.key||'this')+(kids.length?` and its ${kids.length} objective${kids.length>1?'s':''}`:'')
+    const no=up&&o.state==='accepted'?`Already merged into ${up.key}. Deleting it would not undo that.`:up&&parts(p,up).length<2?`This is the only objective in ${up.key}. Delete the milestone instead.`:''
+    const drop=keep=>act('delete',{keep}).then(ok=>ok?show(up?up.id:''):ask(false)),list=(title,files)=>files.length>0&&h('details',{open:title.startsWith('Never')},h('summary',null,title,h('span',{className:'count'},files.length)),h('pre',null,files.join('\n')))
+    const waiting=(x?.waiting||[]).map(id=>p.objectives.find(y=>y.id===id)).filter(Boolean),n=x?.commits,trees=[...kids,o].filter(y=>y.tree&&!y.tree.removed).length
+    return h('details',null,h('summary',null,o.milestone?'Delete milestone':'Delete objective'),
+      no?h('aside',null,no):live.length?h('div',null,h('aside',null,`Stop ${live.map(y=>y.key).join(', ')} first.`),btn(live.every(y=>y.state==='stopping')?'Stopping…':`Stop ${live.length} session${live.length>1?'s':''}`,()=>act('cancel'))):
+      !sure||!x?h('div',null,h('aside',null,`Removes ${name} from Workstreams, with worktrees, branches and reports. You see what would be lost before you confirm.`),btn('Delete…',async()=>{if(await act('preview'))ask(true)},'danger')):
+      h('div',{className:'clash',role:'alert'},h('strong',null,`Delete ${name}?`),
+        h('p',null,[trees?`${trees} worktree folder${trees>1?'s':''} will be deleted.`:'',n?`${n} commit${n>1?'s are':' is'} on no other branch.`:x.branches.length?'All its commits are also on another branch.':'',x.files.length?'Some files were never committed and cannot be recovered.':''].filter(Boolean).join(' ')||'No work has been done on this yet.'),
+        list('Never committed',x.files),list('Ignored by Git',x.ignored),
+        ...waiting.map(y=>h('p',{key:y.id},up?`${named(y,60)} waits for this and will start without it.`:`${named(y,60)} loses its prerequisite.`)),
+        h('aside',null,'Your project folder does not change. Merged work, saved teams and costs stay. DSH sessions are archived.'),
+        row(n>0&&btn('Delete, but keep the commits on their branch',()=>drop(true)),btn(n>0?'Delete everything':'Confirm delete',()=>drop(false),'danger'),btn('Cancel',()=>ask(false)))))
+  }
+  // Where the owner answers an agent. The answer goes to every later role of this objective.
+  function Decide({o,up,act,report}){
+    const x=o.asks,review=o.review,[text,say]=K(`answer ${o.id} ${o.runs.length}`,''),said=!!text.trim()
+    const go=(then,more)=>act('decide',{then,text,...more}).then(ok=>ok&&say(''))
+    const button=(label,then,needsText,main,more)=>h('button',{className:main?'primary':'',disabled:needsText&&!said||text.length>4000,onClick:()=>go(then,more)},label)
+    return h('section',{className:'decide',role:'alert'},h('h2',null,x.role+(x.changes?' asks for changes':' needs your decision')),
+      x.question?h('p',{className:'question'},...inline(x.question)):h('div',{className:'findings prose'},report&&proof(report),...prose(report?.reply||'')),
+      input(x.changes?'Your answer or extra instructions (optional)':'Your decision',text,say,true),
+      h('aside',null,'Every later role in this objective gets your answer, and it counts over the original description where they differ.'+(up?` Other objectives in ${up.key} are told too.`:'')),
+      x.changes?row(review?.fixer&&button('Run one more round','fix',false,true),button('Review again','retry',true),button('Continue anyway','next'),review?.fixer&&!o.unlimited&&button('No round limit for this task','fix',false,false,{unlimited:true})):
+        review?row(button('Answer & review again','retry',true,true),review.fixer&&button('Send to '+review.fixer,'fix'),button('Continue anyway','next')):
+        row(button('Answer & continue','retry',true,true),x.next&&button('Skip to '+x.next,'next')),
+      h('small',null,x.changes?`One more round: ${review?.fixer} changes the work, then it is reviewed again. Continue anyway: you overrule ${x.role}.`:review?`Review again: nothing is changed first. Continue anyway: you overrule ${x.role}.`:`${x.role} starts a new session with your answer and its last report.`+(x.next?` Skip: its work so far is kept and goes to ${x.next}.`:'')))
+  }
+  function Objective({o,act,models,presets,p,projects,rounds,show}){
+    const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
+    const at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):o.index<0?o.planner:o.items[o.index]?.selection,at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false)
+    const clash=o.clash||[],merging=o.items[o.index]?.merge,find=c=>p.objectives.find(x=>x.id===c.id),rival=c=>c.id?find(c)?named(find(c)):'another objective':'the current project version'
+    const done=Math.max(0,o.index),up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
+    const resolvable=c=>!up||c.id===up.id
+    if(o.state==='backlog'){
+      const deps=needs(p,o),waits=deps.some(x=>x.state!=='accepted'),plan=o.proposal?.objectives.map(x=>x.goal.trim().split('\n')[0])??o.items.map(x=>x.role+': '+x.task.split('\n')[0])
+      const turn=p.auto&&(p.auto.level>1||o.ready)&&h('div',null,h('aside',null,o.hold?'On hold: it does not start by itself.':'Starts by itself when it is its turn.'),row(!o.hold&&btn('Do this next',()=>act('first')),btn(o.hold?'Release':'Hold',()=>act('hold',{on:!o.hold}))))
+      // Everything that already waits for this one, directly or not, cannot come before it.
+      const later=new Set([o.id]);for(let n=0;n!==later.size;){n=later.size;for(const x of p.objectives)if(!x.parent&&needs(p,x).some(y=>later.has(y.id)))later.add(x.id)}
+      const before=h(Waits,{p,ids:deps.map(x=>x.id),skip:later,set:after=>act('after',{after})})
+      if(o.ready)return h('div',null,h('section',null,headline(p,o),before,h('div',null,h('strong',null,o.milestone?'Approved objectives':'Approved team'),h('ol',null,...plan.map((x,i)=>h('li',{key:i},x)))),
+        row(h('button',{className:'primary',disabled:waits,onClick:()=>act('start')},'Start now'),btn('Change plan',()=>act('change'))),turn),h(Delete,{p,o,act,show}))
+      return h('div',null,h('section',null,headline(p,o),before,waits?empty(`Accept the prerequisite${deps.length>1?'s':''} before requesting a plan.`):h('div',null,h('aside',null,`Creates the worktree ${o.key||''} from the project’s latest commit.${deps.some(x=>!x.merged)?' Merge the prerequisites into the project first if this builds on them.':''} Planning requires read-only + Ask.`),o.branch&&h('p',null,'Continues '+branchName(o.branch)),picker(models,choice,choose),btn('Request plan',()=>act('startDraft',{selection:choice}).then(ok=>ok&&choose(undefined)),'primary')),turn),h(Delete,{p,o,act,show}))
+    }
+    const now=h('div',{className:'now','data-tour':'now'},h('div',{className:'column'},o.milestone?'Milestone':'Objective'),h('section',null,up&&row(btn('← '+named(up,60),()=>show(up.id))),headline(p,o),
+      ...needs(p,o).map(x=>h('p',{key:x.id},x.state==='accepted'?'✓ After: ':'Waits for: ',named(x),' · ',status(x))),
+      up&&['paused','blocked'].includes(up.state)&&['queued','waiting'].includes(o.state)&&h('aside',null,`${up.key} is ${status(up).toLowerCase()}, so nothing new starts.`),
+      o.stale&&h('aside',{role:'alert'},'Not updated to the latest project version: '+o.stale),
+      o.live?.access&&h('small',null,`At dispatch: ${o.live.access.sandbox} · ${o.live.access.approval}`),
+      o.input&&h('p',{role:'alert'},'Input required — review the request in the active session.'),
+      o.live&&row(o.live.role,sessionButton(o.live)),
+      row(['running','queued'].includes(o.state)&&btn(running?'Pause milestone':'Pause after current',()=>act('pause')),o.live&&btn('Stop session',()=>act('cancel')),
+        o.state==='verification'&&o.tree?.head&&btn('Accept & merge into project',()=>act('accept',{merge:true}),'primary'),o.state==='verification'&&btn(o.tree?.head?'Accept without merging':'Accept outcome',()=>act('accept'),o.tree?.head?'':'primary'),
+        o.state==='accepted'&&!up&&!o.merged&&o.tree?.head&&btn('Merge into project',()=>act('merge'))),
+      ['verification','accepted'].includes(o.state)&&!up&&!o.merged&&o.tree?.head&&h('aside',null,'Merging adds this work to the branch open in your project folder. '+(synced(p)?`It gets the newest commits from ${p.sync.remote} first and pushes the result, including commits of yours that are not pushed yet. `:'It is not pushed. ')+'It stops if local edits or conflicts are in the way.'),
+      resting&&o.state==='paused'&&h('div',null,h('aside',null,'Sessions that were already running may still finish. Nothing new starts until you continue.'),btn('Continue milestone',()=>act('continue'),'primary'))),
+      asks&&h(Decide,{key:o.runs.length,o,up,act,report:asked}),
+      merging&&['paused','blocked'].includes(o.state)&&h('div',null,h('aside',null,drop?'Discards this merge attempt and its edits. Earlier commits stay.':'A merge is in progress in this worktree.'),
+        row(btn(drop?'Confirm cancel merge':'Cancel merge',()=>drop?act('unmerge').then(()=>confirmDrop(false)):confirmDrop(true),drop?'danger':''),drop&&btn('Keep merging',()=>confirmDrop(false)))),
+      !merging&&clash.filter(c=>c.conflict).map(c=>h('div',{key:c.id||'head',className:'clash',role:'alert'},h('strong',null,'Conflicts with '+rival(c)),h('pre',null,c.files.slice(0,20).join('\n')+(c.files.length>20?`\n… and ${c.files.length-20} more`:'')),
+        !resolvable(c)?h('small',null,`Parts of ${up.key} are merged one at a time. If this still conflicts then, you can resolve it here.`):o.tree&&!o.tree.removed&&!o.live&&['paused','blocked','verification','accepted'].includes(o.state)?h('div',null,h('aside',null,'Merges the other work into this objective’s worktree. A session resolves the files, then Workstreams commits. Your project folder is not touched.'),picker(models,fixer,pickFixer),btn('Resolve conflict',()=>act('resolve',{other:c.id,selection:fixer}),'primary')):h('small',null,o.tree?.removed?'This worktree was removed. Resolve it from the other objective, or when you merge.':'You can resolve this when the objective is paused or finished.'))),
+      !merging&&clash.filter(c=>!c.conflict).map(c=>h('small',{key:'c'+(c.id||'head'),title:c.files.join('\n')},`Changes ${c.files.length} of the same files as ${rival(c)}, but merges cleanly.`)),
+      o.preflight&&o.state==='blocked'&&row(h('small',null,'Reserved session · '+o.preflight.sid),btn('Recheck & start',()=>act('recheck'),'primary')),
+      o.unsaved&&o.state==='blocked'&&row(h('small',null,'Assignment finished, changes not committed'),btn('Retry commit',()=>act('recheck'),'primary')),
+      o.unlanded&&o.state==='blocked'&&row(h('small',null,'Finished, but not merged yet'),btn('Retry merge',()=>act('recheck'),'primary')),
+       !resting&&!o.unlanded&&!(up&&o.index===o.items.length)&&!o.live&&['paused','blocked'].includes(o.state)&&h(asks?'details':'div',null,asks?h('summary',null,'Other options'):'Review existing changes before starting a fresh attempt.',picker(models,choice,choose),btn('Authorize next session',()=>act('resume',{selection:choice}).then(ok=>ok&&choose(undefined))),o.index>=0&&!merging&&!o.milestone&&h('details',null,h('summary',null,'Revise remaining team'),h(Staffing,{o,models,presets,act}))))
+    const merged=o.tree?h('section',null,row(h('strong',null,o.tree.removed?'Branch retained':o.tree.preparing?'Preparing worktree':'Isolated checkout'),h('span',{className:'pill'},o.tree.base.slice(0,10))),
+        h('div',null,o.tree.branch),o.branch&&h('div',null,h('small',null,'Continues '+branchName(o.branch))),!o.tree.removed&&h('small',null,o.tree.cwd),
+        h('aside',null,o.merged?`Merged into ${o.merged.into}${o.merged.push==='pending'?'. Not on the remote yet, pushing…':o.merged.push?' and pushed':''}.`:up?`Merged into ${up.key} after its reviews pass.`:o.milestone?'Collects the finished objectives. Your project changes only when you merge this.':'Each passed assignment is committed to this branch. Your project changes only when you merge it.'),
+        !o.tree.removed&&o.state==='accepted'&&(remove?h('div',null,
+          h('aside',null,o.tree.ignored?.length?'Git ignores these files. They are deleted with the worktree:':'Only committed work is left here.'),
+          o.tree.ignored?.length>0&&h('pre',null,o.tree.ignored.join('\n')),
+          row(btn('Confirm removal · keep branch',()=>act('cleanup',{confirm:o.tree.cwd}),'danger'),btn('Cancel',()=>confirmRemoval(false)))):
+          btn(o.tree.removing?'Finish removal':'Remove worktree',async()=>{if(await act('inspect'))confirmRemoval(true)}))):o.state==='waiting'?h('aside',null,'Gets its worktree when it starts, from the latest version.'):h('aside',null,'Planning uses a separate Git worktree from committed HEAD, not local edits. Read-only + Ask required.')
+    const spent=i=>{const list=o.runs.filter(r=>r.index===i&&r.role===o.items[i].role&&r.endedAt);return list.length?Math.max(1,Math.round(list.reduce((n,r)=>n+r.endedAt-r.at,0)/60000))+' min':''}
+    const steps=!o.milestone&&o.state!=='staffing'&&o.items.length>0&&h('div',{className:'steps'},h('div',{className:'column'},'Steps'),h('div',{className:'chain'},o.items.map((x,i)=>h('section',{key:i,style:{'--tone':colors[i<done?x.result?2:3:i===done?lane(o):0]}},h('h2',null,`${i+1}. ${x.role}${x.round?' · Round '+x.round:''} · ${i<done?({returned:'Changes requested',overruled:'Continued anyway'})[x.result]||'✓ Done':i===done?status(o):'Waiting for '+o.items[i-1].role}`),h('small',null,[x.selection?.model,spent(i)].filter(Boolean).join(' · ')),h('details',{open:i===done},h('summary',null,'Assignment'),h('p',null,x.task))))),
+      o.state!=='accepted'&&o.items.some(x=>x.scope==='read only')&&row(h('small',null,o.unlimited?'Review rounds: no limit for this task':`Review rounds: up to ${rounds} extra`),btn(o.unlimited?'Use the limit':'Remove limit',()=>act('rounds',{unlimited:!o.unlimited}))))
+    const whole=o.milestone?o.proposal&&o.state==='staffing'?h(Plan,{key:'plan'+o.runs.length,p,o,models,presets,act}):running&&h(Stages,{p,o,show}):o.state==='staffing'&&h(Staffing,{o,models,presets,act})
+    // The newest report is open, unless the same text is already shown as the decision to make.
+    const evidence=h('div',{className:'evidence'},h('div',{className:'column'},'Reports and details'),
+      ...o.runs.slice().reverse().map((r,i)=>h('details',{key:r.sid,open:i===0&&r.index>=0&&!!r.reply&&!(asks&&!asks.question)},h('summary',null,`${r.role} · ${r.selection.model} · ${new Date(r.at).toLocaleString()}`),row(sessionButton(r),h('small',null,r.sid)),r.art&&h('p',{role:'alert'},'This role changed 3D files, which only the 3D Artist should do: '+r.art.join(', ')),r.reply?h('div',{className:'prose'},...(r.index<0?[h('pre',{key:0},r.reply)]:[proof(r),r.target&&!r.review&&h('small',{key:'plain'},'Plain report: this reviewer did not use the fixed form.'),...prose(r.reply)])):h('small',null,'Inspect session in DSH'))),
+      o.decisions?.length>0&&h('details',null,h('summary',null,'Your decisions',h('span',{className:'count'},o.decisions.length)),...o.decisions.map((x,i)=>h('p',{key:i},h('small',null,`${stamp(x.at)} · to ${x.role}`),h('br'),x.text))),
+      merged,o.tree?.head&&row(h('small',null,o.unchecked?'Could not check for conflicts.':clash.length?'':'No conflicts found.'),btn('Check conflicts again',()=>act('survey'))),
+      h('details',null,h('summary',null,'Timeline'),...o.history.map((x,i)=>h('p',{key:i},new Date(x.at).toLocaleString(),' · ',x.state,' ',x.note))),h(Delete,{p,o,act,show}))
+    return h('div',{className:'task'+(whole?' whole':steps?'':' plain')},now,steps,whole&&h('div',{className:'whole'},whole),evidence)
+  }
+  // How far a project goes on without a click. Each step includes the ones before it.
+  const alone=[['You start everything','Nothing in the backlog starts by itself.'],['Only start approved plans','Starts backlog items whose plan you approved. You ask for plans yourself.'],['Also approve plans','Plans the backlog and starts from the plan as it is. You accept the result.'],['Also merge results','Finished work goes into your project, and is pushed if syncing is on.']]
+  function Project({p,db,models,run,selected,show}){
+    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K(at+'goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[past,showPast]=K(at+'past',false),[milestone,setKind]=K(at+'kind',false)
+    const after=needs(p,{after:wait}).map(x=>x.id),branches=useBranches(p),[from,startFrom]=K('from '+p.id,'')
+    const o=p.objectives.find(x=>x.id===selected)??p.objectives[0]
+    const act=(op,data)=>run(op,{project:p.id,id:o?.id,...data})
+    const {tone}=identity(p.name),sources=p.memory?.sources||[],library=available(db,p)
+    const memory=h('div',{className:'more'},h('details',{open:!!pending(p),'data-tour':'memory'},
+        h('summary',null,symbol(0),'Project memory',h('span',{className:pending(p)?'warn':'count'},p.memoryError?'Unavailable':pending(p)?'Review draft':p.approved?'Approved':'Notes only')),
+        h('small',null,p.memoryError?'Folder unavailable. Check access and rescan.':`${sources.length} sources · ${p.memory?.reads??0} files read at last check${p.memory?.partial?' · partial scan':''}`),
+        sources.length?h('div',{className:'sources'},...sources.map(s=>h('details',{key:s.path+s.rev,className:'source'},h('summary',null,h('span',null,s.category),s.path.split('/').pop()),h('small',null,s.path+(s.line?':'+s.line:'')),h('pre',null,s.text)))):empty('No matching documents found.'),
+        h('aside',null,'Review excerpts for sensitive or outdated content. Approved text goes to the models you select for future objectives. Skipping removes previous excerpts, not your notes.'),
+        row(!p.memoryError&&p.memory&&btn('Use excerpts',()=>act('memory',{draft:p.memory.draft,use:true}),'primary'),!p.memoryError&&p.memory&&btn('Skip excerpts',()=>act('memory',{draft:p.memory.draft,use:false})),btn('Rescan',()=>act('refresh'))),
+        h('small',null,'The last three accepted outcomes are included automatically.')),
+      h('details',{'data-tour':'auto'},h('summary',null,'Unattended work',h('span',{className:p.pilot?'warn':'count'},p.auto?alone[p.auto.level][0]:'Off')),
+        h('div',{className:'kinds'},...alone.map(([name,help],i)=>h('button',{key:name,className:i===(p.auto?.level||0)?'on':'','aria-pressed':i===(p.auto?.level||0),onClick:()=>act('auto',{level:i,at:p.auto?.at||1})},name,h('small',null,help)))),
+        p.auto&&row(h('strong',null,'At once'),h(NumberField,{key:'at'+p.auto.at,label:'Backlog items at once',value:p.auto.at,min:1,max:10,save:at=>act('auto',{level:p.auto.level,at})})),
+        p.pilot&&h('p',{role:'status'},p.pilot),
+        h('aside',null,'You choose for each plan whether its work starts at once or later. Oldest first, unless you choose Do this next on an item. Items on hold are skipped, and so are items whose prerequisite is not merged yet. Work that waits for a model\'s quota takes no place, so items that can start on another model go on. Nothing new starts while three wait for you. Blocked work and questions always stay yours.')),
+      h('details',null,h('summary',null,'Owner notes',brief!==p.brief&&h('span',{className:'warn'},'Unsaved')),h('aside',null,'Shared separately with new objectives.'),input('Architecture, decisions, constraints and useful paths',brief,edit,true),btn('Save notes',()=>act('brief',{brief}))),
+      h('details',null,h('summary',null,'Role library',h('span',{className:'count'},library.length)),...library.map(x=>h('details',{key:x.name},h('summary',null,x.name,x.project?' · project':''),...x.roles.map((r,i)=>h('p',{key:i},r.role,' · ',r.selection?.model||'Choose at staffing',' — ',r.mandate)))),!library.length&&empty('Create a role or team in Teams.')),
+      h('details',null,h('summary',null,'Acronym',h('span',{className:'count'},p.key)),
+        h('aside',null,`New objectives are numbered ${p.key}-1, ${p.key}-2 and so on. Sessions, worktree folders and branches use the same ID. IDs already given out do not change.`),
+        input('2–6 letters or digits',key,v=>rename(v.toUpperCase())),
+        h('button',{disabled:key.trim()===p.key||!/^[A-Z][A-Z0-9]{1,5}$/.test(key.trim()),onClick:()=>act('key',{key})},'Save acronym')),
+      h('details',null,h('summary',null,'Repository',h('span',{className:p.sync?.problem?'warn':'count'},!p.sync?'Local only':!p.sync.known?'Not published':p.sync.problem?'Not in sync':p.push?'Pushing':p.sync.behind?p.sync.behind+' to pull':p.sync.ahead?p.sync.ahead+' to push':p.autosync===false?'Manual':'In sync')),
+        p.sync&&h('small',null,`${p.sync.branch} → ${p.sync.remote}/${p.sync.to} · ${p.sync.url}`),p.sync?.problem&&h('p',{role:'alert'},p.sync.problem),
+        h('aside',null,!p.sync?'The branch open in the project folder has no remote, so there is nothing to sync.':!p.sync.known?`This branch is not on ${p.sync.remote} yet. Push it once yourself, then Workstreams keeps it in sync.`:p.autosync===false?'Workstreams does not pull or push here.':'Pulls before new work starts and before a merge into your project, and pushes after that merge. Your uncommitted edits are left alone, and nothing is ever force-pushed. Branches of objectives stay on this computer.'),
+        p.sync?.at&&h('small',null,'Last synced '+stamp(p.sync.at)),
+        p.sync?.known&&row(p.autosync!==false&&btn('Sync now',()=>act('sync'),'primary'),btn(p.autosync===false?'Turn syncing on':'Turn syncing off',()=>act('autosync',{on:p.autosync===false})))),
+      h('details',null,h('summary',null,'Remove project'),
+        h('aside',null,'Deletes this project’s objectives, reports, notes and project teams from Workstreams, and its worktrees including Git-ignored files. Your project folder and Git branches stay. DSH sessions are archived, not deleted. Stops if a worktree has changes that are not committed.'),
+        input('Type '+p.name+' to confirm',typed,type),
+        h('button',{className:'danger',disabled:typed!==p.name,onClick:()=>act('removeProject',{confirm:typed})},'Remove project')))
+    const work=h('div',null,h('details',{open:!o,'data-tour':'compose'},h('summary',null,symbol(1),'New objective or milestone'),
+        h('div',{className:'kinds'},...[[false,'Objective','One team, one worktree'],[true,'Milestone','Split into objectives that run in parallel']].map(([k,name,help])=>h('button',{key:name,className:k===milestone?'on':'','aria-pressed':k===milestone,onClick:()=>setKind(k)},name,h('small',null,help)))),
+        input(milestone?'What should the milestone deliver? List its requirements.':'What should change? Describe the result you want.',goal,set,true),o&&h(Waits,{p,ids:after,set:depend}),
+        branchPicker('Start from the latest project version',branches,from,startFrom),from&&h('aside',null,'Gets its own copy of this branch, so the branch itself stays as it is. The latest project version is merged in before work starts. If that conflicts, you are asked first.'),
+        h('div',{className:'row save'},btn('Save to backlog',async()=>{if(await act('backlog',{goal,after,milestone,branch:from})){show('');set('');depend('');startFrom('')}}),h('small',{className:goal.length>4000?'over':''},goal.length?`${goal.length} / 4000`:'No model call')),
+        !after.length&&h('div',{className:'composer'},h('strong',null,'Orchestrator'),h('aside',null,pending(p)?'Review or skip the project excerpts before planning.':'Creates a separate Git worktree from committed HEAD. Local edits stay behind. Planning requires read-only + Ask.'),picker(models,planner,choose),btn('Request plan',async()=>{if(await act('plan',{goal,selection:planner,milestone,branch:from})){show('');set('');startFrom('');choose(undefined)}},'primary'))),
+      o&&h('div',{key:o.id,'data-keep':o.id,style:{display:'contents'}},h(Objective,{show,projects:db.projects,rounds:db.rounds??2,o,p,act,models,presets:available(db,p)})))
+    // What needs the owner comes first. Accepted work stays out of the way until asked for.
+    const order=[2,1,0,3],mine=o&&(p.objectives.find(x=>x.id===o.parent)||o),top=p.objectives.filter(x=>orphan(p,x)),hidden=top.filter(x=>x.state==='accepted'&&x!==mine).length
+    const picks=top.filter(x=>past||x===mine||x.state!=='accepted').sort((a,b)=>order[place(p,a)]-order[place(p,b)])
+    const objectives=o&&h('div',{className:'objectives'},h('div',{className:'teamBar'},h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},top.length)),hidden>0&&btn(past?'Hide accepted':`Show ${hidden} accepted`,()=>showPast(!past))),
+      h('div',{className:'picks'},...picks.map(x=>group({p,o:x},y=>show(y.id),true,o))))
+    return h('div',{className:'desk project',style:{'--tone':tone}},h('div',{className:'side'},h('div',{className:'hero'},h('div',{className:'cover'},scene(identity(p.name)),h('h2',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd)),
+      h('div',{className:'foot'},...[[p.objectives.length,'Objectives'],[p.objectives.filter(x=>x.live).length,'Live sessions'],[p.objectives.filter(x=>x.state==='accepted').length,'Accepted'],[sources.length,'Sources']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)))),objectives,memory),work)
+  }
+  let t
+  // Discord messages. The token goes to DSH's credential store and never comes back here.
+  function Discord({db}){
+    const [s,load]=S(kept.get('discord')??null),store=v=>{kept.set('discord',v);load(v)},[token,type]=S(''),[note,say]=S(''),[working,lock]=S(false),[who,seek]=S('')
+    const call=async(op,data,done)=>{lock(true);say('');try{store(await post(op,data));if(done)say(done);return true}catch(e){say(e.message)}finally{lock(false)}}
+    E(()=>{post('discord').then(store).catch(e=>say(e.message))},[])
+    const link=(href,label)=>h('a',{href,target:'_blank',rel:'noreferrer'},label),list=s?.channels.map(c=>[c.id,c.name])??[]
+    const pickChannel=(label,value,set)=>h('label',{key:label,className:'chan'},label,select('Choose a channel',value&&!list.some(([id])=>id===value)?[...list,[value,'Unavailable channel']]:list,value,set))
+    const extra=(note||s?.problem)&&h('div',{role:'status'},note||s.problem)
+    if(!s)return setting('Discord messages',h('small',null,note||'Loading…'),'')
+    if(!s.token)return setting('Discord messages',h('div',null,h('input',{type:'password',autoComplete:'off',placeholder:'Bot token','aria-label':'Bot token',value:token,onChange:e=>type(e.target.value)}),
+      h('button',{className:'primary',disabled:working||!token.trim(),onClick:async()=>{if(await call('discordToken',{token}))type('')}},'Connect bot'),extra),
+      h('span',null,'Create an application in the ',link('https://discord.com/developers/applications','Discord developer portal'),', open its Bot page, choose Reset Token and paste the token here. DSH keeps it with your other keys.'))
+    return setting('Discord messages',h('div',null,
+      row(h('strong',null,s.bot||'Bot'),s.invite&&link(s.invite,'Add to a server'),h('button',{disabled:working,onClick:()=>call('discord')},'Refresh channels'),h('button',{disabled:working,onClick:()=>call('discordRemove')},'Disconnect')),
+      list.length?h('div',null,pickChannel('When you are needed',s.attention,v=>call('discordChannels',{attention:v})),
+        s.attention&&pickChannel('Progress (optional)',s.progress,v=>call('discordChannels',{progress:v})),
+        s.attention&&db.projects.map(p=>pickChannel(p.name+' progress (optional)',s.projects[p.id]||'',v=>call('discordChannels',{project:p.id,channel:v}))),
+        s.attention&&h('div',{className:'people'},h('strong',null,'People'),
+          ...s.people.map(x=>h('div',{key:x.id,className:'row'},h('span',null,x.name),
+            h('label',null,h('input',{type:'checkbox',disabled:working,checked:x.tag,onChange:e=>call('discordPerson',{id:x.id,tag:e.target.checked})}),'Tag when needed'),
+            h('label',null,h('input',{type:'checkbox',disabled:working,checked:x.reply,onChange:e=>call('discordPerson',{id:x.id,reply:e.target.checked})}),'May reply'),
+            h('button',{disabled:working,'aria-label':'Remove '+x.name,onClick:()=>call('discordPerson',{id:x.id,remove:true})},'Remove'))),
+          s.owner&&!s.people.some(x=>x.id===s.owner.id)&&h('div',{className:'row'},h('button',{disabled:working,onClick:()=>call('discordPerson',s.owner)},'Add '+s.owner.name)),
+          h('div',{className:'path'},input('Find by name',who,seek),h('button',{disabled:working||!who.trim(),onClick:()=>call('discordFind',{query:who})},'Search')),
+          s.found?.filter(x=>!s.people.some(y=>y.id===x.id)).map(x=>h('div',{key:x.id,className:'row'},h('span',null,x.name+' (@'+x.user+')'),h('button',{disabled:working,onClick:()=>call('discordPerson',{id:x.id,name:x.name})},'Add')))),
+        s.attention&&h('button',{disabled:working,onClick:()=>call('discordTest',{},'Test message sent')},'Send test message')):!s.problem&&h('small',null,'The bot is not in a server yet. Add it, then refresh.'),extra),
+      'Posts when a plan is ready, something is blocked, a session waits for your answer, work is ready to accept or a project cannot sync with its remote. A lost connection is posted after 15 minutes. Also posts when an objective is merged or a milestone is accepted. Messages contain the ID, title, status note and any question an agent asks you, not the reports. People marked May reply get buttons under the messages: answer a question, revise a milestone plan or continue. Replies work too, also with status and pause. Approving, accepting, merging and deleting stay here. The bot ignores everything except replies to it and messages that mention it.')
+  }
+  // Saves on Enter or when the field loses focus, so typing 12 never saves 1 first.
+  function NumberField({label,value,min,max,unit,save}){
+    const [draft,set]=S(String(value)),n=Number(draft),bad=!draft.trim()||!Number.isInteger(n)||n<min||n>max
+    return h('div',{className:'numberField'},h('input',{type:'number',min,max,step:1,'aria-label':label,'aria-invalid':bad,value:draft,onChange:e=>set(e.target.value),onKeyDown:e=>{if(e.key==='Enter')e.target.blur()},onBlur:()=>{if(!bad&&n!==value)save(n)}}),unit&&h('span',null,unit),bad&&h('small',{className:'warn'},`Enter a whole number from ${min} to ${max}.`))
+  }
+  // What each model delivers as a reviewer, so that they can be compared.
+  function Reviews({db}){
+    const list=new Map(),reviewed=(o,r)=>r.index>=0&&r.endedAt&&!r.void&&r.reply&&(r.target||o.items[r.index]?.scope==='read only'&&o.items[r.index].role===r.role)
+    for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs)if(reviewed(o,r)){
+      const key=r.selection.model+(r.selection.reasoningEffort?' · '+r.selection.reasoningEffort:''),x=list.get(key)??{n:0,form:0,back:0,must:0,other:0,tests:0,over:0,time:0,quota:0,read:0}
+      const must=r.review?.findings.filter(f=>f.severity==='must').length||0
+      x.n++;x.time+=r.endedAt-r.at;if(must||/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply))x.back++;if(r.overruled)x.over++
+      if(r.review){x.form++;x.must+=must;x.other+=r.review.findings.length-must;x.tests+=r.review.tests.length}
+      if(r.quota?.length>1&&r.quota.every(q=>q!=null)&&r.quota[0]>=r.quota[1]){x.read++;x.quota+=r.quota[0]-r.quota[1]}
+      list.set(key,x)
+    }
+    const each=(a,n,digits=1)=>n?(a/n).toFixed(digits):'–',head=['Reviews','Sent back','To fix, each','Optional, each','Tests, each','Overruled','Minutes','Quota']
+    return card('Reviewers compared',!list.size?empty('No finished reviews yet.'):h('div',{className:'spend'},h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Model'),...head.map(x=>h('th',{key:x,scope:'col'},x)))),
+      h('tbody',null,...[...list].sort((a,b)=>b[1].n-a[1].n).map(([key,x])=>h('tr',{key},h('th',{scope:'row'},key,x.form<x.n&&h('small',null,`${x.form} in the fixed form`)),...[x.n,`${x.back} (${Math.round(x.back/x.n*100)}%)`,each(x.must,x.form),each(x.other,x.form),each(x.tests,x.form),x.over,Math.round(x.time/x.n/60000),x.read?'≈'+each(x.quota,x.read)+'%':'–'].map((v,i)=>h('td',{key:i},v))))))),
+      h('aside',null,'Averages per review. Findings and tests count only reviews in the fixed form. Overruled: you went on despite the findings. Quota includes other sessions that ran on the same subscription at the time, so compare it only roughly.'))
+  }
+  const plans={openai:'ChatGPT',anthropic:'Claude'}
+  function Reserve({db,models,run,busy}){
+    const kept=db.reserves||{},metered=models.filter(m=>m.left!==null),names=new Map(metered.map(m=>[m.account,m.plan])),own=Object.keys(kept).filter(k=>k.includes('/'))
+    for(const k of Object.keys(kept))if(!k.includes('/')&&!names.has(k))names.set(k,plans[k]||k)
+    const keep=(key,label,all)=>h('div',{key,className:'line'},h('div',null,h('strong',null,label),h('small',null,all?'All its models':'This model only')),h(NumberField,{key:key+(kept[key]||0),label:'Kept for reviews: '+label,value:kept[key]||0,min:0,max:90,unit:'%',save:n=>run('settings',{reserve:{key,keep:n}})}))
+    const more=metered.filter(m=>!own.includes(m.account+'/'+m.model)).filter((m,i,l)=>l.findIndex(x=>x.model===m.model&&x.account===m.account)===i)
+    return card('Kept for reviews',h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},...(names.size?[...names].map(([k,label])=>keep(k,label,true)):[empty('No subscription with quota data.')]),...own.map(k=>keep(k,k.slice(k.indexOf('/')+1))),
+        more.length>0&&select('Add a limit for one model',more.map(m=>[m.account+'/'+m.model,m.model]),'',key=>key&&run('settings',{reserve:{key,keep:20}}))),
+      h('aside',null,'Below this share, only reviews and QA start on that model. Planning and building wait, and backlog items that can start on another model go first. 0 keeps nothing. Sessions already running finish.'))
+  }
+  // The target, where each subscription is heading, and which projects hold back for it.
+  function Pacing({db,models,run,busy}){
+    const target=db.pace??5,seen=new Map()
+    for(const m of models)if(m.pace){const name=m.plan||m.provider;seen.set(name+m.pace.window,{name,...m.pace})}
+    const line=x=>{
+      const part=x.used/(100-x.left),room=Date.now()+parseInt(x.window)*864e5*(x.used/(100-target)-part),low=x.left<target
+      return h('div',{key:x.name+x.window,className:'line'},h('div',null,h('strong',null,x.name+' · '+x.window),h('small',null,'Resets '+stamp(Date.parse(x.resetsAt)))),h('div',{className:low?'warn':''},x.left<0?'Runs out before the reset':`On course for ${x.left}% left`,low&&h('small',null,'Room again around '+stamp(room)+' if nothing else uses it')))
+    }
+    return card('Quota pacing',h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},h('div',{className:'row'},h('strong',null,'Keep at least'),h(NumberField,{key:'pace'+target,label:'Pacing target',value:target,min:0,max:90,unit:'% until each reset',save:pace=>run('settings',{pace})})),
+      ...(seen.size?[...seen.values()].map(line):[empty('No forecast yet. It needs some use since the last reset.')]),
+      h('div',{className:'paced'},...db.projects.map(p=>h('label',{key:p.id},h('input',{type:'checkbox','aria-label':'Pace '+p.name,checked:!!p.pace,onChange:e=>run('pacing',{project:p.id,on:e.target.checked})}),p.name)))),
+      h('aside',null,'A paced project starts no new session while the subscription it needs is heading below the target. Running sessions finish, and waiting work starts by itself once there is room. Projects that are not ticked ignore this. The forecast uses the average pace since the last reset, including use outside Workstreams.'))
+  }
+  // Which providers may be used, and what happens without quota data.
+  function Sources({db,run}){
+    const [s,load]=S(kept.get('supply')??null);E(()=>{post('supply').then(v=>{kept.set('supply',v);load(v)}).catch(()=>{})},[db.providers?.join(),db.unmetered])
+    if(!s)return null
+    const all=[...new Set([...s.providers,...(db.providers||[])])],on=x=>!db.providers||db.providers.includes(x),set=(x,yes)=>{const next=all.filter(y=>y===x?yes:on(y));if(next.length)run('settings',{providers:next.length===all.length&&!db.providers?null:next})}
+    return setting('Models',h('div',{className:'people',style:{margin:0}},h('div',{className:'row'},...all.map(x=>h('label',{key:x},h('input',{type:'checkbox',checked:on(x),onChange:e=>set(x,e.target.checked)}),x))),
+        row(h('small',null,s.source==='none'?'No quota source found.':'Quota source found.'),btn(s.unmetered?'Hide models without quota data':'Offer models without quota data',()=>run('settings',{unmetered:!s.unmetered})))),
+      s.unmetered?'Workstreams may use the ticked providers. Models without quota data start without any limit, so tick only providers whose costs you accept.':'Workstreams may use the ticked providers, and only models with a fresh quota reading above 5%. That keeps work away from providers that bill per use.')
+  }
+  // A guided first round. It points at the real controls, and every step can be skipped.
+  const word=(name,help)=>h('li',{key:name},h('strong',null,name),' '+help)
+  const since=(db,base)=>db.projects.flatMap(p=>p.objectives.filter(o=>o.history[0].at>=base.at&&!o.parent))
+  const steps=[
+    {title:'Welcome to Workstreams',body:()=>[h('p',{key:1},'You describe what you want. AI sessions plan it, build it and check each other’s work. You decide what starts and what goes into your project.'),
+      h('ul',{key:2},word('Project','A folder with your files.'),word('Milestone','A bigger goal. It is split into objectives.'),word('Objective','One job that one team can finish.'),word('Team','Roles that take turns, such as Engineer, then Reviewer.')),
+      h('p',{key:3},'This tour takes you through your first milestone. What you do is real. Models are used only after you press Request plan.')]},
+    {title:'Choose where the work happens',tab:'settings',spot:'home',body:()=>[h('p',{key:1},'Every objective gets its own copy of your project, called a worktree. Your own files stay as they are until you merge finished work.'),h('p',{key:2},'Check the folder for these copies. The suggested one is usually fine. A drive with plenty of space is best.')]},
+    {title:'Add your project',tab:'project',spot:'add',open:true,task:'Choose the folder, give it a name and press Add project.',done:(db,base)=>db.projects.length>base.projects,
+      body:()=>[h('p',{key:1},'The folder must be a Git repository with at least one commit. Git keeps the history of your files, and each worktree starts from the latest commit.'),h('details',{key:2},h('summary',null,'No Git in this folder yet?'),h('p',null,'Install Git, open a terminal in the folder and run these lines:'),h('pre',null,'git init\ngit add -A\ngit commit -m "Start"'))]},
+    {title:'Check what the planner may read',tab:'project',spot:'memory',task:'Choose Use excerpts or Skip excerpts, if you are asked.',done:db=>!!db.projects[0]&&!pending(db.projects[0]),
+      body:()=>[h('p',{key:1},'Workstreams looks for notes such as a README and collects short excerpts. They are sent to the models you choose, so check them for anything private.'),h('p',{key:2},'Planning waits until you have decided.')]},
+    {title:'Set up a team',tab:'teams',spot:'starter',task:'Open Feature team, choose a model for each role and press Save preset.',done:db=>db.presets.length>0,
+      body:()=>[h('p',{key:1},'A team is a list of roles that work one after another. Later milestones reuse it.'),h('ul',{key:2},word('Workspace edits','for roles that change files.'),word('Read only','for reviewers and testers.')),h('p',{key:3},'Tip: give the reviewer another model than the engineer. It notices other things.')]},
+    {title:'Describe a milestone',tab:'project',spot:'compose',task:'Choose Milestone, describe the result, pick a model and press Request plan.',done:(db,base)=>since(db,base).length>0,
+      body:()=>[h('p',{key:1},'Say what should be true at the end, not how to do it. For example:'),h('pre',{key:2},'Visitors can search the recipe pages.\n- Results appear while typing\n- Works on a phone\n- The search has tests'),h('p',{key:3},'Request plan uses the model. Save to backlog keeps the idea for later and uses nothing.')]},
+    {title:'Approve the plan',tab:'project',spot:'now',task:'Wait for the plan, check it and press Approve plan & start.',done:(db,base)=>since(db,base).some(o=>o.ready||o.index>=0&&!['backlog','staffing'].includes(o.state)),
+      body:()=>[h('p',{key:1},'The planner reads your project and proposes objectives, their order and a team for each. That takes a few minutes. You can close this page meanwhile.'),h('p',{key:2},'Change anything you like. Use Revise plan if the whole direction is wrong.')]},
+    {title:'Follow the work',tab:'board',spot:'lanes',body:()=>[h('ul',{key:1},word('Backlog','waits to start.'),word('In progress','is being planned, built or reviewed.'),word('Needs attention','waits for you.'),word('Accepted','is done.')),h('p',{key:2},'Look at Needs attention first. Timeline shows the same work over time.')]},
+    {title:'Read a review',tab:'project',spot:'now',body:()=>[h('p',{key:1},'A reviewer reports which version it checked, which tests ran and what has to change. You find that under Reports and details.'),h('p',{key:2},'If something must change, the engineer fixes it and the review runs again by itself. After a few rounds, or when a decision is yours, the objective asks you and waits.')]},
+    {title:'Accept the result',tab:'project',spot:'now',task:'When everything has passed, press Accept & merge into project.',done:(db,base)=>since(db,base).some(o=>o.state==='accepted'),
+      body:()=>[h('p',{key:1},'Finished objectives are collected in the milestone. Only this last step changes your own project folder. Try the result first: its folder is shown under Reports and details.')]},
+    {title:'Let it run by itself',tab:'project',spot:'auto',body:()=>[h('p',{key:1},'Under Unattended work you choose how far Workstreams goes without a click: start approved plans, approve plans too, or also merge.'),h('p',{key:2},'Usage shows what is left of your subscriptions. There you can keep quota for reviews. Settings can connect Discord, so that you hear when you are needed.')]},
+    {title:'That was the whole round',tab:'board',body:()=>[h('p',{key:1},'Add ideas to the backlog whenever you have them. Tour at the top of the page brings this back.')]}
+  ]
+  const memo={get(){try{return JSON.parse(window.localStorage.getItem('dsh-workstreams-tour'))}catch{return null}},set(v){try{window.localStorage.setItem('dsh-workstreams-tour',JSON.stringify(v))}catch{ /* It then starts over next time. */ }}}
+  function Tour({db,at,go}){
+    const [small,fold]=S(false),x=steps[at.step],{step,base}=at,done=x.done?.(db,base)
+    E(()=>{
+      const el=root,clear=keep=>{for(const y of el?.querySelectorAll('[data-spot]')||[])if(y!==keep)y.removeAttribute('data-spot')}
+      const mark=()=>{
+        const y=x.spot&&!small?[...el.querySelectorAll('[data-tour="'+x.spot+'"]')].find(y=>y.offsetParent):undefined;clear(y)
+        if(!y||y.dataset.spot)return
+        y.dataset.spot='on';for(let d=y.closest('details');d;d=d.parentElement.closest('details'))d.open=true
+        y.scrollIntoView({block:'start',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})
+      }
+      if(!el)return;mark();const timer=setInterval(mark,500);return()=>{clearInterval(timer);clear()}
+    },[step,small])
+    if(small)return h('button',{className:'tourPill',onClick:()=>fold(false)},`Tour · ${step+1} of ${steps.length}`+(done?' ✓':''))
+    return h('section',{className:'tour',role:'dialog','aria-label':'Tour'},h('div',{className:'tourTop'},h('small',null,`${step+1} of ${steps.length}`),h('span',null,btn('Hide',()=>fold(true)),btn('End tour',()=>go(-1)))),
+      h('progress',{value:step+1,max:steps.length,'aria-label':'Tour progress'}),h('h2',null,x.title),...x.body(),
+      x.task&&h('p',{className:'todo'+(done?' ok':''),role:'status'},done?'✓ Done':x.task),
+      h('div',{className:'tourTop'},step>0?btn('Back',()=>go(step-1)):h('span'),btn(step===steps.length-1?'Finish':x.task&&!done?'Skip this step':'Next',()=>go(step+1),x.task&&!done?'':'primary')))
+  }
+  const newCSS=`
+  .wsb .proof{display:grid;gap:10px;margin:4px 0 12px}.wsb .proof .chips{display:flex;flex-wrap:wrap;gap:6px}.wsb .proofChip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;color:color-mix(in srgb,var(--tone) 72%,CanvasText);background:color-mix(in srgb,var(--tone) 15%,transparent)}
+  .wsb .proof .found{display:grid;gap:10px;margin:0;padding:0;list-style:none}.wsb .proof .found li{display:grid;gap:4px;margin:0;padding:10px 12px;border:1px solid var(--edge);border-radius:10px;min-width:0;overflow-wrap:anywhere}.wsb .proof .found li>div{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.wsb .proof .found p{margin:0}.wsb .proof .found code{justify-self:start}
+  .wsb .revise{margin:0 0 16px}
+  .wsb [data-spot]{scroll-margin-top:24px;outline:3px solid #528ff2;outline-offset:4px;border-radius:12px;animation:wsSpot 1.6s ease-in-out 3}@keyframes wsSpot{50%{outline-color:color-mix(in srgb,#528ff2 25%,transparent)}}@media(prefers-reduced-motion:reduce){.wsb [data-spot]{animation:none}}
+  .wsb .tour{position:fixed;right:24px;bottom:24px;z-index:30;width:min(390px,calc(100vw - 32px));max-height:min(620px,calc(100vh - 48px));overflow:auto;margin:0;padding:16px 18px;border:1px solid var(--edge);border-radius:16px;background-color:Canvas;background-image:linear-gradient(var(--surface),var(--surface));box-shadow:0 14px 44px #0005}.wsb:has(.tour)>article{padding-bottom:min(640px,80vh)}.wsb .tour h2{margin:10px 0 6px;font-size:18px}.wsb .tour p{margin:8px 0}.wsb .tour ul{display:grid;gap:5px;margin:8px 0;padding-left:18px}.wsb .tour progress{width:100%;margin-top:8px}.wsb .tour pre{white-space:pre-wrap}
+  .wsb .tourTop{display:flex;align-items:center;justify-content:space-between;gap:8px}.wsb .tourTop button{margin:0 0 0 6px}.wsb .tour .todo{padding:9px 12px;border-radius:10px;font-weight:600;background:color-mix(in srgb,#528ff2 13%,transparent)}.wsb .tour .todo.ok{background:color-mix(in srgb,#24ae8b 17%,transparent)}
+  .wsb .tourPill{position:fixed;right:24px;bottom:24px;z-index:30;margin:0;border-radius:99px;box-shadow:0 8px 24px #0004}.wsb .denied pre{user-select:all;white-space:pre-wrap;margin:8px 0}`
+  function Page(){
+    // The last known board is shown at once; rev -1 lets any answer replace it.
+    const [db,board]=S(()=>kept.has('board')?{...kept.get('board'),rev:-1}:{projects:[],presets:[]}),[models,offer]=S(()=>kept.get('models')??[]),[error,fail]=S(''),[busy,lock]=S(false),[pid,focus]=K('project',''),[name,setName]=K('new name',''),[cwd,path]=K('new folder','')
+    const store=v=>{kept.set('models',v);offer(v)}
+    const p=db.projects.find(x=>x.id===pid)??db.projects[0]
+    const [tab,change]=K('tab','board'),[target,point]=K('objective','')
+    const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[tour,setTour]=S(memo.get)
+    // Offered by itself on an empty board. step -1: ended, so only the button brings it back.
+    const loaded=db.rev>=0,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
+    const go=n=>{
+      const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];memo.set(v);setTour(v)
+      if(x?.tab)change(x.tab);if(x?.tab==='project')point('');if(x?.open)add(true)
+    }
+    useReturn(db.projects.length>0,[tab,p?.id,target].join())
+    const visit=(project,o)=>{focus(project.id);point(o?.id||'');add(false);change('project')}
+    const waiting=db.projects.flatMap(project=>project.objectives.filter(o=>o.input).map(o=>({project,o})))
+    const refresh=()=>post('models').then(store).catch(e=>fail(e.message))
+    const update=v=>board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now})
+    E(()=>{let live=true;const load=()=>post('state').then(v=>{if(live)update(v)}).catch(e=>fail(e.message));load();refresh();const timer=setInterval(load,5000);return()=>{live=false;clearInterval(timer)}},[])
+    async function run(op,data){
+      lock(true);fail('');const p=db.projects.find(x=>x.id===data?.project),o=p?.objectives.find(x=>x.id===data.id)
+      try{update(await post(op,{...data,prev:p?.rev||0,orev:o?.rev||0}));return true}catch(e){fail(e.message);await post('state').then(update).catch(()=>{});return false}finally{lock(false)}
+    }
+    async function pick(){
+      lock(true);fail('')
+      try{return (await post('pickFolder')).cwd}catch(e){fail(e.message)}finally{lock(false)}
+    }
+    async function browse(){
+      const folder=await pick();if(!folder)return
+      path(folder)
+      if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
+    }
+    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+newCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)))),
+      h('nav',{className:'tabs'},...['board','timeline','agents','teams','usage','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>change(k)},t(k),navIcon(k==='teams'?'agents':k)))),
+      ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>visit(x)))),
+      ...waiting.map(({project,o})=>h('div',{key:o.id,className:'line attention',role:'status'},h('div',null,project.name+' · Input required',h('small',null,named(o,100))),btn('View objective',()=>visit(project,o)),o.live&&sessionButton(o.live))),
+      error&&h('div',{role:'alert'},error),!models.length&&h('aside',null,'No model can start work now. Either no fresh quota data has arrived yet, or nothing has more than 5% left. Settings → Models shows which providers are used.'),
+      db.denied&&h('div',{role:'alert',className:'denied'},h('strong',null,'No session can start in '+db.denied.path),h('p',null,'Windows does not give your account full control of this folder, and DSH needs that to protect your files while agents run commands. Run this line in PowerShell, or choose another folder in Settings. Work then goes on by itself.'),h('pre',null,db.denied.fix),btn('Check again',()=>run('settings',{recheck:true}))),
+      !['project','teams','settings'].includes(tab)&&h(Dashboard,{db,models,visit,tab,change,run,busy}),
+      tab==='settings'&&card('Settings',h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
+        setting('Sessions at once',h(NumberField,{key:'limit'+(db.limit||2),label:'Sessions at once',value:db.limit||2,min:1,max:100,save:limit=>run('settings',{limit})}),'1 to 100, across all projects. Press Enter to save. The rest wait in the queue. Each running session also needs 1% more quota left on its subscription, above the 5% reserve. Many builds or tests at once can slow this computer down and upset timing tests. Lowering this never stops a running session.'),
+        setting('Conflicts',btn(db.autoresolve===false?'Resolve them for me':'Ask me each time',()=>run('settings',{autoresolve:db.autoresolve===false})),db.autoresolve===false?'Conflicts wait until you choose Resolve conflict.':'When finished work conflicts with other work, a session combines both and the reviews run again. The model that did the work does this. You are asked only when the two goals contradict each other. Merging into your project stays your decision.'),
+        setting('Extra review rounds',h(NumberField,{key:'rounds'+(db.rounds??2),label:'Extra review rounds',value:db.rounds??2,min:0,max:100,save:rounds=>run('settings',{rounds})}),'0 to 100. Press Enter to save. When a reviewer asks for changes, the engineer fixes them and the review runs again. After this many extra rounds you decide. With 0 you are always asked.'),
+        setting('Test slot',h(NumberField,{key:'slot'+(db.slot??60),label:'Test slot limit',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'Only one session at a time runs a full test suite, because suites that overlap slow each other down. After this time the next one gets its turn. A session that needs longer can ask for more time.'),
+        h(Sources,{db,run}),h(Home,{home:db.home||'',run,pick}),h(Discord,{db}))),
+      h('div',{hidden:tab!=='teams'},h(Teams,{db,models,run,busy})),
+      h('div',{hidden:tab!=='project','data-keep':p?.id},h('fieldset',{disabled:busy,className:'projects',style:{border:0,minWidth:0,padding:0}},
+      h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name)),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),
+      (adding||!p)&&h('section',{className:'addForm','data-tour':'add'},h('h2',null,'Add project'),h('div',{className:'grid'},input('Project name',name,setName),input('Acronym, e.g. WEB (optional)',acro,v=>setAcro(v.toUpperCase())),input('Absolute folder path',cwd,path)),row(btn(t('browse'),browse),btn('Add project',async()=>{if(await run('project',{name,cwd,key:acro})){focus('');point('');setName('');setAcro('');path('');add(false)}},'primary'))),
+      p?h(Project,{key:p.id,selected:target,show:point,p,db,models,run}):card('Start with a project',h('p',null,'Add the folder of a project that uses Git. Nothing runs until you ask for a plan.'),!touring&&btn('Take the tour',()=>go(0)))))))
+  }
+  function Icon({size}){return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7},h('path',{d:'M6 5h5v14h6M11 12h6'}),...[ [4,5],[19,12],[19,19] ].map(([cx,cy])=>h('circle',{key:cy,cx,cy,r:2})))}
+  return {inject:['slots','locale','uiWorkspace'],apply(ctx){
+    openSession=sid=>ctx.uiWorkspace.openSession(sid)
+    ctx.effect(()=>ctx.locale.register(id,'en',{timeline:'Timeline',teams:'Teams',panel:'Workstreams',browse:'Browse…',board:'Board',agents:'Agents',usage:'Usage',history:'History',project:'Projects',settings:'Settings',open:'Open session'}));ctx.effect(()=>ctx.locale.register(id,'sv',{timeline:'Tidslinje',teams:'Team',panel:'Arbetsflöden',browse:'Bläddra…',board:'Tavla',agents:'Agenter',usage:'Användning',history:'Historik',project:'Projekt',settings:'Inställningar',open:'Öppna session'}));t=ctx.locale.bind(id)
+    ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Page))
+    ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,order:41,label:()=>t('panel')},Icon))
+  }}
+}})

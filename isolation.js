@@ -1,0 +1,389 @@
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {dirname,join} from 'node:path'
+import {realpathSync,lstatSync,existsSync,mkdirSync} from 'node:fs'
+import {rm} from 'node:fs/promises'
+import {randomUUID} from 'node:crypto'
+
+const exec=promisify(execFile)
+function requireSafe(ok,message){if(!ok)throw new RangeError(message)}
+// Exit codes in ok are answers, not failures.
+async function call(args,message,timeout=30000,ok=[0]){
+  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)))
+  env.GIT_TERMINAL_PROMPT='0';env.GCM_INTERACTIVE='never'
+  try{
+    const {stdout}=await exec('git',['--no-optional-locks','-c','core.hooksPath='+(process.platform==='win32'?'NUL':'/dev/null'),'-c','core.fsmonitor=false',...args],{env,windowsHide:true,timeout,maxBuffer:64*1024*1024})
+    return {code:0,out:stdout.trimEnd()}
+  }catch(e){
+    if(ok.includes(e.code)&&typeof e.stdout==='string')return {code:e.code,out:e.stdout.trimEnd()}
+    throw new RangeError(message)
+  }
+}
+const run=async(...a)=>(await call(...a)).out
+// -C, never a spawn cwd: Windows would look for git.exe in a folder the worker can write to.
+const git=(cwd,...args)=>run(['-C',cwd,...args],'Git check failed. Verify the repository, HEAD and worktree registration. No direct checkout fallback.')
+const real=realpathSync.native
+async function root(cwd){
+  requireSafe(real(cwd)===cwd&&real(await git(cwd,'rev-parse','--show-toplevel'))===cwd,'Choose the Git checkout root, not a subdirectory.')
+  return real(await git(cwd,'rev-parse','--path-format=absolute','--git-common-dir'))
+}
+/** Creates the shared worktree folder if needed and returns its real path. */
+export async function folder(path){
+  let near=path;while(!existsSync(near)&&dirname(near)!==near)near=dirname(near)
+  const {code}=await call(['-C',near,'rev-parse','--git-dir'],'Could not check the worktree folder.',30000,[0,128])
+  requireSafe(code,'The worktree folder is inside a Git repository. Choose one outside your projects: '+path)
+  try{mkdirSync(path,{recursive:true});return real(path)}
+  catch{throw new RangeError('Cannot use the worktree folder '+path+'. Check that the drive is available, or choose another folder in Settings.')}
+}
+// Before a session can run a command, DSH changes the permissions of its folder. On Windows that needs the right to change
+// permissions and owner, which "Modify" does not include. Tried on a new file, which gets the folder's permissions.
+// false: the right is missing. undefined: could not be determined.
+const probe=`$f=Join-Path $env:WS_PROBE ('.workstreams-'+$env:WS_PROBE_ID)
+try{[IO.File]::WriteAllText($f,'')}catch{'unknown';exit}
+try{([IO.FileStream]::new($f,[IO.FileMode]::Open,[Security.AccessControl.FileSystemRights]'ChangePermissions,TakeOwnership',[IO.FileShare]'ReadWrite,Delete',8,[IO.FileOptions]::None)).Dispose();'yes'}
+catch{if($_.Exception.InnerException -is [UnauthorizedAccessException]){'no'}else{'unknown'}}
+finally{[IO.File]::Delete($f)}`
+export async function controllable(path){
+  if(process.platform!=='win32')return
+  const exe=join(process.env.SystemRoot??'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe')
+  try{
+    const {stdout}=await exec(exe,['-NoProfile','-NonInteractive','-Command',probe],{env:{...process.env,WS_PROBE:path,WS_PROBE_ID:randomUUID()},windowsHide:true,timeout:20000})
+    return {yes:true,no:false}[stdout.trim()]
+  }catch{ /* No PowerShell here. */ }
+}
+// Folder and branch of an objective. An existing worktree stays where it was made: tree.home, or next to the
+// project if it is older than the shared folder. Work from before objectives had IDs keeps its long names.
+export function place(p,o,home){
+  const dir=o.tree?o.tree.home??dirname(p.cwd):home
+  requireSafe(dir,'No worktree folder is set')
+  const old={cwd:join(dir,'ws-'+o.id),branch:'workstreams/'+o.id}
+  if(!o.key||o.tree?.cwd===old.cwd)return old
+  requireSafe(/^[A-Z][A-Z0-9]{1,5}-[1-9]\d{0,5}$/.test(o.key),'Invalid objective ID')
+  return {cwd:join(dir,o.key),branch:'workstreams/'+o.key}
+}
+/** First number after last whose folder and branch are both unused. Branches outlive removed projects. */
+export async function nextNumber(p,last,home){
+  const refs=await git(p.cwd,'for-each-ref','--format=%(refname)','refs/heads/workstreams/').catch(()=>''),used=new Set(refs.split('\n'))
+  let n=(last||0)+1
+  while(used.has(`refs/heads/workstreams/${p.key}-${n}`)||lstatSync(join(home,`${p.key}-${n}`),{throwIfNoEntry:false}))n++
+  return n
+}
+// m: the milestone this objective belongs to. Its branch, not the project, is the starting point.
+export async function workspace(p,o,commit,home,m){
+  requireSafe(/^[a-f0-9-]{36}$/.test(o.id),'Invalid objective identity')
+  if(!o.tree)home=await folder(home)
+  const {cwd,branch}=place(p,o,home),common=await root(p.cwd)
+  if(!o.tree){
+    requireSafe(!o.runs.length,'Legacy objective: start a new isolated objective.')
+    let base=await git(p.cwd,'rev-parse','--verify',(m?branchOf(m):'HEAD')+'^{commit}'),head
+    if(o.branch){
+      // Continue earlier work: start at its last commit and count everything since it left the project as this objective's.
+      const last=await tip(p.cwd,o.branch);requireSafe(last,'The branch to continue no longer exists: '+short1(o.branch))
+      const fork=await run(['-C',p.cwd,'merge-base',base,last],'The branch to continue shares no history with this project: '+short1(o.branch))
+      if(fork!==last){base=fork;head=last}
+    }
+    requireSafe(/^[a-f0-9]{40,64}$/.test(base),'Missing base commit')
+    requireSafe(!lstatSync(cwd,{throwIfNoEntry:false}),'Worktree destination already exists')
+    o.tree={cwd,home,branch,base,...(head?{head}:{}),common,preparing:true};commit()
+    await run(['-C',p.cwd,'worktree','add','--no-track','-b',branch,cwd,head??base],'Git could not create the worktree. Check disk space and '+cwd,600000)
+  }
+  const tree=o.tree
+  requireSafe(tree.cwd===cwd&&tree.branch===branch&&tree.common===common&&!tree.removed&&!tree.removing&&lstatSync(cwd,{throwIfNoEntry:false})?.isDirectory(),'Worktree missing or replaced. Inspect it manually.')
+  requireSafe(await root(cwd)===common&&await git(cwd,'symbolic-ref','HEAD')==='refs/heads/'+branch,'Unexpected worktree repository or branch')
+  const admin=real(await git(cwd,'rev-parse','--absolute-git-dir'))
+  requireSafe(dirname(admin)===join(common,'worktrees')&&(!tree.admin||tree.admin===admin),'Worktree registration changed')
+  if(tree.preparing){
+    requireSafe(await git(cwd,'rev-parse','HEAD')===(tree.head??tree.base)&&!await status(cwd),'Incomplete worktree setup. Inspect before continuing.')
+    tree.admin=admin;tree.preparing=false;commit()
+  }
+  return cwd
+}
+const status=cwd=>git(cwd,'status','--porcelain','--ignored','--untracked-files=all','--ignore-submodules=none')
+const short1=ref=>ref.replace(/^refs\/(heads|remotes)\//,'')
+/** Branches with commits the project does not have yet, newest first. A remote copy of a local branch is left out. */
+export async function branches(cwd){
+  const out=await git(cwd,'for-each-ref','--no-merged=HEAD','--sort=-committerdate','--format=%(refname) %(objectname) %(committerdate:short) %(symref)','refs/heads/','refs/remotes/')
+  const all=out.split('\n').filter(Boolean).map(l=>l.split(' ')).filter(x=>!x[3]&&!x[0].startsWith('refs/heads/workstreams/')).map(([ref,sha,date])=>({ref,sha,date,name:short1(ref)}))
+  return all.filter(x=>x.ref.startsWith('refs/heads/')||!all.some(y=>y.ref.startsWith('refs/heads/')&&y.sha===x.sha)).slice(0,300).map(({ref,name,date})=>({ref,name,date}))
+}
+const models3d=/\.(blend|glb|gltf|fbx|obj|dae|usd[acz]?|abc|stl|ply)$/i
+/** 3D files that one commit changed. */
+export const art=async(cwd,sha)=>(await git(cwd,'diff-tree','--no-commit-id','--name-only','-r','-z',sha)).split('\0').filter(f=>models3d.test(f))
+// Workers cannot write the shared .git directory, so the Host records their work.
+// Returns the new commit, or nothing when the assignment changed no files. Safe to repeat.
+export async function save(p,o,r){
+  const cwd=await workspace(p,o),tree=o.tree,merge=o.items[r.index]?.merge
+  // Name the verified Git directory: the worktree's own .git file is writable by the worker.
+  const at=(...args)=>run(['-C',cwd,'--git-dir='+tree.admin,'--work-tree='+cwd,...args],'Could not commit the changes. Check Git identity, file locks and disk space.',120000)
+  await at('add','-A')
+  const staged=await at('diff','--cached','--raw','--no-renames','--ignore-submodules=none')
+  requireSafe(!/^:\d+ 160000 /m.test(staged),'A nested Git repository or submodule changed. Resolve it before committing.')
+  const merging=existsSync(join(tree.admin,'MERGE_HEAD'))
+  if(merge){
+    requireSafe(merging,'The merge was ended outside Workstreams. Cancel it and resolve again.')
+    const left=await call(['--literal-pathspecs','-C',cwd,'--git-dir='+tree.admin,'--work-tree='+cwd,'grep','--cached','-l','-I','-E','^(<<<<<<<|>>>>>>>)( |$)','--',...merge.files],'Could not check the merged files.',30000,[0,1])
+    requireSafe(!left.out,'Conflict markers remain in '+left.out.split('\n').slice(0,5).join(', ')+'.')
+  }
+  // After merging the project in, only what differs from it is this objective's work.
+  const joined=merge&&!merge.id?await at('rev-parse','MERGE_HEAD'):undefined
+  if(staged||merging){
+    const task=(o.items[r.index]?.task??'').split('\n')[0]
+    const subject=r.access?.sandbox==='read-only'?`Changes present after read-only ${r.role}`:`${r.role}: ${task}`
+    await at('-c','commit.gpgSign=false','commit','-q','--no-verify','-m',subject.length>72?subject.slice(0,71)+'…':subject,'-m',`Workstreams-Objective: ${o.key?o.key+' ':''}${o.id}\nWorkstreams-Session: ${r.sid}`)
+  }
+  const head=await at('rev-parse','HEAD')
+  if(head===(tree.head??tree.base))return
+  if(joined)tree.base=joined
+  return tree.head=head
+}
+async function idle(o,api){
+  for(const {sid} of o.runs){
+    const s=await api.state({sessionId:sid},AbortSignal.timeout(5000)).catch(e=>{if(e?.code!=='session/not-found')throw e})
+    // Context notices wait for the next prompt and start nothing.
+    requireSafe(!s||!s.running&&!s.pendingInput.length&&!s.queue?.some(x=>x.placement!=='context'),'A session is still busy')
+  }
+}
+const ignoredIn=async cwd=>(await git(cwd,'ls-files','--others','--ignored','--exclude-standard','--directory','-z')).split('\0').filter(Boolean)
+const short=list=>list.length>100?[...list.slice(0,100),`… and ${list.length-100} more`]:list
+// Checks that a worktree holds nothing but committed and Git-ignored files. Returns the ignored ones.
+export async function removable(p,o,api,commit){
+  const tree=o.tree
+  requireSafe(!o.live&&tree&&!tree.removed&&/^[a-f0-9-]{36}$/.test(o.id)&&tree.cwd===place(p,o).cwd,'This worktree cannot be removed')
+  await idle(o,api)
+  if(!existsSync(p.cwd)){
+    requireSafe(!existsSync(tree.cwd),'The project folder is missing, so its worktree cannot be checked. Delete it yourself first: '+tree.cwd)
+    return []
+  }
+  if(tree.removing||!existsSync(tree.cwd))return []
+  const cwd=await workspace(p,o,commit)
+  requireSafe(!await git(cwd,'status','--porcelain','--untracked-files=all','--ignore-submodules=none'),'Changes that are not committed in '+cwd+'. Commit or discard them first.')
+  requireSafe(!existsSync(join(tree.admin,'locked'))&&!existsSync(join(tree.admin,'modules')),'Worktree is locked or has submodules. Remove it yourself: '+cwd)
+  return short(await ignoredIn(cwd))
+}
+/** What would be lost by deleting these objectives: files that were never committed, ignored files, and commits
+ *  that are on no other branch. Changes nothing. Refuses a folder or branch it cannot identify as theirs. */
+export async function losses(p,list,api){
+  const files=[],ignored=[],own=[],here=existsSync(p.cwd)
+  for(const o of list)if(o.tree){
+    const tree=o.tree,at=place(p,o),name=list.length>1?o.key+': ':''
+    requireSafe(!o.live&&/^[a-f0-9-]{36}$/.test(o.id)&&tree.cwd===at.cwd&&tree.branch===at.branch,'The worktree of '+o.key+' is not where it was created. Inspect it manually: '+tree.cwd)
+    await idle(o,api)
+    if(!here){requireSafe(!existsSync(tree.cwd),'The project folder is missing, so its worktree cannot be checked. Delete it yourself first: '+tree.cwd);continue}
+    own.push(tree.branch)
+    if(tree.removed||tree.removing||!existsSync(tree.cwd))continue
+    const common=await root(p.cwd),cwd=tree.cwd
+    requireSafe(tree.common===common&&await root(cwd)===common&&await git(cwd,'symbolic-ref','HEAD')==='refs/heads/'+tree.branch,'Unexpected worktree repository or branch: '+cwd)
+    const admin=real(await git(cwd,'rev-parse','--absolute-git-dir'))
+    requireSafe(dirname(admin)===join(common,'worktrees')&&(!tree.admin||tree.admin===admin),'Worktree registration changed: '+cwd)
+    requireSafe(!existsSync(join(admin,'locked'))&&!existsSync(join(admin,'modules')),'Worktree is locked or has submodules. Remove it yourself: '+cwd)
+    tree.admin=admin // Missing if setup was interrupted. discard() needs it.
+    files.push(...(await git(cwd,'status','--porcelain','-z','--no-renames','--untracked-files=all','--ignore-submodules=none')).split('\0').filter(Boolean).map(x=>name+x.slice(3)))
+    ignored.push(...(await ignoredIn(cwd)).map(x=>name+x))
+  }
+  if(!own.length)return {files:[],ignored:[],commits:0,branches:[],unmerged:[]}
+  const refs=(await git(p.cwd,'for-each-ref','--format=%(refname:lstrip=2)%09%(worktreepath)','refs/heads/workstreams/')).split('\n').map(x=>x.split('\t')).filter(([b])=>own.includes(b))
+  for(const [b,at] of refs)requireSafe(!at||!existsSync(at)||list.some(o=>o.tree?.branch===b&&o.tree.cwd===real(at)),`The branch ${b} is open in ${at}. Switch that folder to another branch first.`)
+  const branches=refs.map(([b])=>b)
+  const count=async(...of)=>Number(await git(p.cwd,'rev-list','--count',...of.map(b=>'refs/heads/'+b),'--not','HEAD',...branches.map(b=>'--exclude='+b),'--branches','--remotes','--tags'))
+  const unmerged=[];for(const b of branches)if(await count(b))unmerged.push(b)
+  return {files:short(files),ignored:short(ignored),commits:unmerged.length?await count(...unmerged):0,branches,unmerged}
+}
+/** Call only after losses() and discard(). */
+export async function deleteBranch(p,branch){
+  requireSafe(/^workstreams\/[\w-]+$/.test(branch),'Invalid branch')
+  await run(['-C',p.cwd,'branch','-q','-D',branch],'Could not delete the branch '+branch+'. Check that no other folder has it open.')
+}
+// Call only after removable() or losses(). Deletes the folder before the registration: "git worktree remove" can
+// report success yet leave the folder behind (junctions, long paths). rm never follows links.
+export async function discard(p,o,commit){
+  const tree=o.tree
+  tree.removing=true;commit()
+  // One retry for a brief antivirus lock. rm's own maxRetries multiplies per folder level and can hang.
+  const wipe=()=>rm(tree.cwd,{recursive:true,force:true})
+  try{await wipe().catch(()=>new Promise(r=>setTimeout(r,500)).then(wipe))}
+  catch{throw new RangeError('Some files are in use, so removal is not finished. Close Godot, editors and terminals using this folder, then remove again. Committed work is safe on its branch: '+tree.cwd)}
+  if(tree.admin&&existsSync(tree.admin))await git(p.cwd,'worktree','remove','--',tree.cwd)
+  tree.removed=true;delete tree.removing;delete tree.ignored;commit()
+}
+export async function permissions(api,sid,scope,cwd,cursor){
+  const page=await api.events({address:{kind:'session',sessionId:sid},maxMessages:1},AbortSignal.timeout(5000))
+  const snapshot=await api.projections({sessionId:sid},AbortSignal.timeout(5000))
+  const v=snapshot?.values
+  requireSafe(snapshot?.kind==='sequenced'&&v?.workingDirectory===cwd&&!!cwd&&Number.isInteger(cursor)&&page.cursor===cursor&&snapshot.asOfSeq===cursor&&page.hasMore===false,'Session directory or cursor changed. Check session before retrying.')
+  const events=page.records.map(x=>x.event).sort((a,b)=>a.seq-b.seq)
+  requireSafe(events.length===cursor+1&&events.every((e,i)=>e.seq===i&&e.type!=='turn/start'&&!e.type.endsWith('/message')),'Session changed. Authorize a fresh session instead.')
+  const sandbox=events.findLast(e=>e.type==='sandbox/mode')?.data?.mode
+  const approval=events.findLast(e=>e.type==='approval/policy')?.data?.policy
+  const modes=scope==='read only'?['read-only']:scope==='workspace edits'?['workspace-write']:['read-only','workspace-write']
+  requireSafe(modes.includes(sandbox)&&approval==='ask'&&v.permissions?.currentValue===sandbox,`Set this session to ${modes.join(' or ')} with Ask approval, then recheck. No prompt sent.`)
+  return {sandbox,approval}
+}
+
+export async function preflight(ctx,sid,scope,cwd){
+  const api=ctx.sessionController
+  async function idle(){
+    const state=await api.state({sessionId:sid},AbortSignal.timeout(5000))
+    // A notice about the move to the worktree waits for the first prompt. It starts nothing by itself.
+    requireSafe(!state.running&&!state.pendingInput.length&&!state.queue?.some(x=>x.placement!=='context'),'Session busy')
+    return state.cursor
+  }
+  let cursor=await idle()
+  if(scope==='read only'){
+    const before=await permissions(api,sid,'inherit',cwd,cursor)
+    if(before.sandbox==='workspace-write'){
+      const session=ctx.agents.get(sid)?.session,presets=ctx.permissionPresets
+      const spec=presets?.resolve('read-only')
+      requireSafe(session?.id===sid&&ctx.workingDirectory.get(session)===cwd&&presets.current(session)==='workspace-write'&&spec?.sandbox==='read-only'&&spec.approval==='ask','Cannot safely restrict this session to Read-only + Ask.')
+      presets.set(session,'read-only')
+      cursor=await idle()
+    }
+  }
+  return {cursor,access:await permissions(api,sid,scope,cwd,cursor)}
+}
+
+/** Checks that a session still works where and as it was started, before it is told to go on. */
+export function unchanged(ctx,r){
+  const session=ctx.agents.get(r.sid)?.session,presets=ctx.permissionPresets
+  requireSafe(session&&ctx.workingDirectory.get(session)===r.cwd,'This session no longer works in its worktree.')
+  requireSafe(presets.current(session)===r.access.sandbox&&presets.resolve(r.access.sandbox)?.approval==='ask','The permissions of this session were changed.')
+}
+/** Whether a worktree holds nothing that is not committed. */
+export const untouched=async(p,o)=>!await changes(await workspace(p,o))
+
+const tip=async(cwd,ref)=>(await call(['-C',cwd,'rev-parse','--verify','--quiet','--end-of-options',ref+'^{commit}'],'Could not read '+ref,30000,[0,1])).out
+export const tipOf=async p=>(await tip(p.cwd,'HEAD')).slice(0,10)
+const branchOf=o=>'refs/heads/'+o.tree.branch
+const within=async(cwd,a,b)=>(await call(['-C',cwd,'merge-base','--is-ancestor',a,b],'Could not compare branches',30000,[0,1])).code===0
+// Trial merge in memory: writes no files and moves no branches.
+async function compare(cwd,a,b){
+  const {code,out}=await call(['-C',cwd,'merge-tree','--write-tree','--name-only','--no-messages','-z',a,b],'Could not compare branches',60000,[0,1])
+  const [tree,...files]=out.split('\0').filter(Boolean)
+  // Exit 1 also means a bad revision, so require the result tree.
+  requireSafe(/^[0-9a-f]{40,64}$/.test(tree??''),'Could not compare branches')
+  if(code)return {conflict:true,files}
+  const changed=async(x,y)=>(await git(cwd,'diff','--name-only','-z',x+'...'+y)).split('\0').filter(Boolean)
+  const mine=new Set(await changed(b,a))
+  return {conflict:false,files:(await changed(a,b)).filter(f=>mine.has(f))}
+}
+const changes=cwd=>git(cwd,'status','--porcelain','--untracked-files=all','--ignore-submodules=none')
+const clean=async cwd=>requireSafe(!await changes(cwd),'Changes that are not committed in '+cwd+'. Commit or discard them first.')
+/** Moves a worktree without any work in it to the latest version. Returns the version it had, if it moved. */
+export async function update(p,o,m,commit){
+  const cwd=await workspace(p,o),tree=o.tree,was=tree.base,target=await tip(p.cwd,m?branchOf(m):'HEAD')
+  if(!target||target===was||tree.head||await git(cwd,'rev-parse','HEAD')!==was||await changes(cwd))return
+  await run(['-C',cwd,'reset','-q','--hard',target],'Could not update the worktree to the latest version. Close programs using '+cwd,600000)
+  tree.base=target;commit()
+  return was
+}
+// Merges into a milestone's own worktree. Only Workstreams works there, so a leftover merge is its own.
+async function mergeInto(m,cwd,target,message,...flags){
+  const merge=(...args)=>['-C',cwd,'-c','commit.gpgSign=false','merge',...args]
+  const abort=()=>call(merge('--abort'),'Could not undo the merge in '+cwd,120000)
+  if(existsSync(join(m.tree.admin,'MERGE_HEAD')))await abort()
+  await clean(cwd)
+  if((await compare(cwd,'HEAD',target)).conflict)return false
+  try{await run(merge('-q','--no-verify','--no-edit',...flags,'-m',message,target),'Git could not merge in '+cwd+'. Check Git identity, disk space and files in use.',600000)}
+  catch(e){await abort().catch(()=>{});throw e}
+  return true
+}
+/** Brings an objective up to date with the project, or with the milestone it belongs to. Returns false if that
+ *  conflicts, which is left for the owner. */
+export async function sync(p,m,commit,up){
+  const cwd=await workspace(p,m),target=await tip(p.cwd,up?branchOf(up):'HEAD')
+  if(!target||await within(cwd,target,'HEAD'))return true
+  if(!await mergeInto(m,cwd,target,`Update ${m.key} to ${up?up.key:'the latest project version'}`))return false
+  const at=await git(cwd,'rev-parse','HEAD');m.tree.base=target
+  if(at!==target)m.tree.head=at
+  commit();return true
+}
+/** Merges a finished objective into its milestone. Returns the conflicting files, if any. Safe to repeat. */
+export async function land(p,m,o,commit){
+  const cwd=await workspace(p,m),target=await tip(p.cwd,branchOf(o))
+  requireSafe(target,'The branch of '+o.key+' no longer exists')
+  if(!await within(cwd,target,'HEAD')&&!await mergeInto(m,cwd,target,`${o.key}: ${o.goal.trim().split('\n')[0].slice(0,60)}`,'--no-ff'))return (await compare(cwd,'HEAD',target)).files
+  const at=await git(cwd,'rev-parse','HEAD');if(at!==m.tree.base)m.tree.head=at
+  commit()
+}
+/** Merges accepted work into the branch open in the project folder and returns its name, or nothing if it conflicts.
+ *  Git refuses, changing nothing, when local edits are in the way. Never pushes. */
+export async function deliver(p,o){
+  const cwd=p.cwd,common=await root(cwd),into=await git(cwd,'symbolic-ref','--short','HEAD'),target=await tip(cwd,branchOf(o))
+  const pending=join(real(await git(cwd,'rev-parse','--absolute-git-dir')),'MERGE_HEAD')
+  requireSafe(target,'The branch '+o.tree.branch+' no longer exists')
+  requireSafe(!existsSync(pending),'A merge is already in progress in the project folder. Finish it first.')
+  if(await within(cwd,target,'HEAD'))return into
+  if((await compare(cwd,'HEAD',target)).conflict)return
+  const own=await hooked(cwd,common),merge=(...args)=>[...own,'merge',...args]
+  try{await run(merge('-q','--no-ff','--no-edit','-m',`${o.key??'Workstreams'}: ${o.goal.trim().split('\n')[0].slice(0,60)}`,target),'Git could not merge into the project folder. Commit or discard local changes to the same files, then try again.',600000)}
+  catch(e){if(existsSync(pending))await call(merge('--abort'),'The merge stopped halfway. Check the project folder.',120000);throw e}
+  return into
+}
+// Compares an objective with the project's HEAD (id null) and every other unmerged objective. Part of a
+// milestone is compared with the milestone instead, because that is where it will be merged.
+export async function clashes(p,o){
+  const cwd=p.cwd,up=o.parent&&p.objectives.find(x=>x.id===o.parent),head=await tip(cwd,up?branchOf(up):'HEAD'),mine=await tip(cwd,branchOf(o)),found=[]
+  if(!mine||await within(cwd,mine,head))return found
+  const add=async(id,other)=>{const r=await compare(cwd,mine,other);if(r.conflict||r.files.length)found.push({id,...r})}
+  await add(up?up.id:null,head)
+  for(const x of p.objectives)if(x!==o&&x!==up&&x.tree?.head&&x.parent!==o.id&&!(x.parent&&x.state==='accepted')){
+    const other=await tip(cwd,branchOf(x))
+    if(other&&!await within(cwd,other,head)&&!await within(cwd,other,mine))await add(x.id,other)
+  }
+  return found
+}
+// Starts a real merge in the objective's own worktree and leaves the conflicts for a session to resolve.
+export async function beginMerge(p,o,other,commit){
+  const cwd=await workspace(p,o,commit)
+  // Only Workstreams can start a merge here, and it does so in a clean worktree. This one was cut off before its session got it.
+  if(existsSync(join(o.tree.admin,'MERGE_HEAD')))await cancelMerge(p,o)
+  await clean(cwd)
+  const target=await tip(p.cwd,other?branchOf(other):'HEAD')
+  requireSafe(target,'The other branch no longer exists')
+  await call(['-C',cwd,'-c','merge.conflictStyle=zdiff3','merge','--no-commit','--no-ff',target],'Git could not start the merge.',120000,[0,1])
+  requireSafe(existsSync(join(o.tree.admin,'MERGE_HEAD')),'Git could not start the merge. Check for files in use in '+cwd)
+}
+// The worktree was clean before the merge, so this drops only the merge attempt. Ignored files stay.
+export async function cancelMerge(p,o){
+  const cwd=await workspace(p,o),at=(...args)=>run(['-C',cwd,'--git-dir='+o.tree.admin,'--work-tree='+cwd,...args],'Could not cancel the merge. Close programs using '+cwd,120000)
+  await at('reset','-q','--hard','HEAD');await at('clean','-fdq')
+}
+// Git in the project folder with the owner's own hooks, as if done by hand. Git LFS uploads its files in one.
+async function hooked(cwd,common){
+  let hooks='';for(const scope of ['--local','--global'])hooks||=(await call(['-C',cwd,'config',scope,'--get','core.hooksPath'],'Could not read the Git settings.',30000,[0,1])).out
+  return ['-C',cwd,'-c','core.hooksPath='+(hooks||join(common,'hooks')),'-c','commit.gpgSign=false']
+}
+/** Where the branch open in the project folder is kept online, or undefined if nowhere. No network. */
+export async function link(cwd){
+  const ask=async(...args)=>(await call(['-C',cwd,...args],'Could not read the Git settings.',30000,[0,1])).out,config=k=>ask('config','--get',k)
+  await root(cwd)
+  const branch=await ask('symbolic-ref','--short','-q','HEAD');if(!branch)return
+  const set=await config(`branch.${branch}.remote`),remote=set||'origin',url=await config(`remote.${remote}.url`)
+  // A separate place to push to is a fork setup. That is the owner's to handle.
+  const other=await config(`branch.${branch}.pushRemote`)||await config('remote.pushDefault')
+  if(!url||other&&other!==remote||!/^[\w.-]+$/.test(remote))return
+  const ref=set&&await config(`branch.${branch}.merge`)||'refs/heads/'+branch;if(!ref.startsWith('refs/heads/'))return
+  const track=`refs/remotes/${remote}/${ref.slice(11)}`,known=await tip(cwd,track)
+  const [ahead,behind]=known?(await git(cwd,'rev-list','--left-right','--count','HEAD...'+track)).split('\t').map(Number):[0,0]
+  return {branch,remote,ref,track,known:!!known,ahead,behind,head:await tip(cwd,'HEAD'),url:url.replace(/\/\/[^/@]*@/,'//')}
+}
+export const fetchRemote=(cwd,l)=>run(['-C',cwd,'fetch','-q','--no-tags','--recurse-submodules=no',l.remote,`+${l.ref}:${l.track}`],`Could not reach ${l.remote} or sign in.`,30000)
+/** Brings the fetched commits into the project folder. Local edits stay; if they are in the way, nothing changes. */
+export async function pull(cwd,l){
+  const target=await tip(cwd,l.track),common=await root(cwd),name=l.remote+'/'+l.ref.slice(11)
+  if(!target||await within(cwd,target,'HEAD'))return
+  const pending=join(real(await git(cwd,'rev-parse','--absolute-git-dir')),'MERGE_HEAD')
+  requireSafe(!existsSync(pending),'A merge is already in progress in the project folder. Finish it first.')
+  requireSafe(await within(cwd,'HEAD',target)||!(await compare(cwd,'HEAD',target)).conflict,`Your local commits conflict with newer ones on ${name}. Merge them yourself first.`)
+  const own=await hooked(cwd,common)
+  try{await run([...own,'merge','-q','--ff','--no-edit','-m',`Merge ${name} into ${l.branch}`,target],`There are newer commits on ${name}, but local edits in the project folder are in the way. Commit or discard those edits first.`,600000)}
+  catch(e){if(existsSync(pending))await call([...own,'merge','--abort'],'The merge stopped halfway. Check the project folder.',120000);throw e}
+}
+/** Sends one commit, never by force. Returns false if the remote has newer commits. */
+export async function push(cwd,l,sha){
+  requireSafe(/^[a-f0-9]{40,64}$/.test(sha),'Nothing to push')
+  const own=await hooked(cwd,await root(cwd))
+  const {code,out}=await call([...own,'push','--porcelain','--no-follow-tags',l.remote,`${sha}:${l.ref}`],`Could not reach ${l.remote} or sign in.`,1200000,[0,1])
+  if(!code)return true
+  if(/\[rejected\]/.test(out))return false
+  const e=new RangeError(`${l.remote} did not accept the push${(out.match(/\[remote rejected\] \((.{1,200})\)/)||[,''])[1].replace(/^/,': ').replace(/^: $/,'. A Git hook may have stopped it')}.`);e.final=true;throw e
+}

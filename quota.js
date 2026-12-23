@@ -1,0 +1,53 @@
+// Which models can start now, and what is left of each subscription. Only this file knows where the numbers come from.
+// docs/INTERFACES.md describes how to supply them.
+
+// Routes that draw on the same subscription.
+const same={'codex-runtime':'openai'},known={openai:'ChatGPT',anthropic:'Claude'}
+export const account=provider=>same[provider]??provider
+const planOf=(plans,provider)=>plans?.find(x=>x.provider===provider)??plans?.find(x=>x.provider===account(provider))
+// A window can cover some models only: listed in models, or named after a model family as in "7d · Fable".
+const only=w=>w.models??(/fable/i.test(w.window)?['fable']:null)
+function limits(plans,provider,model){
+  const p=planOf(plans,provider)
+  if(!p||p.active===false||p.stale||p.error||!(p.measuredMinutesAgo<=15)||!p.windows?.length)return null
+  const name=model.toLowerCase(),windows=p.windows.filter(w=>!only(w)||only(w).some(x=>name.includes(String(x).toLowerCase())))
+  if(name.includes('fable')&&!windows.some(only))return null
+  if(!windows.some(w=>!only(w)||w.models)||windows.some(w=>!Number.isFinite(w.leftPct)||!(Date.parse(w.resetsAt)>Date.now())))return null
+  return windows
+}
+export function quota(plans,provider,model){const w=limits(plans,provider,model);return w&&Math.min(...w.map(x=>x.leftPct))}
+// What is left at the reset if use goes on as it has so far. Windows of a few hours are not paced: they refill soon enough.
+export function forecast(plans,provider,model){
+  const [w]=(limits(plans,provider,model)||[]).filter(x=>/^\d+d/.test(x.window)&&Number.isFinite(x.projectedLeftAtResetPct)).sort((a,b)=>a.projectedLeftAtResetPct-b.projectedLeftAtResetPct)
+  return w&&{window:w.window,left:Math.round(w.projectedLeftAtResetPct),used:100-w.leftPct,resetsAt:w.resetsAt}
+}
+/** Where quota comes from: another plugin's service, a tool, or nowhere. */
+export function supplier(ctx){
+  const service=ctx.get?.('workstreamsQuota');if(service)return {kind:'service',read:()=>service.read()}
+  const tool=ctx.tools?.get('plan_quota');if(tool)return {kind:'tool',read:()=>tool.execute({})}
+}
+async function read(ctx){
+  const from=supplier(ctx);if(!from)return
+  const v=await from.read(),{providers}=typeof v==='string'?JSON.parse(v):v
+  if(!Array.isArray(providers))throw Error('The quota source did not return a list of providers')
+  return providers
+}
+// allowed: the only providers to use, or undefined for all of them. unmetered: whether to offer models without a reading;
+// those have left:null.
+// empty: also list models of an active plan that cannot start now, with empty:true. Work for them can be planned.
+export async function catalog(ctx,{allowed,unmetered=false,empty=false}={}){
+  const plans=await read(ctx),rows=[]
+  for(const {id:provider} of ctx.llm.listProviders()){
+    if(allowed&&!allowed.includes(provider))continue
+    const p=planOf(plans,provider);if(!p&&!unmetered)continue
+    for(const {id:model} of await ctx.llm.listModels(provider).catch(()=>[])){
+      const left=p?quota(plans,provider,model):null
+      const out=!!p&&!(left>5);if(out&&!(empty&&p.active!==false))continue
+      try{
+        const info=await ctx.llm.resolveModelInfo(provider,model),pace=p&&forecast(plans,provider,model)
+        rows.push({provider,model,left,...(out?{empty:true}:{}),account:account(provider),plan:p?.label??known[account(provider)]??provider,...(pace?{pace}:{}),efforts:info.reasoning?.efforts.map(e=>e.id)??[]})
+      }catch{ /* Unresolved routes are not eligible. */ }
+    }
+  }
+  return rows
+}

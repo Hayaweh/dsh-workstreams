@@ -1,0 +1,97 @@
+import {engine} from './core.js'
+import {refuse,stay} from './guard.js'
+import {budget} from './budget.js'
+import {notifier} from './notify.js'
+import {slot,slotTool} from './slot.js'
+import {take} from './import.js'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
+import {mkdirSync,readFileSync} from 'node:fs'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {createRequire} from 'node:module'
+
+async function pickFolder(){
+  if(process.versions.electron && process.type==='browser'){
+    const {dialog}=createRequire(import.meta.url)('electron')
+    const result=await dialog.showOpenDialog({properties:['openDirectory']})
+    return result.filePaths[0]??''
+  }
+  // A separate Node host has no Electron main-process dialog API.
+  const exe=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+  const {stdout}=await promisify(execFile)(exe,['-NoProfile','-NonInteractive','-STA','-Command',`
+    $ErrorActionPreference='Stop'
+    Add-Type -AssemblyName System.Windows.Forms
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $picker = [Windows.Forms.FolderBrowserDialog]::new()
+    $picker.Description = 'Choose a project folder'
+    $picker.ShowNewFolderButton = $false
+    try { if ($picker.ShowDialog() -eq 'OK') { [Console]::Write($picker.SelectedPath) } }
+    finally { $picker.Dispose() }
+  `],{windowsHide:true})
+  return stdout
+}
+
+export const inject=['agents','sessionController','tools','webServer','llm','permissionPresets','sandboxPolicy','workspaceRegistry','workingDirectory']
+// Settings for this computer that are not on the page: {"worktrees":"D:\\Worktrees","sharedFolders":["name"]}.
+function machine(ctx,dir){
+  try{
+    const {worktrees,sharedFolders}=JSON.parse(readFileSync(join(dir,'config.json'),'utf8').replace(/^\uFEFF/,''))
+    return {...(typeof worktrees==='string'?{worktrees}:{}),shared:(Array.isArray(sharedFolders)?sharedFolders:[]).filter(x=>typeof x==='string').map(x=>x.toLowerCase())}
+  }catch(e){if(e.code!=='ENOENT')ctx.logger.warn('config.json could not be read, so its settings are not used');return {shared:[]}}
+}
+export function apply(ctx){
+  const dir=join(homedir(),'.dsh','workstreams')
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const own=machine(ctx,dir)
+  ctx.effect(()=>{
+    const app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000})
+    const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
+    const discord=notifier({file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a)})
+    let tail=Promise.resolve(),pending=false,picking=false
+    function serial(fn){const next=tail.then(fn);tail=next.catch(()=>{});return next}
+    serial(app.onboard).catch(()=>ctx.logger.warn('Project onboarding unavailable'))
+    const unguard=ctx.on('tools/pre-execute',async(exec,next)=>{
+      const reason=await refuse(ctx,app.find,exec)
+      return reason?{kind:'deny',reason}:next()
+    })
+    const unstay=ctx.on('working-directory/access',async({agent,path},next)=>{stay(app.find,agent.session,path);return next()})
+    const slots=slot({max:()=>(app.db.slot??60)*60000}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
+    const untool=ctx.tools?.register(slotTool(slots,name)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end')slots.ended(session.id)})
+    // Prepended, so it sees a question before DSH's own card does.
+    const unask=ctx.on('user-questions/request',(request,next)=>discord.question(request,next),true)
+    const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){
+      function reply(body,status=200){res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body))}
+      if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers['x-workstreams']!=='1'||req.method!=='POST'||(req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`))return reply({error:'Local access only'},403)
+      try{
+        let body='';req.setEncoding('utf8')
+        for await(const part of req){body+=part;if(body.length>100000)return reply({error:'Request too large'},413)}
+        const a=JSON.parse(body)
+        if(a.op==='pickFolder'){
+          if(picking)return reply({error:'A folder picker is already open.'},409)
+          picking=true
+          try{return reply({cwd:await pickFolder()})}
+          catch{return reply({error:'Could not open the folder picker. Enter the path manually.'},500)}
+          finally{picking=false}
+        }
+        if(a.op==='models')return reply(await app.route())
+        if(a.op==='supply')return reply(app.supply())
+        if(a.op==='branches')return reply(await app.sources(a.project))
+        if(a.op==='usage')return reply(spend.read())
+        if(/^discord/.test(a.op))return reply(await discord.action(a))
+        await serial(async()=>{
+          if(a.op!=='state')await app.action(a)
+          reply(app.db)
+        })
+      }catch(e){reply({error:e instanceof RangeError?e.message:'Operation failed. Check folder, provider and DSH session.'},400)}
+    }})
+    const timer=setInterval(()=>{
+      if(pending)return
+      pending=true;serial(()=>take(app,dir)).catch(()=>ctx.logger.warn('Could not read the backlog import'));serial(app.tick).catch(()=>ctx.logger.warn('Workstreams scheduler stopped; inspect board storage')).finally(()=>{pending=false})
+    },3000)
+    const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
+    // Hourly, so usage survives sessions and worktrees that are deleted later.
+    const meter=setInterval(spend.scan,3600000)
+    return ()=>{clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();app.close();slots.close();untool?.();unslot();unguard();unstay();unask();off()}
+  },'Workstreams board')
+}

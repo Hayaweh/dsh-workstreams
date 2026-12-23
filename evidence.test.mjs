@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict'
+import {engine} from './core.js'
+import {catalog} from './quota.js'
+import {evidence,prose,demands} from './review.js'
+import {slot} from './slot.js'
+import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+
+// --- The fixed form of a review
+const F='```',block=(v,kind='review')=>`${F}${kind}\n${typeof v==='string'?v:JSON.stringify(v)}\n${F}`
+const good={commit:'ABCDEF1234',tests:[{name:'unit',result:'passed',detail:42},{name:'smoke',result:'FAILED'},{name:'ui',result:'n/a'}],findings:[{severity:'Critical',title:'Wheel is square',where:'wheel.js:4',detail:'x'},{severity:'major',title:'b'},{title:'c'},'junk']}
+const v=evidence('Looked at it.\n'+block(good)+'\nCHANGES_NEEDED')
+assert.equal(v.commit,'abcdef1234');assert.deepEqual(v.tests.map(x=>x.result),['pass','fail','skipped']);assert.equal(v.tests[0].detail,'42');assert.deepEqual(v.findings.map(x=>x.severity),['must','should','idea'])
+assert.equal(prose('Looked at it.\n'+block(good)+'\nCHANGES_NEEDED'),'Looked at it.\nCHANGES_NEEDED')
+assert.ok(evidence('```json\n{"commit":"abcdef1","tests":[],"findings":[]}\n```\nWORK_DONE'),'json with the same fields counts');assert.equal(evidence('```json\n{"findings":[]}\n```'),undefined,'other json does not')
+for(const x of ['plain\nWORK_DONE',block('{oops')+'\nWORK_DONE',block([1]),block('null')]){assert.equal(evidence(x),undefined);assert.equal(prose(x),x)}
+assert.equal(evidence(block({commit:'$(rm)',tests:[],findings:[]})).commit,'');assert.equal(evidence(block({commit:'abcdef1',tests:Array(200).fill({name:'n'}),findings:[]})).tests.length,60)
+assert.equal(evidence(block({...good,commit:'1111111'})+'\nThen again:\n'+block({...good,commit:'2222222'})).commit,'2222222','the last one counts')
+assert.ok(demands({review:v}));assert.ok(!demands({}))
+console.log('PASS evidence form, odd input and plain reports')
+
+// --- Where quota comes from
+const soon=new Date(Date.now()+90*3600000).toISOString(),win=(leftPct,more={})=>({window:'7d',leftPct,resetsAt:soon,...more})
+const llm={listProviders:()=>[{id:'anthropic'},{id:'paid'}],listModels:async p=>[{id:p+'-big'},{id:p+'-small'}],resolveModelInfo:async()=>({})}
+const names=async(ctx,o)=>(await catalog({llm,get:()=>undefined,...ctx},o)).map(x=>x.model+':'+x.left)
+const service=(...providers)=>({get:k=>k==='workstreamsQuota'?{read:async()=>({providers})}:undefined})
+assert.deepEqual(await names({},{unmetered:true}),['anthropic-big:null','anthropic-small:null','paid-big:null','paid-small:null'],'works without any quota source');assert.deepEqual(await names({}),[])
+const read={provider:'anthropic',label:'My plan',measuredMinutesAgo:1,windows:[win(40),win(10,{models:['big']})]}
+assert.deepEqual(await names(service(read)),['anthropic-big:10','anthropic-small:40'],'a window can cover some models');assert.deepEqual(await names(service(read),{unmetered:true,allowed:['paid']}),['paid-big:null','paid-small:null'])
+assert.deepEqual(await names(service({...read,active:false}),{unmetered:true}),['paid-big:null','paid-small:null'],'an inactive plan is never taken for an unmetered one');assert.deepEqual(await names(service({...read,measuredMinutesAgo:30})),[])
+assert.deepEqual(await names({tools:{get:k=>k==='plan_quota'?{execute:async()=>JSON.stringify({providers:[read]})}:undefined}}),['anthropic-big:10','anthropic-small:40'],'the tool gives the same');await assert.rejects(catalog({llm,get:()=>({read:async()=>({})})}),/list of providers/)
+console.log('PASS quota from a service, a tool or nowhere')
+
+// --- Test slot: a limit that can change, and more time for whoever asks
+{let t=0,max=60;const s=slot({max:()=>max*60000,now:()=>t,store:{},wait:20});assert.match(await s.take('a','A'),/60 minutes/);t=50*60000;assert.match(await s.take('a','A'),/60 more/);t=100*60000;assert.match(await s.take('b','B'),/Not free yet/);max=30;assert.match(await s.take('b','B'),/yours for 30/);s.close()}
+console.log('PASS test slot limit and extension')
+
+// --- In the engine, against real Git worktrees and two subscriptions
+const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-evidence-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
+const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'astra'},left={anthropic:90,openai:90}
+const sessions=new Map(),started=[];let app,n=0,access=async()=>true,source=true
+const S=id=>sessions.get(id),log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
+const ctx={
+  tools:{get:k=>source&&k==='plan_quota'?{execute:()=>JSON.stringify({providers:Object.entries(left).map(([provider,x])=>({provider,measuredMinutesAgo:1,windows:[win(x)]}))})}:undefined},
+  llm:{listProviders:()=>[{id:'anthropic'},{id:'openai'},{id:'paid'}],listModels:async p=>[{id:{anthropic:'opus',openai:'astra',paid:'pricey'}[p]}],resolveModelInfo:async()=>({})},get:()=>undefined,
+  workspaceRegistry:{create:async()=>({id:'w'}),archiveSession:async()=>{}},
+  workingDirectory:{get:s=>S(s.id).cwd,set:async(a,path)=>{S(a.session.id).cwd=path}},
+  agents:{get:id=>S(id)?{session:{id,header:{cwd}},model:{select(m){S(id).model=m}}}:undefined},
+  permissionPresets:{resolve:name=>({sandbox:name,approval:'ask'}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode})}},
+  sessionController:{
+    create:async()=>{const sessionId='s'+n++,s={cwd,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
+    resolveAgent:async()=>({}),cancel:async()=>{},
+    state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:[]}),
+    prompt:async a=>{const s=S(a.sessionId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
+    events:async({address:{sessionId}})=>({cursor:S(sessionId).log.length-1,hasMore:false,records:S(sessionId).log.map(event=>({event}))}),
+    projections:async({sessionId})=>{const s=S(sessionId);return {kind:'sequenced',asOfSeq:s.log.length-1,values:{workingDirectory:s.cwd,permissions:{currentValue:s.mode}}}},
+    wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:{cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:[]},reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).map(event=>({event}))}}}
+  }}
+const now=Date.now;let ahead=0;Date.now=()=>now()+ahead
+try{
+  mkdirSync(cwd);const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
+  git(cwd,'init','-q','-b','main');for(const [k,x] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']])git(cwd,'config',k,x)
+  writeFileSync(join(cwd,'a.txt'),'a\n');git(cwd,'add','-A');git(cwd,'commit','-qm','a')
+  const open=()=>{app=engine(ctx,file,trees,{access:p=>access(p)})};open()
+  const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
+  const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
+  const ticks=async(k=5)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick()}}
+  const turn=async(o,text)=>{const s=S(get(o).live.sid);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false;await ticks()}
+  const last=()=>started.at(-1)[1],crew=(a,b)=>[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:a},{role:'Reviewer',mandate:'Check',scope:'read only',selection:b}]
+  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:10,rounds:3})
+  assert.ok(!(await app.route()).some(x=>x.provider==='paid'),'a provider without quota data is left out once a source exists')
+  source=false;assert.deepEqual(await app.route(),[],'also when that source is gone');source=true
+  const team=(goal,a=claude,b=gpt)=>act('plan',null,{goal,selection:a}).then(async()=>{const id=by(goal).id;await ticks();await turn(id,'{}');await act('approve',id,{items:crew(a,b).map(x=>({...x,task:'do it'})),preset:''});await ticks();return id})
+
+  const a=await team('One');assert.doesNotMatch(last(),/```review/,'only reviewers get the form')
+  writeFileSync(join(get(a).tree.cwd,'a.txt'),'b\n');await turn(a,'Built\nWORK_DONE');const head=git(get(a).tree.cwd,'rev-parse','HEAD')
+  assert.equal(get(a).live.role,'Reviewer');assert.equal(get(a).live.target,head);assert.match(last(),/```review\n\{"commit"/);assert.match(last(),/after any evidence block: a line OWNER DECISION/)
+  // Passed, although it lists something that must change: the finding counts
+  await turn(a,`Fine\n${block({commit:head.slice(0,12),tests:[{name:'unit',result:'pass'}],findings:[{severity:'must',title:'No brakes',where:'a.txt:1',detail:'none'}]})}\nWORK_DONE`)
+  assert.equal(get(a).live.role,'Engineer');assert.match(last(),/No brakes/);assert.match(get(a).history.at(-2).note,/asked for changes/);assert.equal(get(a).runs.at(-2).review.commit,head.slice(0,12))
+  writeFileSync(join(get(a).tree.cwd,'a.txt'),'c\n');await turn(a,'Fixed\nWORK_DONE');await turn(a,`OWNER DECISION is not here\n${block({commit:'1234567',tests:[],findings:[]})}\nOWNER DECISION\nRed or blue?\nBLOCKED`)
+  assert.equal(get(a).state,'blocked');assert.equal(get(a).asks.question,'Red or blue?')
+  await act('decide',a,{then:'retry',text:'Blue'});await ticks();await turn(a,'Good, in plain text\nWORK_DONE');assert.equal(get(a).state,'verification','a plain report still counts');assert.equal(get(a).runs.at(-1).review,undefined)
+  console.log('PASS review evidence in the engine, contradictions and plain reports')
+
+  // --- Quota kept for reviews
+  await assert.rejects(app.action({op:'settings',reserve:{key:'openai',keep:95}}),/0–90/);await app.action({op:'settings',reserve:{key:'openai',keep:30}});left.openai=25
+  await act('plan',null,{goal:'Two',selection:gpt});const b=by('Two').id;await ticks();assert.equal(get(b).state,'queued');assert.match(get(b).note,/25% left, and 30% is kept for reviews/)
+  const c=await team('Three');writeFileSync(join(get(c).tree.cwd,'b.txt'),'b\n');await turn(c,'Built\nWORK_DONE');assert.equal(get(c).live.role,'Reviewer','a review may use what is kept');await turn(c,'ok\nWORK_DONE')
+  await app.action({op:'settings',reserve:{key:'openai/astra',keep:20}});await app.action({op:'settings',reserve:{key:'openai',keep:0}});assert.deepEqual(app.db.reserves,{'openai/astra':20});await ticks();assert.ok(get(b).live,'the lower limit for one model applies')
+  await turn(b,'{}');await act('hold',b).catch(()=>{});await act('delete',b).catch(()=>{});await act('preview',b);await act('delete',b)
+  await act('accept',a,{merge:true});await act('accept',c,{merge:true})
+  console.log('PASS quota kept for reviews, per subscription and per model')
+
+  // --- Work that waits for a model does not hold up work for another one
+  await app.action({op:'settings',reserve:{key:'openai/astra',keep:0}});await app.action({op:'savePreset',name:'Feature team',roles:crew(claude,gpt)})
+  for(const goal of ['Oldest','Middle','Newest']){await act('backlog',null,{goal});ahead+=1000}
+  await act('after',by('Newest').id,{after:[by('Middle').id]});await act('auto',null,{level:3,at:1});await ticks()
+  const [o1,o2,o3]=['Oldest','Middle','Newest'].map(x=>by(x).id);assert.ok(get(o1).live);assert.equal(get(o2).state,'backlog','one at a time')
+  const plan=JSON.stringify({team:'Feature team',tasks:['do','check']});await turn(o1,plan);assert.equal(get(o1).live.role,'Engineer')
+  left.openai=3;writeFileSync(join(get(o1).tree.cwd,'c.txt'),'1\n');await turn(o1,'Built\nWORK_DONE')
+  assert.equal(get(o1).state,'queued');assert.match(get(o1).note,/astra has 5% quota/);assert.ok(get(o2).live,'the next item starts while the review waits for its model');assert.equal(get(o3).state,'backlog','an unmet prerequisite still holds')
+  await turn(o2,plan);assert.equal(get(o2).live.role,'Engineer');left.openai=80;await ticks();assert.equal(get(o1).live.role,'Reviewer','the review goes on once there is quota')
+  // Nothing can start: say which model is missing
+  left.anthropic=left.openai=3;await turn(o1,'ok\nWORK_DONE');writeFileSync(join(get(o2).tree.cwd,'d.txt'),'1\n');await turn(o2,'Built\nWORK_DONE');await act('hold',o3,{on:false}).catch(()=>{});await act('after',o3,{after:[]});await ticks()
+  assert.equal(get(o3).state,'backlog');assert.match(P().pilot,/until opus has more quota/);left.anthropic=left.openai=90;await ticks()
+  assert.ok(get(o2).live);assert.equal(get(o3).state,'backlog','with quota back, only one at a time again');await turn(o2,'ok\nWORK_DONE')
+  console.log('PASS work without quota does not block other work')
+
+  // --- A folder DSH cannot work in
+  for(let i=0;i<6&&!get(o3).live;i++)await ticks();await turn(o3,plan);assert.equal(get(o3).live.role,'Engineer')
+  access=async()=>false;app.close();open();writeFileSync(join(get(o3).tree.cwd,'e.txt'),'1\n');await turn(o3,'Built\nWORK_DONE')
+  assert.equal(get(o3).state,'queued');assert.match(get(o3).note,/full control/);assert.equal(app.db.denied.path,trees);assert.match(app.db.denied.fix,/^icacls ".*" \/grant ".*:\(OI\)\(CI\)F"$/)
+  access=async()=>true;await app.action({op:'settings',recheck:true});assert.equal(app.db.denied,undefined);await ticks();assert.equal(get(o3).live.role,'Reviewer','it goes on by itself')
+  console.log('PASS worktree folder without the needed permissions')
+
+  // --- A board from before these settings
+  app.close();const old=JSON.parse(readFileSync(file,'utf8'));for(const k of ['metered','providers','unmetered'])delete old[k];writeFileSync(file,JSON.stringify(old));open()
+  assert.deepEqual(app.db.providers.toSorted(),['anthropic','codex-runtime','openai']);assert.equal(app.supply().unmetered,false)
+  await assert.rejects(app.action({op:'settings',providers:[]}),/at least one/);await app.action({op:'settings',providers:null,unmetered:true});assert.ok((await app.route()).some(x=>x.model==='pricey'&&x.left===null))
+  console.log('PASS older boards keep their providers')
+}finally{Date.now=now;app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5})}

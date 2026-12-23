@@ -1,0 +1,168 @@
+# Interfaces
+
+Everything here is optional. Workstreams works without any of it.
+
+| I want to | Use |
+| --- | --- |
+| Tell Workstreams how much quota is left | [Quota source](#quota-source) |
+| Limit which models it uses, or keep quota for reviews | [Models and budget](#models-and-budget) |
+| Move the worktrees or count shared folders | [config.json](#configjson) |
+| Fill the backlog from another tool | [Backlog import](#backlog-import) |
+| Stop sessions from using a tool | [Tool rules](#tool-rules) |
+| Share the full test run between sessions | [Test slot](#test-slot) |
+
+## Quota source
+
+Workstreams asks one source how much is left of each subscription. It looks for these, in this order:
+
+1. A DSH service named `workstreamsQuota` with `read()`.
+2. A DSH tool named `plan_quota`, called with `{}`.
+3. Nothing. Models then have no reading, see [without a quota source](#without-a-quota-source).
+
+Both return the same object, or the same as a JSON string:
+
+```json
+{
+  "providers": [
+    {
+      "provider": "anthropic",
+      "label": "Claude",
+      "active": true,
+      "measuredMinutesAgo": 1,
+      "windows": [
+        { "window": "7d", "leftPct": 67, "resetsAt": "2027-01-04T14:00:00Z", "projectedLeftAtResetPct": 19 },
+        { "window": "7d large", "leftPct": 40, "resetsAt": "2027-01-04T14:00:00Z", "models": ["large"] }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Needed | Meaning |
+| --- | --- | --- |
+| `provider` | yes | The provider ID in DSH. |
+| `label` | no | Name shown on the page. |
+| `active` | no | `false`: no active plan. Its models are never used. |
+| `stale`, `error` | no | Anything truthy: the reading is not used. |
+| `measuredMinutesAgo` | yes | Age of the reading. Older than 15 minutes is not used. |
+| `windows[].window` | yes | Name of the limit. Names that start with days, such as `7d`, take part in pacing. |
+| `windows[].leftPct` | yes | What is left, 0 to 100. |
+| `windows[].resetsAt` | yes | When it refills, as an ISO date in the future. |
+| `windows[].projectedLeftAtResetPct` | no | What will be left at the reset if use goes on like now. Can be negative. Needed for pacing. |
+| `windows[].models` | no | The limit covers only models whose ID contains one of these words. |
+
+A model's quota is the lowest of all windows that cover it. A provider without valid windows cannot start work. `read()` is called often, so return a cached value.
+
+A plugin that supplies it:
+
+```js
+export function apply(ctx){
+  ctx.provide('workstreamsQuota', {
+    async read(){
+      return {providers: [{provider: 'my-provider', label: 'My plan', measuredMinutesAgo: 0, windows: [
+        {window: '30d budget', leftPct: 80, resetsAt: '2027-01-31T00:00:00Z'}
+      ]}]}
+    }
+  })
+}
+```
+
+This also works for money. For a monthly budget, return the share that is left as `leftPct` and the first of the next month as `resetsAt`.
+
+### Without a quota source
+
+- Models without a reading start without a limit. Pacing and reserves do not apply to them.
+- Once Workstreams has seen a source, models without a reading are left out from then on. Otherwise a source that starts late would let work begin on a provider that bills per use.
+- **Settings → Models** changes both: tick the providers that may be used, and choose whether models without quota data are offered.
+
+## Models and budget
+
+What decides whether a session may start now:
+
+1. The provider is ticked under **Settings → Models**.
+2. More than 5% is left, plus 1% for each session already running on the same subscription.
+3. Planning and building also leave alone what is **kept for reviews** (Usage). It can be set for a subscription and for a single model. The higher one counts.
+4. With **pacing** on for the project, the forecast at the reset is above the target.
+
+If not, the objective waits and says why. It takes no place meanwhile: with automatic starts, the next backlog item whose first session can start goes ahead. At most five items per project wait like this before new starts stop.
+
+Workstreams never swaps a chosen model for another one, and never stops a running session because of quota.
+
+`openai` and `codex-runtime` count as the same subscription. Change `same` in `quota.js` if you have other routes like that.
+
+Costs on the Usage page are estimates from DSH's session logs. Prices come from DSH's own list, then from OpenRouter's public list. They are not your bill.
+
+## config.json
+
+Settings for one computer, in `~/.dsh/workstreams/config.json`. Read when the plugin starts.
+
+```json
+{ "worktrees": "D:\\Worktrees", "sharedFolders": ["agent-hub"] }
+```
+
+- `worktrees`: the folder for new worktrees before one is chosen in Settings.
+- `sharedFolders`: names of folders where another tool runs sessions for several projects. The Usage page then goes by the files a session used to find its project.
+
+## Backlog import
+
+Write a list to `~/.dsh/workstreams/import.json`. Workstreams picks it up within seconds, moves the file away and writes `import-result.json`.
+
+```json
+[
+  { "project": "WEB", "ref": "search", "goal": "Search the recipe pages", "milestone": true },
+  { "project": "WEB", "ref": "filters", "goal": "Filter results by diet", "after": ["search"], "hold": true }
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `project` | Acronym of the project. |
+| `ref` | Your own name for the entry, used by `after`. |
+| `goal` | What should be true at the end, up to 4,000 characters. |
+| `milestone` | `true` for a goal that is split into objectives. |
+| `after` | Entries above it, or IDs on the board, that must be finished first. |
+| `branch` | An existing branch to continue. |
+| `hold` | `true`: does not start by itself. |
+
+Up to 60 entries. The list is checked before anything is added. With automatic starts on, entries begin by themselves from the top.
+
+## Tool rules
+
+DSH's sandbox limits files and commands. Tools of other plugins and MCP servers can reach further, for example into an editor that has another folder open. `guard.js` holds rules that refuse such calls:
+
+```js
+({exec, tree, readOnly, worker}) => exec.name === 'mcp__my-editor__save' && readOnly
+  ? 'This role is read-only.' : undefined
+```
+
+- `exec`: the call, with `name` and `arguments`.
+- `tree`: the objective's worktree.
+- `readOnly`: the session may not change files.
+- `worker`: `false` for sessions that a worker started.
+
+Return the reason to refuse, or nothing. The session sees the reason, so say what to do instead. `godot.js` is a full example: it ties every session to the Godot editor that has its own worktree open.
+
+From another plugin, use DSH's `tools/pre-execute` event in the same way.
+
+## Test slot
+
+Workstreams registers the tool `test_slot`. A session calls `take` before a full test suite and `done` after it, so that suites do not slow each other down. The limit is set in Settings, 60 minutes at first. Other DSH sessions can use it too.
+
+## Review evidence
+
+Reviewers end their report with this block and then a last line with `WORK_DONE`, `CHANGES_NEEDED` or `BLOCKED`:
+
+````
+```review
+{"commit":"1a2b3c4d5e6f",
+ "tests":[{"name":"npm test","result":"pass","detail":"212 passed"}],
+ "findings":[{"severity":"must","title":"Search fails on an empty page","where":"search.js:42","detail":"…"}]}
+```
+````
+
+- `result`: `pass`, `fail` or `skipped`. `severity`: `must`, `should` or `idea`.
+- A `must` finding sends the work back, even if the last line says `WORK_DONE`.
+- The page warns when the named commit is not the one the session had in front of it.
+- A report without the block is still accepted.
+
+On the board, the parsed block is `review` of the run, and `target` is the commit that was under review.

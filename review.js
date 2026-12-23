@@ -1,0 +1,29 @@
+// Evidence from reviewers in one fixed form: which commit, which tests, which findings. A report without it still counts.
+const fence='```'
+export const format=`Put your evidence just before that last line, as one block in exactly this form (valid JSON, empty lists are fine):
+${fence}review
+{"commit":"what git rev-parse --short=12 HEAD prints in your worktree","tests":[{"name":"what you ran","result":"pass, fail or skipped","detail":"numbers, or why it was skipped"}],"findings":[{"severity":"must, should or idea","title":"one line","where":"file:line","detail":"what is wrong and how you know"}]}
+${fence}
+Use must only for what has to change before this can pass. List every check you really ran, and each finding once: the block holds the details, so keep the text around it short.`
+
+const block=/(?:^|\n)[ \t]*```+[ \t]*(review|json)[^\n]*\n([\s\S]*?)\n[ \t]*```+[ \t]*(?=\n|$)/gi
+const cut=(v,n)=>{const s=typeof v==='string'||typeof v==='number'?String(v).trim():'';return s.length>n?s.slice(0,n-1)+'…':s}
+const list=v=>(Array.isArray(v)?v:[]).filter(x=>x&&typeof x==='object').slice(0,60)
+function parse(kind,text){
+  let v;try{v=JSON.parse(text)}catch{return}
+  if(!v||typeof v!=='object'||Array.isArray(v)||!Array.isArray(v.findings)&&!Array.isArray(v.tests)||kind!=='review'&&!('commit' in v))return
+  const result=s=>/^(pass|ok|success)/i.test(s)?'pass':/^(fail|error)/i.test(s)?'fail':'skipped'
+  const severity=s=>/^(must|block|critical|high)/i.test(s)?'must':/^(should|major|medium)/i.test(s)?'should':'idea'
+  return {
+    commit:/^[0-9a-f]{7,64}$/i.test(String(v.commit).trim())?String(v.commit).trim().toLowerCase():'',
+    tests:list(v.tests).map(x=>({name:cut(x.name,200)||'Unnamed check',result:result(cut(x.result,40)),detail:cut(x.detail,600)})),
+    findings:list(v.findings).map(x=>({severity:severity(cut(x.severity,40)),title:cut(x.title,300)||cut(x.detail,300)||'Untitled',where:cut(x.where,300),detail:cut(x.detail,1500)}))
+  }
+}
+const blocks=reply=>[...reply.matchAll(block)].map(m=>({at:m.index,end:m.index+m[0].length,value:parse(m[1].toLowerCase(),m[2])})).filter(x=>x.value)
+/** The last valid evidence block of a report, or undefined. */
+export const evidence=reply=>blocks(reply).at(-1)?.value
+/** The report without its evidence block. */
+export function prose(reply){const x=blocks(reply).at(-1);return x?reply.slice(0,x.at)+reply.slice(x.end):reply}
+/** Whether the evidence says that something has to change. */
+export const demands=r=>!!r?.review?.findings.some(x=>x.severity==='must')

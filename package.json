@@ -1,0 +1,9 @@
+{
+  "name":"@local/dsh-workstreams","version":"0.2.0","private":true,"type":"module",
+  "description":"Project board for DeepSeek Harness: AI sessions plan, build and review in separate Git worktrees",
+  "keywords":["deepseek-harness","dsh","plugin","agents","git-worktree"],
+  "scripts":{"test":"node --unhandled-rejections=strict --test"},
+  "exports":{".":"./index.js","./client":"./client.js","./icon":"./icon.svg","./locale/*.json":"./locale/*.json","./package.json":"./package.json"},
+  "files":["index.js","core.js","quota.js","review.js","milestone.js","memory.js","isolation.js","guard.js","godot.js","budget.js","notify.js","replies.js","gateway.js","slot.js","import.js","usage-scan.mjs","client.js","icon.svg","locale/*.json","docs","cordis.patch.yml"],
+  "dsh":{"bundle":{"patch":"./cordis.patch.yml"},"client":{"platform":"web","immediately":true,"inject":["@deepseek-ai/dsh-client-ui-sidebar"]}}
+}

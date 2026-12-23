@@ -1,0 +1,58 @@
+# Design
+
+How Workstreams behaves, and why.
+
+## Objectives
+
+- Each objective has its own Git worktree and branch, `workstreams/<ID>`. Objectives never share files, so they cannot overwrite each other.
+- Inside one objective the assignments run one after another. Two editing roles at the same time need two objectives.
+- Work that passes an assignment is committed to the objective's branch.
+- A worktree without changes moves to the latest version just before its first working session.
+
+## Milestones
+
+1. The owner describes the goal. One planning session proposes 1 to 10 objectives, their order and a team for each.
+2. The owner edits and approves the plan once, or asks for a revised one. Objectives that wait for nothing start together.
+3. The milestone has its own branch. An objective that passes its reviews is merged there. Those that wait for it start from the merged result.
+4. When all are merged, the owner accepts the milestone and may merge it into the project.
+
+The planner must reuse a saved team that can do the job. A new team is saved when the plan is approved.
+
+## Reviews
+
+- Reviewers cannot edit files. They get the exact version under review and report in a [fixed form](INTERFACES.md#review-evidence).
+- Changes go back to the role that did the work, then all reviews run again. After the chosen number of extra rounds the owner decides.
+- A question for the owner stops the objective until it is answered.
+
+## Conflicts
+
+- After each commit, the branch is merged with the project and with other unfinished objectives in memory. No files change.
+- A conflict is resolved by a session that knows both goals, then the reviews run again. The owner is asked if the goals contradict each other.
+- A clean merge does not prove that the result works.
+
+## Sessions and quota
+
+- The number of sessions at once is a setting, 2 at first.
+- [Models and budget](INTERFACES.md#models-and-budget) describes when a session may start.
+
+## Unattended work
+
+Off by default, per project. Each step includes the ones before it: start approved plans, approve plans, merge results.
+
+- Nothing new starts while three items wait for the owner. Otherwise a failing backlog would be burnt through while nobody looks.
+- A prerequisite must be merged before what waits for it starts.
+
+## After a restart or crash
+
+- Every prompt has an ID that is saved before it is sent. DSH ignores a repeated ID, so no assignment is carried out twice.
+- An idle session is judged by how its last turn ended in DSH's log. If it was cut off, the same session goes on.
+- When the log does not make clear what happened, the objective pauses and says so.
+- Do not also turn on DSH's own "Session auto-resume". Both would tell the session to go on.
+
+## Safety
+
+- Worker sessions keep DSH's sandbox and Ask approval. Workstreams checks both before each prompt.
+- The worktree folder must be outside every repository.
+- Nothing is deleted without showing what would be lost.
+- The page talks to the plugin over DSH's local web server. Only this computer can reach it.
+- From Discord, people you choose can answer, continue, pause and ask for a revised plan. Approving, accepting, merging and deleting are only possible on the page.
