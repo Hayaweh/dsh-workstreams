@@ -14,7 +14,7 @@ Build a team once and use it for every job it fits. Each role has its own respon
 
 - **Mix models.** Let one model build and another one review, so that the work is not checked by the model that made it.
 - **Or use one model at several efforts.** High effort to think out the approach, medium to build it, low for a quick fix. You spend your quota where it matters.
-- **Limit what a role may do.** Reviewers and researchers cannot edit files.
+- **Decide who may change files.** For each role, you choose whether it can write to the workspace or only read it.
 - **Start from a template,** such as a feature team, 3D art or an investigation, and make it your own. A project can have its own version of a team.
 - **The planner picks from your teams.** If none fits, it proposes a new one, which is saved for next time. It never chooses the model of a new team: you do, before anything starts.
 
