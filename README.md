@@ -21,7 +21,7 @@ Sessions use your model subscriptions or paid keys. **Without a quota source, Wo
 
 ## Install
 
-1. Clone this repository to a folder that can stay there.
+1. Clone this repository to a folder that can stay there: `git clone https://github.com/Hayaweh/dsh-workstreams.git`
 2. In DSH, ask: "Install the local plugin bundle in `<that folder>`". DSH links the folder, so it must not be moved afterwards.
 3. Open **Workstreams** in the sidebar. The tour starts by itself on an empty board. Later you find it under **Tour**.
 
@@ -59,3 +59,7 @@ npm test
 ```
 
 The tests use temporary Git repositories and a mock of DSH. They need no DSH, no network and no models. They take several minutes.
+
+## Licence
+
+[MIT](LICENSE)
