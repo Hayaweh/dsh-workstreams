@@ -544,6 +544,35 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const middle=list=>list.sort((a,b)=>a-b)[list.length>>1]
   const byDay=(list,at)=>{const m=new Map();for(const x of list){const d=dayOf(at(x));m.has(d)?m.get(d).push(x):m.set(d,[x])}return [...m].sort((a,b)=>b[0]-a[0])}
   const choices=(list,value,set)=>h('div',{className:'choices',role:'group','aria-label':'Show'},...list.map(([k,name,n])=>h('button',{key:k,className:k===value?'on':'','aria-pressed':k===value,onClick:()=>set(k)},name,n!==undefined&&h('span',{className:'count'},n))))
+  // What came of a session. Work counts as sent back when a review after it asked for changes.
+  const builds=r=>r.index>=0&&r.access?.sandbox!=='read-only'
+  const outcome=(o,r)=>{
+    const e=result(o,r)[1];if(!builds(r)||e!=='good')return e
+    let seen=false
+    for(const x of o.runs.slice(o.runs.indexOf(r)+1)){if(builds(x))return 'good';const v=result(o,x)[1];if(x.index>=0&&!x.regrouped&&v==='back')return 'back';if(v==='good')seen=true}
+    return seen||o.state==='accepted'?'good':'none'
+  }
+  // One bar per role and model. Building and reviewing apart, because sending work back is a reviewer's job.
+  function Roles({runs}){
+    const [open,setOpen]=K('roles open',false),groups=[['Building',true,{good:'No changes asked',back:'Sent back by a review',bad:'Did not finish',none:'Not reviewed yet'}],['Reviewing and research',false,{good:'Passed',back:'Asked for changes',bad:'Did not finish'}]]
+    const draw=([name,build,words])=>{
+      const roles=new Map();for(const {o,r} of runs)if(r.index>=0&&!r.regrouped&&builds(r)===build){
+        const models=roles.get(r.role)||new Map(),k=withEffort(r.selection),x=models.get(k)||{n:0,good:0,back:0,bad:0,none:0,times:[]};roles.set(r.role,models.set(k,x))
+        x.n++;x[outcome(o,r)]++;if(result(o,r)[1]==='good'&&r.endedAt)x.times.push(took(o,r))
+      }
+      if(!roles.size)return null
+      const sum=m=>[...m.values()].reduce((a,x)=>a+x.n,0),every=[...roles].sort((a,b)=>sum(b[1])-sum(a[1])).flatMap(([role,m])=>[...m].sort((a,b)=>b[1].n-a[1].n).map(([model,x])=>({role,model,x,time:x.times.length?middle(x.times):0})))
+      const list=every.filter(({x})=>x.n>4),few=every.filter(({x})=>x.n<5),most=Math.max(...list.map(x=>x.time)),used=Object.keys(words).filter(k=>every.some(({x})=>x[k]))
+      return h('div',{className:'group',key:name},h('div',{className:'head'},h('h3',null,name),h('div',{className:'keys'},...used.map(k=>h('span',{key:k,style:{'--tone':hue[k]}},h('i'),words[k]))),list.length>0&&h('small',null,'Usual time')),
+        ...list.map(({role,model,x,time},i)=>{const first=list[i-1]?.role!==role;return h('div',{key:role+model,className:'score'+(first?' first':'')},
+          h('div',{className:'who'},first&&h('strong',null,role),h('small',null,model)),
+          h('div',{className:'bar',role:'img','aria-label':role+': '+used.filter(k=>x[k]).map(k=>x[k]+' '+words[k].toLowerCase()).join(', ')},...used.filter(k=>x[k]).map(k=>h('i',{key:k,title:words[k]+': '+x[k]+' of '+x.n,style:{'--tone':hue[k],flexGrow:x[k]}},x[k]))),
+          h('div',{className:'share'},h('strong',null,Math.round((build?x.good:x.back)/(x.n-x.none||1)*100)+'%'),h('small',null,build?'without changes':'sent back')),
+          h('div',{className:'usual'},time?lasted(time):'–',h('span',null,h('i',{style:{width:(most?time/most*100:0)+'%'}}))))}),
+        few.length>0&&h('div',{className:'few'},h('small',null,'Too few to compare'),...few.map(({role,model,x})=>h('span',{key:role+model,title:model},role+' · '+model.split(' · ')[0],...used.filter(k=>x[k]).map(k=>h('i',{key:k,title:words[k],style:{'--tone':hue[k]}},x[k]))))))
+    }
+    return h('details',{className:'roles',open,onToggle:e=>setOpen(e.currentTarget.open)},h('summary',null,'How each role does'),open&&h('div',null,...groups.map(draw)),open&&h('small',null,'Numbers are finished sessions. The usual time is the middle one of those that did their job.'))
+  }
   // Who works now, what waits, and how earlier sessions ended.
   function Agents({all,query,visit}){
     const [show,setShow]=K('agents show','all'),[most,more]=S(30),words=query.trim().toLowerCase(),match=(p,o,r)=>!words||[p.name,o.key,title(o),r?.role,r?.selection?.model].join(' ').toLowerCase().includes(words)
@@ -559,18 +588,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('span',{className:'mark'},live?status(o):end[0]),h('small',{className:'model'},withEffort(r.selection)),
         h('span',{className:'time'},time>=1000?lasted(time):'–',h('small',{className:norm&&time>2*norm?'warn':''},live?norm?'usually '+lasted(norm):'since '+clock(r.at):clock(r.at))),sessionButton(r))
     }
-    const teams=new Map();for(const x of runs)if(x.r.index>=0&&x.end[1]!=='now'&&match(x.p,x.o,x.r)){const k=x.r.role+'|'+withEffort(x.r.selection);teams.has(k)?teams.get(k).push(x):teams.set(k,[x])}
+    const judged=runs.filter(x=>x.r.index>=0&&x.end[1]!=='now'&&match(x.p,x.o,x.r))
     return h('div',{className:'journal'},
       h('section',null,h('h2',null,'Working now',h('span',{className:'count'},now.length)),...now.map(x=>line(x,true)),!now.length&&empty(words?'Nobody who matches is working.':'Nobody is working right now.')),
       wait.length>0&&h('section',null,h('h2',null,'Waiting to start',h('span',{className:'count'},wait.length)),...wait.slice(0,12).map(({p,o})=>h('div',{key:o.id,className:'entry',style:{'--tone':hue.none}},h('span',{className:'dot'}),tag(p,o.key),h('button',{className:'what',onClick:()=>visit(p,o)},h('strong',null,o.items[o.index]?.role||'Planning'),h('span',null,title(o))),
         h('small',{className:'why'},/^Wait/.test(o.note||'')?o.note:needs(p,o).some(x=>x.state!=='accepted')?'Waits for '+needs(p,o).filter(x=>x.state!=='accepted').map(x=>x.key||title(x)).join(', '):'Waiting for its turn'))),wait.length>12&&h('small',null,'And '+(wait.length-12)+' more.')),
+      judged.length>0&&h(Roles,{runs:judged}),
       h('section',null,h('h2',null,'Finished sessions'),choices([['all','All'],['good','Went well'],['back','Asked for changes'],['bad','Did not finish']].map(([k,name])=>[k,name,of(k).length]),show,k=>{more(30);setShow(k)}),
         ...byDay(shown.slice(0,most),x=>x.r.at).map(([d,list])=>h('div',{key:d,className:'day'},h('h3',null,dayName(d)),...list.map(x=>line(x)))),
-        !shown.length&&empty(runs.length?'No session matches.':'No sessions yet. Start with a project and request a plan.'),shown.length>most&&btn(`Show ${Math.min(50,shown.length-most)} more`,()=>more(most+50),'later')),
-      teams.size>0&&h('details',{className:'roles'},h('summary',null,'How each role does',h('span',{className:'count'},teams.size)),h('aside',null,'All finished sessions above. The usual time is the middle one of those that went well.'),
-        h('div',{className:'wide'},h('table',null,h('thead',null,h('tr',null,...['Role','Model','Sessions','Usual time','Went well','Asked for changes','Did not finish'].map(x=>h('th',{key:x,scope:'col'},x)))),h('tbody',null,...[...teams].sort((a,b)=>b[1].length-a[1].length).slice(0,20).map(([k,list])=>{
-          const n=e=>list.filter(x=>x.end[1]===e).length,good=list.filter(x=>x.end[1]==='good'&&x.r.endedAt)
-          return h('tr',{key:k},h('th',{scope:'row'},list[0].r.role),h('td',null,withEffort(list[0].r.selection)),h('td',null,list.length),h('td',null,good.length?lasted(middle(good.map(x=>took(x.o,x.r)))):'–'),...['good','back','bad'].map(e=>h('td',{key:e},n(e)||'–')))}))))))
+        !shown.length&&empty(runs.length?'No session matches.':'No sessions yet. Start with a project and request a plan.'),shown.length>most&&btn(`Show ${Math.min(50,shown.length-most)} more`,()=>more(most+50),'later')))
   }
   // One line per objective and day: what came of it. The steps are one click away.
   function History({rows,visit}){
@@ -1041,9 +1067,14 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .journal div.entry>.what{display:flex;gap:10px;align-items:baseline;margin:0;padding:0;border:0;background:none;text-align:left;min-width:0}.wsb .journal div.entry>.what:hover span{text-decoration:underline;text-underline-offset:3px}.wsb .journal .what strong{flex:none;font-weight:600}.wsb .journal .what>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--quiet)}.wsb .journal .why{grid-column:4/-1}
   .wsb .journal .event>.entry{grid-template-columns:9px 58px minmax(0,1fr) auto 62px 10px;padding:10px}.wsb .journal .event .what{display:grid;gap:2px;min-width:0}.wsb .journal .event .what strong{font-weight:550}.wsb .journal .event .what .count{flex:none;display:inline-block;margin-left:9px;color:inherit;font-size:11px}.wsb .journal .turn{font-style:normal;color:var(--quiet);transition:transform .15s}.wsb .journal .open .turn{transform:rotate(90deg)}.wsb .journal .event.open{background:var(--soft)}
   .wsb .steps1{padding:2px 10px 14px 91px}.wsb .line1{display:grid;grid-template-columns:62px minmax(0,1fr) auto auto;gap:14px;align-items:center;min-height:34px;border-top:1px solid var(--edge);font-size:13px}.wsb .line1 button{margin:3px 0;padding:4px 10px;font-size:12.5px}
-  .wsb .journal .roles{padding:18px 22px}.wsb .journal .roles td,.wsb .journal .roles th{white-space:nowrap}
+  .wsb .journal .roles{margin:0 0 18px;padding:18px 22px}.wsb .roles .group{margin:18px 0 26px}.wsb .roles .head,.wsb .roles .score{display:grid;grid-template-columns:210px minmax(0,1fr) 118px 118px;gap:20px;align-items:center}.wsb .roles .head{padding:0 0 8px}.wsb .roles .head h3{margin:0;font-size:14px;font-weight:600}.wsb .roles .head>small{grid-column:4}
+  .wsb .roles .keys{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--quiet)}.wsb .roles .keys span{display:flex;align-items:center;gap:7px}.wsb .roles .keys i{width:10px;height:10px;border-radius:3px;background:var(--tone)}
+  .wsb .roles .score{padding:5px 0}.wsb .roles .score.first{border-top:1px solid var(--edge);padding-top:10px;margin-top:5px}.wsb .roles .who strong{display:block;font-weight:600}.wsb .roles .who small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wsb .roles .bar{display:flex;gap:3px;height:26px}.wsb .roles .bar i{display:grid;place-items:center;flex:1 1 0;min-width:24px;border-radius:5px;background:color-mix(in srgb,var(--tone) 62%,transparent);color:var(--dsw-alias-label-primary);font-size:12.5px;font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
+  .wsb .roles .few{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding-top:12px;border-top:1px solid var(--edge)}.wsb .roles .few>small{margin-right:6px}.wsb .roles .few span{display:flex;gap:5px;align-items:center;padding:4px 5px 4px 11px;border:1px solid var(--edge);border-radius:99px;font-size:12.5px;color:var(--quiet)}.wsb .roles .few i{display:grid;place-items:center;min-width:20px;height:20px;border-radius:99px;background:color-mix(in srgb,var(--tone) 62%,transparent);color:var(--dsw-alias-label-primary);font-size:11.5px;font-style:normal;font-weight:600}
+  .wsb .roles .share strong{display:block;font-size:16px;font-weight:600;line-height:1.2}.wsb .roles .usual{font-size:13px;font-variant-numeric:tabular-nums}.wsb .roles .usual span{display:block;height:4px;margin-top:5px;border-radius:9px;background:var(--soft)}.wsb .roles .usual i{display:block;height:4px;border-radius:9px;background:#528ff2}
   @container(max-width:1100px){.wsb .journal .entry{grid-template-columns:9px 58px minmax(0,1fr) 150px 105px auto}.wsb .journal .entry>.model{display:none}}
-  @container(max-width:760px){.wsb .journal>section{padding:14px}.wsb .journal .entry{grid-template-columns:9px 50px minmax(0,1fr) auto;gap:6px 10px}.wsb .journal div.entry>.time{display:none}.wsb .journal .entry>button:last-child{grid-column:3/-1;justify-self:start}.wsb .journal div.entry>.what{display:grid;gap:0}.wsb .journal .why{grid-column:3/-1}.wsb .journal .event>.entry{grid-template-columns:9px 50px minmax(0,1fr) auto}.wsb .journal .event .time,.wsb .journal .turn{display:none}.wsb .steps1{padding-left:10px}.wsb .line1{grid-template-columns:52px minmax(0,1fr) auto;padding:5px 0}.wsb .line1 button{grid-column:2;justify-self:start}}
+  @container(max-width:760px){.wsb .roles .head,.wsb .roles .score{grid-template-columns:minmax(0,1fr) 104px 76px;gap:8px 18px}.wsb .roles .head .keys,.wsb .roles .score .bar{grid-column:1/-1}.wsb .roles .head .keys{order:2}.wsb .roles .head>small{grid-column:3}.wsb .roles .score .bar{order:2}.wsb .journal>section{padding:14px}.wsb .journal .entry{grid-template-columns:9px 50px minmax(0,1fr) auto;gap:6px 10px}.wsb .journal div.entry>.time{display:none}.wsb .journal .entry>button:last-child{grid-column:3/-1;justify-self:start}.wsb .journal div.entry>.what{display:grid;gap:0}.wsb .journal .why{grid-column:3/-1}.wsb .journal .event>.entry{grid-template-columns:9px 50px minmax(0,1fr) auto}.wsb .journal .event .time,.wsb .journal .turn{display:none}.wsb .steps1{padding-left:10px}.wsb .line1{grid-template-columns:52px minmax(0,1fr) auto;padding:5px 0}.wsb .line1 button{grid-column:2;justify-self:start}}
   .wsb .proof{display:grid;gap:10px;margin:4px 0 12px}.wsb .proof .chips{display:flex;flex-wrap:wrap;gap:6px}.wsb .proofChip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;color:color-mix(in srgb,var(--tone) 72%,CanvasText);background:color-mix(in srgb,var(--tone) 15%,transparent)}
   .wsb .proof .found{display:grid;gap:10px;margin:0;padding:0;list-style:none}.wsb .proof .found li{display:grid;gap:4px;margin:0;padding:10px 12px;border:1px solid var(--edge);border-radius:10px;min-width:0;overflow-wrap:anywhere}.wsb .proof .found li>div{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.wsb .proof .found p{margin:0}.wsb .proof .found code{justify-self:start}
   .wsb .revise{margin:0 0 16px}

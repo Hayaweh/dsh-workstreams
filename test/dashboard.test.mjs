@@ -55,7 +55,7 @@ control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert
 // Agents and History: what counts first, and only as much as one can read
 {
   const flat=x=>x==null||x===false||x===true?'':Array.isArray(x)?x.map(flat).join(' '):typeof x==='object'?flat(x.children):String(x),M=60000,noon=new Date().setHours(12,0,0,0)-864e5
-  const run=(sid,role,from,more={})=>({sid,role,index:0,selection,at:from,endedAt:from+10*M,reply:'x',...more})
+  const run=(sid,role,from,more={})=>({sid,role,index:0,access:{sandbox:role==='QA'?'read-only':'workspace-write'},selection,at:from,endedAt:from+10*M,reply:'x',...more})
   const o={id:'big',key:'AG-1',goal:'Big job',state:'accepted',index:1,items:project.objectives[0].items,live:null,history:[{at:noon,state:'queued',note:'Planning approved'},{at:noon+M,state:'running',note:'Engineer'},{at:noon+20*M,state:'blocked',note:'QA is blocked. Read its report.'},{at:noon+30*M,state:'queued',note:'Owner approved round 2'},{at:noon+90*M,state:'accepted',note:'Merged into main. Sessions archived'}],
     runs:[run('p','Engineer',noon+M,{passed:true,access:{sandbox:'workspace-write'}}),run('q','QA',noon+12*M,{reply:'Fix it\nCHANGES_NEEDED'}),run('r','QA',noon+14*M,{review:{},returned:true}),run('s','QA',noon+16*M,{reply:'No\nBLOCKED'}),...Array.from({length:60},(_,i)=>run('e'+i,'Engineer',noon-(i+1)*864e5,{passed:true}))]}
   const slow={id:'slow',key:'AG-2',goal:'Slow job',state:'running',index:0,items:o.items,history:[{at:Date.now()-60*M,state:'running',note:'Engineer'}],runs:[run('live','Engineer',Date.now()-60*M,{endedAt:undefined,reply:undefined})]};slow.live=slow.runs[0]
@@ -66,7 +66,11 @@ control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert
   assert.equal(entries().filter(x=>x.props.className==='entry').length,31,'thirty finished ones and one that waits');click('Show 34 more');assert.equal(entries().filter(x=>x.props.className==='entry').length,65)
   pick('Asked for changes');assert.equal(has('Big job').length,2);pick('Did not finish');assert.match(flat(has('Big job')),/Blocked/);assert.equal(has('Big job').length,1);pick('All')
   control('Find objective, role or model').props.onChange({target:{value:'qa'}});assert.equal(has('Big job').length,3);assert.equal(has('Slow job').length,0);control('Find objective, role or model').props.onChange({target:{value:''}})
-  assert.ok(render().some(x=>x.type==='tr'&&/Engineer.*61.*10 min.*61/.test(flat(x))),'per role')
+  // Per role: work that a review sent back is not counted as good
+  assert.ok(!render().some(x=>/^score/.test(x.props?.className||'')),'closed at first');render().find(x=>x.props?.className==='roles').props.onToggle({currentTarget:{open:true}})
+  const score=role=>render().find(x=>/^score/.test(x.props?.className||'')&&flat(x).includes(role)),bar=role=>score(role).children[1].props['aria-label']
+  assert.equal(bar('Engineer'),'Engineer: 60 no changes asked, 1 sent back by a review');assert.match(flat(score('Engineer')),/98%.*10 min/);assert.equal(score('QA'),undefined);assert.match(flat(render().find(x=>x.props?.className==='few')),/QA · \S+ +2 +1/,'too few for a bar')
+  o.state='running';assert.match(bar('Engineer'),/59 no changes asked, 1 sent back by a review, 1 not reviewed yet/);o.state='accepted'
   // History: one line per objective and day, with what came of it
   click('history');state.length=2;const line=()=>render().find(x=>/^event/.test(x.props?.className||'')&&/Merged into main/.test(flat(x)))
   assert.match(flat(line()),/4 sessions, 40 min · QA asked for changes 2 times · blocked once · you decided once/);assert.ok(!/Sessions archived|Owner approved round 2/.test(flat(line())));const count=render().filter(x=>/^event/.test(x.props?.className||'')).length;assert.ok(count>=40&&count<60)
