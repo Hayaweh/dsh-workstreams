@@ -683,13 +683,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // The proposed split of a milestone, for the owner to edit and approve once.
   // A milestone's own limit. What it may use at most is the limit for everything.
-  // Empty means no own limit. direct: every change counts at once (undefined while it is not a valid number), for a form with its own button.
+  // Empty or 0 means no own limit. direct: every change counts at once (undefined while it is not a valid number), for a form with its own button.
   function Width({value,most,live,set,direct}){
-    const [draft,write]=S(value?String(value):''),n=draft.trim()?Number(draft):null,bad=n!==null&&(!Number.isInteger(n)||n<1||n>100),name='Sessions at once in this milestone'
-    const type=x=>{write(x);if(direct){const y=x.trim()?Number(x):null;set(y===null||Number.isInteger(y)&&y>=1&&y<=100?y:undefined)}}
+    const [draft,write]=S(value?String(value):''),read=x=>x.trim()?Number(x)||(Number(x)===0?null:NaN):null,n=read(draft),bad=n!==null&&(!Number.isInteger(n)||n<1||n>100),name='Sessions at once in this milestone'
+    const type=x=>{write(x);if(direct){const y=read(x);set(y===null||Number.isInteger(y)&&y>=1&&y<=100?y:undefined)}}
     const idle=!bad&&n>=most
-    return h('div',{className:'limit'},h('label',null,name,h('input',{type:'number',min:1,max:100,step:1,placeholder:'No limit','aria-label':name,'aria-invalid':bad,value:draft,onChange:e=>type(e.target.value),onKeyDown:e=>{if(e.key==='Enter')e.target.blur()},onBlur:()=>{if(!direct&&!bad&&n!==(value??null))set(n)}})),
-      h('small',{className:bad||idle?'warn':'',role:'status'},bad?'Enter a whole number from 1 to 100, or leave it empty for no own limit.':idle?`This changes nothing: your overall limit is already ${most}. Choose a lower number, or leave it empty.`:
+    return h('div',{className:'limit'},h('label',null,name,h('input',{type:'number',min:0,max:100,step:1,placeholder:'No limit','aria-label':name,'aria-invalid':bad,value:draft,onChange:e=>type(e.target.value),onKeyDown:e=>{if(e.key==='Enter')e.target.blur()},onBlur:()=>{if(!direct&&!bad&&n!==(value??null))set(n)}})),
+      h('small',{className:bad||idle?'warn':'',role:'status'},bad?'Enter a whole number from 1 to 100. 0 or empty means no own limit.':idle?`This changes nothing: your overall limit is already ${most}. Choose a lower number, or 0 for no own limit.`:
         `${live===undefined?'':live+' running now. '}${n?'Other work can use the rest of your '+most+'.':'No own limit: it can use all '+most+' of your sessions.'}`))
   }
   function Plan({p,o,models,presets,act,most}){

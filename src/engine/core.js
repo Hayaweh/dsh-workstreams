@@ -125,7 +125,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
   // Owner approval time decides the order; an objective keeps its place between assignments.
   function enqueue(o,note){o.queuedAt=Date.now();delete o.scripts;mark(o,'queued',note)}
   const all=()=>db.projects.flatMap(p=>p.objectives.map(o=>({p,o})))
-  function width(m,n){check(n===null||Number.isInteger(n)&&n>=1&&n<=100,'Choose 1–100 sessions, or no own limit');if(n===null)delete m.limit;else m.limit=n}
+  function width(m,n){check(n===null||Number.isInteger(n)&&n>=0&&n<=100,'Choose 1–100 sessions, or 0 for no own limit');if(!n)delete m.limit;else m.limit=n}
   // A milestone is an objective whose branch collects its parts. The parts point to it with o.parent.
   const parent=(p,o)=>o.parent?p.objectives.find(x=>x.id===o.parent):undefined
   const parts=(p,m)=>p.objectives.filter(x=>x.parent===m.id)
