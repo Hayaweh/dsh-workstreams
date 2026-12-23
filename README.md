@@ -28,9 +28,19 @@ A reviewer names the version it checked, the tests it ran and what must change. 
 
 ## Several teams at once
 
-A large goal is split into objectives. Those that do not depend on each other run at the same time, each in its own Git worktree, a separate copy of the project. Conflicts between them are found early and can be resolved by a session. The timeline shows who worked when, and what the work waited for.
+A goal that is too large for one team becomes a *milestone*. The planner splits it into *objectives*, each with its own team, and works out which ones must wait for others. The rest run at the same time.
 
-![The timeline: seven objectives in two projects, with bars for building and reviewing that overlap, and one that waits for the owner](docs/images/timeline.png)
+In this example, saving a list came first. Two teams now build on it side by side, and the final check starts when both are done.
+
+![A milestone with four objectives in three steps: the first is merged, the two in step 2 are running, and the one in step 3 waits for both](docs/images/milestone.png)
+
+Every objective has its own Git worktree, a separate copy of the project, so teams do not overwrite each other's files. Conflicts between them are found early and can be resolved by a session.
+
+## See where the time goes
+
+The timeline shows when each role worked, across all your projects, and what held the work up: you, your quota, a free session or another objective.
+
+![The timeline of two projects, with overlapping bars for building and reviewing, one objective that waits for the owner and one that waits for other objectives](docs/images/timeline.png)
 
 ## And also
 
