@@ -31,6 +31,7 @@ click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).i
 assert.match(JSON.stringify(render()),/Accept the prerequisite/)
 {const x=render().filter(x=>x.props?.['aria-label']==='Add another prerequisite').at(-1);assert.equal(x.props.value,'');const ids=JSON.stringify(x.children);assert.ok(ids.includes('Task 4'));assert.ok(!ids.includes('Task 3'),'finished already');assert.ok(!ids.includes('Task 1'),'not itself');assert.ok(!ids.includes('Task 0'),'chosen already');assert.ok(render().some(x=>x.props?.['aria-label']?.startsWith('Remove prerequisite')))}
 fresh();click('teams');state.length=12;click('+ New preset');click('+ Role')
+const tab=name=>render().find(x=>x.props?.role==='tab'&&x.children[0]===name).props.onClick()
 const control=label=>render().find(x=>x.props?.['aria-label']===label)
 const disabled=()=>render().find(x=>x.children[0]==='Save preset').props.disabled
 assert.equal(render().filter(x=>x.props?.['aria-label']==='Responsibilities').length,1)
@@ -82,14 +83,14 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   wish.steps[0].selection=null;assert.ok(find('Use this team').props.disabled,'a model is missing');delete fail.runs[0].team;delete fail.asks.team
   fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
   // Reports are shown as text and tables, and their markup is never turned into HTML
-  const nodes=render(),report=nodes.filter(x=>x.props?.className==='prose').at(-1);assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title==='C:/x y.md'));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
+  const nodes=render(),report=nodes.slice(nodes.findIndex(x=>x.props?.className==='report')).find(x=>x.props?.className==='prose');assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title==='C:/x y.md'));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
   assert.ok(nodes.some(x=>x.props?.className==='steps'));assert.match(seenIn('steps'),/3 min/)
   for(const k of Object.keys(fail))delete fail[k];Object.assign(fail,kept);global.fetch=was
 }
 // Status, count and reason are separate elements
 Object.assign(fail,{goal:'Task 2\nLonger text',note:'QA asks for changes.'})
 const top=render().find(x=>x.props?.className==='headline'),part=name=>render().find(x=>x.props?.className===name).children[0]
-assert.ok(top);assert.equal(part('reason'),'QA asks for changes.');assert.equal(part('goal'),'Longer text')
+assert.ok(top);assert.equal(part('reason'),'QA asks for changes.');tab('Description');assert.match(seenIn('goal prose'),/Longer text/);tab('Steps')
 assert.ok(render().some(x=>x.type==='h2'&&x.children[0]==='Task 2'))
 // Objectives are switched with cards, not a dropdown
 project.key='AL';project.objectives.forEach((o,i)=>{o.key='AL-'+(i+1)})
@@ -123,18 +124,34 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const part=(id,goal,st,after,x={})=>({id,key:'AL-2'+id,parent:'m',goal,state:st,after,index:0,items:[{role:'Engineer',task:'T',mandate:'M',selection}],runs:[],history:[{state:st,at:1}],live:null,...x})
   Object.assign(m,{state:'running',index:0,proposal:undefined,tree:{cwd:'W',base:'0123456789',branch:'b'}});project.objectives.splice(1,0,part('1','Runtime','accepted',[]),part('2','Interior','blocked',[],{index:1,clash:[{id:'m',conflict:true,files:['x']},{id:'3',conflict:true,files:['y']}],tree:{cwd:'P',base:'0123456789',branch:'p',head:'h'}}),part('3','Foveation','waiting',['1','2']))
   open();assert.match(text(),/Step 1 · nothing to wait for/);assert.match(text(),/Step 2/);assert.match(text(),/1 of 3 objectives done/);assert.ok(render().some(x=>x.children[0]==='Pause milestone'))
+  // One kind of information at a time: the plan as lines, everything else behind its tab
+  const tabs=()=>render().filter(x=>x.props?.role==='tab').map(x=>x.children[0]);assert.deepEqual(tabs(),['Objectives','Description','Details'])
+  const pieces=()=>render().filter(x=>x.props?.className==='piece');assert.equal(pieces().length,3);assert.match(JSON.stringify(pieces()[2]),/Waits for AL-22/);assert.ok(!JSON.stringify(pieces()[2]).includes('AL-21'),'finished work is no longer listed')
+  assert.ok(!render().some(x=>x.children[0]==='Delete…'));tab('Details');assert.equal(pieces().length,0);assert.ok(render().some(x=>x.children[0]==='Delete…'));tab('Objectives')
   // The part that needs the owner sits in its milestone's card; the others are in the folded list
   const kids=()=>render().find(x=>x.props?.className==='kids'),inKids=JSON.stringify(kids());assert.match(inKids,/Other objectives/);assert.equal((inKids.match(/"className":"kid"/g)||[]).length,2);assert.ok(!/Part of /.test(text()))
-  render().find(x=>x.props?.className==='tile'&&x.props['aria-pressed']===false&&JSON.stringify(x).includes('Interior')).props.onClick()
+  render().find(x=>x.props?.className==='tile'&&x.props['aria-pressed']===false&&JSON.stringify(x).includes('Interior')).props.onClick();offset=0;Page();state.length=offset
+  assert.equal(render().find(x=>x.props?.role==='tab'&&x.props['aria-selected']).children[0],'Conflicts','a conflict the owner can resolve comes first')
   assert.equal(render().filter(x=>x.children[0]==='Resolve conflict').length,1);assert.ok(!render().some(x=>x.children[0]==='Authorize next session'));assert.ok(render().some(x=>String(x.children[0]).startsWith('← AL-20')))
   m.state='paused';open();assert.ok(render().some(x=>x.children[0]==='Continue milestone'))
   Object.assign(m,{state:'verification',tree:{...m.tree,head:'h'}});assert.ok(render().some(x=>x.children[0]==='Accept & merge into project'))
   // Deleting: stop first, then see what is lost, then confirm
-  const has=label=>render().some(x=>x.type==='button'&&x.children[0]===label),live=project.objectives[3]
+  const has=label=>render().some(x=>x.type==='button'&&x.children[0]===label),live=project.objectives[3];tab('Details')
   live.live={role:'Engineer',selection,sid:'z'};assert.ok(has('Stop 1 session'));assert.ok(!has('Delete…'));live.live=null
   await render().find(x=>x.children[0]==='Delete…').props.onClick();assert.equal(sent.at(-1).op,'preview')
   m.losses={files:['a.txt'],ignored:[],commits:2,branches:['b'],unmerged:['b'],waiting:[]};assert.match(text(),/2 commits are on no other branch/);assert.match(text(),/cannot be recovered/)
   await render().find(x=>x.children[0]==='Delete, but keep the commits on their branch').props.onClick();assert.equal(sent.at(-1).op,'delete');assert.equal(sent.at(-1).keep,true)
+}
+// A long history folds up to the last two finished steps, and only the running step is open
+{
+  const was=project.objectives,step=i=>({role:i%2?'Reviewer':'Engineer',task:'T'+i,mandate:'M',scope:i%2?'read only':'workspace edits',round:1+(i>>1),selection,...(i===7?{result:'returned'}:{})})
+  const run=i=>({sid:'s'+i,role:step(i).role,index:i,selection,at:1,endedAt:i===8?undefined:60001,reply:i===8?undefined:'Report '+i,...(i===7?{review:{commit:'',tests:[],findings:[{severity:'must',title:'X',detail:'',place:''}]}}:{})})
+  const o={id:'long',key:'AL-60',goal:'Long',state:'running',index:8,items:Array.from({length:10},(_,i)=>step(i)),runs:Array.from({length:9},(_,i)=>run(i)),history:[{state:'running',at:1}]};o.live=o.runs[8]
+  project.objectives=[o];fresh();click('project')
+  const steps=()=>render().filter(x=>x.type==='details'&&/^step/.test(x.props?.className??'')),past=render().find(x=>x.type==='details'&&x.props?.className==='past')
+  assert.equal(steps().length,10);assert.equal(past.children.flat().filter(x=>/^step/.test(x?.props?.className??'')).length,6);assert.deepEqual(steps().map(x=>x.props.open),Array.from({length:10},(_,i)=>i===8))
+  assert.match(text(steps()[7]),/8\. Reviewer · Round 4.*Changes requested.*1 to fix/s);assert.match(text(steps()[9]),/Not started/);assert.equal(render().filter(x=>x.children[0]==='open').length,9,'the running session is opened from the top')
+  project.objectives=was
 }
 // Pickers start on the model used last, unless it is no longer offered
 {
