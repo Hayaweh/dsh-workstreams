@@ -2,31 +2,50 @@
 
 **Hand a whole piece of work to a team of AI agents, and stay the one who decides.**
 
-Workstreams is a plugin for DeepSeek Harness (DSH), the desktop app in which AI models work on your files. In DSH, one session is one conversation: you ask, wait, check the result and ask again. Workstreams runs many of those sessions for you. You describe a goal, such as "add a shopping list to the recipe site". One session plans it, others build it, and others review what was built. A board shows what is running and what needs you.
+Workstreams is a plugin for DeepSeek Harness (DSH), the desktop app in which AI models work on your files. In DSH, one session is one conversation: you ask, wait, check the result and ask again. Workstreams runs many of those sessions for you, as teams. You describe a goal, such as "add a shopping list to the recipe site". It is planned, built and reviewed, and a board shows what is running and what needs you.
 
 ![The board, with two projects and their objectives in four columns: Backlog, In progress, Needs attention and Accepted](docs/images/board.png)
 
 *The pictures show made-up projects.*
 
+## The right model for every role
+
+Build a team once and use it for every job it fits. Each role has its own responsibilities, its own rights and its own model, from any provider you connected in DSH.
+
+- **Mix models.** Let one model build and another one review, so that the work is not checked by the model that made it.
+- **Or use one model at several efforts.** High effort to think out the approach, medium to build it, low for a quick fix. You spend your quota where it matters.
+- **Limit what a role may do.** Reviewers and researchers cannot edit files.
+- **Start from a template,** such as a feature team, 3D art or an investigation, and make it your own. A project can have its own version of a team.
+- **The planner picks from your teams.** If none fits, it proposes a new one, which is saved for next time. It never chooses the model of a new team: you do, before anything starts.
+
+![The team library: a feature team with an architect, an engineer and a reviewer, a team for quick fixes and a research team, each role with its own model and effort](docs/images/teams.png)
+
+## Reviews with evidence
+
+A reviewer names the version it checked, the tests it ran and what must change. The work goes back to the engineer and is reviewed again, by itself. If it still does not pass after a few rounds, you decide. **Usage** compares your reviewers: how often each model sends work back, how much it finds, and what that costs in time and quota.
+
+![A review that asks for changes: one finding that must be fixed, one idea, the tests that were run, and buttons to choose what happens next](docs/images/review.png)
+
+## Several teams at once
+
+A large goal is split into objectives. Those that do not depend on each other run at the same time, each in its own Git worktree, a separate copy of the project. Conflicts between them are found early and can be resolved by a session. The timeline shows who worked when, and what the work waited for.
+
+![The timeline: seven objectives in two projects, with bars for building and reviewing that overlap, and one that waits for the owner](docs/images/timeline.png)
+
+## And also
+
+- **Your project folder stays yours.** It changes only when finished work is merged.
+- **It knows your quota.** Work waits when a subscription runs low, and goes on by itself. You can keep a share for reviews.
+- **It survives a restart.** After a crash or restart, sessions go on where they stopped. If it is not clear what happened, the objective pauses and says so.
+- **It can work while you are away.** Per project you choose how far it goes without a click: start approved plans, approve plans too, or also merge. This is off at first.
+- **Discord, if you want.** Messages when you are needed, with buttons to answer.
+
 ## How it works
 
 1. **You describe the goal.** A large goal is a *milestone*, a small one is an *objective*.
 2. **A planning session proposes the work.** A milestone is split into objectives, with their order and a team for each. You change what you like and approve it.
-3. **Teams do the work.** A team is a list of roles that run one after another, for example Engineer then Reviewer. Each role is a new DSH session with the model you chose for it.
-4. **Reviewers check it.** They cannot edit files. If something must change, the work goes back to the engineer and is reviewed again. If it still does not pass after a few rounds, you decide.
-5. **You accept the result.** Only then is it merged into your project.
-
-![A review that asks for changes: one finding that must be fixed, one idea, the tests that were run, and buttons to choose what happens next](docs/images/review.png)
-
-## Why use it
-
-- **Your project folder stays yours.** Every objective works in its own Git worktree, a separate copy of the project. Your folder changes only when finished work is merged.
-- **The work is not checked by the one who made it.** You can give the reviewer a different model. Its report names the version it checked, the tests it ran and what must change.
-- **Several at once.** Independent objectives run beside each other. Conflicts between them are found early and can be resolved by a session.
-- **Quota aware.** Work waits when a subscription runs low, and goes on by itself. You can keep a share for reviews.
-- **It survives a restart.** After a crash or restart, sessions go on where they stopped. If it is not clear what happened, the objective pauses and says so.
-- **Unattended, if you want.** Per project you choose how far it goes without a click: start approved plans, approve plans too, or also merge. This is off at first.
-- **Discord, if you want.** Messages when you are needed, with buttons to answer.
+3. **Teams do the work.** The roles of a team run one after another, for example Engineer then Reviewer. Each one is a new DSH session.
+4. **You accept the result.** Only then is it merged into your project.
 
 It suits work that takes hours and is worth a plan and a review. For a quick question or a one-line fix, a normal DSH session is faster and uses less quota.
 
@@ -80,6 +99,16 @@ The tour covers these steps with the real controls:
 ## Development
 
 Plain JavaScript modules, without a build step or dependencies.
+
+| Folder | What is in it |
+|---|---|
+| `src/index.js` | Start of the plugin in DSH |
+| `src/client.js` | The page |
+| `src/engine` | Board, milestones, reviews, Git worktrees, project notes, import and the test slot |
+| `src/quota` | Quota, budget and usage totals |
+| `src/discord` | Messages, replies and buttons |
+| `src/guards` | Rules for tools that reach outside a worktree |
+| `test` | The tests |
 
 ```
 npm test

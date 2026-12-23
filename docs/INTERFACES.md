@@ -88,7 +88,7 @@ If not, the objective waits and says why. It takes no place meanwhile: with auto
 
 Workstreams never swaps a chosen model for another one, and never stops a running session because of quota.
 
-`openai` and `codex-runtime` count as the same subscription. Change `same` in `quota.js` if you have other routes like that.
+`openai` and `codex-runtime` count as the same subscription. Change `same` in `src/quota/quota.js` if you have other routes like that.
 
 Costs on the Usage page are estimates from DSH's session logs. Prices come from DSH's own list, then from OpenRouter's public list. They are not your bill.
 
@@ -128,7 +128,7 @@ Up to 60 entries. The list is checked before anything is added. With automatic s
 
 ## Tool rules
 
-DSH's sandbox limits files and commands. Tools of other plugins and MCP servers can reach further, for example into an editor that has another folder open. `guard.js` holds rules that refuse such calls:
+DSH's sandbox limits files and commands. Tools of other plugins and MCP servers can reach further, for example into an editor that has another folder open. `src/guards/guard.js` holds rules that refuse such calls:
 
 ```js
 ({exec, tree, readOnly, worker}) => exec.name === 'mcp__my-editor__save' && readOnly
@@ -140,7 +140,7 @@ DSH's sandbox limits files and commands. Tools of other plugins and MCP servers 
 - `readOnly`: the session may not change files.
 - `worker`: `false` for sessions that a worker started.
 
-Return the reason to refuse, or nothing. The session sees the reason, so say what to do instead. `godot.js` is a full example: it ties every session to the Godot editor that has its own worktree open.
+Return the reason to refuse, or nothing. The session sees the reason, so say what to do instead. `src/guards/godot.js` is a full example: it ties every session to the Godot editor that has its own worktree open.
 
 From another plugin, use DSH's `tools/pre-execute` event in the same way.
 

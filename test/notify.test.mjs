@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {notifier,ref} from './notify.js'
+import {notifier,ref} from '../src/discord/notify.js'
 
 const dir=mkdtempSync(join(tmpdir(),'workstreams-notify-')),file=join(dir,'discord.json'),token='A'.repeat(26)+'.Bcdefg.'+'h'.repeat(38)
 let time=1000,vault={},sent=[],fail={},calls=0

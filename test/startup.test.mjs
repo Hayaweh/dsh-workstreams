@@ -8,7 +8,7 @@ const temp=mkdtempSync(join(tmpdir(),'workstreams-boot-'))
 try {
   process.env.USERPROFILE=process.env.HOME=temp
   assert.equal(homedir(),temp)
-  const {apply}=await import('./index.js')
+  const {apply}=await import('../src/index.js')
   for(let i=0;i<2;i++){
     let dispose, routes=0, guards=0
     apply({

@@ -1,10 +1,10 @@
 {
-  "name":"@local/dsh-workstreams","version":"0.2.2","private":true,"type":"module",
+  "name":"@local/dsh-workstreams","version":"0.2.3","private":true,"type":"module",
   "license":"MIT","author":"Hayaweh","repository":{"type":"git","url":"git+https://github.com/Hayaweh/dsh-workstreams.git"},
-  "description":"Hand whole pieces of work to teams of AI agents in DeepSeek Harness: they plan, build and review in separate Git worktrees, and you decide what is merged",
+  "description":"Teams of AI agents for DeepSeek Harness, with a model and effort per role: they plan, build and review in separate Git worktrees, and you decide what is merged",
   "keywords":["deepseek-harness","dsh","plugin","agents","git-worktree"],
   "scripts":{"test":"node --unhandled-rejections=strict --test"},
-  "exports":{".":"./index.js","./client":"./client.js","./icon":"./icon.svg","./locale/*.json":"./locale/*.json","./package.json":"./package.json"},
-  "files":["index.js","core.js","quota.js","review.js","milestone.js","memory.js","isolation.js","guard.js","godot.js","budget.js","notify.js","replies.js","gateway.js","slot.js","import.js","usage-scan.mjs","client.js","icon.svg","locale/*.json","docs","cordis.patch.yml"],
+  "exports":{".":"./src/index.js","./client":"./src/client.js","./icon":"./icon.svg","./locale/*.json":"./locale/*.json","./package.json":"./package.json"},
+  "files":["src","docs","locale/*.json","icon.svg","cordis.patch.yml"],
   "dsh":{"bundle":{"patch":"./cordis.patch.yml"},"client":{"platform":"web","immediately":true,"inject":["@deepseek-ai/dsh-client-ui-sidebar"]}}
 }

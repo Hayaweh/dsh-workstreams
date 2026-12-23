@@ -2,13 +2,13 @@ import {randomUUID as uid} from 'node:crypto'
 import {scan,context} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
 import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,artist,art3d} from './milestone.js'
-import {account,catalog,supplier} from './quota.js'
+import {account,catalog,supplier} from '../quota/quota.js'
 import {evidence,format,demands,prose} from './review.js'
 import {readFileSync,writeFileSync,renameSync,realpathSync,statSync} from 'node:fs'
 import {isAbsolute,resolve,dirname} from 'node:path'
 import {userInfo} from 'node:os'
 
-export {quota,forecast,catalog} from './quota.js'
+export {quota,forecast,catalog} from '../quota/quota.js'
 
 export function check(ok,msg){if(!ok) throw new RangeError(msg)}
 export function text(s,n=4000){check(typeof s==='string' && s.trim() && s.length<=n,`Enter 1–${n} characters`);return s.trim()}

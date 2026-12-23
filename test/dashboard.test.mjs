@@ -9,7 +9,7 @@ const db={projects:[project,{...project,id:'b',name:'Beta',objectives:[]}],prese
 const state=[db,[{...selection,left:60,efforts:[]}]]
 const react={createElement:(type,props,...children)=>({type,props,children}),useEffect(){},useState(v){const i=offset++;if(!(i in state))state[i]=typeof v==='function'?v():v;return [state[i],x=>state[i]=typeof x==='function'?x(state[i]):x]}}
 global.window={__ModuleLoader__:{load:m=>m.factory(()=>react).apply({locale:{bind:()=>k=>k},effect(){},slots:{inject:(k,f)=>f(),register:(o,c)=>{if(o.name==='main')Page=c}},uiWorkspace:{openSession:s=>opened=s}})}}
-await import('./client.js')
+await import('../src/client.js')
 // A new window: nothing remembered
 const fresh=()=>{state.length=2;window.dshWorkstreams.clear()}
 function render(){
@@ -235,6 +235,12 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   assert.deepEqual(chips().slice(0,4),['Checked abcdef1234','1 passed, 1 failed','1 to fix','Must fix']);assert.ok(render().filter(x=>/prose/.test(x.props?.className||'')).every(x=>!/"commit|`/.test(text(x))));assert.match(all(),/did not use the fixed form/);assert.match(all(),/<b>x<\/b>/)
   v.commit='999999999';assert.match(chips()[0],/another version/);v.commit='abcdef123456'
   fresh();click('usage');const rows=render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample'));assert.equal(rows.length,1);assert.match(rows[0],/1 in the fixed form/);assert.match(rows[0],/1 \(50%\)1\.01\.02\.0/)
+  // Research at the start is not a review, and a team shows the effort of each role
+  {
+    const deep={...selection,reasoningEffort:'high'},study={...project.objectives[0],id:'study',state:'accepted',live:null,items:[{role:'Researcher',scope:'read only',task:'T',mandate:'M',selection:deep},{role:'Engineer',scope:'workspace edits',task:'T',mandate:'M',selection}],index:2,runs:[{sid:'st',role:'Researcher',index:0,selection:deep,at:1,endedAt:2,reply:'Found\nWORK_DONE',passed:true}]}
+    db.projects[0].objectives.push(study);fresh();click('usage');assert.equal(render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample · high')).length,0);db.projects[0].objectives.pop()
+    db.presets.push({id:'x',name:'Deep',roles:[{role:'Architect',mandate:'M',scope:'read only',selection:deep}]});fresh();click('teams');assert.match(text(render()),/sample · high · read only/);db.presets.pop();fresh()
+  }
   // Quota kept for reviews, per subscription and per model
   const sent=[],old=global.fetch;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
   state[1]=[{...selection,left:60,efforts:[],account:'local',plan:'My plan'},{provider:'free',model:'open',left:null,efforts:[],account:'free',plan:'free'}];db.reserves={'local/sample':20};fresh();click('usage')

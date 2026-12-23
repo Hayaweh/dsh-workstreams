@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {deliver} from './isolation.js'
+import {deliver} from '../src/engine/isolation.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'

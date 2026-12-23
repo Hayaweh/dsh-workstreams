@@ -1,4 +1,4 @@
-import {scan,context} from './memory.js'
+import {scan,context} from '../src/engine/memory.js'
 import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,mkdirSync,realpathSync,rmSync} from 'node:fs'
 import {join,dirname,basename} from 'node:path'

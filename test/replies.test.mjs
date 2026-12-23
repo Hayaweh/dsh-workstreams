@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {engine} from './core.js'
-import {notifier,ref} from './notify.js'
-import {gateway} from './gateway.js'
-import {answers,nextStep,hint,buttons,reply} from './replies.js'
+import {engine} from '../src/engine/core.js'
+import {notifier,ref} from '../src/discord/notify.js'
+import {gateway} from '../src/discord/gateway.js'
+import {answers,nextStep,hint,buttons,reply} from '../src/discord/replies.js'
 
 const dir=mkdtempSync(join(tmpdir(),'workstreams-replies-')),token='t'.repeat(60),s={provider:'openai',model:'m'}
 let time=Date.parse('2026-12-22T15:00:00Z'),id=1000n,rooms={11111:[],22222:[]},sent=[],reads=0;const calls=[]

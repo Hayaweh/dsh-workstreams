@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {engine} from './core.js'
+import {engine} from '../src/engine/core.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync,chmodSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'

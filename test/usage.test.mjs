@@ -3,8 +3,8 @@ import {zstdCompressSync} from 'node:zlib'
 import {mkdtempSync,mkdirSync,writeFileSync,appendFileSync,rmSync,readFileSync,realpathSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,dirname,basename} from 'node:path'
-import {scan,claim} from './usage-scan.mjs'
-import {summarize,cost} from './budget.js'
+import {scan,claim} from '../src/quota/usage-scan.mjs'
+import {summarize,cost} from '../src/quota/budget.js'
 
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-usage-')),file=join(temp,'usage.json'),dir=join(temp,'sessions')
 const now=new Date(2026,11,24,12).getTime(),D=86400000 // a Thursday

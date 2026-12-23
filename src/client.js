@@ -153,6 +153,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   const input=(label,value,set,multi=false)=>h(multi?'textarea':'input',{placeholder:label,'aria-label':label,value,onChange:e=>set(e.target.value)})
   const btn=(label,onClick,className='')=>h('button',{className,onClick},label)
   function select(label,values,value,change){return h('select',{'aria-label':label,value,onChange:e=>change(e.target.value)},h('option',{value:''},label),values.map(([k,v])=>h('option',{key:k,value:k},v)))}
+  const withEffort=s=>s&&[s.model,s.reasoningEffort].filter(Boolean).join(' · ')
   function picker(models,s,set){
     const i=models.findIndex(x=>x.model===s?.model&&x.provider===s.provider)
     return row(select('Select model',models.map((m,j)=>[j,`${m.model} · ${m.provider}${m.left===null?'':' · '+m.left+'%'}`]),i<0?'':i,v=>set(v===''?null:models[v])),
@@ -213,7 +214,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
         h('aside',null,'Save one specialist or a sequence of roles. Creating a preset never starts a session. All 3D art goes to the team with a 3D Artist, so choose the model you want for it there.'),
         db.presets.length>0&&bar(input('Search teams or roles',query,search),select('All scopes',[['global','Global'],...projects],filter,filterBy)),
         h('div',{className:'grid'},...visible.map(x=>h('section',{className:'preset',style:{'--tone':identity(x.name).tone},key:JSON.stringify([x.project,x.name])},bar(h('h2',null,x.name),h('span',{className:'pill'},scope(x))),x.about&&h('div',{className:'line'},h('small',null,x.about)),
-          ...x.roles.map((r,i)=>h('div',{key:i,className:'line'},h('div',null,h('strong',null,`${r.count||1} × ${r.role}`),h('small',null,r.mandate),h('small',null,[r.selection?.model||'Choose at staffing',r.scope,r.tools].filter(Boolean).join(' · '))))),
+          ...x.roles.map((r,i)=>h('div',{key:i,className:'line'},h('div',null,h('strong',null,`${r.count||1} × ${r.role}`),h('small',null,r.mandate),h('small',null,[withEffort(r.selection)||'Choose at staffing',r.scope,r.tools].filter(Boolean).join(' · '))))),
           row(btn('Edit',()=>start(x,true)),btn('Copy / override',()=>start({...x,project:'',name:x.name}))))),db.presets.length>0&&!visible.length&&empty('No matching presets.')),
         h('h2',{className:'heading'},'Start from a template'),suggestions)
     }
@@ -231,7 +232,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
         !draft.replace&&pair(field('Preset name',input('Preset name',draft.name,name=>change({name}))),field('Available in',select('Global',projects,draft.project||'',project=>change({project})))),
         field('Use for (helps the planner choose this team)',input('e.g. Features that change both code and pages',draft.about||'',about=>change({about}))),
         h('aside',null,'Same-name project presets override global ones. Changes apply to future staffing only.'),
-        h('div',{className:'builder'},h('div',{className:'roster'},...list.map((x,i)=>h('button',{key:i,style:{'--tone':colors[i%4]},className:i===active?'on':'','aria-pressed':i===active,onClick:()=>focus(i)},h('span',{className:'count'},i+1),h('span',null,x.role||'Untitled role',h('small',null,`${x.count||1} × ${x.selection?.model||'Choose later'}`)))),total<12&&btn('+ Role',()=>insert(blank()))),
+        h('div',{className:'builder'},h('div',{className:'roster'},...list.map((x,i)=>h('button',{key:i,style:{'--tone':colors[i%4]},className:i===active?'on':'','aria-pressed':i===active,onClick:()=>focus(i)},h('span',{className:'count'},i+1),h('span',null,x.role||'Untitled role',h('small',null,`${x.count||1} × ${withEffort(x.selection)||'Choose later'}`)))),total<12&&btn('+ Role',()=>insert(blank()))),
           h('section',null,bar(h('strong',null,`Role ${active+1} of ${list.length}`),row(active>0&&btn('Move up',()=>move(active-1)),active<list.length-1&&btn('Move down',()=>move(active+1)),total<12&&btn('Duplicate',()=>insert({...r,count:1})),list.length>1&&btn('Remove',()=>{change({roles:list.filter((_,i)=>i!==active)});focus(Math.max(0,active-1))}))),
             saved.length>0&&select('Replace with saved role',saved.map(([label],i)=>[i,label]),'',v=>{if(v!=='')update({...blank(),selection:null,tools:'',scope:'inherit',...saved[v][1]})}),
             pair(field('Role name',input('Role',r.role,role=>update({role}))),field('Serial instances',select('Instances',Array.from({length:12},(_,i)=>[i+1,i+1]),r.count||1,v=>update({count:Number(v)||1})))),
@@ -695,7 +696,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
           row(btn('Confirm removal · keep branch',()=>act('cleanup',{confirm:o.tree.cwd}),'danger'),btn('Cancel',()=>confirmRemoval(false)))):
           btn(o.tree.removing?'Finish removal':'Remove worktree',async()=>{if(await act('inspect'))confirmRemoval(true)}))):o.state==='waiting'?h('aside',null,'Gets its worktree when it starts, from the latest version.'):h('aside',null,'Planning uses a separate Git worktree from committed HEAD, not local edits. Read-only + Ask required.')
     const spent=i=>{const list=o.runs.filter(r=>r.index===i&&r.role===o.items[i].role&&r.endedAt);return list.length?Math.max(1,Math.round(list.reduce((n,r)=>n+r.endedAt-r.at,0)/60000))+' min':''}
-    const steps=!o.milestone&&o.state!=='staffing'&&o.items.length>0&&h('div',{className:'steps'},h('div',{className:'column'},'Steps'),h('div',{className:'chain'},o.items.map((x,i)=>h('section',{key:i,style:{'--tone':colors[i<done?x.result?2:3:i===done?lane(o):0]}},h('h2',null,`${i+1}. ${x.role}${x.round?' · Round '+x.round:''} · ${i<done?({returned:'Changes requested',overruled:'Continued anyway'})[x.result]||'✓ Done':i===done?status(o):'Waiting for '+o.items[i-1].role}`),h('small',null,[x.selection?.model,spent(i)].filter(Boolean).join(' · ')),h('details',{open:i===done},h('summary',null,'Assignment'),h('p',null,x.task))))),
+    const steps=!o.milestone&&o.state!=='staffing'&&o.items.length>0&&h('div',{className:'steps'},h('div',{className:'column'},'Steps'),h('div',{className:'chain'},o.items.map((x,i)=>h('section',{key:i,style:{'--tone':colors[i<done?x.result?2:3:i===done?lane(o):0]}},h('h2',null,`${i+1}. ${x.role}${x.round?' · Round '+x.round:''} · ${i<done?({returned:'Changes requested',overruled:'Continued anyway'})[x.result]||'✓ Done':i===done?status(o):'Waiting for '+o.items[i-1].role}`),h('small',null,[withEffort(x.selection),spent(i)].filter(Boolean).join(' · ')),h('details',{open:i===done},h('summary',null,'Assignment'),h('p',null,x.task))))),
       o.state!=='accepted'&&o.items.some(x=>x.scope==='read only')&&row(h('small',null,o.unlimited?'Review rounds: no limit for this task':`Review rounds: up to ${rounds} extra`),btn(o.unlimited?'Use the limit':'Remove limit',()=>act('rounds',{unlimited:!o.unlimited}))))
     const whole=o.milestone?o.proposal&&o.state==='staffing'?h(Plan,{key:'plan'+o.runs.length,p,o,models,presets,act}):running&&h(Stages,{p,o,show}):o.state==='staffing'&&h(Staffing,{o,models,presets,act})
     // The newest report is open, unless the same text is already shown as the decision to make.
@@ -790,11 +791,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [draft,set]=S(String(value)),n=Number(draft),bad=!draft.trim()||!Number.isInteger(n)||n<min||n>max
     return h('div',{className:'numberField'},h('input',{type:'number',min,max,step:1,'aria-label':label,'aria-invalid':bad,value:draft,onChange:e=>set(e.target.value),onKeyDown:e=>{if(e.key==='Enter')e.target.blur()},onBlur:()=>{if(!bad&&n!==value)save(n)}}),unit&&h('span',null,unit),bad&&h('small',{className:'warn'},`Enter a whole number from ${min} to ${max}.`))
   }
-  // What each model delivers as a reviewer, so that they can be compared.
+  // What each model delivers as a reviewer, so that they can be compared. Research before any work exists is not a review.
   function Reviews({db}){
-    const list=new Map(),reviewed=(o,r)=>r.index>=0&&r.endedAt&&!r.void&&r.reply&&(r.target||o.items[r.index]?.scope==='read only'&&o.items[r.index].role===r.role)
+    const list=new Map(),reviewed=(o,r)=>r.index>=0&&r.endedAt&&!r.void&&r.reply&&(r.target||o.items[r.index]?.scope==='read only'&&o.items[r.index].role===r.role&&(o.branch||o.items.slice(0,r.index).some(x=>x.scope!=='read only')))
     for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs)if(reviewed(o,r)){
-      const key=r.selection.model+(r.selection.reasoningEffort?' · '+r.selection.reasoningEffort:''),x=list.get(key)??{n:0,form:0,back:0,must:0,other:0,tests:0,over:0,time:0,quota:0,read:0}
+      const key=withEffort(r.selection),x=list.get(key)??{n:0,form:0,back:0,must:0,other:0,tests:0,over:0,time:0,quota:0,read:0}
       const must=r.review?.findings.filter(f=>f.severity==='must').length||0
       x.n++;x.time+=r.endedAt-r.at;if(must||/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply))x.back++;if(r.overruled)x.over++
       if(r.review){x.form++;x.must+=must;x.other+=r.review.findings.length-must;x.tests+=r.review.tests.length}
