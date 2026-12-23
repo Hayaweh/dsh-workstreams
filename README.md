@@ -104,7 +104,7 @@ The tour covers these steps with the real controls:
 1. **Settings → Worktree folder.** The default is `dsh-worktrees` in your user folder. DSH needs full control of this folder. Workstreams checks that and shows the fix if it is missing.
 2. **Projects → Add project.** Choose the repository folder.
 3. **Teams.** Save a team, for example Engineer then Reviewer, with a model for each role.
-4. **Projects → Milestone.** Describe the result you want and press **Request plan**.
+4. **New objective or milestone.** The blue button on the board and on each project. Choose Milestone, describe the result you want and press **Request plan**.
 5. Check the plan, change what you like and press **Approve plan & start**.
 6. When everything has passed, press **Accept & merge into project**.
 

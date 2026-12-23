@@ -41,7 +41,10 @@ assert.equal(control('Role').props.value,'Engineer');assert.ok(!disabled())
 click('Move down');click('Duplicate');assert.equal(control('Role').props.value,'Engineer')
 control('Instances').props.onChange({target:{value:'12'}});assert.ok(disabled())
 click('Remove');assert.equal(control('Role').props.value,'QA');assert.ok(!disabled())
-fresh();click('project')
+// A page opened by a click starts with its own state, as a keyed component does in React
+const settle=()=>{offset=0;Page();state.length=offset},item=name=>{render().find(x=>x.props?.className==='piece'&&JSON.stringify(x).includes(name)).props.onClick();settle()},press=label=>{click(label);settle()}
+const compose=()=>{render().find(x=>x.props?.className==='create').props.onClick();settle()}
+fresh();click('project');press('Project settings')
 const removal=()=>render().find(x=>x.type==='button'&&x.children[0]==='Remove project')
 assert.ok(removal().props.disabled);control('Type Alpha to confirm').props.onChange({target:{value:'alpha'}});assert.ok(removal().props.disabled)
 control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert.ok(!removal().props.disabled)
@@ -92,15 +95,26 @@ Object.assign(fail,{goal:'Task 2\nLonger text',note:'QA asks for changes.'})
 const top=render().find(x=>x.props?.className==='headline'),part=name=>render().find(x=>x.props?.className===name).children[0]
 assert.ok(top);assert.equal(part('reason'),'QA asks for changes.');tab('Description');assert.match(seenIn('goal prose'),/Longer text/);tab('Steps')
 assert.ok(render().some(x=>x.type==='h2'&&x.children[0]==='Task 2'))
-// Objectives are switched with cards, not a dropdown
+// The project page lists its work, what needs the owner first. An item, new work and the settings are pages of their own.
 project.key='AL';project.objectives.forEach((o,i)=>{o.key='AL-'+(i+1)})
 fresh();click('project')
-const cards=()=>render().filter(x=>/^tile( on)?$/.test(x.props?.className??'')),keyOf=x=>x.children[0].children[1].children[0]
-assert.ok(!control('Objective history'));assert.equal(cards().length,6);assert.deepEqual(cards().filter(x=>x.props['aria-pressed']).map(keyOf),['AL-1'])
-assert.ok(cards().findIndex(x=>keyOf(x)==='AL-3')<cards().findIndex(x=>keyOf(x)==='AL-2')) // needs attention before backlog
-click('Show 1 accepted');assert.equal(cards().length,7);cards().find(x=>keyOf(x)==='AL-4').props.onClick()
-assert.ok(!render().some(x=>x.children[0]==='Hide accepted')) // the only accepted one is selected
-assert.equal(cards().length,7);assert.deepEqual(cards().filter(x=>x.props['aria-pressed']).map(keyOf),['AL-4'])
+{
+  const lines=()=>render().filter(x=>x.props?.className==='piece'),keyOf=x=>x.children[1].children[0],lots=()=>render().filter(x=>x.props?.className==='lot'),creates=()=>render().filter(x=>x.props?.className==='create').length,shown=x=>render().some(y=>y.props?.className===x)
+  assert.equal(lines().length,7);assert.deepEqual(lots().map(x=>[x.children[0].children[1],x.props.open]),[['Needs attention',true],['Backlog',true],['Accepted',false]])
+  assert.ok(!shown('headline'),'no item on the project page');assert.equal(creates(),1);assert.ok(!removal(),'settings are apart')
+  lines().find(x=>keyOf(x)==='AL-4').props.onClick();settle();assert.equal(text(render().find(x=>x.props?.className==='headline').children[0]),'Task 3')
+  assert.ok(!shown('lot'));assert.ok(!shown('switcher'));assert.ok(!shown('hero'));press('← Alpha');assert.equal(lines().length,7)
+  // The backlog is listed in the order it starts by itself
+  const [a,b]=[project.objectives[1],{...project.objectives[1],id:'late',key:'AL-9',history:[{state:'backlog',at:50}]}];project.objectives.push(b);const order=()=>lines().map(keyOf).filter(x=>['AL-2','AL-9'].includes(x))
+  assert.deepEqual(order(),['AL-2','AL-9']);b.first=1;assert.deepEqual(order(),['AL-9','AL-2']);project.objectives.pop()
+  // New work: from the board too, for the project that is chosen there, and the text moves along to another project
+  click('board');assert.equal(creates(),1);compose();const where=()=>control('Project for the new work'),goal='What should change? Describe the result you want.';assert.equal(where().props.value,'a')
+  control(goal).props.onChange({target:{value:'New thing'}});where().props.onChange({target:{value:'b'}});settle();assert.equal(where().props.value,'b');assert.equal(control(goal).props.value,'New thing');control(goal).props.onChange({target:{value:''}})
+  // It says so when a project approves plans and starts work without the owner
+  const says=x=>JSON.stringify(render()).includes(x);assert.ok(says('You approve it before any work starts'));db.projects[1].auto={level:2,at:1};assert.ok(!says('You approve it before'));assert.ok(says('approved by itself'));assert.ok(says('starts by itself when it is its turn'));delete db.projects[1].auto
+  press('← Beta');assert.ok(render().some(x=>x.children[0]==='Nothing here yet'));assert.equal(creates(),1)
+}
+fresh();click('project');press('Project settings')
 const save=()=>render().find(x=>x.children[0]==='Save acronym').props.disabled
 assert.ok(save());control('2–6 letters or digits').props.onChange({target:{value:'ax'}});assert.ok(!save());control('2–6 letters or digits').props.onChange({target:{value:'a-'}});assert.ok(save())
 db.home='W:\\Trees';fresh();click('settings');offset=0;Page();state.length=offset // drop the board's own state
@@ -113,7 +127,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     objectives:[{id:'A',goal:'Runtime',after:[],team:'XR',tasks:['a']},{id:'B',goal:'Interior',after:[],team:'Feature',tasks:['b']},{id:'C',goal:'Foveation',after:['A'],team:'XR',tasks:['c']}],
     teams:[{name:'XR',about:'VR work',fresh:true,roles:[role('XR engineer','workspace edits')]},{name:'Feature',about:'',fresh:false,roles:[role('Engineer','workspace edits',selection)]}]}}
   project.objectives.unshift(m);global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
-  const open=()=>{fresh();click('project');offset=0;Page();state.length=offset};open()
+  const open=()=>{fresh();click('project');item('VR support')};open()
   const go=()=>render().find(x=>x.children[0]==='Approve plan & start'),text=()=>JSON.stringify(render())
   assert.ok(go().props.disabled);assert.match(text(),/Choose a model for every role/);assert.match(text(),/New team/);assert.match(text(),/From your library/)
   render().filter(x=>x.props?.['aria-label']==='Select model').filter(x=>x.props.value==='').at(-1).props.onChange({target:{value:'0'}});assert.ok(!go().props.disabled)
@@ -128,11 +142,14 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const tabs=()=>render().filter(x=>x.props?.role==='tab').map(x=>x.children[0]);assert.deepEqual(tabs(),['Objectives','Description','Details'])
   const pieces=()=>render().filter(x=>x.props?.className==='piece');assert.equal(pieces().length,3);assert.match(JSON.stringify(pieces()[2]),/Waits for AL-22/);assert.ok(!JSON.stringify(pieces()[2]).includes('AL-21'),'finished work is no longer listed')
   assert.ok(!render().some(x=>x.children[0]==='Delete…'));tab('Details');assert.equal(pieces().length,0);assert.ok(render().some(x=>x.children[0]==='Delete…'));tab('Objectives')
-  // The part that needs the owner sits in its milestone's card; the others are in the folded list
+  // On the board, the part that needs the owner sits in its milestone's card; the others are in the folded list
+  fresh();click('board')
   const kids=()=>render().find(x=>x.props?.className==='kids'),inKids=JSON.stringify(kids());assert.match(inKids,/Other objectives/);assert.equal((inKids.match(/"className":"kid"/g)||[]).length,2);assert.ok(!/Part of /.test(text()))
-  render().find(x=>x.props?.className==='tile'&&x.props['aria-pressed']===false&&JSON.stringify(x).includes('Interior')).props.onClick();offset=0;Page();state.length=offset
+  // On the project page the milestone is one line that says what goes on inside
+  click('project');assert.equal(pieces().filter(x=>/Runtime|Interior|Foveation/.test(JSON.stringify(x.children[2].children[0]))).length,0);assert.match(JSON.stringify(pieces().find(x=>JSON.stringify(x).includes('VR support'))),/AL-22 Blocked/);item('VR support')
+  item('Interior')
   assert.equal(render().find(x=>x.props?.role==='tab'&&x.props['aria-selected']).children[0],'Conflicts','a conflict the owner can resolve comes first')
-  assert.equal(render().filter(x=>x.children[0]==='Resolve conflict').length,1);assert.ok(!render().some(x=>x.children[0]==='Authorize next session'));assert.ok(render().some(x=>String(x.children[0]).startsWith('← AL-20')))
+  assert.equal(render().filter(x=>x.children[0]==='Resolve conflict').length,1);assert.ok(!render().some(x=>x.children[0]==='Authorize next session'));assert.ok(render().some(x=>String(x.children[0]).startsWith('AL-20 · ')&&x.type==='button'))
   m.state='paused';open();assert.ok(render().some(x=>x.children[0]==='Continue milestone'))
   Object.assign(m,{state:'verification',tree:{...m.tree,head:'h'}});assert.ok(render().some(x=>x.children[0]==='Accept & merge into project'))
   // Deleting: stop first, then see what is lost, then confirm
@@ -147,7 +164,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const was=project.objectives,step=i=>({role:i%2?'Reviewer':'Engineer',task:'T'+i,mandate:'M',scope:i%2?'read only':'workspace edits',round:1+(i>>1),selection,...(i===7?{result:'returned'}:{})})
   const run=i=>({sid:'s'+i,role:step(i).role,index:i,selection,at:1,endedAt:i===8?undefined:60001,reply:i===8?undefined:'Report '+i,...(i===7?{review:{commit:'',tests:[],findings:[{severity:'must',title:'X',detail:'',place:''}]}}:{})})
   const o={id:'long',key:'AL-60',goal:'Long',state:'running',index:8,items:Array.from({length:10},(_,i)=>step(i)),runs:Array.from({length:9},(_,i)=>run(i)),history:[{state:'running',at:1}]};o.live=o.runs[8]
-  project.objectives=[o];fresh();click('project')
+  project.objectives=[o];fresh();click('project');item('Long')
   const steps=()=>render().filter(x=>x.type==='details'&&/^step/.test(x.props?.className??'')),past=render().find(x=>x.type==='details'&&x.props?.className==='past')
   assert.equal(steps().length,10);assert.equal(past.children.flat().filter(x=>/^step/.test(x?.props?.className??'')).length,6);assert.deepEqual(steps().map(x=>x.props.open),Array.from({length:10},(_,i)=>i===8))
   assert.match(text(steps()[7]),/8\. Reviewer · Round 4.*Changes requested.*1 to fix/s);assert.match(text(steps()[9]),/Not started/);assert.equal(render().filter(x=>x.children[0]==='open').length,9,'the running session is opened from the top')
@@ -162,14 +179,14 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     const back=name=>all.slice(0,at).findLast(x=>x.props?.['aria-label']===name);return {model:back('Select model'),effort:back('Default effort')}}
   const value=(label,last)=>near(label,last).model.props.value,none=()=>db.projects[1].objectives=[]
   const base={id:'q',key:'AL-50',goal:'Remember',state:'blocked',index:0,items:[{role:'Engineer',task:'t',mandate:'m',selection:{...B,reasoningEffort:'high'}}],history:[{state:'blocked',at:1}],runs:[run(A,-1,5),run(B,0,9)],live:null}
-  const open=o=>{project.objectives=[o];fresh();click('project')},retry='Authorize next session',plan='Request plan'
+  const open=(o,make)=>{project.objectives=[o];fresh();click('project');make?compose():item('Remember')},retry='Authorize next session',plan='Request plan'
   const draft={...base,state:'backlog',index:-1,items:[],runs:[]}
   none();state[1]=[{...A,left:50,efforts:['high']},{...B,left:60,efforts:['high']}]
-  open(base);assert.equal(value(retry),1);assert.equal(near(retry).effort.props.value,'high');assert.equal(value(plan),0)
+  open(base);assert.equal(value(retry),1);assert.equal(near(retry).effort.props.value,'high');open(base,true);assert.equal(value(plan),0);open(base)
   near(retry).model.props.onChange({target:{value:'0'}});assert.equal(value(retry),0);near(retry).model.props.onChange({target:{value:''}});assert.equal(value(retry),'','clearing stays cleared')
   open({...base,index:-1,planner:A,items:[],runs:[run(A,-1,5)]});assert.equal(value(retry),0)
-  open(draft);assert.equal(value(plan),'');assert.equal(value(plan,true),'')
-  db.projects[1].objectives=[{...base,id:'other',runs:[run(A,-1,1),run(B,-1,7),run(A,0,9)]}];open(draft);assert.equal(value(plan),1,'another project');assert.equal(value(plan,true),1)
+  for(const make of [true,false]){open(draft,make);assert.equal(value(plan),'')}
+  db.projects[1].objectives=[{...base,id:'other',runs:[run(A,-1,1),run(B,-1,7),run(A,0,9)]}];for(const make of [true,false]){open(draft,make);assert.equal(value(plan),1,'another project')}
   none();open({...base,clash:[{id:'q2',conflict:true,files:['x']}],tree:{cwd:'P',base:'0123456789',branch:'p',head:'h'},runs:[run(A,0,3),run(B,1,9,'read-only')]});assert.equal(value('Resolve conflict'),0,'last model that edited')
   state[1]=[{...A,left:50,efforts:[]}];open(base);assert.equal(value(retry),'','not offered any more')
   project.objectives=kept[0];db.projects[1].objectives=kept[1];state[1]=kept[2]
@@ -177,10 +194,10 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
 // Leaving the page and coming back: same place and text, but no armed confirmation
 {
   const leave=()=>{state.length=2},on=()=>render().find(x=>x.type==='button'&&x.props['aria-pressed']&&x.children[0]!==undefined&&typeof x.children[0]==='string').children[0]
-  fresh();click('project');const box='What should change? Describe the result you want.'
-  control(box).props.onChange({target:{value:'Half a thought'}});control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});leave()
-  assert.equal(on(),'project');assert.equal(control(box).props.value,'Half a thought');assert.equal(control('Type Alpha to confirm').props.value,'')
+  fresh();click('project');compose();const box='What should change? Describe the result you want.'
+  control(box).props.onChange({target:{value:'Half a thought'}});leave();assert.equal(on(),'project');assert.equal(control(box).props.value,'Half a thought')
   control(box).props.onChange({target:{value:''}});leave();assert.equal(control(box).props.value,'')
+  press('← Alpha');press('Project settings');control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});leave();assert.equal(control('Type Alpha to confirm').props.value,'')
   fresh();assert.equal(on(),'board')
 }
 // Git sync: state, problem on every tab, and the switch
@@ -188,11 +205,11 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const sent=[],was=global.fetch,kept=project.sync,has=x=>JSON.stringify(render()).includes(x),button=label=>render().find(x=>x.type==='button'&&x.children[0]===label)
   global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
   const sync={remote:'origin',branch:'main',to:'main',url:'https://example.invalid/x.git',known:true,ahead:0,behind:0}
-  delete project.sync;fresh();click('project');assert.ok(has('Local only'));assert.ok(!button('Sync now'))
+  delete project.sync;fresh();click('project');press('Project settings');assert.ok(has('Local only'));assert.ok(!button('Sync now'))
   project.sync={...sync,known:false};assert.ok(has('Not published'));assert.ok(!button('Sync now'))
   project.sync={...sync,ahead:2};assert.ok(has('2 to push'));await button('Sync now').props.onClick();assert.equal(sent.at(-1).op,'sync')
   await button('Only start approved plans').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).level,sent.at(-1).at],['auto',1,1]);assert.ok(!has('Backlog items at once'))
-  project.auto={level:2,at:2};project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));await button('Also merge results').props.onClick();assert.deepEqual([sent.at(-1).level,sent.at(-1).at],[3,2]);await button('You start everything').props.onClick();assert.equal(sent.at(-1).level,0);delete project.auto;delete project.pilot;fresh();click('project')
+  project.auto={level:2,at:2};project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));press('Project settings');await button('Also merge results').props.onClick();assert.deepEqual([sent.at(-1).level,sent.at(-1).at],[3,2]);await button('You start everything').props.onClick();assert.equal(sent.at(-1).level,0);delete project.auto;delete project.pilot;fresh();click('project');press('Project settings')
   await button('Turn syncing off').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['autosync',false])
   project.sync={...sync,problem:'Edits are in the way.'};click('board');assert.ok(has('Not in sync with '));assert.ok(has('Edits are in the way.'));button('View project').props.onClick();assert.ok(button('Sync now'))
   project.autosync=false;assert.ok(!has('Not in sync with '));assert.ok(!button('Sync now'));await button('Turn syncing on').props.onClick();assert.equal(sent.at(-1).on,true)
@@ -256,7 +273,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const was=db.projects.splice(0,9),v={commit:'abcdef123456',tests:[{name:'unit',result:'pass',detail:'42'},{name:'smoke',result:'fail',detail:''}],findings:[{severity:'idea',title:'Rename it',where:'',detail:''},{severity:'must',title:'No brakes',where:'a.js:1',detail:'<b>x</b>'}]}
   const run=(sid,more)=>({sid,role:'QA',index:1,selection,at:1,endedAt:600001,quota:[50,48],target:'abcdef1234567890',...more}),o={id:'e',key:'EV-1',goal:'Evidence',state:'accepted',index:2,live:null,history:[{state:'accepted',at:1}],items:[{role:'Engineer',task:'T',mandate:'M',selection},{role:'QA',task:'T',mandate:'M',scope:'read only',selection}],
     runs:[run('a',{reply:'plain\nWORK_DONE'}),run('b',{review:v,reply:'Short text\n```review\n{"commit":"abcdef123456"}\n```\nCHANGES_NEEDED'})]}
-  const p={id:'ev',name:'Evidence',cwd:'X',brief:'',objectives:[o],memory:{}};db.projects.push(p);fresh();click('project');render().filter(x=>/^Show 1 accepted$/.test(x.children[0])).forEach(x=>x.props.onClick());render().find(x=>/^tile/.test(x.props?.className||''))?.props.onClick()
+  const p={id:'ev',name:'Evidence',cwd:'X',brief:'',objectives:[o],memory:{}};db.projects.push(p);fresh();click('project');item('Evidence')
   const all=()=>JSON.stringify(render()),chips=()=>render().filter(x=>x.props?.className==='proofChip').map(x=>x.children[0])
   assert.deepEqual(chips().slice(0,4),['Checked abcdef1234','1 passed, 1 failed','1 to fix','Must fix']);assert.ok(render().filter(x=>/prose/.test(x.props?.className||'')).every(x=>!/"commit|`/.test(text(x))));assert.match(all(),/did not use the fixed form/);assert.match(all(),/<b>x<\/b>/)
   v.commit='999999999';assert.match(chips()[0],/another version/);v.commit='abcdef123456'
@@ -272,6 +289,10 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   state[1]=[{...selection,left:60,efforts:[],account:'local',plan:'My plan'},{provider:'free',model:'open',left:null,efforts:[],account:'free',plan:'free'}];db.reserves={'local/sample':20};fresh();click('usage')
   assert.ok(render().some(x=>x.props?.['aria-label']==='Kept for reviews: My plan'));assert.equal(render().find(x=>x.props?.['aria-label']==='Kept for reviews: sample').props.value,'20');assert.ok(!render().some(x=>x.props?.['aria-label']==='Kept for reviews: free'));assert.match(all(),/No quota data/)
   delete db.reserves;await render().find(x=>x.props?.['aria-label']==='Add a limit for one model').props.onChange({target:{value:'local/sample'}});assert.deepEqual(sent.find(x=>x.op==='settings').reserve,{key:'local/sample',keep:20})
+  {// Requesting a plan opens the new item
+    const was=global.fetch;global.fetch=async(_,q)=>{const a=JSON.parse(q.body);const copy=structuredClone(db);if(a.op==='plan')copy.projects.find(x=>x.id===a.project).objectives.push({...o,id:'fresh',key:'EV-2',goal:a.goal,state:'queued',index:-1,items:[],runs:[]});return {ok:true,json:async()=>copy}}
+    fresh();click('project');compose();control('What should change? Describe the result you want.').props.onChange({target:{value:'Fly'}});control('Select model').props.onChange({target:{value:'0'}});await render().find(x=>x.children[0]==='Request plan').props.onClick();settle();assert.equal(text(render().find(x=>x.props?.className==='headline').children[0]),'Fly');state[0]=db;global.fetch=was
+  }
   // The tour: offered on an empty board, goes on when a step is done, and ends for good
   db.projects.length=0;db.rev=1;state[1]=[{...selection,left:60,efforts:[]}];fresh()
   global.fetch=async(_,q)=>{const a=JSON.parse(q.body);if(a.op==='tour')db.tour={step:a.step,base:a.base};return {ok:true,json:async()=>db}}

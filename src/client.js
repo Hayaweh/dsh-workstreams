@@ -21,6 +21,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     return names
   }
   let root,spot
+  const tops=new Map()
   // Runs before the first paint, so returning does not flicker.
   function useReturn(ready,place){
     const L=R.useLayoutEffect||E;spot=place
@@ -30,10 +31,11 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
       el.addEventListener('toggle',toggled,true);return()=>el.removeEventListener('toggle',toggled,true)
     },[])
     L(()=>{if(root)for(const [x,name] of sections(root)){const open=kept.get('open '+name);if(open!==undefined&&x.open!==open)x.open=open}},[ready,place])
+    L(()=>{if(root)root.scrollTop=place.endsWith(',')&&tops.get(place)||0},[place])
     L(()=>{
       const el=root;if(!el||!ready)return
       const last=kept.get('scroll');let goal=last?.place===place?last.top:0,tries=0
-      const scrolled=()=>{if(!goal)kept.set('scroll',{place:spot,top:el.scrollTop})},stop=()=>{goal=0}
+      const scrolled=()=>{tops.set(spot,el.scrollTop);if(!goal)kept.set('scroll',{place:spot,top:el.scrollTop})},stop=()=>{goal=0}
       // Some parts load a moment later, so try again until the page is long enough.
       const go=()=>{if(!goal)return;el.scrollTop=goal;if(Math.abs(el.scrollTop-goal)<2||++tries>30)goal=0}
       go();const timer=setInterval(go,100),inputs=['wheel','pointerdown','keydown']
@@ -62,17 +64,15 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   // Columns with one meaning each, as far as the window is wide enough. The smallest layout is the default.
   const wideCSS=`
   .wsb article{max-width:2600px}.wsb :is(aside,.goal,.prose>p,.prose>ul){max-width:95ch}
-  .wsb .desk.project{display:flex;flex-direction:column;gap:0;margin:0;align-items:stretch}.wsb .side{display:contents}.wsb .side>.more{order:3}.wsb .side>.objectives{margin-bottom:18px}
   
   .wsb .decide{border-color:color-mix(in srgb,#db982f 60%,transparent);background:color-mix(in srgb,#db982f 6%,transparent)}.wsb .decide .question{font-size:15px;line-height:1.6;margin:0 0 12px}.wsb .decide textarea{min-height:92px}.wsb .lineup{margin:0 0 12px;padding-left:22px;display:grid;gap:12px}.wsb .lineup .chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.wsb .lineup small{display:block}.wsb .lineup details{border:0;background:none;box-shadow:none;padding:0;margin:2px 0 0}.wsb .lineup summary{padding:2px 0;font-size:12px;font-weight:500;color:var(--quiet)}.wsb .lineup details p{white-space:pre-wrap;margin:4px 0 0}.wsb .decide .findings{max-height:340px;overflow:auto}
   .wsb .prose{font-size:14px;line-height:1.6;overflow-wrap:anywhere}.wsb .prose :is(p,ul,pre,table){margin:0 0 10px}.wsb .prose ul{padding-left:20px}.wsb .prose p{white-space:pre-wrap}.wsb .prose h4{margin:14px 0 6px;font-size:14px}.wsb .prose code{font:12.5px ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 4px;border-radius:4px}.wsb .prose pre{white-space:pre-wrap;background:var(--soft);padding:10px;border-radius:8px;font-size:12.5px}.wsb .prose .scroll{overflow-x:auto}.wsb .prose table{border-collapse:collapse}.wsb .prose :is(td,th){text-align:left;vertical-align:top;padding:6px 12px 6px 0;border-bottom:1px solid var(--edge);font-size:13px}.wsb .prose .ref{border-bottom:1px dotted var(--quiet)}
   .wsb .panel>div>.heading:first-child{margin-top:0}.wsb .planItem>.teamBar:first-child{flex-wrap:nowrap}.wsb .planItem>.teamBar button{flex:none}
   @container(min-width:700px){.wsb .planGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:0 16px;align-items:start}}
-  @container(min-width:1000px){.wsb .desk.project{display:grid;grid-template-columns:280px minmax(0,1fr);gap:26px;align-items:start}.wsb .side{display:block;position:sticky;top:0;max-height:calc(100vh - 24px);overflow:auto;scrollbar-width:thin;padding:2px}.wsb .side .cover{min-height:112px;padding:18px 20px}.wsb .side .hero .cover h2{font-size:22px;max-width:75%}.wsb .side .hero .foot{padding:11px 20px;gap:6px 14px;font-size:12px}.wsb .side .picks{grid-template-columns:1fr;max-height:none}.wsb .side .symbol{display:none}}
-  @container(min-width:1400px){.wsb .desk.project{grid-template-columns:320px minmax(0,1fr)}
+  @container(min-width:1400px){
     .wsb .overview{display:grid;grid-template-columns:320px minmax(0,1fr);gap:22px;align-items:start}.wsb .overview .heading{margin-top:8px}.wsb .overview .portfolio{grid-template-columns:1fr}
     .wsb .spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;align-items:start}.wsb .spread>:is(h2,aside,.empty,.total){grid-column:1/-1}.wsb .options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px;align-items:start}.wsb .options .setting:last-child{grid-column:2;grid-row:1/span 9;border-top:0;padding-top:4px}}
-  @container(min-width:1850px){.wsb .desk.project,.wsb .overview{grid-template-columns:350px minmax(0,1fr)}}`
+  @container(min-width:1850px){.wsb .overview{grid-template-columns:350px minmax(0,1fr)}}`
   const timeCSS=`
   .wsb .tlBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:14px 0 10px}.wsb .tlBar strong{margin-right:auto;font-size:14px;font-variant-numeric:tabular-nums}.wsb .tlBar button{margin:0;padding:6px 11px;font-size:13px}.wsb .tlBar button.on{border-color:#568ee9}
   .wsb .mini{position:relative;height:30px;margin:0 0 12px;border-radius:8px;background:var(--soft);overflow:hidden;cursor:pointer;touch-action:none}.wsb .mini i{position:absolute;top:9px;height:12px;min-width:1px;background:var(--tone);opacity:.75}.wsb .mini i.wait{top:23px;height:4px}.wsb .mini span{position:absolute;top:0;bottom:0;min-width:10px;box-sizing:border-box;border:2px solid #568ee9;border-radius:7px;background:color-mix(in srgb,#568ee9 14%,transparent)}
@@ -184,10 +184,10 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   .wsb .starter{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:14px}.wsb .starter button{display:grid;text-align:left;overflow:hidden;padding:0;border-radius:16px}.wsb .starter .cover{min-height:105px;gap:8px}.wsb .starter .cover strong{font-size:18px}.wsb .starter .foot{font-size:12px}.wsb .starter button:hover,.wsb .roster button:hover{border-color:var(--tone)}
   .wsb .chan{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,340px);gap:12px;align-items:center;margin:8px 0}.wsb .chan select{width:100%;min-width:0}.wsb .people{margin:18px 0}.wsb .people .row>span{min-width:150px}.wsb .people .row label{display:inline-flex;flex-direction:row;align-items:center;gap:7px;margin:0 8px 0 0}.wsb .people .row label input{width:auto;margin:0}
   .wsb .teams .preset{margin:0;padding:0;overflow:hidden;align-self:start}.wsb .preset .teamBar{margin:0;padding:16px;background:color-mix(in srgb,var(--tone) 10%,transparent)}.wsb .preset .teamBar h2{font-size:16px}.wsb .preset .line{margin:0 12px}.wsb .preset>.row{padding:9px 16px}.wsb .teams label{display:grid;gap:2px;min-width:0;font-size:12px;font-weight:600}.wsb .teams :is(input,textarea,select){font-size:13px;font-weight:400;width:100%;min-width:0}.wsb .teams textarea{min-height:94px}.wsb .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.wsb .builder{display:grid;grid-template-columns:minmax(180px,26%) minmax(0,1fr);gap:18px;align-items:start}.wsb .builder section{margin:0;display:grid;gap:10px;padding:20px}.wsb .roster button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;overflow-wrap:anywhere;padding:12px}.wsb .roster .on{background:color-mix(in srgb,var(--tone) 9%,transparent);border-color:var(--tone)}.wsb .roster small{display:block}.wsb .builder .row select{flex:1 1 155px}.wsb .builder .teamBar{margin:0}.wsb .clash{border:1px solid color-mix(in srgb,#db982f 55%,transparent);border-radius:12px;padding:14px;margin:12px 0}.wsb .clash pre{margin:8px 0;white-space:pre-wrap}.wsb .clash .findings{max-height:340px;overflow:auto}.wsb .headline{display:grid;gap:10px;margin-bottom:14px}.wsb .headline :is(h2,p){margin:0}.wsb .headline h2{font-size:18px;line-height:1.35}.wsb .headline .state{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.wsb .headline .pill{font-weight:600;background:color-mix(in srgb,var(--tone) 18%,transparent)}.wsb .headline small{font-variant-numeric:tabular-nums}.wsb .headline .reason{padding-left:10px;border-left:3px solid var(--tone)}.wsb .headline .goal{white-space:pre-wrap;line-height:1.6;font-size:14px;overflow-wrap:anywhere}.wsb .headline details .goal{margin:0}.wsb textarea{field-sizing:content}.wsb .key{font:600 11px/18px ui-monospace,Consolas,monospace;letter-spacing:.2px;padding:0 6px;border-radius:6px;white-space:nowrap;background:color-mix(in srgb,var(--tone) 15%,transparent);color:color-mix(in srgb,var(--tone) 70%,var(--dsw-alias-label-primary))}.wsb .numberField{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.wsb .numberField input{width:96px;flex:none}.wsb .paced{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0}.wsb .paced label{display:flex;align-items:center;gap:7px}.wsb .paced input{width:auto;margin:0}
-  .wsb .group{border:1px solid color-mix(in srgb,var(--tone) 40%,var(--edge));border-radius:14px;background:color-mix(in srgb,var(--tone) 5%,var(--surface));margin:4px 0;min-width:0}.wsb .group>.tile,.wsb .picks .group>.tile{border-color:transparent;background:none;box-shadow:none;margin:0}.wsb .group>.tile:hover{border-color:var(--tone)}.wsb .picks .group>.tile.on{border-color:var(--tone);box-shadow:0 0 0 1px var(--tone)}
+  .wsb .group{border:1px solid color-mix(in srgb,var(--tone) 40%,var(--edge));border-radius:14px;background:color-mix(in srgb,var(--tone) 5%,var(--surface));margin:4px 0;min-width:0}.wsb .group>.tile{border-color:transparent;background:none;box-shadow:none;margin:0}.wsb .group>.tile:hover{border-color:var(--tone)}
   .wsb .kids{display:grid;gap:7px;margin:2px 9px 9px 14px;padding-left:9px;border-left:2px solid color-mix(in srgb,var(--tone) 45%,transparent)}.wsb .kids .tile{margin:0;padding:10px 11px;background:var(--surface)}.wsb .kids .tile strong{font-weight:550}.wsb .kids details{margin:0;padding:0;border:0;background:none;box-shadow:none}.wsb .kids summary{padding:4px 2px;font-size:12px;font-weight:500}
   .wsb .kid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;align-items:center;width:100%;margin:0;padding:6px 4px;border:0;background:none;text-align:left;font-size:12px}.wsb .kid>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .wsb .tile .top{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.wsb .cover .key{background:color-mix(in srgb,var(--surface) 78%,transparent);vertical-align:middle;margin-left:8px;letter-spacing:.4px}.wsb .objectives{margin-top:20px}.wsb .objectives .teamBar{margin:0 0 10px}.wsb .objectives .heading{margin:0}.wsb .picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(225px,100%),1fr));gap:10px;max-height:356px;overflow:auto;padding:2px;scrollbar-width:thin}.wsb .picks .tile{margin:0;align-content:start;background:var(--surface)}.wsb .picks .tile strong{-webkit-line-clamp:2;font-weight:550}.wsb .picks .tile.on{background:color-mix(in srgb,var(--tone) 8%,var(--surface));border-color:var(--tone);box-shadow:0 0 0 1px var(--tone)}.wsb .setting{display:grid;gap:5px;justify-items:start;padding:16px 0;border-top:1px solid var(--edge)}.wsb .setting:first-child{border-top:0;padding-top:4px}.wsb .setting .path{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}.wsb .setting .path input{flex:1 1 260px;width:auto;max-width:520px}.wsb .stages{display:grid;gap:16px;margin:16px 0}.wsb .stages h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--quiet)}.wsb .stages .picks{max-height:none}.wsb .kinds{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.wsb .kinds button{flex:1 1 200px;text-align:left}.wsb .kinds small{display:block}.wsb .kinds .on{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,transparent)}.wsb .planItem{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.wsb .planItem>*,.wsb .planItem .row>*{min-width:0}.wsb .planItem .row select{max-width:min(100%,420px);text-overflow:ellipsis}.wsb .planItem label{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;font-size:12px;font-weight:600}.wsb .planItem textarea{min-height:70px;font-weight:400;font-size:14px}.wsb .planItem .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wsb .planItem .chips button{margin:0;padding:4px 10px;border-radius:20px;font-size:12px}.wsb .planItem .chips .on{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}.wsb .planItem .role{display:grid;grid-template-columns:minmax(130px,28%) minmax(0,1fr);gap:6px 14px;align-items:center;border-top:1px solid var(--edge);padding-top:8px}.wsb .planItem .role small{display:block}.wsb .clashTag{color:#db982f}.wsb .total>strong{display:block;font-size:44px;line-height:1.2;font-weight:650;font-variant-numeric:tabular-nums}.wsb .total .metrics{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}.wsb .spend{overflow-x:auto}.wsb .spend table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.wsb .spend :is(th,td){padding:9px 8px;text-align:right;border-bottom:1px solid var(--edge);white-space:nowrap}.wsb .spend th:first-child{text-align:left;font-weight:600}.wsb .spend th small{display:block;font-weight:400}.wsb .spend thead th{font-size:12px;color:var(--quiet)}.wsb .spend .model :is(th,td){font-size:12px;color:var(--quiet);font-weight:400}.wsb .spend .model th{padding-left:22px}.wsb :is(.teams,.desk) .danger{color:color-mix(in srgb,#ea554d 75%,currentColor)}.wsb .teams button:disabled{cursor:not-allowed}.wsb .teams .actions{padding-top:12px;border-top:1px solid var(--edge)}
+  .wsb .tile .top{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.wsb .cover .key{background:color-mix(in srgb,var(--surface) 78%,transparent);vertical-align:middle;margin-left:8px;letter-spacing:.4px}.wsb .setting{display:grid;gap:5px;justify-items:start;padding:16px 0;border-top:1px solid var(--edge)}.wsb .setting:first-child{border-top:0;padding-top:4px}.wsb .setting .path{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}.wsb .setting .path input{flex:1 1 260px;width:auto;max-width:520px}.wsb .stages{display:grid;gap:16px;margin:16px 0}.wsb .stages h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--quiet)}.wsb .kinds{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.wsb .kinds button{flex:1 1 200px;text-align:left}.wsb .kinds small{display:block}.wsb .kinds .on{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,transparent)}.wsb .planItem{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.wsb .planItem>*,.wsb .planItem .row>*{min-width:0}.wsb .planItem .row select{max-width:min(100%,420px);text-overflow:ellipsis}.wsb .planItem label{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;font-size:12px;font-weight:600}.wsb .planItem textarea{min-height:70px;font-weight:400;font-size:14px}.wsb .planItem .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wsb .planItem .chips button{margin:0;padding:4px 10px;border-radius:20px;font-size:12px}.wsb .planItem .chips .on{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}.wsb .planItem .role{display:grid;grid-template-columns:minmax(130px,28%) minmax(0,1fr);gap:6px 14px;align-items:center;border-top:1px solid var(--edge);padding-top:8px}.wsb .planItem .role small{display:block}.wsb .clashTag{color:#db982f}.wsb .total>strong{display:block;font-size:44px;line-height:1.2;font-weight:650;font-variant-numeric:tabular-nums}.wsb .total .metrics{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}.wsb .spend{overflow-x:auto}.wsb .spend table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.wsb .spend :is(th,td){padding:9px 8px;text-align:right;border-bottom:1px solid var(--edge);white-space:nowrap}.wsb .spend th:first-child{text-align:left;font-weight:600}.wsb .spend th small{display:block;font-weight:400}.wsb .spend thead th{font-size:12px;color:var(--quiet)}.wsb .spend .model :is(th,td){font-size:12px;color:var(--quiet);font-weight:400}.wsb .spend .model th{padding-left:22px}.wsb :is(.teams,.desk) .danger{color:color-mix(in srgb,#ea554d 75%,currentColor)}.wsb .teams button:disabled{cursor:not-allowed}.wsb .teams .actions{padding-top:12px;border-top:1px solid var(--edge)}
   @container(max-width:700px){.wsb .builder{grid-template-columns:1fr;gap:8px}.wsb .roster{display:flex;gap:6px;overflow:auto}.wsb .roster button{flex:0 0 170px}.wsb .builder section{padding:14px}}@container(max-width:450px){.wsb .pair{grid-template-columns:1fr}}`
   const field=(title,control)=>h('label',null,title,control)
   const bar=(...kids)=>h('div',{className:'teamBar'},...kids)
@@ -290,31 +290,41 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const colors=['#8796b7','#528ff2','#db982f','#24ae8b']
   const title=o=>o.goal.trim().split('\n')[0],named=(o,n=90)=>(o.key?o.key+' · ':'')+title(o).slice(0,n)
   const tag=(p,key)=>key&&h('span',{className:'key',style:{'--tone':identity(p.name).tone}},key)
-  // One objective as a card: on the board, and inside a project to switch between objectives.
-  function tile({p,o},open,inside,on){
-    const nested=inside==='nested',[done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
-    return h('button',{key:o.id,className:'tile'+(on?' on':''),style:{'--tone':colors[lane(o)]},'aria-pressed':inside?on:undefined,onClick:open},
-      h('span',{className:'top'},inside&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(inside?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),inside&&o.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠')),h('strong',null,title(o)),
-      up&&!nested&&inside!=='part'&&h('small',null,'Part of '+named(up,60)),
-      ...needs(p,o).filter(dep=>!inside||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
+  // One objective as a card on the board. nested: inside the card of its milestone.
+  function tile({p,o},open,nested){
+    const [done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
+    return h('button',{key:o.id,className:'tile',style:{'--tone':colors[lane(o)]},onClick:open},
+      h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&o.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠')),h('strong',null,title(o)),
+      up&&!nested&&h('small',null,'Part of '+named(up,60)),
+      ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
       o.live&&h('span',null,o.live.role+' · '+o.live.selection.model),
-      !inside&&o.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag'},'⚠ Conflicts with other work'),
-      (!inside||nested)&&o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note),
+      !nested&&o.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag'},'⚠ Conflicts with other work'),
+      o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
       h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
-      (!inside||nested)&&attention(o)&&o.note&&h('span',null,o.note))
+      attention(o)&&o.note&&h('span',null,o.note))
   }
   const orphan=(p,o)=>!o.parent||!p.objectives.some(x=>x.id===o.parent)
   // Where a card belongs: a milestone needs the owner as soon as one of its objectives does.
   const place=(p,o)=>parts(p,o).some(attention)?2:lane(o)
   // A milestone and its objectives as one card. Working ones and those that need the owner are shown in full,
   // the rest in a list that opens. found: objectives a search is looking for.
-  function group({p,o},open,inside,picked,found){
-    const list=parts(p,o);if(!list.length)return tile({p,o},()=>open(o),inside,inside?o===picked:undefined)
-    const full=x=>x===picked||found?.has(x)||attention(x)||lane(x)===1,rest=list.filter(x=>!full(x))
-    return h('div',{key:o.id,className:'group','data-keep':'group '+o.id,style:{'--tone':colors[place(p,o)]}},tile({p,o},()=>open(o),inside,inside?o===picked:undefined),
-      h('div',{className:'kids'},...list.filter(full).map(x=>tile({p,o:x},()=>open(x),'nested',x===picked)),
+  function group({p,o},open,found){
+    const list=parts(p,o);if(!list.length)return tile({p,o},()=>open(o))
+    const full=x=>found?.has(x)||attention(x)||lane(x)===1,rest=list.filter(x=>!full(x))
+    return h('div',{key:o.id,className:'group','data-keep':'group '+o.id,style:{'--tone':colors[place(p,o)]}},tile({p,o},()=>open(o)),
+      h('div',{className:'kids'},...list.filter(full).map(x=>tile({p,o:x},()=>open(x),true)),
         rest.length>0&&h('details',null,h('summary',null,'Other objectives',h('span',{className:'count'},rest.length)),...rest.map(x=>h('button',{key:x.id,className:'kid',onClick:()=>open(x)},tag(p,x.key),h('span',null,title(x)),h('small',null,(x.state==='accepted'?'✓ ':'')+status(x)))))))
+  }
+  // One milestone or objective as a line, on the page of its project or its milestone.
+  function piece(p,x,show){
+    const [done,total,unit]=progress(p,x),open=needs(p,x).filter(y=>y.state!=='accepted'),busy=parts(p,x).filter(y=>y.live||attention(y)),said=x=>x.live?x.live.role+' · '+withEffort(x.live.selection):status(x)
+    const more=x.live?said(x):busy.length?busy.map(y=>(y.key||title(y))+' '+said(y)).join(', '):attention(x)?x.note:open.length?'Waits for '+open.map(y=>y.key||title(y)).join(', '):
+      x.state==='queued'?x.note:x.state!=='backlog'?'':[p.auto&&(x.hold?'On hold':x.first&&'Next'),x.ready&&'Plan approved'].filter(Boolean).join(' · ')
+    return h('button',{key:x.id,className:'piece',style:{'--tone':colors[place(p,x)]},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
+      h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone')),more&&h('small',null,more)),
+      h('span',{className:'far'},total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),total>0&&h('small',null,`${done}/${total}`)),
+      h('span',{className:'mark'},x.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠ '),status(x)))
   }
   function inline(s){
     const out=[],find=/\[([^\]\n]+)\]\((?:<([^>\n]+)>|([^)\s]+))\)|`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]+)*)\*\*/g;let at=0
@@ -356,6 +366,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   const stamp=at=>new Date(at).toLocaleString()
   const empty=msg=>h('div',{className:'empty'},msg)
+  const creator=onClick=>h('button',{className:'create',onClick},h('span',{'aria-hidden':true},'+'),'New objective or milestone')
   const timing=(r,live)=>{
     if(!live&&!r.endedAt)return stamp(r.at)
     const seconds=Math.max(0,Math.floor(((r.endedAt||Date.now())-r.at)/1000))
@@ -524,7 +535,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=spent(current,[k]);return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
       h('div',{className:'longest'},longest('Longest steps',top(k=>works.includes(k))),longest('Longest waits',top(k=>['you','quota','slot'].includes(k)))))
   }
-  function Dashboard({db,models,visit,tab,change,run,busy}){
+  function Dashboard({db,models,visit,tab,change,run,busy,create}){
     const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
     const projects=db.projects.filter(p=>!filter||p.id===filter)
     const all=projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at)
@@ -552,9 +563,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const cards=all.filter(({p,o})=>orphan(p,o)&&(hits.has(o)||parts(p,o).some(x=>hits.has(x)))).sort((a,b)=>fresh(b)-fresh(a))
     const board=h('div',{className:'lanes','data-tour':'lanes'},...['Backlog','In progress','Needs attention','Accepted'].map((title,i)=>{
       const items=cards.filter(x=>place(x.p,x.o)===i)
-      return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?items.map(x=>group(x,o=>visit(x.p,o),false,undefined,query.trim()?hits:undefined)):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
+      return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?items.map(x=>group(x,o=>visit(x.p,o),query.trim()?hits:undefined)):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
     }))
-    return h('div',null,row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),tab!=='usage'&&h('div',{style:{flex:'1 1 180px'}},input('Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0]))),
+    return h('div',null,row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),tab!=='usage'&&h('div',{style:{flex:'1 1 180px'}},input('Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
       tab==='timeline'&&h(Timeline,{db,rows,visit,searching:!!query.trim()}),
       tab!=='timeline'&&h('div',{className:'metrics'},...[[projects.length,'Projects'],[active.length,'Live sessions'],[alerts.length,'Need attention'],[all.filter(x=>x.o.state==='accepted').length,'Accepted']].map(([n,label],i)=>h('div',{className:'metric',key:label},symbol(i),label,h('b',null,n)))),
       tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),board)),
@@ -610,14 +621,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // Parts of a milestone in the order they can run.
   function Stages({p,o,show}){
     const list=parts(p,o),depth=x=>Math.max(-1,...needs(p,x).map(depth))+1,steps=[];for(const x of list)(steps[depth(x)]??=[]).push(x)
-    const line=x=>{
-      const [done,total,unit]=progress(p,x),open=needs(p,x).filter(y=>y.state!=='accepted'),more=x.live?x.live.role+' · '+withEffort(x.live.selection):attention(x)?x.note:open.length?'Waits for '+open.map(y=>y.key||title(y)).join(', '):x.state==='queued'?x.note:''
-      return h('button',{key:x.id,className:'piece',style:{'--tone':colors[lane(x)]},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
-        h('span',{className:'what'},h('strong',null,title(x)),more&&h('small',null,more)),
-        h('span',{className:'far'},total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),total>0&&h('small',null,`${done}/${total}`)),
-        h('span',{className:'mark'},x.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠ '),status(x)))
-    }
-    return h('div',{className:'stages'},...steps.map((xs,i)=>h('div',{key:i,className:'stage'},h('h3',null,i?'Step '+(i+1):steps.length>1?'Step 1 · nothing to wait for':'Objectives',h('span',{className:'count'},`${xs.filter(x=>x.state==='accepted').length} of ${xs.length} done`)),...xs.map(line))))
+    return h('div',{className:'stages'},...steps.map((xs,i)=>h('div',{key:i,className:'stage'},h('h3',null,i?'Step '+(i+1):steps.length>1?'Step 1 · nothing to wait for':'Objectives',h('span',{className:'count'},`${xs.filter(x=>x.state==='accepted').length} of ${xs.length} done`)),...xs.map(x=>piece(p,x,show)))))
   }
   const ends={returned:'Changes requested',overruled:'Continued anyway',regrouped:'Asked for another team'}
   // Every step with its assignment and what came out of it. Long histories fold up to the last two finished steps.
@@ -705,7 +709,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       return h('div',null,h('section',null,headline(p,o),before,waits?empty(`Accept the prerequisite${deps.length>1?'s':''} before requesting a plan.`):h('div',null,h('aside',null,`Creates the worktree ${o.key||''} from the project’s latest commit.${deps.some(x=>!x.merged)?' Merge the prerequisites into the project first if this builds on them.':''} Planning requires read-only + Ask.`),o.branch&&h('p',null,'Continues '+branchName(o.branch)),picker(models,choice,choose),btn('Request plan',()=>act('startDraft',{selection:choice}).then(ok=>ok&&choose(undefined)),'primary')),turn),h(Delete,{p,o,act,show}))
     }
     const text=o.goal.trim().split('\n').slice(1).join('\n').trim(),before=needs(p,o),wait=before.filter(x=>x.state!=='accepted'),finished=['verification','accepted'].includes(o.state)
-    const now=h('div',{className:'now','data-tour':'now'},h('section',{className:'head',style:{'--tone':colors[lane(o)]}},up&&h('button',{className:'crumb',title:title(up),onClick:()=>show(up.id)},'← '+named(up,200)),
+    const now=h('div',{className:'now','data-tour':'now'},h('section',{className:'head',style:{'--tone':colors[lane(o)]}},
       h('div',{className:'headTop'},headline(p,o,true),h('div',{className:'acts'},
         o.state==='verification'&&o.tree?.head&&!asking&&btn('Accept & merge into project',()=>act('accept',{merge:true}),'primary'),o.state==='verification'&&btn(o.tree?.head?'Accept without merging':'Accept outcome',()=>act('accept'),o.tree?.head?'':'primary'),
         o.state==='accepted'&&!up&&!o.merged&&o.tree?.head&&!asking&&btn('Merge into project',()=>act('merge')),
@@ -760,13 +764,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // How far a project goes on without a click. Each step includes the ones before it.
   const alone=[['You start everything','Nothing in the backlog starts by itself.'],['Only start approved plans','Starts backlog items whose plan you approved. You ask for plans yourself.'],['Also approve plans','Plans the backlog and starts from the plan as it is. You accept the result.'],['Also merge results','Finished work goes into your project, and is pushed if syncing is on.']]
-  function Project({p,db,models,run,selected,show}){
-    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K(at+'goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[past,showPast]=K(at+'past',false),[milestone,setKind]=K(at+'kind',false)
+  function Project({p,db,models,run,target,show,create}){
+    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K('new goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false)
     const after=needs(p,{after:wait}).map(x=>x.id),branches=useBranches(p),[from,startFrom]=K('from '+p.id,'')
-    const o=p.objectives.find(x=>x.id===selected)??p.objectives[0]
+    const o=p.objectives.find(x=>x.id===target)
     const act=(op,data)=>run(op,{project:p.id,id:o?.id,...data})
     const {tone}=identity(p.name),sources=p.memory?.sources||[],library=available(db,p)
-    const memory=h('div',{className:'more'},h('details',{open:!!pending(p),'data-tour':'memory'},
+    const settings=h('div',{className:'more'},h('details',{open:!!pending(p),'data-tour':'memory'},
         h('summary',null,symbol(0),'Project memory',h('span',{className:pending(p)?'warn':'count'},p.memoryError?'Unavailable':pending(p)?'Review draft':p.approved?'Approved':'Notes only')),
         h('small',null,p.memoryError?'Folder unavailable. Check access and rescan.':`${sources.length} sources · ${p.memory?.reads??0} files read at last check${p.memory?.partial?' · partial scan':''}`),
         sources.length?h('div',{className:'sources'},...sources.map(s=>h('details',{key:s.path+s.rev,className:'source'},h('summary',null,h('span',null,s.category),s.path.split('/').pop()),h('small',null,s.path+(s.line?':'+s.line:'')),h('pre',null,s.text)))):empty('No matching documents found.'),
@@ -793,22 +797,38 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('aside',null,'Deletes this project’s objectives, reports, notes and project teams from Workstreams, and its worktrees including Git-ignored files. Your project folder and Git branches stay. DSH sessions are archived, not deleted. Stops if a worktree has changes that are not committed.'),
         input('Type '+p.name+' to confirm',typed,type),
         h('button',{className:'danger',disabled:typed!==p.name,onClick:()=>act('removeProject',{confirm:typed})},'Remove project')))
-    const work=h('div',null,h('details',{open:!o,'data-tour':'compose'},h('summary',null,symbol(1),'New objective or milestone'),
-        h('div',{className:'kinds'},...[[false,'Objective','One team, one worktree'],[true,'Milestone','Split into objectives that run in parallel']].map(([k,name,help])=>h('button',{key:name,className:k===milestone?'on':'','aria-pressed':k===milestone,onClick:()=>setKind(k)},name,h('small',null,help)))),
-        input(milestone?'What should the milestone deliver? List its requirements.':'What should change? Describe the result you want.',goal,set,true),o&&h(Waits,{p,ids:after,set:depend}),
-        branchPicker('Start from the latest project version',branches,from,startFrom),from&&h('aside',null,'Gets its own copy of this branch, so the branch itself stays as it is. The latest project version is merged in before work starts. If that conflicts, you are asked first.'),
-        h('div',{className:'row save'},btn('Save to backlog',async()=>{if(await act('backlog',{goal,after,milestone,branch:from})){show('');set('');depend('');startFrom('')}}),h('small',{className:goal.length>4000?'over':''},goal.length?`${goal.length} / 4000`:'No model call')),
-        !after.length&&h('div',{className:'composer'},h('strong',null,'Orchestrator'),h('aside',null,pending(p)?'Review or skip the project excerpts before planning.':'Creates a separate Git worktree from committed HEAD. Local edits stay behind. Planning requires read-only + Ask.'),picker(models,planner,choose),btn('Request plan',async()=>{if(await act('plan',{goal,selection:planner,milestone,branch:from})){show('');set('');startFrom('');choose(undefined)}},'primary'))),
-      o&&h('div',{key:o.id,'data-keep':o.id,style:{display:'contents'}},h(Objective,{show,projects:db.projects,rounds:db.rounds??2,o,p,act,models,presets:available(db,p)})))
-    // What needs the owner comes first. Accepted work stays out of the way until asked for.
-    const order=[2,1,0,3],mine=o&&(p.objectives.find(x=>x.id===o.parent)||o),top=p.objectives.filter(x=>orphan(p,x)),hidden=top.filter(x=>x.state==='accepted'&&x!==mine).length
-    const picks=top.filter(x=>past||x===mine||x.state!=='accepted').sort((a,b)=>order[place(p,a)]-order[place(p,b)])
-    const stored=x=>place(p,x)===0,later=picks.filter(stored),shownPicks=picks.filter(x=>!stored(x))
-    const objectives=o&&h('div',{className:'objectives'},h('div',{className:'teamBar'},h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},top.length)),hidden>0&&btn(past?'Hide accepted':`Show ${hidden} accepted`,()=>showPast(!past))),
-      h('div',{className:'picks'},...shownPicks.map(x=>group({p,o:x},y=>show(y.id),true,o)),
-        later.length>0&&h('details',{className:'later',open:!shownPicks.length||later.includes(mine)},h('summary',null,'Backlog',h('span',{className:'count'},later.length)),...later.map(x=>group({p,o:x},y=>show(y.id),true,o)))))
-    return h('div',{className:'desk project',style:{'--tone':tone}},h('div',{className:'side'},h('div',{className:'hero'},h('div',{className:'cover'},scene(identity(p.name)),h('h2',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd)),
-      h('div',{className:'foot'},...[[p.objectives.length,'Objectives'],[p.objectives.filter(x=>x.live).length,'Live sessions'],[p.objectives.filter(x=>x.state==='accepted').length,'Accepted'],[sources.length,'Sources']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)))),objectives,memory),work)
+    const freely=p.auto?.level>1
+    // Where you are and the way back. The last one is this page.
+    const crumbs=(...path)=>h('nav',{className:'crumbs','aria-label':'Path'},h('button',{onClick:()=>show('')},'← '+p.name),...path.map(([label,id])=>h('span',{key:label},h('i',{'aria-hidden':true},'/'),id?h('button',{onClick:()=>show(id)},label):h('b',{'aria-current':'page'},label))))
+    const page=(name,...body)=>h('div',{className:'desk solo',style:{'--tone':tone},'data-keep':name},h('div',{className:'task'},...body))
+    if(o){
+      const up=p.objectives.find(x=>x.id===o.parent)
+      return page(o.id,crumbs(...(up?[[named(up,80),up.id]]:[]),[o.key||title(o)]),h(Objective,{key:o.id,show,projects:db.projects,rounds:db.rounds??2,o,p,act,models,presets:library}))
+    }
+    // After a plan is requested the new item is opened, so its progress is in view.
+    const made=v=>show(v.projects?.find(x=>x.id===p.id)?.objectives.find(x=>!x.parent&&!p.objectives.some(y=>y.id===x.id))?.id||'')
+    if(target==='new')return page('new',crumbs(['New objective or milestone']),h('section',{className:'maker','data-tour':'compose'},h('h2',null,'What do you want to get done?'),
+      db.projects.length>1&&h('label',{className:'where'},'Project',h('select',{'aria-label':'Project for the new work',value:p.id,onChange:e=>create(e.target.value)},...db.projects.map(x=>h('option',{key:x.id,value:x.id},x.name)))),
+      h('div',{className:'kinds'},...[[false,'Objective','One job for one team, in one worktree.'],[true,'Milestone','A bigger goal. It is split into objectives that run in parallel.']].map(([k,name,help])=>h('button',{key:name,className:k===milestone?'on':'','aria-pressed':k===milestone,onClick:()=>setKind(k)},h('strong',null,name),h('small',null,help)))),
+      input(milestone?'What should the milestone deliver? List its requirements.':'What should change? Describe the result you want.',goal,set,true),goal.length>0&&h('small',{className:'length'+(goal.length>4000?' over':'')},`${goal.length} / 4000`),
+      p.objectives.length>0&&h(Waits,{p,ids:after,set:depend}),
+      branchPicker('Start from the latest project version',branches,from,startFrom),from&&h('aside',null,'Gets its own copy of this branch, so the branch itself stays as it is. The latest project version is merged in before work starts. If that conflicts, you are asked first.'),
+      h('div',{className:'ways'},
+        !after.length&&h('div',null,h('h3',null,'Plan it now'),h('aside',null,pending(p)?'Review or skip the project excerpts before planning.':'A model reads your project and proposes a plan. '+(freely?'It is approved by itself, as set under Unattended work.':'You approve it before any work starts.')+' The plan is based on your latest commit, without uncommitted edits.'),
+          pending(p)?btn('Review excerpts',()=>show('settings')):row(picker(models,planner,choose),btn('Request plan',async()=>{const v=await act('plan',{goal,selection:planner,milestone,branch:from});if(v){set('');startFrom('');choose(undefined);made(v)}},'primary'))),
+        h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':freely?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,after,milestone,branch:from})){set('');depend('');startFrom('');show('')}})))))
+    // What needs the owner comes first, accepted work is folded. The backlog is in the order it starts by itself.
+    const top=p.objectives.filter(x=>orphan(p,x)),start=x=>x.history[0]?.at||0,names=['Backlog','In progress','Needs attention','Accepted']
+    const lots=[2,1,0,3].map(i=>[i,top.filter(x=>place(p,x)===i)]).filter(([,list])=>list.length);lots.find(([i])=>i===0)?.[1].sort((a,b)=>(b.first||0)-(a.first||0)||start(a)-start(b))
+    const inside=target==='settings'
+    return page('project',h('div',{className:'hero'},h('div',{className:'cover'},scene(identity(p.name)),h('h2',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd)),
+        h('div',{className:'foot'},...[[top.filter(x=>x.milestone).length,'Milestones'],[p.objectives.filter(x=>!x.milestone).length,'Objectives'],[p.objectives.filter(x=>x.live).length,'Live sessions']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)),creator(()=>create()))),
+      h('div',{className:'views',role:'tablist'},...[['','Work'],['settings','Project settings']].map(([k,name])=>h('button',{key:k,role:'tab','aria-selected':(k==='settings')===inside,className:(k==='settings')===inside?'on':'',onClick:()=>show(k)},name,k&&pending(p)&&h('span',{className:'count warn'},'1')))),
+      inside?h('div',{key:'settings',className:'panel'},settings):h('div',{key:'work',className:'panel'},
+        pending(p)&&h('div',{className:'line attention'},h('div',null,'Check what the planner may read',h('small',null,'Planning waits until you have decided.')),btn('Review excerpts',()=>show('settings'))),
+        p.pilot&&h('aside',{role:'status'},p.pilot),
+        ...lots.map(([i,list])=>h('details',{key:i,className:'lot',open:i!==3||lots.length===1,style:{'--tone':colors[i]}},h('summary',null,h('span',{className:'dot'}),names[i],h('span',{className:'count'},list.length)),...list.map(x=>piece(p,x,show)))),
+        !top.length&&h('div',{className:'first'},h('h2',null,'Nothing here yet'),h('p',null,'Press New objective or milestone and describe what you want.'+(freely?'':' Nothing starts before you approve a plan.')))))
   }
   let t
   // Discord messages. The token goes to DSH's credential store and never comes back here.
@@ -902,11 +922,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     {title:'Choose where the work happens',tab:'settings',spot:'home',body:()=>[h('p',{key:1},'Every objective gets its own copy of your project, called a worktree. Your own files stay as they are until you merge finished work.'),h('p',{key:2},'Check the folder for these copies. The suggested one is usually fine. A drive with plenty of space is best.')]},
     {title:'Add your project',tab:'project',spot:'add',open:true,task:'Choose the folder, give it a name and press Add project.',done:(db,base)=>db.projects.length>base.projects,
       body:()=>[h('p',{key:1},'The folder must be a Git repository with at least one commit. Git keeps the history of your files, and each worktree starts from the latest commit.'),h('details',{key:2},h('summary',null,'No Git in this folder yet?'),h('p',null,'Install Git, open a terminal in the folder and run these lines:'),h('pre',null,'git init\ngit add -A\ngit commit -m "Start"'))]},
-    {title:'Check what the planner may read',tab:'project',spot:'memory',task:'Choose Use excerpts or Skip excerpts, if you are asked.',done:db=>!!db.projects[0]&&!pending(db.projects[0]),
+    {title:'Check what the planner may read',tab:'project',to:'settings',spot:'memory',task:'Choose Use excerpts or Skip excerpts, if you are asked.',done:db=>!!db.projects[0]&&!pending(db.projects[0]),
       body:()=>[h('p',{key:1},'Workstreams looks for notes such as a README and collects short excerpts. They are sent to the models you choose, so check them for anything private.'),h('p',{key:2},'Planning waits until you have decided.')]},
     {title:'Set up a team',tab:'teams',spot:'starter',task:'Open Feature team, choose a model for each role and press Save preset.',done:db=>db.presets.length>0,
       body:()=>[h('p',{key:1},'A team is a list of roles that work one after another. Later milestones reuse it.'),h('ul',{key:2},word('Workspace edits','for roles that change files.'),word('Read only','for reviewers and testers.')),h('p',{key:3},'Tip: give the reviewer another model than the engineer. It notices other things.')]},
-    {title:'Describe a milestone',tab:'project',spot:'compose',task:'Choose Milestone, describe the result, pick a model and press Request plan.',done:(db,base)=>since(db,base).length>0,
+    {title:'Describe a milestone',tab:'project',to:'new',spot:'compose',task:'Choose Milestone, describe the result, pick a model and press Request plan.',done:(db,base)=>since(db,base).length>0,
       body:()=>[h('p',{key:1},'Say what should be true at the end, not how to do it. For example:'),h('pre',{key:2},'Visitors can search the recipe pages.\n- Results appear while typing\n- Works on a phone\n- The search has tests'),h('p',{key:3},'Request plan uses the model. Save to backlog keeps the idea for later and uses nothing.')]},
     {title:'Approve the plan',tab:'project',spot:'now',task:'Wait for the plan, check it and press Approve plan & start.',done:(db,base)=>since(db,base).some(o=>o.ready||o.index>=0&&!['backlog','staffing'].includes(o.state)),
       body:()=>[h('p',{key:1},'The planner reads your project and proposes objectives, their order and a team for each. That takes a few minutes. You can close this page meanwhile.'),h('p',{key:2},'Change anything you like. Use Revise plan if the whole direction is wrong.')]},
@@ -914,7 +934,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     {title:'Read a review',tab:'project',spot:'now',body:()=>[h('p',{key:1},'A reviewer reports which version it checked, which tests ran and what has to change. You find that under Steps, when you open the step of the reviewer.'),h('p',{key:2},'If something must change, the engineer fixes it and the review runs again by itself. After a few rounds, or when a decision is yours, the objective asks you and waits.')]},
     {title:'Accept the result',tab:'project',spot:'now',task:'When everything has passed, press Accept & merge into project.',done:(db,base)=>since(db,base).some(o=>o.state==='accepted'),
       body:()=>[h('p',{key:1},'Finished objectives are collected in the milestone. Only this last step changes your own project folder. Try the result first: its folder is shown under Details.')]},
-    {title:'Let it run by itself',tab:'project',spot:'auto',body:()=>[h('p',{key:1},'Under Unattended work you choose how far Workstreams goes without a click: start approved plans, approve plans too, or also merge.'),h('p',{key:2},'Usage shows what is left of your subscriptions. There you can keep quota for reviews. Settings can connect Discord, so that you hear when you are needed.')]},
+    {title:'Let it run by itself',tab:'project',to:'settings',spot:'auto',body:()=>[h('p',{key:1},'In the project settings, under Unattended work, you choose how far Workstreams goes without a click: start approved plans, approve plans too, or also merge.'),h('p',{key:2},'Usage shows what is left of your subscriptions. There you can keep quota for reviews. Settings can connect Discord, so that you hear when you are needed.')]},
     {title:'That was the whole round',tab:'board',body:()=>[h('p',{key:1},'Add ideas to the backlog whenever you have them. Tour at the top of the page brings this back.')]}
   ]
   function Tour({db,at,go}){
@@ -948,8 +968,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .desk .task details.past{margin:0;padding:0;border:0;border-top:1px solid var(--edge);border-radius:0}.wsb .desk .task details.past>summary{margin:0;padding:12px 12px 12px 35px;font-size:14px;color:var(--quiet)}.wsb .ran td:nth-child(2){min-width:min(230px,28vw)}.wsb .task .limit{display:flex;align-items:center;gap:12px;margin:16px 0 0}
   .wsb .desk .task .clash{padding:14px 18px;margin:0 0 12px;border-color:color-mix(in srgb,#db982f 45%,transparent)}.wsb .desk .task .clash>summary{font-size:14px}.wsb .task .files{margin:0 0 12px;padding:0;list-style:none;font:12.5px/1.8 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
   .wsb .desk .task .panel section{padding:18px 22px}.wsb .task .panel section .goal{max-width:100ch;line-height:1.65;margin:10px 0 0;overflow-wrap:anywhere}.wsb .task .said{padding:12px 0;border-top:1px solid var(--edge)}.wsb .task .said p{margin:4px 0 0;max-width:95ch;white-space:pre-wrap}.wsb .task ol.past{margin:0;padding:0;list-style:none}.wsb .task ol.past li{display:grid;grid-template-columns:170px 96px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--edge);font-size:13px}.wsb .task ol.past b{font-weight:550}
-  .wsb .side .picks .tile{gap:6px}.wsb .side .tile .clashTag{margin-left:auto}.wsb .side .later{grid-column:1/-1;margin:4px 0 0;padding:0;border:0;box-shadow:none;background:none}.wsb .side .later>summary{padding:8px 4px;font-size:13px}.wsb .side .later>.tile,.wsb .side .later>.group{margin:0 0 8px}
-  .wsb .desk .side>.more>details{margin:0;padding:11px 4px;border:0;border-top:1px solid var(--edge);border-radius:0;box-shadow:none;background:none}.wsb .desk .side>.more>details>summary{font-size:13px;font-weight:500}.wsb .desk>div>details[data-tour=compose]{padding:12px 18px}
+  .wsb .create{display:inline-flex;align-items:center;gap:9px;margin:0;padding:11px 18px;border-color:#2f6fe4;background:#2f6fe4;color:#fff;font-weight:650;white-space:nowrap;box-shadow:0 3px 14px #2f6fe455}.wsb .create span{display:grid;place-items:center;height:16px;margin-top:-3px;font-size:21px;line-height:1;font-weight:500}.wsb .create:hover{background:#2560cd;border-color:#2560cd}.wsb .projects .create{font-size:14px}
+  .wsb .desk.solo{display:block;margin-top:14px}.wsb .hero .foot .create{margin-left:auto}.wsb .hero .foot{align-items:center}
+  .wsb .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 0;margin:0 0 14px;font-size:13px}.wsb .crumbs>span{display:inline-flex;align-items:center;min-width:0}.wsb .crumbs i{margin:0 10px;color:var(--quiet);font-style:normal}.wsb .crumbs b{font-weight:600}.wsb .crumbs button{margin:0;padding:0;border:0;background:none;color:var(--quiet);text-align:left}.wsb .crumbs button:hover{color:inherit;text-decoration:underline;text-underline-offset:3px}
+  .wsb .desk .task .lot{margin:0 0 26px;padding:0;border:0;border-radius:0;box-shadow:none;background:none}.wsb .desk .task .lot>summary{padding:4px 0;font-size:15px;font-weight:600}.wsb .desk .task .lot[open]>summary{margin:0 0 6px}.wsb .lot>summary .dot{margin:0}.wsb .task .piece .count{margin-left:9px;font-size:11px;font-weight:500}
+  .wsb .task .first{padding:44px 20px;border:1px dashed var(--edge);border-radius:14px;text-align:center}.wsb .task .first :is(h2,p){margin:0 0 8px}
+  .wsb .more{max-width:1000px}.wsb .desk .task .maker{max-width:1000px;padding:24px 28px}.wsb .desk .maker>h2{margin:0 0 16px;font-size:20px}.wsb .maker .where{display:flex;align-items:center;gap:12px;margin:0 0 12px;font-size:13px;color:var(--quiet)}.wsb .maker .kinds button{padding:14px 16px}.wsb .maker .kinds small{margin-top:3px}.wsb .maker .length{display:block;text-align:right}.wsb .maker .over{color:#e06d49}
+  .wsb .maker .waits{display:grid;gap:4px;justify-items:start;margin-top:14px}.wsb .maker .waits>.line{width:100%}.wsb .maker .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin-top:20px}.wsb .maker .ways>div{padding:16px 18px;border:1px solid var(--edge);border-radius:12px}.wsb .maker .ways h3{margin:0;font-size:14px}
   @container(max-width:760px){.wsb .task .piece{grid-template-columns:9px 52px minmax(0,1fr) auto}.wsb .task .piece .far{display:none}.wsb .desk .task .step>summary{grid-template-columns:9px minmax(0,1fr) auto 12px}.wsb .task .step .model,.wsb .task .step .time{display:none}.wsb .task ol.past li{grid-template-columns:1fr}.wsb .task .task1,.wsb .task .report{margin-left:12px}}`
   const newCSS=`
   .wsb .proof{display:grid;gap:10px;margin:4px 0 12px}.wsb .proof .chips{display:flex;flex-wrap:wrap;gap:6px}.wsb .proofChip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;color:color-mix(in srgb,var(--tone) 72%,CanvasText);background:color-mix(in srgb,var(--tone) 15%,transparent)}
@@ -970,9 +995,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const loaded=db.rev>=0,tour=moved??db.tour,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
     const go=n=>{
       const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];setTour(v);post('tour',v).then(update).catch(()=>{})
-      if(x?.tab)change(x.tab);if(x?.tab==='project')point('');if(x?.open)add(true)
+      if(x?.tab)change(x.tab);if(x?.open)add(true)
+      if(x?.tab==='project'){const o=x.spot==='now'&&since(db,base)[0];if(o)focus(db.projects.find(y=>y.objectives.includes(o)).id);point(o?o.id:x.to||'')}
     }
     useReturn(db.projects.length>0,[tab,p?.id,target].join())
+    const create=id=>{if(id)focus(id);point('new');add(false);change('project')},deep=p&&(target==='new'||p.objectives.some(x=>x.id===target))
     const visit=(project,o)=>{focus(project.id);point(o?.id||'');add(false);change('project')}
     const waiting=db.projects.flatMap(project=>project.objectives.filter(o=>o.input).map(o=>({project,o})))
     const refresh=()=>post('models').then(store).catch(e=>fail(e.message))
@@ -980,7 +1007,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     E(()=>{let live=true;const load=()=>post('state').then(v=>{if(live)update(v)}).catch(e=>fail(e.message));load();refresh();const timer=setInterval(load,5000);return()=>{live=false;clearInterval(timer)}},[])
     async function run(op,data){
       lock(true);fail('');const p=db.projects.find(x=>x.id===data?.project),o=p?.objectives.find(x=>x.id===data.id)
-      try{update(await post(op,{...data,prev:p?.rev||0,orev:o?.rev||0}));return true}catch(e){fail(e.message);await post('state').then(update).catch(()=>{});return false}finally{lock(false)}
+      try{const v=await post(op,{...data,prev:p?.rev||0,orev:o?.rev||0});update(v);return v}catch(e){fail(e.message);await post('state').then(update).catch(()=>{});return false}finally{lock(false)}
     }
     async function pick(){
       lock(true);fail('')
@@ -992,12 +1019,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
     }
     return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)))),
-      h('nav',{className:'tabs'},...['board','timeline','agents','teams','usage','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>change(k)},t(k),navIcon(k==='teams'?'agents':k)))),
-      ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>visit(x)))),
+      h('nav',{className:'tabs'},...['board','timeline','agents','teams','usage','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>{change(k);if(k==='project')point('')}},t(k),navIcon(k==='teams'?'agents':k)))),
+      ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
       ...waiting.map(({project,o})=>h('div',{key:o.id,className:'line attention',role:'status'},h('div',null,project.name+' · Input required',h('small',null,named(o,100))),btn('View objective',()=>visit(project,o)),o.live&&sessionButton(o.live))),
       error&&h('div',{role:'alert'},error),!models.length&&h('aside',null,'No model can start work now. Either no fresh quota data has arrived yet, or nothing has more than 5% left. Settings → Models shows which providers are used.'),
       db.denied&&h('div',{role:'alert',className:'denied'},h('strong',null,'No session can start in '+db.denied.path),h('p',null,'Windows does not give your account full control of this folder, and DSH needs that to protect your files while agents run commands. Run this line in PowerShell, or choose another folder in Settings. Work then goes on by itself.'),h('pre',null,db.denied.fix),btn('Check again',()=>run('settings',{recheck:true}))),
-      !['project','teams','settings'].includes(tab)&&h(Dashboard,{db,models,visit,tab,change,run,busy}),
+      !['project','teams','settings'].includes(tab)&&h(Dashboard,{db,models,visit,tab,change,run,busy,create}),
       tab==='settings'&&card('Settings',h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
         setting('Sessions at once',h(NumberField,{key:'limit'+(db.limit||2),label:'Sessions at once',value:db.limit||2,min:1,max:100,save:limit=>run('settings',{limit})}),'1 to 100, across all projects. Press Enter to save. The rest wait in the queue. Each running session also needs 1% more quota left on its subscription, above the 5% reserve. Many builds or tests at once can slow this computer down and upset timing tests. Lowering this never stops a running session.'),
         setting('Conflicts',btn(db.autoresolve===false?'Resolve them for me':'Ask me each time',()=>run('settings',{autoresolve:db.autoresolve===false})),db.autoresolve===false?'Conflicts wait until you choose Resolve conflict.':'When finished work conflicts with other work, a session combines both and the reviews run again. The model that did the work does this. You are asked only when the two goals contradict each other. Merging into your project stays your decision.'),
@@ -1008,9 +1035,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
           (db.cleanup??24)>0?'Removes the folder of finished work this long after it was merged into its milestone or your project. Its branch, commits and reports stay. Files that Git ignores, such as build output and logs, are deleted with it. A folder with changes that are not committed, or that a program is using, is kept.':'Worktrees stay until you remove them on the page of the objective.'),h(Discord,{db}))),
       h('div',{hidden:tab!=='teams'},h(Teams,{db,models,run,busy})),
       h('div',{hidden:tab!=='project','data-keep':p?.id},h('fieldset',{disabled:busy,className:'projects',style:{border:0,minWidth:0,padding:0}},
-      h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name)),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),
+      (!deep||adding)&&h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name)),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),
       (adding||!p)&&h('section',{className:'addForm','data-tour':'add'},h('h2',null,'Add project'),h('div',{className:'grid'},input('Project name',name,setName),input('Acronym, e.g. WEB (optional)',acro,v=>setAcro(v.toUpperCase())),input('Absolute folder path',cwd,path)),row(btn(t('browse'),browse),btn('Add project',async()=>{if(await run('project',{name,cwd,key:acro})){focus('');point('');setName('');setAcro('');path('');add(false)}},'primary'))),
-      p?h(Project,{key:p.id,selected:target,show:point,p,db,models,run}):card('Start with a project',h('p',null,'Add the folder of a project that uses Git. Nothing runs until you ask for a plan.'),!touring&&btn('Take the tour',()=>go(0)))))))
+      p?h(Project,{key:p.id,target,show:point,create,p,db,models,run}):card('Start with a project',h('p',null,'Add the folder of a project that uses Git. Nothing runs until you ask for a plan.'),!touring&&btn('Take the tour',()=>go(0)))))))
   }
   function Icon({size}){return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7},h('path',{d:'M6 5h5v14h6M11 12h6'}),...[ [4,5],[19,12],[19,19] ].map(([cx,cy])=>h('circle',{key:cy,cx,cy,r:2})))}
   return {inject:['slots','locale','uiWorkspace'],apply(ctx){
