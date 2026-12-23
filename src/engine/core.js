@@ -106,7 +106,7 @@ function sendBack(o,r){
 // access: tells whether DSH can work in a worktree folder.
 export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
   const api=ctx.sessionController
-  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,pilotAt=0,reviving=false;const seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),calm=Date.now()+pause
+  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),calm=Date.now()+pause
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   db.home??=home
   // A board from before these settings keeps to the providers it used, and never to one without quota data.
@@ -303,6 +303,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
       check(a.pace===undefined||Number.isInteger(a.pace)&&a.pace>=0&&a.pace<=90,'Choose a pacing target of 0–90%')
       check(a.autoresolve===undefined||typeof a.autoresolve==='boolean','Choose who resolves conflicts')
       check(a.slot===undefined||Number.isInteger(a.slot)&&a.slot>=5&&a.slot<=600,'Choose 5–600 minutes')
+      check(a.cleanup===undefined||Number.isInteger(a.cleanup)&&a.cleanup>=0&&a.cleanup<=8760,'Choose 1–8760 hours, or 0 to keep worktrees')
       check(a.unmetered===undefined||typeof a.unmetered==='boolean','Choose what happens to models without quota data')
       check(a.providers===undefined||a.providers===null||Array.isArray(a.providers)&&a.providers.length&&a.providers.every(x=>ctx.llm.listProviders().some(y=>y.id===x)||db.providers?.includes(x)),'Choose at least one provider')
       if(a.reserve!==undefined){
@@ -318,6 +319,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
       if(a.pace!==undefined)db.pace=a.pace
       if(a.autoresolve!==undefined)db.autoresolve=a.autoresolve
       if(a.slot!==undefined)db.slot=a.slot
+      if(a.cleanup!==undefined){db.cleanup=a.cleanup;spared.clear()}
       if(a.unmetered!==undefined)db.unmetered=a.unmetered
       if(a.providers!==undefined){if(a.providers)db.providers=[...new Set(a.providers)];else delete db.providers}
       if(a.recheck===true&&db.denied){folders.clear();await usable(db.denied.path)}
@@ -949,6 +951,24 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     }
   }
   function wait(o,note,quota=true){if(o.note!==note){o.note=note;const e=o.history.at(-1);if(quota&&e.state==='queued')e.quota??=Date.now();commit()}}
+  // When the work of an objective was safely merged. Accepted work that is not merged yet has no such time.
+  const settled=(p,o)=>o.state!=='accepted'?0:parent(p,o)?o.acceptedAt||o.history.at(-1).at:o.merged?.at||0
+  // Removes the worktree of one merged objective, db.cleanup hours after the merge (0: never). The branch stays.
+  // Same checks as the button on the page. What cannot be removed says why and is tried again an hour later.
+  async function sweep(){
+    const hours=db.cleanup??24;if(!hours)return
+    for(const {p,o} of all()){
+      const tree=o.tree,at=settled(p,o),now=Date.now()
+      if(!at||!tree||tree.removed||o.live||now-at<hours*3600000||(spared.get(o.id)||0)>now)continue
+      try{await removable(p,o,api,commit);await discard(p,o,commit,true);tree.cleaned=Date.now();commit()}
+      catch(e){
+        if(closed)throw e
+        spared.set(o.id,now+3600000);const why=e instanceof RangeError?e.message:'It could not be checked.'
+        if(tree.kept!==why){tree.kept=why;commit()}
+      }
+      return
+    }
+  }
   async function tick(){
     if(closed)return
     // One session's failure must not hold up the others.
@@ -972,6 +992,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     await deliverAll();if(closed)return
     for(const {p,o} of all())if(o.milestone&&o.state==='running'&&!o.live&&o.index>=0&&!o.items[o.index])await advance(p,o)
     if(Date.now()<calm)return
+    if(Date.now()>=sweepAt){sweepAt=Date.now()+60000;await sweep();if(closed)return}
     if(Date.now()>=pilotAt){pilotAt=Date.now()+10000;await pilot();if(closed)return}
     const queue=all().filter(({p,o})=>o.state==='queued'&&!o.live&&!held(p,o)).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
     if(closed||!queue.length||live().length>=(db.limit||2)||Date.now()<retryAt)return

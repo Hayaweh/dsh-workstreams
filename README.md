@@ -76,7 +76,7 @@ C:\Users\you\dsh-worktrees
 2. **Work.** When a role finishes its part, Workstreams commits the changes to the objective's branch.
 3. **Check.** After each commit, it tests whether the branch still merges with your project and with other unfinished work. If not, a session can resolve the conflict in the worktree.
 4. **Merge.** Finished parts of a milestone are merged into the branch of the milestone. When you accept the result, it is merged into the branch that is open in your project folder.
-5. **Clean up.** You can then remove the worktree from the objective's page. Its branch stays.
+5. **Clean up.** A day after the merge, the worktree is removed. The branch with its commits stays. Under **Settings → Clean up worktrees** you choose the number of hours, or turn it off. Files that Git ignores, such as build output and logs, are deleted with the worktree. One with changes that are not committed, or that a program is using, is kept.
 
 If the branch in your project folder is already on a remote such as GitHub, Workstreams pulls before new work starts and pushes after a merge into your project. It never force-pushes, and the `workstreams/` branches stay on your computer. You can turn this off per project under **Repository**.
 

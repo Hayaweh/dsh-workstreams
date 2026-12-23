@@ -61,7 +61,8 @@ Off by default, per project. Each step includes the ones before it: start approv
 
 - Worker sessions keep DSH's sandbox and Ask approval. Workstreams checks both before each prompt.
 - The worktree folder must be outside every repository.
-- Nothing is deleted without showing what would be lost.
+- When you delete something, you first see what would be lost.
+- Worktrees are cleaned up by themselves, 24 hours after the merge unless set otherwise. This only happens when all changes are committed and merged, no session is busy and no program uses the folder. Work that was accepted but not merged keeps its worktree. The branch always stays. Ignored files are deleted without asking.
 - The page talks to the plugin over DSH's local web server. Only this computer can reach it.
 - Git hooks run in the project folder during a merge and a push, so that Git LFS and similar tools work. They run outside the sandbox. A merge that changes what they run waits for the owner, and the approval counts for that commit only. Hooks never run for merges and commits in worktrees.
 - From Discord, people you choose can answer, continue, pause and ask for a revised plan. Approving plans and teams, accepting, merging and deleting are only possible on the page.
