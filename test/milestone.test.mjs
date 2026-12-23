@@ -14,7 +14,7 @@ const claude={provider:'anthropic',model:'opus'}
 const sessions=new Map(),prompts=new Map(),archived=new Set();let app
 const ctx={
   tools:{get:()=>({execute:()=>JSON.stringify({providers:[plan('anthropic')]})})},
-  llm:{listProviders:()=>[{id:'anthropic'}],listModels:async()=>[{id:'opus'}],resolveModelInfo:async()=>({})},get:()=>undefined,
+  llm:{listProviders:()=>[{id:'anthropic'}],listModels:async()=>[{id:'opus'},{id:'sonnet'}],resolveModelInfo:async()=>({})},get:()=>undefined,
   workspaceRegistry:{create:async()=>({id:'w'}),archiveSession:async sid=>archived.add(sid)},
   workingDirectory:{get:s=>sessions.get(s.id).cwd,set:async(a,path)=>{sessions.get(a.session.id).cwd=path}},
   agents:{get:id=>({session:{id,header:{cwd}},model:{select(){}}})},
@@ -36,6 +36,18 @@ try{
   const made=staffing('Here it is: {"newTeam":{"name":"Feature team","useFor":"VR","roles":[{"role":"XR","mandate":"M","scope":"anything"}]},"tasks":["T"]}',[feature]);assert.equal(made.from.name,'Feature team 2');assert.ok(made.from.fresh);assert.equal(made.items[0].scope,'inherit')
   assert.throws(()=>staffing('{"team":"Nobody"}',[feature]))
   assert.equal(proposal('{"objectives":[{"goal":"One","team":"missing"}]}',[feature]).objectives[0].team,'')
+
+  // Models the owner named: in library teams and new ones, only for the roles they are meant for
+  {
+    const pick=(name,effort)=>/astra/i.test(name)?{provider:'x',model:'astra',...(effort?{reasoningEffort:effort}:{})}:undefined,node=(id,team)=>({id,goal:id,team,tasks:[]}),fresh={name:'Audio',roles:[{role:'Designer',mandate:'M',scope:'workspace edits'},{role:'Listener',mandate:'M',scope:'read only'}]}
+    const v=proposal(JSON.stringify({objectives:[node('1','Audio'),node('2','Feature team')],newTeams:[fresh],models:[{team:'Audio',role:'listener',model:'Astra',effort:'high'},{team:'Feature team',role:'Reviewer',model:'Astra'},{team:'Audio',role:'Designer',model:'Other'},{team:'Audio',role:'Nobody',model:'Astra'}]}),[feature],pick)
+    assert.deepEqual(v.teams.map(t=>t.roles.map(r=>r.selection?.model)),[[undefined,'astra'],['opus','astra']]);assert.equal(v.teams[0].roles[1].selection.reasoningEffort,'high');assert.equal(feature.roles[1].selection.model,'opus','the library stays')
+    assert.deepEqual([v.asked,v.unmet],[['astra for Listener','astra for Reviewer'],['Other for Designer','Astra for Nobody']])
+    assert.deepEqual(v.novel,['Designer','Listener'])
+    const mix=proposal(JSON.stringify({objectives:[node('1','Mix')],newTeams:[{name:'Mix',roles:[{role:'reviewer',mandate:'Other',scope:'workspace edits',model:'astra'},{role:'Physicist',mandate:'Sums',scope:'read only',model:'astra',why:'Knows sums'}]}]}),[feature],pick)
+    assert.deepEqual(mix.teams[0].roles.map(r=>[r.role,r.mandate,r.scope,r.selection.model,r.novel,r.why]),[['Reviewer','Check','read only','opus',undefined,undefined],['Physicist','Sums','read only','astra',true,'Knows sums']]);assert.deepEqual(mix.novel,['Physicist'])
+    const one=staffing('{"team":"Feature team","tasks":[],"models":[{"role":"Reviewer","model":"astra"}]}',[feature],pick);assert.deepEqual(one.items.map(x=>x.selection.model),['opus','astra']);assert.equal(feature.roles[1].selection.model,'opus')
+  }
 
   mkdirSync(cwd)
   const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
@@ -88,6 +100,21 @@ try{
   assert.ok(get(c).live);assert.equal(read(get(c).tree.cwd,'xr.txt'),'runtime\n');assert.match(prompt(get(c)),/Already merged into this worktree: RAC-2 XR runtime/);assert.ok(!existsSync(join(cwd,'xr.txt')))
   assert.equal(get(d).state,'waiting')
 
+  // Approved work: other models for steps that have not started, and another team for a part that has not
+  {
+    const sonnet={provider:'anthropic',model:'sonnet'},step=(id,index)=>({id,index,role:get(id).items[index].role,selection:sonnet}),was=JSON.stringify([get(c).items,get(d).items])
+    await assert.rejects(act('models',m,{steps:[step(d,1),step(c,0)]}),/RAC-4 moved on/);await assert.rejects(act('models',m,{steps:[step(a,1)]}),/RAC-2 moved on/);await assert.rejects(act('models',m,{steps:[{...step(d,1),role:'Other'}]}),/moved on/)
+    await assert.rejects(act('models',m,{steps:[step(d,1),{...step(d,0),selection:{provider:'anthropic',model:'gone'}}]}),/eligible model/);await assert.rejects(act('models',d,{steps:[step(c,1)]}),/moved on/);await assert.rejects(act('models',m,{steps:[]}),/Choose a model/)
+    assert.equal(JSON.stringify([get(c).items,get(d).items]),was,'all or none')
+    const note=get(c).note,live=get(c).live.sid;await act('models',m,{steps:[step(d,1),step(c,1)]})
+    assert.deepEqual([get(c).items.map(x=>x.selection.model),get(d).items.map(x=>x.selection.model)],[['opus','sonnet'],['opus','sonnet']]);assert.deepEqual([get(c).state,get(c).note,get(c).live.sid,get(d).state],['running',note,live,'waiting']);assert.match(get(d).history.at(-1).note,/Reviewer uses sonnet/)
+    await act('models',c,{steps:[{...step(c,1),selection:claude}]})
+    const crew=[{role:'Tester',mandate:'Drive',scope:'read only',task:'Drive it',selection:sonnet},{role:'Reviewer',mandate:'Check',scope:'read only',task:'Check it',selection:claude}],tasks=get(d).items,after=get(d).after
+    await assert.rejects(act('crew',c,{items:crew}),/already started/);await assert.rejects(act('crew',m,{items:crew}),/already started/);await assert.rejects(act('crew',d,{items:[{...crew[0],task:''}]}))
+    await act('crew',d,{items:crew,team:'Testers'});assert.deepEqual([get(d).items.map(x=>x.role),get(d).team,get(d).state,get(d).after],[['Tester','Reviewer'],'Testers','waiting',after])
+    await act('crew',d,{items:tasks.map(x=>({...x,selection:claude})),team:'Feature team'});assert.deepEqual(get(d).items.map(x=>[x.role,x.task,x.selection.model]),tasks.map(x=>[x.role,x.task,'opus']))
+  }
+
   // Restart while the owner has it paused: nothing new starts before a click
   await turn(c,'Built\nWORK_DONE',at=>put(at,'fov.txt','f\n'));assert.ok(get(c).live)
   await act('pause',m);app.close();app=engine(ctx,file,trees);assert.equal(get(m).state,'paused');await turn(c,'Good\nWORK_DONE')
@@ -128,7 +155,7 @@ try{
 
   // Standalone objectives still work, reuse teams, and move to the latest version when work starts
   await act('plan',null,{goal:'Fix horn',selection:claude});const s=by('Fix horn').id;await ticks();assert.match(prompt(get(s)),/Choose the team for this objective/);assert.match(prompt(get(s)),/XR team/)
-  await turn(s,'{"team":"Feature team","tasks":["Fix it","Check it"]}');assert.equal(get(s).state,'staffing');assert.equal(get(s).note,'Uses Feature team from your library')
+  await turn(s,'{"team":"Feature team","tasks":["Fix it","Check it"]}');assert.equal(get(s).state,'staffing');assert.equal(get(s).note,'Uses Feature team from your library.')
   const planned=get(s).tree.base,latest=save(cwd,'late.txt','l\n');await act('approve',s,{items:get(s).items});await ticks()
   assert.notEqual(planned,latest);assert.equal(get(s).tree.base,latest);assert.ok(existsSync(join(get(s).tree.cwd,'late.txt')));assert.match(prompt(get(s)),new RegExp(`git log --stat ${planned}\\.\\.${latest}`))
   // Once work exists, the start version stays

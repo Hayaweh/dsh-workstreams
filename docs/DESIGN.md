@@ -47,7 +47,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 ## Unattended work
 
-Off by default, per project. Each step includes the ones before it: start approved plans, approve plans, merge results.
+Off by default, per project. Each step includes the ones before it: start approved plans, approve plans, merge results. A plan with a new role, or without a model the owner asked for, always waits for him.
 
 - Nothing new starts while three items wait for the owner. Otherwise a failing backlog would be burnt through while nobody looks.
 - A prerequisite must be merged before what waits for it starts.

@@ -177,11 +177,11 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const role=(role,scope,sel)=>({role,mandate:'M',scope,selection:sel,count:1}),sent=[]
   const m={id:'m',key:'AL-20',goal:'VR support',milestone:true,state:'staffing',index:-1,items:[],runs:[],history:[{state:'staffing',at:1}],planner:selection,live:null,proposal:{
     objectives:[{id:'A',goal:'Runtime',after:[],team:'XR',tasks:['a']},{id:'B',goal:'Interior',after:[],team:'Feature',tasks:['b']},{id:'C',goal:'Foveation',after:['A'],team:'XR',tasks:['c']}],
-    teams:[{name:'XR',about:'VR work',fresh:true,roles:[role('XR engineer','workspace edits')]},{name:'Feature',about:'',fresh:false,roles:[role('Engineer','workspace edits',selection)]}]}}
+    teams:[{name:'XR',about:'VR work',fresh:true,roles:[{...role('XR engineer','workspace edits'),novel:true,why:'Knows headsets'}]},{name:'Feature',about:'',fresh:false,roles:[role('Engineer','workspace edits',selection)]}]}}
   project.objectives.unshift(m);global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
   const open=()=>{fresh();click('project');item('VR support')};open()
   const go=()=>render().find(x=>x.children[0]==='Approve plan & start'),text=()=>JSON.stringify(render())
-  assert.ok(go().props.disabled);assert.match(text(),/Choose a model for every role/);assert.match(text(),/New team/);assert.match(text(),/From your library/)
+  assert.ok(go().props.disabled);assert.match(text(),/Choose a model for every role/);assert.match(text(),/New team/);assert.match(text(),/New role/);assert.match(text(),/No model suggested\. Knows headsets/);assert.match(text(),/From your library/)
   render().filter(x=>x.props?.['aria-label']==='Select model').filter(x=>x.props.value==='').at(-1).props.onChange({target:{value:'0'}});assert.ok(!go().props.disabled)
   const chip=(n,label)=>render().filter(x=>x.type==='section'&&x.props?.className==='planItem')[n].children.flat(9).filter(x=>x?.props?.className==='chips').flatMap(x=>x.children.flat()).find(x=>x?.children?.[0]===label)
   chip(0,'C · Foveation').props.onClick();assert.ok(go().props.disabled);assert.match(text(),/in a circle/);chip(0,'C · Foveation').props.onClick()
@@ -191,9 +191,20 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   Object.assign(m,{state:'running',index:0,proposal:undefined,tree:{cwd:'W',base:'0123456789',branch:'b'}});project.objectives.splice(1,0,part('1','Runtime','accepted',[]),part('2','Interior','blocked',[],{index:1,clash:[{id:'m',conflict:true,files:['x']},{id:'3',conflict:true,files:['y']}],tree:{cwd:'P',base:'0123456789',branch:'p',head:'h'}}),part('3','Foveation','waiting',['1','2']))
   open();assert.match(text(),/Step 1 · nothing to wait for/);assert.match(text(),/Step 2/);assert.match(text(),/1 of 3 objectives done/);{const w=()=>control('Sessions at once in this milestone');assert.equal(w().props.value,'');const sends=sent.length;w().props.onChange({target:{value:'1'}});assert.equal(sent.length,sends,'saved on Enter or on leaving the field');await w().props.onBlur();assert.deepEqual([sent.at(-1).op,sent.at(-1).limit],['width',1]);m.limit=1;for(const none of ['','0']){sent.length=0;w().props.onChange({target:{value:none}});await w().props.onBlur();assert.equal(sent.at(-1).limit,null)};delete m.limit}assert.ok(render().some(x=>x.children[0]==='Pause milestone'))
   // One kind of information at a time: the plan as lines, everything else behind its tab
-  const tabs=()=>render().filter(x=>x.props?.role==='tab').map(x=>x.children[0]);assert.deepEqual(tabs(),['Objectives','Description','Details'])
+  const tabs=()=>render().filter(x=>x.props?.role==='tab').map(x=>x.children[0]);assert.deepEqual(tabs(),['Objectives','Teams','Description','Details'])
   const pieces=()=>render().filter(x=>x.props?.className==='piece');assert.equal(pieces().length,3);assert.match(JSON.stringify(pieces()[2]),/Waits for AL-22/);assert.ok(!JSON.stringify(pieces()[2]).includes('AL-21'),'finished work is no longer listed')
   assert.ok(!render().some(x=>x.children[0]==='Delete…'));tab('Details');assert.equal(pieces().length,0);assert.ok(render().some(x=>x.children[0]==='Delete…'));tab('Objectives')
+  // Another model after approval: work that has not started first, later steps of work that has only when asked for
+  {
+    const [,,two,three]=project.objectives,keep=JSON.stringify([two,three]),other={provider:selection.provider,model:'other',left:50,efforts:['high']},pickers=()=>render().filter(x=>x.props?.['aria-label']==='Select model'),press=l=>render().find(x=>x.type==='button'&&String(x.children[0]).startsWith(l)).props.onClick()
+    state[1].push(other);Object.assign(two,{runs:[{sid:'r',index:0,role:'Engineer',selection,at:1,endedAt:2}],items:[two.items[0],{role:'Reviewer',task:'T',mandate:'M',selection}],team:'Feature'});three.team='Feature'
+    const lib=db.presets;db.presets=[{name:'Feature',project:null,roles:[{role:'Reviewer',mandate:'M',scope:'read only',selection:{provider:other.provider,model:'other',reasoningEffort:'high'}}]}]
+    window.dshWorkstreams.clear();open();tab('Teams');const change=()=>render().find(x=>x.children[0]==='Change models');assert.equal(pickers().length,1);assert.ok(change().props.disabled)
+    pickers()[0].props.onChange({target:{value:'1'}});assert.match(text(),/1 step in 1 objective will change/);press('Also later steps of AL-22');assert.equal(pickers().length,2);press('Use the models from your library');assert.match(text(),/2 steps in 2 objectives will change/)
+    await change().props.onClick();const q=sent.at(-1);assert.equal(q.op,'models');assert.deepEqual(q.steps.map(x=>[x.id,x.index,x.role,x.selection.model]).sort(),[['2',1,'Reviewer','other'],['3',0,'Engineer','other']])
+    open();item('Foveation');tab('Team');render().find(x=>x.props?.['aria-label']==='Role').props.onChange({target:{value:'Tester'}});await render().find(x=>x.children[0]==='Save team').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).id,sent.at(-1).items[0].role],['crew','3','Tester'])
+    const [a,b]=JSON.parse(keep);for(const [x,y] of [[two,a],[three,b]]){for(const k in x)delete x[k];Object.assign(x,y)};state[1].pop();db.presets=lib;open()
+  }
   // On the board, the part that needs the owner sits in its milestone's card; the others are in the folded list
   fresh();click('board')
   const kids=()=>render().find(x=>x.props?.className==='kids'),inKids=JSON.stringify(kids());assert.match(inKids,/Other objectives/);assert.equal((inKids.match(/"className":"kid"/g)||[]).length,2);assert.ok(!/Part of /.test(text()))

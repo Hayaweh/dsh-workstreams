@@ -88,6 +88,12 @@ If not, the objective waits and says why. It takes no place meanwhile: with auto
 
 A running session may use the last 5% too. If its model then runs out, the objective stays in progress as **Waiting for quota** and its place goes to other work. The same session goes on by itself once more than 5% is left again and a place is free, before anything new starts. If the reading still shows quota although the provider refused, it tries again after 1, 5 and 20 minutes, then every 30. Discord gets one message per wait: at once when the reading confirms it, otherwise after 15 minutes.
 
+If you name a model for some of the work in a goal, the plan uses it for those roles. If it is not available, the plan waits for you, also with automatic approval.
+
+A plan with a role that is not in your team library is never approved automatically. It shows the suggested responsibilities and model, and you decide. Plans that only combine roles from the library are fine: those roles keep their responsibilities, rights and model.
+
+Models can be changed after approval, for every step that has not started: tab **Teams** of a milestone, or **Team** of an objective. An objective that has not started can get another team there too.
+
 Workstreams never swaps a chosen model for another one, and never stops a running session because of quota.
 
 `openai` and `codex-runtime` count as the same subscription. Change `same` in `src/quota/quota.js` if you have other routes like that.

@@ -172,9 +172,16 @@ try{
   await pass('One a','one-a.txt');await minutes(1);assert.equal(get(one).state,'verification','results wait too');assert.equal(get(two).state,'backlog')
   await act('auto',null,{level:3,at:3});put(cwd,'one-a.txt','mine\n');await minutes(1);assert.equal(get(one).state,'verification');assert.match(get(one).note,/Not done automatically: /);assert.match(P().pilot,/waits for other work/);assert.equal(read(cwd,'one-a.txt'),'mine\n')
   rmSync(join(cwd,'one-a.txt'));save('more.txt','m\n');await minutes(1);assert.equal(get(one).state,'accepted',get(one).note);assert.equal(read(cwd,'one-a.txt'),'One a\n');assert.ok(get(two).live)
-  // A plan without a usable model or team stays with the owner; new teams get the usual model
-  await answer(two,JSON.stringify({objectives:[{id:'1',goal:'Two a',after:[],team:'New team',tasks:['x']}],newTeams:[{name:'New team',useFor:'x',roles:[{role:'Tuner',mandate:'Tune',scope:'workspace edits'}]}]}));await minutes(1)
-  assert.equal(get(two).state,'running',get(two).note);assert.deepEqual(get(by('Two a').id).items[0].selection,claude)
+  // A plan with a new role, or without the model the owner named, stays with the owner. Known roles in a new combination do not
+  assert.match(started.at(-1)[1],/recommendation by the owner is a decision/);assert.match(started.at(-1)[1],/Available: opus/)
+  const tuned=models=>JSON.stringify({objectives:[{id:'1',goal:'Two a',after:[],team:'New team',tasks:['x']}],newTeams:[{name:'New team',useFor:'x',roles:[{role:'Tuner',mandate:'Tune',scope:'workspace edits'}]}],models})
+  // A model the owner named that is not here: nothing is approved in its place
+  await answer(two,tuned([{team:'New team',role:'Tuner',model:'Best 9'}]));await minutes(1);assert.equal(get(two).state,'staffing');assert.match(get(two).note,/You asked for Best 9 for Tuner/);assert.ok(!get(two).proposal.teams[0].roles[0].selection)
+  await act('replan',two,{selection:claude,feedback:'x'});await ticks()
+  await answer(two,tuned([{team:'New team',role:'Tuner',model:'opus'}]));await minutes(1);assert.equal(get(two).state,'staffing','a new role, even with a model that is there');assert.match(get(two).note,/Uses the models you named: opus for Tuner\. New role: Tuner\./);assert.deepEqual([get(two).proposal.teams[0].roles[0].selection.model,get(two).unmet],['opus',undefined])
+  await act('replan',two,{selection:claude,feedback:'x'});await ticks()
+  await answer(two,JSON.stringify({objectives:[{id:'1',goal:'Two a',after:[],team:'New team',tasks:['x']}],newTeams:[{name:'New team',useFor:'x',roles:[{role:'engineer',mandate:'Anything',scope:'read only'}]}]}));await minutes(1)
+  assert.equal(get(two).state,'running',get(two).note);{const x=get(by('Two a').id).items[0];assert.deepEqual([x.selection,x.role,x.mandate,x.scope,get(two).novel],[claude,'Engineer','Build','workspace edits',undefined],'the role as it is in the library')}
   // Doing something next, and stopping when three wait for the owner
   const five=await draft('Five'),six=await draft('Six');await act('auto',null,{level:0,at:1});await act('first',five);await act('auto',null,{level:2,at:4});await minutes(1);assert.ok(get(five).live)
   await answer(five,'no plan');await minutes(1);assert.equal(get(five).state,'blocked');await answer(six,'no plan');await answer(by('Two a').id,'Stuck\nBLOCKED');await act('pause',two);await draft('Seven');await minutes(1)

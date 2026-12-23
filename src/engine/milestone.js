@@ -10,16 +10,19 @@ const known=teams=>JSON.stringify(teams.map(t=>({name:t.name,...(t.about?{useFor
 /** The role that makes all 3D art. Its team in the library holds the model the owner wants for that. */
 export const artist=x=>/\b3d\b.*\bartist\b/i.test(x?.role??'')
 export const art3d='3D art content (models, meshes, UVs, their materials and textures, rigs, 3D animation, and scripts that generate them)'
-const rules=teams=>`Teams in the library: ${teams.length?known(teams):'none yet'}
-Use a library team when its roles can do the job, even if you would have designed it a little differently. Only if none fits, define a new team that later work can reuse: a short general name, what it is for, and general responsibilities without details of this job. The roles of a team run one after another. Include independent review for changes. Set scope to "workspace edits" only for roles that must change files; reviewers and QA are "read only". Do not choose models.
+const rules=(teams,models)=>`Teams in the library: ${teams.length?known(teams):'none yet'}
+Use a library team when its roles can do the job, even if you would have designed it a little differently. Only if none fits, define a new team that later work can reuse: a short general name, what it is for, and general responsibilities without details of this job. Build it from roles that are in the library where they can do the job, in any combination: use their exact title, and they keep their responsibilities, rights and model. Add a role that is not in the library only if no role there can do the job. For such a new role, suggest its responsibilities and a model, with the reason; the owner decides before anything starts. The roles of a team run one after another. Include independent review for changes. Set scope to "workspace edits" only for roles that must change files; reviewers and QA are "read only".
+Apart from that suggestion, models are the owner's choice, not yours. If the owner names a model for any of this work, in the goal or in feedback, list it in "models" for each role it is meant for, in library teams and new ones. A wish, suggestion or recommendation by the owner is a decision: do not weigh it, skip it or replace it. Available: ${models.length?models.join('; '):'unknown'}. If the owner names one that is not in this list, write the owner's name for it. Leave "models" empty when the owner names none.
 All ${art3d} belongs to the team in the library that has a "3D Artist" role. If there is none, define it as a new team called "3D Art" with that role ("workspace edits") and an independent look reviewer. No other role makes or changes 3D art.`
-const fresh='{"name":"team name","useFor":"when to use this team","roles":[{"role":"role title","mandate":"reusable responsibilities","scope":"read only"}]}'
+const fresh='{"name":"team name","useFor":"when to use this team","roles":[{"role":"role title","mandate":"reusable responsibilities","scope":"read only","model":"only for a role that is not in the library: suggested model ID","why":"why this role and model, under 30 words"}]}'
 
-export const teamPrompt=teams=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Choose the team for this objective and write one assignment per role. If it needs both 3D art and other work, define a new team that includes the 3D Artist.
-${rules(teams)}
-Reply ONLY with JSON: {"team":"library team name","tasks":["specific assignment and acceptance criteria, one per role in the team's order"]}. For a new team (1–12 roles): {"newTeam":${fresh},"tasks":["..."]}.`
+const named='"models":[{"team":"team name","role":"role title","model":"model ID","effort":"only if the owner names one"}]'
 
-export const milestonePrompt=teams=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Split this milestone into 1–10 objectives for separate teams.
+export const teamPrompt=(teams,models=[])=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Choose the team for this objective and write one assignment per role. If it needs both 3D art and other work, define a new team that includes the 3D Artist.
+${rules(teams,models)}
+Reply ONLY with JSON: {"team":"library team name","tasks":["specific assignment and acceptance criteria, one per role in the team's order"],${named}}. For a new team (1–12 roles): {"newTeam":${fresh},"tasks":["..."],"models":[]}.`
+
+export const milestonePrompt=(teams,models=[])=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Split this milestone into 1–10 objectives for separate teams.
 Each objective gets its own worktree. Objectives that do not wait for each other run at the same time. Once an objective passes review, it is merged, and the ones waiting for it start from the merged result.
 - Let an objective wait only if it needs another one's result or would change the same files. Everything else should run in parallel.
 - Keep work together when one team can finish it in a few sessions. Do not split only to have more parts.
@@ -27,8 +30,8 @@ Each objective gets its own worktree. Objectives that do not wait for each other
 - If work for an objective already exists on a Git branch that this worktree does not contain, name it in "branch". That objective then continues the branch instead of starting again. Use it once per branch.
 - Make 3D art a separate objective for the 3D team. Code that needs it waits for it.
 - If there is more than one objective, the last one waits for the rest and checks the whole milestone together.
-${rules(teams)}
-Reply ONLY with JSON: {"objectives":[{"id":"A","goal":"short title on the first line\\nresult and acceptance criteria (under 1200 characters)","after":["ids it waits for"],"branch":"existing branch to continue, or empty","team":"team name","tasks":["assignment for each role in the team's order (under 500 characters)"]}],"newTeams":[${fresh}]}. Leave newTeams empty when the library covers everything.`
+${rules(teams,models)}
+Reply ONLY with JSON: {"objectives":[{"id":"A","goal":"short title on the first line\\nresult and acceptance criteria (under 1200 characters)","after":["ids it waits for"],"branch":"existing branch to continue, or empty","team":"team name","tasks":["assignment for each role in the team's order (under 500 characters)"]}],"newTeams":[${fresh}],${named}}. Leave newTeams empty when the library covers everything.`
 
 function parse(reply){
   const plain=reply.replace(/^```(?:json)?\s*|\s*```$/gi,'')
@@ -36,21 +39,42 @@ function parse(reply){
 }
 const same=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase()
 const assign=(roles,tasks)=>roles.map((r,i)=>({...r,task:typeof tasks?.[i]==='string'&&tasks[i].trim()?tasks[i].trim().slice(0,4000):`Do the ${r.role} part of this objective.`}))
-// A new team with a 3D Artist starts with the model the owner chose for that role in the library.
-function design(x,taken,teams){
+// The owner's version of a role, from any team in the library.
+const theirs=(teams,name)=>{const list=teams.flatMap(t=>t.roles).filter(r=>same(r.role,name));return list.find(r=>r.selection)??list[0]}
+const strange=(roles,teams)=>[...new Set(roles.filter(r=>!theirs(teams,r.role)).map(r=>r.role))]
+// A new team. Roles from the library come as the owner made them; others are marked as new, with the model the planner suggests.
+// A 3D Artist starts with the model the owner chose for that.
+function design(x,taken,teams,pick){
   const model=teams.flatMap(t=>t.roles).find(r=>artist(r)&&r.selection)?.selection
   let name=text(x?.name,56),n=1;const base=name;while(taken.some(y=>same(y,name)))name=base+' '+ ++n
   taken.push(name)
   const scope=s=>['read only','workspace edits'].includes(s)?s:'inherit'
-  return {name,about:typeof x.useFor==='string'?x.useFor.trim().slice(0,300):'',fresh:true,roles:roster(x.roles?.map(r=>({role:r.role,mandate:r.mandate,scope:scope(r.scope),...(model&&artist(r)?{selection:model}:{})})))}
+  return {name,about:typeof x.useFor==='string'?x.useFor.trim().slice(0,300):'',fresh:true,roles:roster(x.roles?.map(r=>{
+    const mine=theirs(teams,r.role);if(mine)return {role:mine.role,mandate:mine.mandate,scope:mine.scope,tools:mine.tools,...(mine.selection?{selection:mine.selection}:{})}
+    const s=model&&artist(r)?model:typeof r.model==='string'&&r.model.trim()?pick(r.model,undefined,r):undefined
+    return {role:r.role,mandate:r.mandate,scope:scope(r.scope),...(s?{selection:s}:{})}
+  })).map((r,i)=>theirs(teams,r.role)?r:{...r,novel:true,...(typeof x.roles[i].why==='string'&&x.roles[i].why.trim()?{why:x.roles[i].why.trim().slice(0,300)}:{})})}
+}
+// Puts the models the owner named into the roles of a plan. pick finds one that can be used here.
+// asked: what was done. unmet: what the owner has to decide, because the model or the role is not there.
+function honour(list,teams,pick){
+  const asked=[],unmet=[]
+  for(const w of (Array.isArray(list)?list:[]).slice(0,60)){
+    if(typeof w?.model!=='string'||!w.model.trim())continue
+    const model=w.model.trim().slice(0,80),at=teams.filter(t=>!w.team||t.is(w.team)),roles=(at.length?at:teams).flatMap(t=>t.roles).filter(r=>same(r.role,w.role))
+    if(!roles.length)unmet.push(model+' for '+String(w.role??'an unknown role').slice(0,80))
+    for(const r of roles){const s=pick(model,w.effort,r);if(s)r.selection=s;else delete r.selection;(s?asked:unmet).push((s?.model??model)+' for '+r.role)}
+  }
+  return {asked:[...new Set(asked)],unmet:[...new Set(unmet)]}
 }
 /** The planner's team for one objective. A plain list of roles is accepted too. */
-export function staffing(reply,teams){
+export function staffing(reply,teams,pick=()=>undefined){
   const v=parse(reply)
-  if(Array.isArray(v))return {items:team(v)}
-  const t=v.newTeam?design(v.newTeam,teams.map(x=>x.name),teams):teams.find(x=>same(x.name,v.team))
+  if(Array.isArray(v)){const items=team(v);return {items,novel:strange(items,teams)}}
+  const t=v.newTeam?design(v.newTeam,teams.map(x=>x.name),teams,pick):teams.find(x=>same(x.name,v.team))
   check(t,'Unknown team')
-  return {items:assign(t.roles,v.tasks),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
+  const items=assign(t.roles,v.tasks)
+  return {items,novel:strange(items,teams),...honour(v.models,[{is:()=>true,roles:items}],pick),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
 }
 /** Tells a session how to ask for a role that its team does not have. */
 export const regroupPrompt=(o,teams)=>`If the rest of this objective needs a role that is missing here, such as a 3D Artist for new or changed models, do not only describe the gap: suggest the team from here on. End with BLOCKED and put this block just before that last line, after any OWNER DECISION:
@@ -92,15 +116,16 @@ export function order(list){
 const shape=(x,i)=>({id:text(String(x.id??i+1),40),goal:text(x.goal),after:[...new Set((Array.isArray(x.after)?x.after:[]).map(String))],...(typeof x.branch==='string'&&x.branch.trim()?{branch:text(x.branch,250)}:{})})
 const few=list=>{check(Array.isArray(list)&&list.length&&list.length<=10,'Use 1–10 objectives');return list}
 /** The planner's proposal, for the owner to edit. */
-export function proposal(reply,teams){
+export function proposal(reply,teams,pick=()=>undefined){
   const v=parse(reply),taken=teams.map(x=>x.name)
-  const made=(Array.isArray(v.newTeams)?v.newTeams:[]).map(x=>[x?.name,design(x,taken,teams)])
+  const made=(Array.isArray(v.newTeams)?v.newTeams:[]).map(x=>[x?.name,design(x,taken,teams,pick)])
   const find=name=>made.find(([n])=>same(n,name))?.[1]??teams.find(x=>same(x.name,name))
   const used=new Set(),objectives=order(few(v.objectives).map((x,i)=>{
     const t=find(x.team);if(t)used.add(t)
     return {...shape(x,i),team:t?.name??'',tasks:t?assign(t.roles,x.tasks).map(r=>r.task):[]}
   }))
-  return {objectives,teams:[...used].map(({name,about,fresh,roles})=>({name,about:about||'',fresh:!!fresh,roles}))}
+  const mine=[...used].map(t=>({name:t.name,about:t.about||'',fresh:!!t.fresh,roles:t.roles.map(r=>({...r}))}))
+  return {objectives,teams:mine,novel:strange(mine.flatMap(t=>t.roles),teams),...honour(v.models,mine.map(t=>({is:n=>same(n,t.name)||find(n)?.name===t.name,roles:t.roles})),pick)}
 }
 /** Checks the plan the owner approved. Every role needs a model; quota is checked when it starts. */
 export function approved(a){
