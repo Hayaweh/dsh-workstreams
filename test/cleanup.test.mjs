@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {engine} from '../src/engine/core.js'
-import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,existsSync,renameSync,readFileSync} from 'node:fs'
+import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,existsSync,renameSync,readFileSync,copyFileSync} from 'node:fs'
 import {execFileSync,spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {tmpdir} from 'node:os'
@@ -59,6 +59,9 @@ try{
   if(process.platform==='win32'){
     const holder=spawn(process.execPath,['-e','console.log(1);setInterval(()=>{},1000)'],{cwd:join(get(c).tree.cwd,'cache'),stdio:['ignore','pipe','ignore']})
     try{await once(holder.stdout,'data');await hours(2);assert.match(get(c).tree.kept,/A program is using/);assert.ok(!get(c).tree.removing);assert.equal(readFileSync(join(get(c).tree.cwd,'cache','blob'),'utf8'),'x');assert.ok(existsSync(join(get(c).tree.cwd,'w4.txt')))}finally{holder.kill();await once(holder,'exit')}
+    // A program that was started from the folder but works elsewhere. Windows would still rename the folder.
+    const own=join(get(c).tree.cwd,'cache','tool.exe');copyFileSync(process.execPath,own);const tool=spawn(own,['-e','console.log(1);setInterval(()=>{},1000)'],{cwd:temp,stdio:['ignore','pipe','ignore']})
+    try{await once(tool.stdout,'data');await hours(2);assert.match(get(c).tree.kept,/A program is using/);assert.ok(!get(c).tree.removing);assert.ok(existsSync(own)&&existsSync(join(get(c).tree.cwd,'w4.txt')))}finally{tool.kill();await once(tool,'exit')}
   }
 
   // The setting: hours, off, and nonsense

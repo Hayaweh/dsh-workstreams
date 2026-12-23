@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {dirname,join,relative,isAbsolute,basename} from 'node:path'
 import {realpathSync,lstatSync,existsSync,mkdirSync,readdirSync,readFileSync,statSync} from 'node:fs'
-import {rm,rename} from 'node:fs/promises'
+import {rm,rename,readdir,open} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
 
 const exec=promisify(execFile)
@@ -193,12 +193,23 @@ export async function deleteBranch(p,branch){
   requireSafe(/^workstreams\/[\w-]+$/.test(branch),'Invalid branch')
   await run(['-C',p.cwd,'branch','-q','-D',branch],'Could not delete the branch '+branch+'. Check that no other folder has it open.')
 }
+// Whether a program runs from this folder. Windows locks its files against writing, yet lets the folder be renamed.
+// Opening for writing changes nothing. Links are not followed.
+async function running(dir){
+  for(const e of await readdir(dir,{withFileTypes:true})){
+    const at=join(dir,e.name)
+    if(e.isDirectory()){if(await running(at))return true}
+    else if(e.isFile()&&/\.(exe|dll|node|pyd)$/i.test(e.name))try{await (await open(at,'r+')).close()}catch(x){if(['EBUSY','ETXTBSY'].includes(x.code))return true}
+  }
+  return false
+}
 // Call only after removable() or losses(). Deletes the folder before the registration: "git worktree remove" can
 // report success yet leave the folder behind (junctions, long paths). rm never follows links.
-// whole: delete nothing if a program uses the folder. Windows refuses to rename such a folder, so that is tried first.
+// whole: delete nothing if a program uses the folder. Windows refuses to rename a folder with open files, so that is tried first.
 export async function discard(p,o,commit,whole){
   const tree=o.tree,again=tree.removing,aside=tree.cwd+'.removing'
   requireSafe(again||!whole||!existsSync(aside),'There is already a folder '+aside)
+  requireSafe(again||!whole||!existsSync(tree.cwd)||!await running(tree.cwd),'A program is using '+tree.cwd)
   tree.removing=true;commit()
   if(whole&&existsSync(tree.cwd))try{await rename(tree.cwd,aside)}catch{
     if(!again){delete tree.removing;commit();throw new RangeError('A program is using '+tree.cwd)}
