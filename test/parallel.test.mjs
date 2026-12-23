@@ -141,6 +141,7 @@ try{
 
   // Review feedback loop
   await app.action({op:'settings',limit:4});plans[0].windows[0].leftPct=90
+  for(const suites of [0,9,1.5,'2'])await assert.rejects(app.action({op:'settings',suites}),/1–8 full test runs/);await app.action({op:'settings',suites:2});assert.equal(app.db.suites,2)
   await assert.rejects(app.action({op:'settings',rounds:101}),/0–100/)
   const roles=[['Engineer','workspace edits'],['Reviewer','read only'],['QA','read only']]
   async function crew(goal){

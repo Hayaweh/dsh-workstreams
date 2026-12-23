@@ -49,7 +49,7 @@ const removal=()=>render().find(x=>x.type==='button'&&x.children[0]==='Remove pr
 assert.ok(removal().props.disabled);control('Type Alpha to confirm').props.onChange({target:{value:'alpha'}});assert.ok(removal().props.disabled)
 control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert.ok(!removal().props.disabled)
 // Settings, conflicts and cost
-fresh();click('settings');state.length=11;assert.equal(control('Sessions at once').props.value,'2')
+fresh();click('settings');state.length=11;assert.equal(control('Sessions at once').props.value,'2');assert.equal(control('Full test runs at once').props.value,'1');assert.match(JSON.stringify(render()),/tests that measure speed can fail/)
 project.objectives[5].clash=[{id:'6',conflict:true,files:['a.tscn']}];project.objectives[5].tree={head:'x',base:'0123456789ab',branch:'b',cwd:'W'}
 fresh();click('board');assert.match(JSON.stringify(render()),/Conflicts with other work/)
 render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 5')).props.onClick()

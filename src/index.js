@@ -56,7 +56,7 @@ export function apply(ctx){
       return reason?{kind:'deny',reason}:next()
     })
     const unstay=ctx.on('working-directory/access',async({agent,path},next)=>{stay(app.find,agent.session,path);return next()})
-    const slots=slot({max:()=>(app.db.slot??60)*60000}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
+    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
     const untool=ctx.tools?.register(slotTool(slots,name)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end')slots.ended(session.id)})
     // Prepended, so it sees a question before DSH's own card does.
     const unask=ctx.on('user-questions/request',(request,next)=>discord.question(request,next),true)

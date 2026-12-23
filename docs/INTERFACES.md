@@ -146,7 +146,7 @@ From another plugin, use DSH's `tools/pre-execute` event in the same way.
 
 ## Test slot
 
-Workstreams registers the tool `test_slot`. A session calls `take` before a full test suite and `done` after it, so that suites do not slow each other down. The limit is set in Settings, 60 minutes at first. Other DSH sessions can use it too.
+Workstreams registers the tool `test_slot`. A session calls `take` before a full test suite and `done` after it, so that suites do not slow each other down. Each `take` is for one run; the next one goes to the back of the line. How many runs may go at once (1 at first) and how long a turn may last (60 minutes at first) are set in Settings. Calling `take` while holding the slot starts that time anew only when nobody waits. Other DSH sessions can use it too.
 
 ## Review evidence
 

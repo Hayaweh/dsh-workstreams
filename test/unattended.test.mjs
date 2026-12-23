@@ -161,7 +161,7 @@ try{
   let at=0;const store={},s=slot({wait:50,max:1000,now:()=>at,store});assert.match(await s.take('a','AB-1 QA'),/yours/);assert.match(await s.take('a','AB-1 QA'),/You have the test slot/)
   at=300000/1000;const q1=s.take('b','AB-2 QA');assert.match(await q1,/AB-1 QA has had it/);const q2=s.take('c','GR-3 QA'),q3=s.take('b','AB-2 QA');s.done('a');assert.match(await q3,/yours/,'keeps its place');assert.match(await q2,/AB-2 QA has had it/)
   assert.match(s.done('c'),/did not have/);const q4=s.take('d','x');s.ended('b');assert.match(await q4,/yours/,'given back when the turn ends');assert.match(await slot({wait:20,store,now:()=>at}).take('e','y'),/x has had it/,'survives a reload')
-  at+=2000;assert.match(await s.take('f','z'),/yours/,'not held for ever');const off=new AbortController(),q5=s.take('g','g',off.signal);off.abort();await q5;s.done('f');assert.equal(store[Symbol.for('workstreams.slot')].holder,null);assert.equal(store[Symbol.for('workstreams.slot')].line.map(x=>x.sid).join(),'e','someone who asked before keeps a place')
+  at+=2000;assert.match(await s.take('f','z'),/yours/,'not held for ever');const off=new AbortController(),q5=s.take('g','g',off.signal);off.abort();await q5;s.done('f');assert.equal(store[Symbol.for('workstreams.slot')].holders.length,0);assert.equal(store[Symbol.for('workstreams.slot')].line.map(x=>x.sid).join(),'e','someone who asked before keeps a place')
   console.log('PASS one full test run at a time')
 }finally{
   app?.close();Date.now=now

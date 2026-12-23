@@ -35,7 +35,18 @@ console.log('PASS quota from a service, a tool or nowhere')
 
 // --- Test slot: a limit that can change, and more time for whoever asks
 {let t=0,max=60;const s=slot({max:()=>max*60000,now:()=>t,store:{},wait:20});assert.match(await s.take('a','A'),/60 minutes/);t=50*60000;assert.match(await s.take('a','A'),/60 more/);t=100*60000;assert.match(await s.take('b','B'),/Not free yet/);max=30;assert.match(await s.take('b','B'),/yours for 30/);s.close()}
-console.log('PASS test slot limit and extension')
+// One turn is one run: no more time while others wait, and a new run goes behind everyone who asked before
+{let t=0;const min=60000,store={},s=slot({now:()=>t,store,wait:20});await s.take('a','A');t=50*min;assert.match(await s.take('b','B'),/Not free yet/)
+  t=55*min;assert.match(await s.take('a','A'),/1 waiting.*5 min left/);assert.match(s.done('a'),/Thanks/)
+  assert.match(await s.take('a','A'),/asked before you, and 1 more in front/,'not again while B keeps its place, also when B is busy');assert.match(await s.take('b','B'),/yours/);assert.match(await s.take('a','A'),/B has had it/)
+  t=116*min;assert.match(await s.take('c','C'),/yours/,'a newcomer may pass a place that is not waiting');t=177*min;assert.match(await s.take('a','A'),/yours/,'time is up, and a place lapses after ten minutes');s.close()
+  // Time runs out for whoever holds it while someone waits
+  t=0;const z=slot({now:()=>t,store:{},wait:20});await z.take('a','A');await z.take('b','B');t=59*min;await z.take('b','B');t=61*min;assert.match(await z.take('a','A'),/asked before you/);assert.match(await z.take('b','B'),/yours/);z.close()}
+// More than one at once, changed while it is used, and what an older version left behind
+{let n=2;const store={[Symbol.for('workstreams.slot')]:{holder:{sid:'old',name:'Old',at:0},line:[]}},s=slot({now:()=>0,store,count:()=>n,wait:20})
+  assert.match(await s.take('a','A'),/yours.*Up to 2 full runs.*run it again alone/);assert.match(await s.take('b','B'),/Old has had it.*A has had it/);n=3;assert.match(await s.take('b','B'),/yours/)
+  n=1;s.done('old');s.done('a');assert.match(await s.take('c','C'),/B has had it/,'fewer from now on, but nothing is stopped');const c=s.take('c','C');s.done('b');const last=await c;assert.match(last,/yours/);assert.ok(!/Up to/.test(last));s.close()}
+console.log('PASS test slot: limit, extension, fair turns and several at once')
 
 // --- In the engine, against real Git worktrees and two subscriptions
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-evidence-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
