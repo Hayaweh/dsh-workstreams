@@ -125,6 +125,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
   // Owner approval time decides the order; an objective keeps its place between assignments.
   function enqueue(o,note){o.queuedAt=Date.now();delete o.scripts;mark(o,'queued',note)}
   const all=()=>db.projects.flatMap(p=>p.objectives.map(o=>({p,o})))
+  function width(m,n){check(n===null||Number.isInteger(n)&&n>=1&&n<=100,'Choose 1–100 sessions, or no own limit');if(n===null)delete m.limit;else m.limit=n}
   // A milestone is an objective whose branch collects its parts. The parts point to it with o.parent.
   const parent=(p,o)=>o.parent?p.objectives.find(x=>x.id===o.parent):undefined
   const parts=(p,m)=>p.objectives.filter(x=>x.parent===m.id)
@@ -139,6 +140,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
   // Nothing new starts while its milestone is stopped. This also covers a restart: only the milestone is paused.
   // A milestone that is being merged with the project first is not a starting point yet either.
   const held=(p,o)=>{const m=parent(p,o);return !!m&&(['paused','blocked'].includes(m.state)||!!m.items[m.index])}
+  // m.limit: how many sessions a milestone runs at once, within the limit for everything. Returns the milestone that is at its limit.
+  const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].filter(x=>x.live).length>=m.limit?m:undefined}
   function complete(p,o,note){
     if(o.parent)return mark(o,'merging',note)
     if(o.milestone&&parts(p,o).some(x=>x.state!=='accepted'))return mark(o,o.state==='paused'?'paused':'running',note)
@@ -446,6 +449,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       for(const x of parts(p,o).filter(x=>x.live&&x.state!=='stopping')){mark(x,'stopping');tests.stop(x.live.sid);await api.cancel({sessionId:x.live.sid})}
       return
     }
+    if(a.op==='width'){
+      check(o.milestone&&o.state!=='accepted','Action no longer available');width(o,a.limit)
+      o.rev=(o.rev||0)+1;return commit()
+    }
     if(a.op==='rounds'){
       check(typeof a.unlimited==='boolean','Choose a round limit')
       if(a.unlimited)o.unlimited=true;else delete o.unlimited
@@ -489,6 +496,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       for(const t of fresh)check(!db.presets.some(x=>x.name.toLowerCase()===t.name.toLowerCase()),`Your library already has a team called ${t.name}. Rename the new one.`)
       const from=[];for(const x of plan.objectives)from.push(await source(p,x.branch))
       const twice=from.map(x=>x.branch).filter(Boolean);check(new Set(twice).size===twice.length,'Two objectives continue the same branch')
+      if(a.limit!==undefined)width(o,a.limit)
       if(a.later===true){
         // New teams go to the library now, so that another plan can use them and none can take their name.
         db.presets.unshift(...fresh.map(({name,about,roles})=>({name,project:null,...(about?{about}:{}),roles})))
@@ -957,7 +965,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       // Otherwise a backlog could be burnt through while nobody looks.
       if(waiting.length>=3){say(`Nothing new starts: ${waiting.length} are waiting for you.`);continue}
       if(live().length>=(db.limit||2))continue
-      let queued=false;for(const {p,o} of all())if(o.state==='queued'&&!held(p,o)&&!await starved(p,o)){queued=true;break}
+      let queued=false;for(const {p,o} of all())if(o.state==='queued'&&!held(p,o)&&!full(p,o)&&!await starved(p,o)){queued=true;break}
       if(queued)continue
       const ready=o=>needs(p,o).every(x=>x.state==='accepted'&&(x.merged||!x.tree?.head))
       const open=drafts.filter(ready).sort((a,b)=>(b.first||0)-(a.first||0)||(a.history[0]?.at||0)-(b.history[0]?.at||0))
@@ -1024,13 +1032,21 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     if(Date.now()<calm)return
     if(Date.now()>=sweepAt){sweepAt=Date.now()+60000;await sweep();if(closed)return}
     if(Date.now()>=pilotAt){pilotAt=Date.now()+10000;await pilot();if(closed)return}
-    const queue=all().filter(({p,o})=>o.state==='queued'&&!o.live&&!held(p,o)).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
+    const queue=all().filter(({p,o})=>o.state==='queued'&&!o.live&&!held(p,o)).filter(({p,o})=>{
+      const m=full(p,o);if(m)wait(o,`Waiting: ${m.key} runs at most ${m.limit} session${m.limit>1?'s':''} at once.`,false)
+      else if(/^Waiting: \S+ runs at most/.test(o.note||''))wait(o,'Waiting for a free session.',false)
+      return !m
+    }).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
+    let rows
+    const begun=o=>o.runs.some(r=>r.index>=0),able=(p,o)=>(later.get(o.id)?.at||0)<=Date.now()&&!shortage(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows)
     if(closed||!queue.length||live().length>=(db.limit||2)||Date.now()<retryAt)return
-    const rows=await route()
+    rows=await route()
     for(const {p,o} of queue){
       if((later.get(o.id)?.at||0)>Date.now())continue
       const item=o.items[o.index],short=shortage(p,item?.selection??o.planner,item,rows)
       if(short){wait(o,short);continue}
+      // With few sessions, a milestone finishes the parts it began before it begins others.
+      if(parent(p,o)?.limit&&!begun(o)&&queue.some(x=>x.o.parent===o.parent&&begun(x.o)&&able(x.p,x.o)))continue
       // A folder that cannot be made is reported by launch().
       const at=o.tree?o.tree.home??dirname(o.tree.cwd):db.home
       if(!o.tree&&!folders.has(at))await folder(at).catch(()=>{})

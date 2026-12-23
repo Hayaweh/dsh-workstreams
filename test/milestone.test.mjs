@@ -170,6 +170,21 @@ try{
   console.log('PASS deleting objectives and milestones, with kept or deleted commits')
   await act('removeProject',null,{confirm:'Racer'});assert.equal(app.db.projects.length,0)
   console.log('PASS merge into the project, removal, standalone reuse, latest version at start and merge retry')
+  // Its own limit: within the limit for everything, begun parts first, and other work goes on
+  {
+    await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:6});await act('plan',null,{goal:'Narrow\nOne at a time',selection:claude,milestone:true});const n=by('Narrow').id;await ticks()
+    const names=['Slim one','Slim two','Slim three'];await turn(n,JSON.stringify({objectives:names.map((goal,i)=>({id:'N'+i,goal,after:[],team:'Feature team',tasks:['x','y']}))}))
+    const plan=()=>{const x=JSON.parse(JSON.stringify(get(n).proposal));for(const t of x.teams)for(const r of t.roles)r.selection=claude;return x}
+    for(const limit of [0,101,1.5,'2'])await assert.rejects(act('approveMilestone',n,{...plan(),limit}),/1–100 sessions/)
+    await act('approveMilestone',n,{...plan(),limit:1});const ids=names.map(x=>by(x).id),live=()=>ids.filter(x=>get(x).live);await ticks()
+    assert.equal(get(n).limit,1);assert.equal(live().length,1);const first=live()[0],rest=ids.filter(x=>x!==first);assert.match(get(rest[0]).note,/runs at most 1 session at once/)
+    await turn(first,'done\nWORK_DONE',cwd=>put(cwd,'slim.txt','s\n'));assert.deepEqual(live(),[first],'its review goes before new parts');assert.equal(get(first).index,1)
+    await act('width',n,{limit:2});await ticks();assert.equal(live().length,2);await act('width',n,{limit:1});await ticks();assert.equal(live().length,2,'lowering never stops a session')
+    await app.action({op:'settings',limit:live().length});await act('width',n,{limit:9});await ticks();assert.equal(live().length,2,'the limit for everything counts too');await app.action({op:'settings',limit:6});await act('width',n,{limit:null});await ticks();assert.equal(live().length,3);assert.equal(get(n).limit,undefined)
+    await assert.rejects(act('width',first,{limit:2}),/no longer available/)
+    for(const x of ids)await act('cancel',x);for(const x of ids){const s=sessions.get(get(x).runs.at(-1).sid);s.busy=false}await ticks();await app.action({op:'settings',limit:4})
+    console.log('PASS a milestone with its own session limit')
+  }
 }finally{
   app?.close()
   assert.equal(dirname(realpathSync(temp)),root);assert.match(basename(temp),/^workstreams-milestone-/);rmSync(temp,{recursive:true,maxRetries:5,retryDelay:200})
