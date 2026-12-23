@@ -683,9 +683,14 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // The proposed split of a milestone, for the owner to edit and approve once.
   // A milestone's own limit. What it may use at most is the limit for everything.
-  function Width({value,most,live,set}){
-    return h('div',{className:'limit'},h('label',null,'Sessions at once in this milestone',h('select',{'aria-label':'Sessions at once in this milestone',value:value??'',onChange:e=>set(e.target.value?Number(e.target.value):null)},h('option',{value:''},'No own limit'),...Array.from({length:Math.max(most,value||0)},(_,i)=>h('option',{key:i,value:i+1},String(i+1))))),
-      h('small',null,`${live===undefined?'':live+' running now. '}${value?'Other work can use the rest of your '+most+'.':'It can use all '+most+' of your sessions.'}${value>most?' Your overall limit still counts.':''}`))
+  // Empty means no own limit. direct: every change counts at once (undefined while it is not a valid number), for a form with its own button.
+  function Width({value,most,live,set,direct}){
+    const [draft,write]=S(value?String(value):''),n=draft.trim()?Number(draft):null,bad=n!==null&&(!Number.isInteger(n)||n<1||n>100),name='Sessions at once in this milestone'
+    const type=x=>{write(x);if(direct){const y=x.trim()?Number(x):null;set(y===null||Number.isInteger(y)&&y>=1&&y<=100?y:undefined)}}
+    const idle=!bad&&n>=most
+    return h('div',{className:'limit'},h('label',null,name,h('input',{type:'number',min:1,max:100,step:1,placeholder:'No limit','aria-label':name,'aria-invalid':bad,value:draft,onChange:e=>type(e.target.value),onKeyDown:e=>{if(e.key==='Enter')e.target.blur()},onBlur:()=>{if(!direct&&!bad&&n!==(value??null))set(n)}})),
+      h('small',{className:bad||idle?'warn':'',role:'status'},bad?'Enter a whole number from 1 to 100, or leave it empty for no own limit.':idle?`This changes nothing: your overall limit is already ${most}. Choose a lower number, or leave it empty.`:
+        `${live===undefined?'':live+' running now. '}${n?'Other work can use the rest of your '+most+'.':'No own limit: it can use all '+most+' of your sessions.'}`))
   }
   function Plan({p,o,models,presets,act,most}){
     const [own,setOwn]=S(o.limit??null)
@@ -703,7 +708,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const loops=()=>{let rest=list;for(;;){const next=rest.filter(x=>x.after.some(a=>rest.some(y=>y.id===a)));if(next.length===rest.length)return rest.length>0;rest=next}}
     const names=used.map(t=>t.name.trim().toLowerCase())
     const issue=!list.length?'Add an objective.':list.some(x=>!x.goal.trim())?'Describe every objective.':list.some(x=>!x.team)?'Choose a team for every objective.':loops()?'Some objectives wait for each other in a circle.':
-      used.some(t=>!t.name.trim()||t.name.trim().length>60)||new Set(names).size<names.length?'Give each new team its own name of 1–60 characters.':used.some(t=>t.roles.some(r=>!r.selection))?'Choose a model for every role.':''
+      used.some(t=>!t.name.trim()||t.name.trim().length>60)||new Set(names).size<names.length?'Give each new team its own name of 1–60 characters.':used.some(t=>t.roles.some(r=>!r.selection))?'Choose a model for every role.':own===undefined?'Check the number of sessions at once.':''
     const empty=used.flatMap(t=>t.roles).filter(r=>!r.selection).length
     return h('div',null,
       h('details',{className:'revise'},h('summary',null,'Revise plan'),h('aside',null,'Say what should be different and the planner makes a new version. It replaces this proposal, including your edits below.'),input('What should be different? (optional)',wish,say,true),row(picker(models,planner,choose),btn('Request revised plan',()=>act('replan',{selection:planner,feedback:wish})))),
@@ -721,7 +726,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'planGrid'},...used.map(t=>h('section',{key:teams.indexOf(t),className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},t.fresh?input('Name of the new team',t.name,name=>team(t,{name})):h('h2',null,t.name),h('span',{className:'pill'},t.fresh?'New team':'From your library')),
         t.about&&h('small',null,t.about),
         ...t.roles.map((r,j)=>h('div',{key:j,className:'role'},h('div',null,h('strong',null,(r.count>1?r.count+' × ':'')+r.role),h('small',null,r.scope)),h('div',null,h('small',null,r.mandate),picker(models,r.selection,s=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,selection:s}:y)})))))))),
-      list.length>1&&h(Width,{value:own,most,set:setOwn}),
+      list.length>1&&h(Width,{value:own,most,set:setOwn,direct:true}),
       h('div',{className:'teamBar actions'},h('small',{role:'status'},issue),h('button',{className:'primary',disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own})},'Approve plan & start'),h('button',{disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own,later:true})},'Approve, start later')))
   }
   // Parts of a milestone in the order they can run.
@@ -856,7 +861,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
           o.tree.ignored?.length>0&&h('pre',null,o.tree.ignored.join('\n')),
           row(btn('Confirm removal · keep branch',()=>act('cleanup',{confirm:o.tree.cwd}),'danger'),btn('Cancel',()=>confirmRemoval(false)))):
           btn(o.tree.removing?'Finish removal':'Remove worktree',async()=>{if(await act('inspect'))confirmRemoval(true)}))):o.state==='waiting'?h('section',null,h('h2',null,'Worktree'),h('small',null,'Gets its worktree when it starts, from the latest version.')):h('section',null,h('h2',null,'Worktree'),h('small',null,'Planning uses a separate Git worktree from committed HEAD, not local edits. Read-only + Ask required.'))
-    const ownWidth=()=>h(Width,{value:o.limit??null,most,live:[o,...parts(p,o)].filter(x=>x.live).length,set:limit=>act('width',{limit})})
+    const ownWidth=()=>h(Width,{key:'width'+(o.limit??''),value:o.limit??null,most,live:[o,...parts(p,o)].filter(x=>x.live).length,set:limit=>act('width',{limit})})
     const proposed=o.state==='staffing',main=o.milestone?o.proposal&&proposed?h(Plan,{key:'plan'+o.runs.length,p,o,models,presets,act,most}):running&&h('div',null,o.state!=='accepted'&&ownWidth(),h(Stages,{p,o,show})):proposed&&h(Staffing,{o,models,presets,act})
     const steps=h(Steps,{o,asks,rounds,act}),decisions=o.decisions||[]
     const about=h('div',null,h('section',null,h('h2',null,title(o)),text?h('div',{className:'goal prose'},...prose(text)):h('small',null,'No further description.')),
@@ -1072,7 +1077,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .task .mark{font-size:13px;color:color-mix(in srgb,var(--tone) 70%,var(--dsw-alias-label-primary))}.wsb .task .mark small{color:inherit}
   .wsb .desk .task .step{margin:0;padding:0;border:0;border-top:1px solid var(--edge);border-radius:0;box-shadow:none;background:none}.wsb .desk .task .step:last-of-type{border-bottom:1px solid var(--edge)}.wsb .desk .task .step>summary{display:grid;grid-template-columns:9px minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,1fr) 78px 12px;gap:14px;align-items:center;margin:0;padding:12px;font-size:14px;letter-spacing:0}.wsb .desk .task .step>summary:hover{background:var(--soft)}.wsb .task .step .dot{margin:0}.wsb .task .step strong{font-weight:550}.wsb .task .step .time{text-align:right}.wsb .desk .task .step[open]{background:var(--soft)}.wsb .task .step.off>summary>:is(strong,.mark){color:var(--quiet);font-weight:450}
   .wsb .task .task1,.wsb .task .report{margin:0 12px 0 35px;padding:14px 0;border-top:1px solid var(--edge)}.wsb .task .task1 h4{margin:0 0 4px;font-size:12px;color:var(--quiet)}.wsb .task .task1 .prose{max-width:95ch}.wsb .desk .task details.task1{border-width:1px 0 0;border-radius:0;box-shadow:none;background:none}.wsb .desk .task details.task1>summary{margin:0;font-size:13px;color:var(--quiet)}.wsb .task .report .by{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px}.wsb .task .report .by button{margin:0;padding:5px 10px}.wsb .task .report .prose{max-width:100ch}
-  .wsb .desk .task details.past{margin:0;padding:0;border:0;border-top:1px solid var(--edge);border-radius:0}.wsb .desk .task details.past>summary{margin:0;padding:12px 12px 12px 35px;font-size:14px;color:var(--quiet)}.wsb .ran td:nth-child(2){min-width:min(230px,28vw)}.wsb .task .limit{display:flex;align-items:center;gap:12px;margin:16px 0 0}.wsb .task .limit:has(select){flex-wrap:wrap;margin:16px 0}.wsb .task .limit label{display:flex;align-items:center;gap:10px;margin:0}.wsb .task .limit select{width:auto;margin:0}
+  .wsb .desk .task details.past{margin:0;padding:0;border:0;border-top:1px solid var(--edge);border-radius:0}.wsb .desk .task details.past>summary{margin:0;padding:12px 12px 12px 35px;font-size:14px;color:var(--quiet)}.wsb .ran td:nth-child(2){min-width:min(230px,28vw)}.wsb .task .limit{display:flex;align-items:center;gap:12px;margin:16px 0 0}.wsb .task .limit:has(input){flex-wrap:wrap;margin:16px 0}.wsb .task .limit label{display:flex;align-items:center;gap:10px;margin:0}.wsb .task .limit input{width:96px;margin:0}.wsb .task .limit .warn{color:#db982f}
   .wsb .desk .task .clash{padding:14px 18px;margin:0 0 12px;border-color:color-mix(in srgb,#db982f 45%,transparent)}.wsb .desk .task .clash>summary{font-size:14px}.wsb .task .files{margin:0 0 12px;padding:0;list-style:none;font:12.5px/1.8 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
   .wsb .desk .task .panel section{padding:18px 22px}.wsb .task .panel section .goal{max-width:100ch;line-height:1.65;margin:10px 0 0;overflow-wrap:anywhere}.wsb .task .said{padding:12px 0;border-top:1px solid var(--edge)}.wsb .task .said p{margin:4px 0 0;max-width:95ch;white-space:pre-wrap}.wsb .task ol.past{margin:0;padding:0;list-style:none}.wsb .task ol.past li{display:grid;grid-template-columns:170px 96px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--edge);font-size:13px}.wsb .task ol.past b{font-weight:550}
   .wsb .create{display:inline-flex;align-items:center;gap:9px;margin:0;padding:11px 18px;border-color:#2f6fe4;background:#2f6fe4;color:#fff;font-weight:650;white-space:nowrap;box-shadow:0 3px 14px #2f6fe455}.wsb .create span{display:grid;place-items:center;height:16px;margin-top:-3px;font-size:21px;line-height:1;font-weight:500}.wsb .create:hover{background:#2560cd;border-color:#2560cd}.wsb .projects .create{font-size:14px}
