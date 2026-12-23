@@ -290,12 +290,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const status=o=>o.input?'Input required':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='running'?'Testing':'Waiting to test':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
   const lane=o=>attention(o)?2:['backlog','waiting'].includes(o.state)?0:o.state==='accepted'?3:1
   const colors=['#8796b7','#528ff2','#db982f','#24ae8b']
+  // Out of quota has its own colour, the same as on the timeline. A milestone gets it when all its sessions are out.
+  const thirsty=o=>o.live&&o.dry&&!o.dry.ready&&o.state==='running'&&!o.input
+  const shade=(o,p)=>{const busy=p?parts(p,o).filter(x=>x.live):[];return thirsty(o)||busy.length&&!o.live&&place(p,o)===1&&busy.every(thirsty)?kinds.quota[1]:colors[p?place(p,o):lane(o)]}
   const title=o=>o.goal.trim().split('\n')[0],named=(o,n=90)=>(o.key?o.key+' · ':'')+title(o).slice(0,n)
   const tag=(p,key)=>key&&h('span',{className:'key',style:{'--tone':identity(p.name).tone}},key)
   // One objective as a card on the board. nested: inside the card of its milestone.
   function tile({p,o},open,nested){
     const [done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
-    return h('button',{key:o.id,className:'tile',style:{'--tone':colors[lane(o)]},onClick:open},
+    return h('button',{key:o.id,className:'tile'+(thirsty(o)?' dry':''),style:{'--tone':shade(o)},onClick:open},
       h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&o.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠')),h('strong',null,title(o)),
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
@@ -314,7 +317,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function group({p,o},open,found){
     const list=parts(p,o);if(!list.length)return tile({p,o},()=>open(o))
     const full=x=>found?.has(x)||attention(x)||lane(x)===1,rest=list.filter(x=>!full(x))
-    return h('div',{key:o.id,className:'group','data-keep':'group '+o.id,style:{'--tone':colors[place(p,o)]}},tile({p,o},()=>open(o)),
+    return h('div',{key:o.id,className:'group','data-keep':'group '+o.id,style:{'--tone':shade(o,p)}},tile({p,o},()=>open(o)),
       h('div',{className:'kids'},...list.filter(full).map(x=>tile({p,o:x},()=>open(x),true)),
         rest.length>0&&h('details',null,h('summary',null,'Other objectives',h('span',{className:'count'},rest.length)),...rest.map(x=>h('button',{key:x.id,className:'kid',onClick:()=>open(x)},tag(p,x.key),h('span',null,title(x)),h('small',null,(x.state==='accepted'?'✓ ':'')+status(x)))))))
   }
@@ -323,7 +326,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [done,total,unit]=progress(p,x),open=needs(p,x).filter(y=>y.state!=='accepted'),busy=parts(p,x).filter(y=>y.live||attention(y)),said=x=>x.live?x.live.role+' · '+(x.dry?status(x).toLowerCase():withEffort(x.live.selection)):status(x)
     const more=x.live?said(x):busy.length?busy.map(y=>(y.key||title(y))+' '+said(y)).join(', '):attention(x)?x.note:open.length?'Waits for '+open.map(y=>y.key||title(y)).join(', '):
       x.state==='queued'?x.note:x.state!=='backlog'?'':[p.auto&&(x.hold?'On hold':x.first&&'Next'),x.ready&&'Plan approved'].filter(Boolean).join(' · ')
-    return h('button',{key:x.id,className:'piece',style:{'--tone':colors[place(p,x)]},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
+    return h('button',{key:x.id,className:'piece',style:{'--tone':shade(x,p)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
       h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone')),more&&h('small',null,more)),
       h('span',{className:'far'},total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),total>0&&h('small',null,`${done}/${total}`)),
       h('span',{className:'mark'},x.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠ '),status(x)))
@@ -643,7 +646,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const past=runs.filter(x=>x.end[1]!=='now'&&match(x.p,x.o,x.r)),of=k=>past.filter(x=>k==='all'||x.end[1]===k),shown=of(show)
     const line=({p,o,r,end},live)=>{
       const time=took(o,r),norm=live&&usual({p,r})
-      return h('div',{key:r.sid,className:'entry'+(live?' live':''),style:{'--tone':live&&o.input?hue.back:live&&o.dry?kinds.quota[1]:hue[end[1]]}},h('span',{className:'dot'}),tag(p,o.key),
+      return h('div',{key:r.sid,className:'entry'+(live?' live':''),style:{'--tone':live&&o.input?hue.back:live&&o.dry?kinds[o.dry.ready?'slot':'quota'][1]:hue[end[1]]}},h('span',{className:'dot'}),tag(p,o.key),
         h('button',{className:'what',title:'Go to '+named(o,200),onClick:()=>visit(p,o)},h('strong',null,r.role),h('span',null,title(o))),
         h('span',{className:'mark'},live?status(o):end[0]),h('small',{className:'model'},withEffort(r.selection)),
         h('span',{className:'time'},time>=1000?lasted(time):'–',h('small',{className:norm&&time>2*norm?'warn':''},live?norm?'usually '+lasted(norm):'since '+clock(r.at):clock(r.at))),sessionButton(r))
@@ -734,7 +737,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // First line of the goal as the title, then status, progress and the reason on separate lines.
   function headline(p,o,brief){
     const text=o.goal.trim().split('\n').slice(1).join('\n').trim(),[done,n,unit]=progress(p,o)
-    return h('div',{className:'headline',style:{'--tone':colors[lane(o)]}},h('h2',null,title(o)),
+    return h('div',{className:'headline',style:{'--tone':shade(o)}},h('h2',null,title(o)),
       h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},status(o)),o.milestone&&h('small',null,'Milestone'),n>0&&h('small',null,`${done} of ${n} ${unit} done`),brief&&o.live&&h('small',null,'Now: '+o.live.role+' · '+withEffort(o.live.selection))),
       n>0&&h('progress',{value:done,max:n,'aria-label':'Finished '+unit}),
       o.note&&o.note!==o.live?.role&&h('p',{className:'reason'},o.note,o.dry?.back&&!o.dry.ready&&' The quota resets '+new Date(o.dry.back).toLocaleString([],{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'})+'.'),!brief&&text&&(text.length>500?h('details',{open:['backlog','staffing'].includes(o.state)},h('summary',null,'Full description'),h('p',{className:'goal'},text)):h('p',{className:'goal'},text)))
@@ -806,7 +809,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         ...(runs.some(r=>r.reply)?[...runs.slice().reverse().map(report),x.task&&h('details',{key:'task',className:'task1'},h('summary',null,'Assignment'),h('div',{className:'prose'},...prose(x.task)))]:[x.task&&h('div',{key:'task',className:'task1'},h('h4',null,'Assignment'),h('div',{className:'prose'},...prose(x.task))),...runs.slice().reverse().map(report)]))
     }
     const steps=o.items.map((x,i)=>line(i,`${i+1}. ${x.role}${x.round>1?' · Round '+x.round:''}`,o.runs.filter(r=>r.index===i),{task:x.task,selection:x.selection,off:i>done,
-      tone:colors[i<done?ends[x.result]?2:3:i===done?lane(o):0],label:i<done?ends[x.result]||'✓ Done':i===done?status(o):'Not started'}))
+      tone:i===done?shade(o):colors[i<done?ends[x.result]?2:3:0],label:i<done?ends[x.result]||'✓ Done':i===done?status(o):'Not started'}))
     const fold=Math.min(done,steps.length)-2,past=fold>2?steps.splice(0,fold):[]
     const limit=!o.milestone&&!['accepted','staffing'].includes(o.state)&&o.items.some(x=>x.scope==='read only')
     return h('div',{className:'steps'},...plans.map((r,i)=>line('p'+i,'Planning'+(i?' · Again':''),[r],{tone:colors[o.live?.sid===r.sid?1:3],label:o.live?.sid===r.sid?status(o):'✓ Done'})),
@@ -878,7 +881,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       return h('div',null,h('section',null,headline(p,o),before,waits?empty(`Accept the prerequisite${deps.length>1?'s':''} before requesting a plan.`):h('div',null,h('aside',null,`Creates the worktree ${o.key||''} from the project’s latest commit.${deps.some(x=>!x.merged)?' Merge the prerequisites into the project first if this builds on them.':''} Planning requires read-only + Ask.`),o.branch&&h('p',null,'Continues '+branchName(o.branch)),picker(models,choice,choose),btn('Request plan',()=>act('startDraft',{selection:choice}).then(ok=>ok&&choose(undefined)),'primary')),turn),h(Delete,{p,o,act,show}))
     }
     const text=o.goal.trim().split('\n').slice(1).join('\n').trim(),before=needs(p,o),wait=before.filter(x=>x.state!=='accepted'),finished=['verification','accepted'].includes(o.state)
-    const now=h('div',{className:'now','data-tour':'now'},h('section',{className:'head',style:{'--tone':colors[lane(o)]}},
+    const now=h('div',{className:'now','data-tour':'now'},h('section',{className:'head',style:{'--tone':shade(o)}},
       h('div',{className:'headTop'},headline(p,o,true),h('div',{className:'acts'},
         o.state==='verification'&&o.tree?.head&&!asking&&btn('Accept & merge into project',()=>act('accept',{merge:true}),'primary'),o.state==='verification'&&btn(o.tree?.head?'Accept without merging':'Accept outcome',()=>act('accept'),o.tree?.head?'':'primary'),
         o.state==='accepted'&&!up&&!o.merged&&o.tree?.head&&!asking&&btn('Merge into project',()=>act('merge')),
@@ -923,7 +926,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const proposed=o.state==='staffing',main=o.milestone?o.proposal&&proposed?h(Plan,{key:'plan'+o.runs.length,p,o,models,presets,act,most}):running&&h('div',null,o.state!=='accepted'&&ownWidth(),h(Stages,{p,o,show})):proposed&&h(Staffing,{o,models,presets,act})
     const steps=h(Steps,{o,asks,rounds,act}),decisions=o.decisions||[]
     const about=h('div',null,h('section',null,h('h2',null,title(o)),text?h('div',{className:'goal prose'},...prose(text)):h('small',null,'No further description.')),
-      before.length>0&&h('section',null,h('h2',null,'Starts after'),...before.map(x=>h('button',{key:x.id,className:'piece slim',style:{'--tone':colors[lane(x)]},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),h('span',{className:'what'},title(x)),h('span',{className:'mark'},status(x))))),
+      before.length>0&&h('section',null,h('h2',null,'Starts after'),...before.map(x=>h('button',{key:x.id,className:'piece slim',style:{'--tone':shade(x)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),h('span',{className:'what'},title(x)),h('span',{className:'mark'},status(x))))),
       decisions.length>0&&h('section',null,h('h2',null,'Your decisions',h('span',{className:'count'},decisions.length)),...decisions.map((x,i)=>h('div',{key:i,className:'said'},h('small',null,`${stamp(x.at)} · to ${x.role}`),h('p',null,x.text)))))
     const details=h('div',null,o.milestone&&!running&&!proposed&&o.state!=='accepted'&&h('section',null,h('h2',null,'Limit'),ownWidth()),merged,o.live?.access&&h('section',null,h('h2',null,'Rights of the running session'),h('small',null,`${o.live.access.sandbox} · ${o.live.access.approval}`)),
       h('details',null,h('summary',null,'History',h('span',{className:'count'},o.history.length)),h('ol',{className:'past'},...o.history.slice().reverse().map((x,i)=>h('li',{key:i},h('small',null,stamp(x.at)),h('b',null,x.state),h('span',null,x.note))))),h(Delete,{p,o,act,show}))
@@ -1141,6 +1144,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .maker .waits{display:grid;gap:4px;justify-items:start;margin-top:14px}.wsb .maker .waits>.line{width:100%}.wsb .maker .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin-top:20px}.wsb .maker .ways>div{padding:16px 18px;border:1px solid var(--edge);border-radius:12px}.wsb .maker .ways h3{margin:0;font-size:14px}
   @container(max-width:760px){.wsb .task .piece{grid-template-columns:9px 52px minmax(0,1fr) auto}.wsb .task .piece .far{display:none}.wsb .desk .task .step>summary{grid-template-columns:9px minmax(0,1fr) auto 12px}.wsb .task .step .model,.wsb .task .step .time{display:none}.wsb .task ol.past li{grid-template-columns:1fr}.wsb .task .task1,.wsb .task .report{margin-left:12px}}`
   const usageCSS=`
+  .wsb .tile.dry,.wsb .kids .tile.dry{border-color:color-mix(in srgb,var(--tone) 60%,transparent);background:color-mix(in srgb,var(--tone) 13%,var(--surface))}.wsb .tile.dry .top small{color:color-mix(in srgb,var(--tone) 70%,var(--dsw-alias-label-primary));font-weight:600}
   .wsb .usage>div:first-child>.heading{margin-top:4px}.wsb .usage section{margin:0 0 14px;padding:18px 22px}.wsb .usage aside{font-size:13px}.wsb .usage .top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0 0 14px}.wsb .usage .top h2{margin:0}.wsb .usage .top>small,.wsb .usage .top>strong{margin-left:auto}
   .wsb .spot{display:inline-block;width:10px;height:10px;margin-right:9px;border-radius:3px;background:var(--tone)}.wsb .usage .keys{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--quiet)}.wsb .usage .keys span{display:flex;align-items:center;gap:7px}.wsb .usage .keys i{width:10px;height:10px;border-radius:3px;background:var(--tone)}.wsb .usage .under{margin:0 2px 8px}
   .wsb .plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}.wsb .usage .plan{margin:0 0 10px;border-top:3px solid var(--tone,var(--edge))}.wsb .plan .top>strong{font-size:30px;line-height:1.1;font-weight:650;color:var(--tone);font-variant-numeric:tabular-nums}.wsb .plan .top strong small{font-size:13px;font-weight:400}.wsb .plan p{margin:12px 0 4px;font-weight:600}.wsb .plan p.low{color:color-mix(in srgb,#e8962c 72%,var(--dsw-alias-label-primary))}.wsb .plan>small{display:block;margin-top:3px}

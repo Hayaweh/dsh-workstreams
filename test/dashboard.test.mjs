@@ -94,7 +94,7 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
 // A session that waits for quota is not counted as live, and has its own list under Agents
 {
   const o=db.projects.flatMap(p=>p.objectives).find(o=>o.live&&o.state==='running'),keep=[o.dry,o.live,o.runs,o.input],run=o.runs.find(r=>r.sid===o.live.sid)??o.live,seen=()=>JSON.stringify(render()),live=()=>JSON.stringify(render().find(x=>x.props?.key==='Live sessions'&&x.type==='button').children.at(-1))
-  if(!o.runs.includes(run))o.runs=[...o.runs,run];o.input=false;fresh();click('board');const before=live();assert.ok(!/Waiting for quota/.test(seen()));o.dry={at:Date.now()-9e6,low:true};assert.ok(/Waiting for quota/.test(seen()),JSON.stringify([o.state,o.input,o.parent,o.key]));assert.notEqual(live(),before)
+  if(!o.runs.includes(run))o.runs=[...o.runs,run];o.input=false;fresh();click('board');const before=live();assert.ok(!/Waiting for quota/.test(seen()));const pink=()=>render().filter(x=>/\bdry\b/.test(x.props?.className||'')&&x.props.style['--tone']==='#d4557a').length;assert.equal(pink(),0);o.dry={at:Date.now()-9e6,low:true};assert.equal(pink(),1);o.dry.ready=true;assert.equal(pink(),0);delete o.dry.ready;assert.ok(/Waiting for quota/.test(seen()),JSON.stringify([o.state,o.input,o.parent,o.key]));assert.notEqual(live(),before)
   click('agents');assert.ok(/take no place until then/.test(seen()));o.dry.ready=true;assert.ok(/Waiting for a free session/.test(seen()));[o.dry,o.live,o.runs,o.input]=keep;if(!o.dry)delete o.dry
 }
 fresh();click('usage');assert.match(JSON.stringify(render()),/Reading your session history/)
