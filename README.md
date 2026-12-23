@@ -17,6 +17,7 @@ Build a team once and use it for every job it fits. Each role has its own respon
 - **Decide who may change files.** For each role, you choose whether it can write to the workspace or only read it.
 - **Start from a template,** such as a feature team, 3D art or an investigation, and make it your own. A project can have its own version of a team.
 - **The planner picks from your teams.** If none fits, it proposes a new one, which is saved for next time. It never chooses the model of a new team: you do, before anything starts.
+- **A team can say who is missing.** If an engineer finds that the job needs a 3D artist, it suggests the new line-up and you approve it with one click.
 
 ![The team library: a feature team with an architect, an engineer and a reviewer, a team for quick fixes and a research team, each role with its own model and effort](docs/images/teams.png)
 

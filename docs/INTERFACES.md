@@ -166,3 +166,23 @@ Reviewers end their report with this block and then a last line with `WORK_DONE`
 - A report without the block is still accepted.
 
 On the board, the parsed block is `review` of the run, and `target` is the commit that was under review.
+
+## Suggested team
+
+A session that ends with `BLOCKED` because a role is missing puts this block before its last line:
+
+````
+```team
+{"why":"Both models must be rebuilt, and nobody here may do that.",
+ "steps":[{"role":"3D Artist","team":"3D Art","task":"Rebuild both models"},
+          {"role":"Engineer","task":"Measure again"},
+          {"role":"Reviewer"}]}
+```
+````
+
+- `steps` lists every session still to come, in order. The role that asks leaves itself out if its part is finished.
+- A role is looked up in the objective first, then in the team library. Without `task` it keeps the one it has. A role found in neither needs `mandate`, and may have `scope`.
+- A role without a model gets the one that kind of role used last. If there is none, the owner chooses it.
+- Ignored: a block that cannot be read, has an unknown role without `mandate`, needs more than 12 sessions or changes nothing. The report then reaches the owner like any other.
+
+On the board, the suggestion is `team` of the run, and `asks.team` lists its roles.

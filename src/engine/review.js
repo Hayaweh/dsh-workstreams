@@ -25,5 +25,10 @@ const blocks=reply=>[...reply.matchAll(block)].map(m=>({at:m.index,end:m.index+m
 export const evidence=reply=>blocks(reply).at(-1)?.value
 /** The report without its evidence block. */
 export function prose(reply){const x=blocks(reply).at(-1);return x?reply.slice(0,x.at)+reply.slice(x.end):reply}
+// The team an agent asks for, see INTERFACES.md.
+const wish=/(?:^|\n)[ \t]*```+[ \t]*team[^\n]*\n([\s\S]*?)\n[ \t]*```+[ \t]*(?=\n|$)/gi
+/** The last team block of a report as it was written, or undefined. */
+export function suggestion(reply){try{return JSON.parse([...reply.matchAll(wish)].at(-1)?.[1])}catch{ /* Not usable. */ }}
+export const unteam=reply=>reply.replace(wish,'')
 /** Whether the evidence says that something has to change. */
 export const demands=r=>!!r?.review?.findings.some(x=>x.severity==='must')

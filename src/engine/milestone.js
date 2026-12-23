@@ -52,6 +52,31 @@ export function staffing(reply,teams){
   check(t,'Unknown team')
   return {items:assign(t.roles,v.tasks),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
 }
+/** Tells a session how to ask for a role that its team does not have. */
+export const regroupPrompt=(o,teams)=>`If the rest of this objective needs a role that is missing here, such as a 3D Artist for new or changed models, do not only describe the gap: suggest the team from here on. End with BLOCKED and put this block just before that last line, after any OWNER DECISION:
+\`\`\`team
+{"why":"what is missing and why, in plain words, under 60 words","steps":[{"role":"role title","team":"library team it comes from","task":"assignment and acceptance criteria, under 1500 characters"}]}
+\`\`\`
+List every session still to come, in order, with independent review after changes. Leave yourself out if your own part is finished. Now planned from here on: ${o.items.slice(o.index).map(x=>x.role).join(', ')}. For these, leave out "team", and leave out "task" if it stays the same. Library: ${teams.map(t=>`${t.name} (${t.roles.map(r=>r.role).join(', ')})`).join('; ')||'empty'}. Only for a role found in neither, add "mandate" (general responsibilities) and "scope" ("read only" or "workspace edits"). The owner decides, so nothing changes before that. Do not use this for work that belongs to another objective.`
+/** The suggested team with everything the owner needs to approve it, or undefined if it is unusable or changes nothing. usual: finds a model for a role without one. */
+export function regroup(v,o,teams,usual=()=>undefined){
+  if(!Array.isArray(v?.steps)||!v.steps.length)return
+  const left=o.items.slice(o.index).filter(x=>!x.merge),pool=[...left],str=(s,n)=>typeof s==='string'?s.trim().slice(0,n):''
+  try{
+    const steps=v.steps.map(x=>{
+      const is=y=>same(y.role,x.role),i=pool.findIndex(is),own=i>=0?pool.splice(i,1)[0]:undefined,task=str(x.task,4000)
+      // A role that is already part of this objective keeps its rights and model, whatever the agent wrote.
+      const from=own??o.items.find(y=>!y.merge&&is(y))??teams.find(t=>same(t.name,x.team))?.roles.find(is)??teams.flatMap(t=>t.roles).find(is)
+      const role={role:text(from?.role??x.role,80),mandate:from?.mandate??text(x.mandate,1000),scope:from?from.scope||'inherit':x.scope==='workspace edits'?x.scope:'read only',tools:from?.tools||'',count:1}
+      const s=from?.selection??usual(role)
+      return {...role,selection:s?{...s}:null,task:task||own?.task||`Do the ${role.role} part of this objective.`,was:!own?'new':task&&task!==own.task?'changed':'kept'}
+    })
+    const done=o.items.slice(0,o.index+1).filter(x=>!x.round&&!x.merge).length
+    const plain=list=>list.map(x=>x.role).join('\n'),now=plain(steps)
+    if(done+steps.length>12||steps.every(x=>x.was==='kept')&&[left,left.slice(1)].some(x=>plain(x)===now))return
+    return {why:str(v.why,600),steps,dropped:pool.filter(x=>x!==o.items[o.index]).map(x=>x.role)}
+  }catch{ /* The report itself still reaches the owner. */ }
+}
 /** Sorts objectives so that each comes after the ones it waits for. */
 export function order(list){
   const ids=new Set(list.map(x=>x.id));check(ids.size===list.length,'Two objectives have the same ID')

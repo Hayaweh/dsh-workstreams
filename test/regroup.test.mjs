@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import {engine} from '../src/engine/core.js'
+import {suggestion,unteam} from '../src/engine/review.js'
+import {regroup,regroupPrompt} from '../src/engine/milestone.js'
+import {needs} from '../src/discord/notify.js'
+import {hint} from '../src/discord/replies.js'
+import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+
+// An agent that finds a role missing suggests the team from there on. The owner approves it.
+const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'astra'},F='```'
+const block=v=>`${F}team\n${typeof v==='string'?v:JSON.stringify(v)}\n${F}`
+const make=(role,scope,selection,more={})=>({role,mandate:'General '+role,scope,...(selection?{selection}:{}),...more})
+const art={name:'3D Art',roles:[make('3D Artist','workspace edits',claude),make('Look reviewer','read only',gpt)]}
+const feature=[make('Engineer','workspace edits',claude,{task:'build'}),make('Reviewer','read only',gpt,{task:'review'}),make('QA','read only',gpt,{task:'test'})]
+
+// --- Reading a suggestion
+assert.deepEqual(suggestion('x\n'+block({steps:[]})+'\nBLOCKED'),{steps:[]});assert.equal(suggestion('plain\nBLOCKED'),undefined);assert.equal(suggestion(block('{oops')),undefined)
+assert.equal(unteam('a\n'+block({steps:[]})+'\nBLOCKED'),'a\nBLOCKED')
+{
+  const o={index:0,items:feature},go=(steps,x=o,...rest)=>regroup({why:' no artist ',steps},x,[art],...rest)
+  const t=go([{role:'3d artist',team:'3D Art',task:'model it'},{role:'Look reviewer'},{role:'Engineer',task:'measure'},{role:'Reviewer',scope:'workspace edits',mandate:'Do anything'}])
+  assert.equal(t.why,'no artist');assert.deepEqual(t.steps.map(x=>[x.role,x.was,x.task,x.scope,x.selection.model]),[['3D Artist','new','model it','workspace edits','opus'],['Look reviewer','new','Do the Look reviewer part of this objective.','read only','astra'],['Engineer','changed','measure','workspace edits','opus'],['Reviewer','kept','review','read only','astra']])
+  assert.equal(t.steps[3].mandate,'General Reviewer','an agent cannot change the rights of a role that exists');assert.deepEqual(t.dropped,['QA'],'a role that would no longer run is named')
+  for(const steps of [undefined,[],'x',[null],[{}],[{role:'Painter'}],[{role:'Engineer'},{role:'Reviewer'},{role:'QA'}],[{role:'Reviewer'},{role:'QA'}],Array(12).fill({role:'QA'})])assert.equal(go(steps),undefined,JSON.stringify(steps))
+  const [p]=go([{role:'Painter',mandate:'Paint',scope:'everything'}]).steps;assert.equal(p.scope,'read only');assert.equal(p.selection,null,'the owner chooses the model')
+  assert.equal(go([{role:'Painter',mandate:'Paint'}],o,()=>gpt).steps[0].selection.model,'astra')
+  assert.deepEqual(go([{role:'Engineer',task:'again'},{role:'QA'}],{index:2,items:feature}).steps.map(x=>x.was),['new','kept'],'a finished role can come back')
+  assert.match(regroupPrompt({index:1,items:feature},[art]),/planned from here on: Reviewer, QA\..*Library: 3D Art \(3D Artist, Look reviewer\)/s)
+}
+console.log('PASS reading a suggested team')
+
+const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-regroup-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
+const left={anthropic:90,openai:90},soon=new Date(Date.now()+90*3600000).toISOString(),win=leftPct=>({window:'7d',leftPct,resetsAt:soon})
+const sessions=new Map(),started=[];let app,n=0
+const S=id=>sessions.get(id),log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
+const ctx={
+  tools:{get:k=>k==='plan_quota'?{execute:()=>JSON.stringify({providers:Object.entries(left).map(([provider,x])=>({provider,measuredMinutesAgo:1,windows:[win(x)]}))})}:undefined},
+  llm:{listProviders:()=>[{id:'anthropic'},{id:'openai'},{id:'paid'}],listModels:async p=>[{id:{anthropic:'opus',openai:'astra',paid:'pricey'}[p]}],resolveModelInfo:async()=>({})},get:()=>undefined,
+  workspaceRegistry:{create:async()=>({id:'w'}),archiveSession:async()=>{}},
+  workingDirectory:{get:s=>S(s.id).cwd,set:async(a,path)=>{S(a.session.id).cwd=path}},
+  agents:{get:id=>S(id)?{session:{id,header:{cwd}},model:{select(m){S(id).model=m}}}:undefined},
+  permissionPresets:{resolve:name=>({sandbox:name,approval:'ask'}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode})}},
+  sessionController:{
+    create:async()=>{const sessionId='s'+n++,s={cwd,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
+    resolveAgent:async()=>({}),cancel:async()=>{},
+    state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:[]}),
+    prompt:async a=>{const s=S(a.sessionId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
+    events:async({address:{sessionId}})=>({cursor:S(sessionId).log.length-1,hasMore:false,records:S(sessionId).log.map(event=>({event}))}),
+    projections:async({sessionId})=>{const s=S(sessionId);return {kind:'sequenced',asOfSeq:s.log.length-1,values:{workingDirectory:s.cwd,permissions:{currentValue:s.mode}}}},
+    wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:{cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:[]},reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).map(event=>({event}))}}}
+  }}
+const now=Date.now;let ahead=0;Date.now=()=>now()+ahead
+try{
+  mkdirSync(cwd);const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
+  git(cwd,'init','-q','-b','main');for(const [k,x] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']])git(cwd,'config',k,x)
+  writeFileSync(join(cwd,'a.txt'),'a\n');git(cwd,'add','-A');git(cwd,'commit','-qm','a')
+  const open=()=>{app=engine(ctx,file,trees,{access:async()=>true})};open()
+  const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
+  const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
+  const ticks=async(k=5)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick()}}
+  const turn=async(o,text)=>{const s=S(get(o).live.sid);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false;await ticks()}
+  const last=()=>started.at(-1)[1],put=(o,f)=>writeFileSync(join(get(o).tree.cwd,f),f+'\n'),begin=async goal=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await turn(id,'{}');await act('approve',id,{items:feature,preset:''});await ticks();return id}
+  const team=id=>get(id).runs.at(-1).team
+  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:10});await app.action({op:'savePreset',...art})
+
+  // --- The case it was made for: the engineer is done with the code and the models still have to be rebuilt
+  const a=await begin('Fit check');assert.match(last(),/```team\n\{"why"/);assert.match(last(),/Library: 3D Art \(3D Artist, Look reviewer\)/)
+  put(a,'code.txt');const wish={why:'Nobody here may rebuild the models.',steps:[{role:'3D Artist',team:'3D Art',task:'Rebuild both models'},{role:'Look reviewer',team:'3D Art',task:'Judge them'},{role:'Engineer',task:'Measure again'},{role:'Reviewer'},{role:'QA'}]}
+  await turn(a,`Code is done, 12 tests pass.\n\nOWNER DECISION\nMay the models be rebuilt here?\n${block(wish)}\n\nBLOCKED`)
+  assert.equal(get(a).state,'blocked');assert.equal(get(a).note,'Engineer suggests a different team: 3D Artist, Look reviewer, Engineer, Reviewer, QA.')
+  assert.equal(get(a).asks.question,'May the models be rebuilt here?','without the block');assert.deepEqual(get(a).asks.team,wish.steps.map(x=>x.role))
+  assert.match(needs(get(a)).text,/Suggested team: 3D Artist, Look reviewer/);assert.match(hint(get(a)),/Approve the team in Workstreams/)
+  await ticks();assert.ok(!get(a).live,'nothing starts before the owner approves');assert.deepEqual(get(a).items.map(x=>x.role),['Engineer','Reviewer','QA'])
+  app.close();open();assert.equal(get(a).asks.team.length,5,'still there after a restart')
+  const bad=structuredClone(team(a).steps);bad[0].selection=null;await assert.rejects(act('decide',a,{then:'team',items:bad,text:'Lost?'}),/eligible model/)
+  await assert.rejects(act('decide',a,{then:'team',items:Array(12).fill(team(a).steps[1])}),/12 sessions/);assert.equal(get(a).decisions,undefined,'a refused choice records nothing');assert.equal(get(a).items.length,3)
+  await act('decide',a,{then:'team',items:team(a).steps,text:'Keep the 3 mm margin'});await ticks()
+  assert.deepEqual(get(a).items.map(x=>x.role+(x.result?':'+x.result:'')),['Engineer:regrouped','3D Artist','Look reviewer','Engineer','Reviewer','QA'])
+  assert.equal(get(a).live.role,'3D Artist');assert.match(git(get(a).tree.cwd,'log','-1','--format=%s'),/^Engineer: build/,'finished work is committed under its own role');assert.equal(git(get(a).tree.cwd,'status','--porcelain'),'')
+  assert.match(last(),/Only perform: Rebuild both models/);assert.match(last(),/Stopped to ask for a different team, which the owner approved\] Code is done, 12 tests pass/);assert.match(last(),/- Keep the 3 mm margin\n- The owner approved this team from here on: 3D Artist.*Nobody here may rebuild the models\..*the assignment counts\./)
+  put(a,'model.txt');await turn(a,'Rebuilt\nWORK_DONE');assert.equal(get(a).live.role,'Look reviewer')
+  await turn(a,'Too flat\nCHANGES_NEEDED');assert.equal(get(a).live.role,'3D Artist','findings go to the artist, not to the engineer');put(a,'model2.txt');await turn(a,'Fixed\nWORK_DONE');await turn(a,'Good\nWORK_DONE')
+  assert.match(last(),/Only perform: Measure again/);put(a,'pins.txt');for(const x of ['Pinned','Fine','Works'])await turn(a,x+'\nWORK_DONE');assert.equal(get(a).state,'verification',get(a).note)
+  console.log('PASS a missing role, from the report to the finished objective')
+
+  // --- A reviewer that wants changes nobody here can make asks for the team instead of sending the work back
+  const b=await begin('Second');put(b,'b.txt');await turn(b,'Built\nWORK_DONE');assert.equal(get(b).live.role,'Reviewer')
+  await turn(b,`The model is wrong\n${block({why:'It is a model',steps:[{role:'3D Artist'},{role:'Reviewer'}]})}\nCHANGES_NEEDED`)
+  assert.equal(get(b).state,'blocked');assert.equal(get(b).asks.changes,false);assert.equal(get(b).asks.question,'It is a model');assert.deepEqual(team(b).dropped,['QA'])
+  await act('decide',b,{then:'retry',text:'No, judge only the code'});await ticks();assert.equal(get(b).live.role,'Reviewer','the owner can keep the team');assert.deepEqual(get(b).items.map(x=>x.role),['Engineer','Reviewer','QA'])
+  await assert.rejects(act('decide',b,{then:'team',items:feature}),/still active/)
+  await turn(b,'No idea\nBLOCKED');assert.equal(get(b).asks.team,undefined);await assert.rejects(act('decide',b,{then:'team',items:feature}),/No team was suggested/)
+  // A block that cannot be used leaves the question to the owner as before
+  await act('decide',b,{then:'retry',text:'Again'});await ticks();await turn(b,'Hm\n'+block('{oops')+'\nBLOCKED');assert.equal(get(b).state,'blocked');assert.equal(get(b).asks.team,undefined);assert.match(get(b).note,/could not pass/)
+  // Passed work goes on, whatever else is in the report
+  await act('decide',b,{then:'retry',text:'Again'});await ticks();await turn(b,'Fine\n'+block({steps:[{role:'3D Artist'}]})+'\nWORK_DONE');assert.equal(get(b).live.role,'QA')
+  console.log('PASS reviewers, keeping the team and unusable suggestions')
+}finally{Date.now=now;app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5})}

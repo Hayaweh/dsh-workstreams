@@ -16,7 +16,7 @@ export function needs(o,q){
   if(o.live&&o.input)return {key:`${o.id}:input:${o.live.sid}`,input:true,head:'Needs your decision',text:`${o.live.role} is waiting for you in its session. Open it in DSH.`,color:orange}
   if(o.state==='staffing')return {key:`${o.id}:plan:${at}`,head:'Plan ready to approve',text:o.note,color:orange}
   if(o.state==='verification')return {key:`${o.id}:ready:${at}`,head:'Ready to accept',text:o.note||'All assignments are finished.',color:orange}
-  if(o.state==='blocked'&&o.asks?.question)return {key:`${o.id}:blocked:${at}`,head:'Needs your decision',text:`${o.asks.role} asks:\n${o.asks.question}`,color:orange}
+  if(o.state==='blocked'&&o.asks?.question)return {key:`${o.id}:blocked:${at}`,head:'Needs your decision',text:`${o.asks.role} asks:\n${o.asks.question}${o.asks.team?`\nSuggested team: ${o.asks.team.join(', ')}`:''}`,color:orange}
   if(o.state==='blocked'&&!/^Stopped\./.test(o.note||''))return {key:`${o.id}:blocked:${at}`,head:'Blocked',text:o.note||'Open it in Workstreams.',color:red}
   if(o.state==='paused'&&/^(Recovered|Monitoring|Prompt receipt)/.test(o.note||''))return {key:`${o.id}:paused:${at}`,head:'Paused, needs a check',text:o.note,color:orange}
 }

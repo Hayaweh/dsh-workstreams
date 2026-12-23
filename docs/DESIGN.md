@@ -25,6 +25,13 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - A question for the owner stops the objective until it is answered.
 - Research before any work exists is not a review. The owner's answer goes on to the next role, together with the whole report. Sending it back is a separate choice.
 
+## A missing role
+
+- An agent that finds that the rest of the objective needs a role its team does not have stops and [suggests the team from there on](INTERFACES.md#suggested-team).
+- Nothing changes until the owner approves it on the page, also when unattended work is on. He can change the suggestion first, or keep the team and answer.
+- After approval, the work so far is committed under the role that did it, and its report goes to the new team. The new assignments count over the objective where they differ.
+- A role that already exists keeps its rights and model, whatever the agent wrote. A new role is read only unless the suggestion says otherwise, and the card shows which roles may edit files and which are dropped.
+
 ## Conflicts
 
 - After each commit, the branch is merged with the project and with other unfinished objectives in memory. No files change.
@@ -57,4 +64,4 @@ Off by default, per project. Each step includes the ones before it: start approv
 - Nothing is deleted without showing what would be lost.
 - The page talks to the plugin over DSH's local web server. Only this computer can reach it.
 - Git hooks run in the project folder during a merge and a push, so that Git LFS and similar tools work. They run outside the sandbox. A merge that changes what they run waits for the owner, and the approval counts for that commit only. Hooks never run for merges and commits in worktrees.
-- From Discord, people you choose can answer, continue, pause and ask for a revised plan. Approving, accepting, merging and deleting are only possible on the page.
+- From Discord, people you choose can answer, continue, pause and ask for a revised plan. Approving plans and teams, accepting, merging and deleting are only possible on the page.

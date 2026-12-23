@@ -72,6 +72,15 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   // Research: going on is the main choice and needs no text
   fail.asks={...fail.asks,role:'Researcher',research:true};const main=()=>render().find(x=>x.type==='button'&&x.props.className==='primary'&&/^(Go on|Finish)/.test(x.children[0]));assert.equal(main().children[0],'Go on to QA');assert.ok(!main().props.disabled);assert.ok(find('Send back to Researcher').props.disabled)
   await main().props.onClick();assert.equal(sent.filter(x=>x.op==='decide').at(-1).then,'next');delete fail.asks.next;assert.equal(main().children[0],'Finish with this report');fail.asks={sid:'r',role:'Engineer',changes:false,question:'Red or blue?',next:'QA'}
+  // A suggested team: one click uses it, and it can be changed first
+  const step=(role,was,more)=>({role,mandate:'M',scope:'read only',tools:'',count:1,selection,task:'Do '+role,was,...more}),wish={why:'W',steps:[step('3D Artist','new',{scope:'workspace edits'}),step('Engineer','changed')],dropped:['QA']}
+  fail.runs[0].team=wish;fail.asks.team=['3D Artist','Engineer'];fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
+  const decide=()=>render().find(x=>x.props?.className==='decide');assert.match(text(decide()),/Engineer suggests a different team/);assert.match(seenIn('lineup'),/3D ArtistNew.*may edit files.*Do 3D Artist.*EngineerNew assignment/s);assert.ok(render().some(x=>text(x)==='No longer planned: QA'))
+  const note=()=>render().find(x=>x.props?.['aria-label']?.startsWith('Extra instructions'));assert.ok(find('Keep the team & answer').props.disabled);note().props.onChange({target:{value:'Be quick'}});await find('Use this team').props.onClick()
+  const used=sent.at(-1);assert.deepEqual([used.op,used.then,used.text,used.items.map(x=>x.role)],['decide','team','Be quick',['3D Artist','Engineer']])
+  render().find(x=>x.type==='button'&&x.children[0]==='Remove').props.onClick();await find('Use the changed team').props.onClick();assert.deepEqual(sent.at(-1).items.map(x=>x.role),['Engineer']);assert.equal(sent.at(-1).then,'team')
+  wish.steps[0].selection=null;assert.ok(find('Use this team').props.disabled,'a model is missing');delete fail.runs[0].team;delete fail.asks.team
+  fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
   // Reports are shown as text and tables, and their markup is never turned into HTML
   const nodes=render(),report=nodes.filter(x=>x.props?.className==='prose').at(-1);assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title==='C:/x y.md'));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
   assert.ok(nodes.some(x=>x.props?.className==='steps'));assert.match(seenIn('steps'),/3 min/)

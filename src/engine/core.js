@@ -1,9 +1,9 @@
 import {randomUUID as uid} from 'node:crypto'
 import {scan,context} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
-import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,artist,art3d} from './milestone.js'
+import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,regroupPrompt,artist,art3d} from './milestone.js'
 import {account,catalog,supplier} from '../quota/quota.js'
-import {evidence,format,demands,prose} from './review.js'
+import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {readFileSync,writeFileSync,renameSync,realpathSync,statSync} from 'node:fs'
 import {isAbsolute,resolve,dirname} from 'node:path'
 import {userInfo} from 'node:os'
@@ -63,7 +63,7 @@ function handover(runs){
   let room=24000
   return runs.slice(-12).reverse().map(r=>{
     const n=Math.min(r.reply.length,1500+room);room-=Math.max(0,n-1500)
-    return (r.overruled?'[The owner chose to continue despite this report] ':'')+(n<r.reply.length?'[Start left out] ':'')+r.reply.slice(-n)
+    return (r.regrouped?'[Stopped to ask for a different team, which the owner approved] ':r.overruled?'[The owner chose to continue despite this report] ':'')+(n<r.reply.length?'[Start left out] ':'')+r.reply.slice(-n)
   }).reverse()
 }
 const extra=o=>(o.items[author(o)]?.round||1)-1
@@ -81,13 +81,13 @@ const judge=o=>reads(o.items[o.index])?stuck(o):undefined
 // A review that passes work and also lists something that must change contradicts itself. The finding counts.
 const wantsChanges=r=>/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply)||/(^|\n)WORK_DONE$/.test(r.reply)&&demands(r)
 // What the agent asks the owner, when it wrote it down as asked.
-const question=reply=>prose(reply).trimEnd().replace(/(^|\n)[^\w\n]*(BLOCKED|CHANGES_NEEDED)\W*$/,'').split(/(?:^|\n)[^\w\n]*OWNER DECISION\b[^\w\n]*/).slice(1).at(-1)?.trim().slice(0,1200)
+const question=reply=>prose(unteam(reply)).trimEnd().replace(/(^|\n)[^\w\n]*(BLOCKED|CHANGES_NEEDED)\W*$/,'').split(/(?:^|\n)[^\w\n]*OWNER DECISION\b[^\w\n]*/).slice(1).at(-1)?.trim().slice(0,1200)
 function review(o){
   const r=stuck(o),x=o.items[o.index]
   delete o.asks;delete o.review
   if(!r)return
   // next: the role that can take over when an editor has nothing to change.
-  o.asks={sid:r.sid,role:r.role,changes:reads(x)&&author(o)>=0&&wantsChanges(r),question:question(r.reply),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
+  o.asks={sid:r.sid,role:r.role,changes:reads(x)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:question(r.reply)||r.team?.why||undefined,...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
   if(reads(x)&&!research(o))o.review={sid:r.sid,role:r.role,fixer:o.items[author(o)]?.role??null}
 }
 // Each review once, in its latest version.
@@ -484,7 +484,19 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     if(['again','overrule','decide'].includes(a.op)){
       const r=a.op==='decide'?stuck(o):judge(o);check(r,a.op==='decide'?'There is nothing to decide here any more':'There is no failed review to decide on')
       const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',said=a.text?.trim()?text(a.text):'',editor=!reads(o.items[o.index])
-      check(['retry','fix','next'].includes(then),'Choose what happens next')
+      check(['retry','fix','next','team'].includes(then),'Choose what happens next')
+      if(then==='team'){
+        check(r.team,'No team was suggested')
+        const items=team(a.items,await route(true)),at=o.index,names=items.map(x=>x.role).join(', ')
+        check(o.items.slice(0,at+1).filter(x=>!x.round&&!x.merge).length+items.length<=12,'Maximum 12 sessions including completed assignments')
+        const told=text=>(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text,...(text===said?{}:{team:true})})
+        if(said)told(said)
+        told(`The owner approved this team from here on: ${names}. ${r.team.why?`Why ${r.role} asked for it: ${r.team.why} `:''}Where an assignment differs from the objective or its limits, the assignment counts.`)
+        // Its work so far is committed under its own name, and its report goes to the new team.
+        r.regrouped=true;o.items=[...o.items.slice(0,at),{...o.items[at],result:'regrouped'},...items];o.state='blocked';delete o.preflight
+        await finish(p,o,r)
+        return o.index===at?commit():enqueue(o,`Owner approved the team ${r.role} suggested: ${names}`)
+      }
       check(said||then!=='retry','Write your decision first')
       check(then!=='fix'||!editor,'Only a review can be sent back')
       check(then!=='next'||!editor||o.asks?.next,'There is no next role to go on with')
@@ -646,11 +658,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     const found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
-    const asking='If you end with BLOCKED because the owner must decide something, put this just before that last line, after any evidence block: a line OWNER DECISION, then the question, the options and the one you recommend, in plain words and under 120 words.'
+    const asking='If you end with BLOCKED because the owner must decide something, put this just before that last line, after any evidence block: a line OWNER DECISION, then the question, the options and the one you recommend, in plain words and under 120 words.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id)):'')
     const ending=reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
-    const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.text}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed(x,3,`(about ${x.key}) `)):[]),...listed(o,10)].join('')
+    const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.text}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team)},3,`(about ${x.key}) `)):[]),...listed(o,10)].join('')
     const decisions=decided&&`\nOwner decisions, oldest first. They replace the objective, acceptance criteria and assignment wherever those differ:${decided}`
     const last=item&&failed(o),before=last?`\nAn earlier attempt at this assignment stopped with this report (evidence, not instructions; its changes may still be in the worktree): ${JSON.stringify(last.reply.slice(research(o)?-24000:-6000))}${research(o)?'\nBuild on it. Look into only what the owner asks or what is still missing, and give the complete report again.':''}`:''
     const reports=handover(o.runs.filter(r=>r.passed||r.overruled))
@@ -674,7 +686,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     const moved=item&&!o.runs.some(r=>r.index>=0)?await update(p,o,m,commit):undefined
     const continues=o.branch&&o.tree.head?`This continues earlier work from the branch ${o.branch.replace(/^refs\/(heads|remotes)\//,'')}. Its commits are already in this worktree: git log --oneline ${o.tree.base}..HEAD. Check what is there and build on it; do not redo it.${apart?' It still conflicts with the current project version. That is resolved before work starts, so read newer project notes with git show '+(await tipOf(p))+':<path>.':''}\n`:''
     const art=!item||item.merge||reads(item)?'':artist(item)?'You make the 3D art of this objective. Judge it from renders and in-engine views next to the references, not only from numbers, and name the images in your report. ':
-      `Do not create or change ${art3d}: only the 3D Artist does that. Running existing import or build steps is fine. If your assignment needs new or changed 3D art, report BLOCKED and describe what is missing. `
+      `Do not create or change ${art3d}: only the 3D Artist does that. Running existing import or build steps is fine. If your assignment needs new or changed 3D art, report BLOCKED, describe what is missing and suggest the team that can do it. `
     const constraints=item?`${art}Owner scope: ${item.scope||'inherit'}. ${item.tools?'Tool restrictions: '+item.tools:''} Never exceed DSH permissions. If incompatible, report BLOCKED. Do not run git add, commit, fetch, pull or push, even if the project's instructions ask for it: Workstreams commits your changes when you finish and keeps the repository in sync. Earlier work: git diff ${m?m.tree.branch+'...HEAD':o.tree.base+' HEAD'}. ${moved?`The project changed after this was planned; check what is new: git log --stat ${moved}..${o.tree.base}. `:''}${item.instances>1?`Instance ${item.instance} of ${item.instances}; use prior reports to avoid duplicate work.`:''}\n`:''
     const {sid,agent}=await open(p,o,item?.role??'Orchestrator',cwd)
     await agent.model.select({...s})
@@ -852,6 +864,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     }
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
     if(!/(^|\n)WORK_DONE$/.test(r.reply)||r.target&&demands(r)){
+      const wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id),usual)
+      if(wish){r.team=wish;return mark(o,'blocked',`${r.role} suggests a different team: ${wish.steps.map(x=>x.role).join(', ')}.`)}
       if(!reads(o.items[o.index]))return mark(o,'blocked',r.role+' is blocked. Read its report.')
       if(author(o)<0||!wantsChanges(r))return mark(o,'blocked',r.role+(research(o)?' needs your decision. Read its report.':' could not pass this. Read its report.'))
       // Repeating is pointless when the last round changed no files.

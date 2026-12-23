@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   .wsb article{max-width:2600px}.wsb :is(aside,.goal,.prose>p,.prose>ul){max-width:95ch}
   .wsb .desk.project{display:flex;flex-direction:column;gap:0;margin:0;align-items:stretch}.wsb .side{display:contents}.wsb .side>.more{order:3}.wsb .side>.objectives{margin-bottom:18px}
   .wsb .task{display:grid;gap:0 22px;grid-template-columns:minmax(0,1fr);align-items:start}.wsb .task>div{min-width:0}.wsb .column{font-size:12px;font-weight:600;color:var(--quiet);margin:2px 0 10px}
-  .wsb .decide{border-color:color-mix(in srgb,#db982f 60%,transparent);background:color-mix(in srgb,#db982f 6%,transparent)}.wsb .decide .question{font-size:15px;line-height:1.6;margin:0 0 12px}.wsb .decide textarea{min-height:92px}.wsb .decide .findings{max-height:340px;overflow:auto}
+  .wsb .decide{border-color:color-mix(in srgb,#db982f 60%,transparent);background:color-mix(in srgb,#db982f 6%,transparent)}.wsb .decide .question{font-size:15px;line-height:1.6;margin:0 0 12px}.wsb .decide textarea{min-height:92px}.wsb .lineup{margin:0 0 12px;padding-left:22px;display:grid;gap:12px}.wsb .lineup .chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.wsb .lineup small{display:block}.wsb .lineup details{border:0;background:none;box-shadow:none;padding:0;margin:2px 0 0}.wsb .lineup summary{padding:2px 0;font-size:12px;font-weight:500;color:var(--quiet)}.wsb .lineup details p{white-space:pre-wrap;margin:4px 0 0}.wsb .decide .findings{max-height:340px;overflow:auto}
   .wsb .prose{font-size:14px;line-height:1.6;overflow-wrap:anywhere}.wsb .prose :is(p,ul,pre,table){margin:0 0 10px}.wsb .prose ul{padding-left:20px}.wsb .prose p{white-space:pre-wrap}.wsb .prose h4{margin:14px 0 6px;font-size:14px}.wsb .prose code{font:12.5px ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 4px;border-radius:4px}.wsb .prose pre{white-space:pre-wrap;background:var(--soft);padding:10px;border-radius:8px;font-size:12.5px}.wsb .prose .scroll{overflow-x:auto}.wsb .prose table{border-collapse:collapse}.wsb .prose :is(td,th){text-align:left;vertical-align:top;padding:6px 12px 6px 0;border-bottom:1px solid var(--edge);font-size:13px}.wsb .prose .ref{border-bottom:1px dotted var(--quiet)}
   .wsb .whole .stages{margin-top:0}.wsb .whole>div>.heading:first-child{margin-top:0}.wsb .planItem>.teamBar:first-child{flex-wrap:nowrap}.wsb .planItem>.teamBar button{flex:none}
   .wsb .task .chain{margin-top:4px}.wsb .task .chain details{border:0;padding:0;margin:6px 0 0}.wsb .task .chain summary{font-size:12px;font-weight:500;color:var(--quiet)}.wsb .task .chain details p{margin:0;white-space:pre-wrap;font-size:13px}.wsb .task .chain details[open]>summary{margin-bottom:6px}
@@ -246,12 +246,12 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     }
     return h('fieldset',{disabled:busy,className:'projects teams',style:{border:0,minWidth:0,padding:0}},h('style',null,teamCSS),draft?editor():library())
   }
-  function Staffing({o,models,presets,act,initial,submit}){
+  function Staffing({o,models,presets,act,initial,submit,send}){
     const revise=o&&o.state!=='staffing'
-    const at=`staff ${o?.id} ${o?.runs.length} ${!!revise} `,[items,set]=K(at+'items',initial||o.items.slice(revise?o.index:0)),[name,save]=K(at+'name',!revise&&o?.from?.fresh?o.from.name:'')
+    const at=`staff ${o?.id} ${o?.runs.length} ${!!revise} ${send?'suggested ':''}`,[items,set]=K(at+'items',initial||o.items.slice(revise?o.index:0)),[name,save]=K(at+'name',!revise&&o?.from?.fresh?o.from.name:'')
     function update(i,patch){set(items.map((x,j)=>i===j?{...x,...patch}:x))}
     const roles=presets.flatMap(p=>p.roles.map(r=>({count:1,tools:'',scope:'inherit',selection:null,...r,label:p.name+(p.project?' · project':'')+' · '+r.role})))
-    const total=items.reduce((n,x)=>n+(x.count||1),0),limit=12-(revise?o.items.slice(0,o.index).filter(x=>!x.round&&!x.merge).length:0)
+    const total=items.reduce((n,x)=>n+(x.count||1),0),limit=12-(revise?o.items.slice(0,o.index+(send?1:0)).filter(x=>!x.round&&!x.merge).length:0)
     return card(`${total} / ${limit} serial sessions`,h('aside',null,'Each instance runs in order in a fresh session. Read only is enforced. Tool instructions are guidance only. '+(submit?'Models are optional until approval.':'Check each assignment before approving.')),
       !submit&&presets.length>0&&select('Replace team · retain tasks by position',presets.map((x,i)=>[i,x.name+' · '+x.roles.length+' roles']),'',v=>{if(v!=='')set(presets[v].roles.map((r,i)=>({...r,task:items[i]?.task||''})))}),
       ...items.map((x,i)=>h('section',{key:i},row(h('strong',null,`0${i+1}`.slice(-2)),roles.length>0&&select('Reuse role',roles.map((r,j)=>[j,r.label]),'',v=>{if(v!=='')update(i,roles[v])}),btn('Remove',()=>set(items.filter((_,j)=>j!==i))),i>0&&btn('Move up',()=>{const a=items.slice();a.splice(i-1,0,...a.splice(i,1));set(a)})),
@@ -259,8 +259,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
          row(select('DSH default · may edit files',[['read only','Read only'],['workspace edits','Workspace edits']],x.scope==='inherit'?'':x.scope||'',v=>update(i,{scope:v||'inherit'})),select('Instances',Array.from({length:12},(_,j)=>[j+1,`${j+1} × serial`]),x.count||1,v=>update(i,{count:Number(v)||1}))),
          input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),picker(models,x.selection,v=>update(i,{selection:v})),
          x.selection&&!models.some(m=>m.provider===x.selection.provider&&m.model===x.selection.model)&&h('small',null,x.selection.model+' cannot start now. This step waits until it has quota again.'))),
-       btn('+ Role',()=>set([...items,blank()])),!submit&&h('aside',null,name.trim()?'Saved to your team library when you approve, so later work can reuse it. Clear the name to skip that.':'Give the team a name to save it to your library.'),!submit&&input('Save team as global preset (optional)',name,save),
-       h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},submit?'Save preset':revise?'Approve remaining sessions & resume':'Approve & start'),
+       btn('+ Role',()=>set([...items,blank()])),!submit&&!send&&h('aside',null,name.trim()?'Saved to your team library when you approve, so later work can reuse it. Clear the name to skip that.':'Give the team a name to save it to your library.'),!submit&&!send&&input('Save team as global preset (optional)',name,save),
+       h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>send?send(items):submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},send?'Use the changed team':submit?'Save preset':revise?'Approve remaining sessions & resume':'Approve & start'),
        !submit&&!revise&&h('button',{disabled:!total||total>limit,onClick:()=>act('approve',{items,preset:name,later:true})},'Approve, start later'))
   }
   let openSession
@@ -341,7 +341,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // A report without its evidence block and its closing line, which are shown separately.
   function prose(text){
-    const lines=String(text).replace(/(^|\n)[ \t]*```+[ \t]*review[^\n]*\n[\s\S]*?\n[ \t]*```+[ \t]*(?=\n|$)/gi,'').trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,'').trim().split('\n'),out=[];let i=0
+    const lines=String(text).replace(/(^|\n)[ \t]*```+[ \t]*(?:review|team)[^\n]*\n[\s\S]*?\n[ \t]*```+[ \t]*(?=\n|$)/gi,'').trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,'').trim().split('\n'),out=[];let i=0
     const take=test=>{const x=[];while(i<lines.length&&test(lines[i]))x.push(lines[i++]);return x},cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim())
     const special=l=>/^\s*(```|#{1,6} |[-*] |\d+\. |\|)/.test(l)||!l.trim()
     while(i<lines.length){
@@ -400,7 +400,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const live=o.live?.sid===r.sid,item=o.items[r.index],round=item?.role===r.role&&item.round>1?' · Round '+item.round:''
       const kind=r.index<0?'plan':r.access?.sandbox==='read-only'?'review':'edit',bad=!live&&!r.passed&&r.index>=0
       return {kind,r,live,bad,label:r.role+round,from:r.at,to:live?now:r.endedAt??h.find(e=>e.at>r.at&&e.state!=='running')?.at??r.at,
-        result:live?'Working now':r.void?'Stopped or not usable':r.index<0?'Plan made':r.passed?'Passed':/CHANGES_NEEDED\W*$/.test(r.reply||'')?'Asked for changes':'Ended without passing'}
+        result:live?'Working now':r.void?'Stopped or not usable':r.regrouped?'Asked for another team':r.index<0?'Plan made':r.passed?'Passed':/CHANGES_NEEDED\W*$/.test(r.reply||'')?'Asked for changes':'Ended without passing'}
     })
     const add=(kind,label,from,to,more)=>{
       if(!(to-from>=(kind==='slot'?15000:1000)))return
@@ -538,7 +538,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     function agent({p,o,r}){
       const live=o.live?.sid===r.sid
       return h('div',{className:'line'+(live&&o.input?' attention':''),key:r.sid},h('div',null,h('strong',null,r.role+' · '+p.name),h('small',null,named(o,100)),h('small',null,timing(r,live)+(r.quota?.every(x=>x!=null)&&r.quota.length>1?` · quota ${r.quota[0]}% → ${r.quota[1]}%`:''))),
-        h('div',null,live?status(o):r.passed?'Passed'+(r.commit?' · '+r.commit.slice(0,10):''):r.reply?'Reported':'Ended',h('small',null,r.selection.model+' · '+(r.selection.reasoningEffort||'default'))),btn('Objective',()=>visit(p,o)),sessionButton(r))
+        h('div',null,live?status(o):r.regrouped?'Asked for another team':r.passed?'Passed'+(r.commit?' · '+r.commit.slice(0,10):''):r.reply?'Reported':'Ended',h('small',null,r.selection.model+' · '+(r.selection.reasoningEffort||'default'))),btn('Objective',()=>visit(p,o)),sessionButton(r))
     }
     const portfolio=h('div',{className:'grid portfolio'},...projects.map(p=>{
       const done=p.objectives.filter(x=>x.state==='accepted').length
@@ -630,19 +630,31 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         row(n>0&&btn('Delete, but keep the commits on their branch',()=>drop(true)),btn(n>0?'Delete everything':'Confirm delete',()=>drop(false),'danger'),btn('Cancel',()=>ask(false)))))
   }
   // Where the owner answers an agent. The answer goes to every later role of this objective.
-  function Decide({o,up,act,report}){
-    const x=o.asks,review=o.review,[text,say]=K(`answer ${o.id} ${o.runs.length}`,''),said=!!text.trim()
+  // A team an agent asked for. Nothing in it starts before the owner approves it here.
+  const badges={new:['New','#568ee9'],changed:['New assignment','#db982f']}
+  function Lineup({team,models,question}){
+    return h('div',null,team.why&&team.why!==question&&h('p',null,h('strong',null,'Why: '),...inline(team.why)),h('ol',{className:'lineup'},...team.steps.map((x,i)=>h('li',{key:i},h('div',{className:'chips'},h('strong',null,x.role),badges[x.was]&&chip(...badges[x.was])),
+        h('small',null,[x.selection?withEffort(x.selection):'No model yet',x.scope==='read only'?'read only':'may edit files',x.selection&&!models.some(m=>m.provider===x.selection.provider&&m.model===x.selection.model)&&'waits until its model has quota'].filter(Boolean).join(' · ')),
+        h('details',null,h('summary',null,'Assignment'),h('p',null,x.task))))),
+      team.dropped.length>0&&h('p',{role:'alert'},'No longer planned: '+team.dropped.join(', ')))
+  }
+  function Decide({o,up,act,report,models,presets}){
+    const x=o.asks,review=o.review,team=x.team&&report?.team,[text,say]=K(`answer ${o.id} ${o.runs.length}`,''),said=!!text.trim()
     const go=(then,more)=>act('decide',{then,text,...more}).then(ok=>ok&&say(''))
+    const use=items=>act('decide',{then:'team',items,text}).then(ok=>ok&&say(''))
     const button=(label,then,needsText,main,more)=>h('button',{className:main?'primary':'',disabled:needsText&&!said||text.length>4000,onClick:()=>go(then,more)},label)
-    return h('section',{className:'decide',role:'alert'},h('h2',null,x.role+(x.changes?' asks for changes':' needs your decision')),
+    return h('section',{className:'decide',role:'alert'},h('h2',null,x.role+(team?' suggests a different team':x.changes?' asks for changes':' needs your decision')),
       x.question?h('p',{className:'question'},...inline(x.question)):h('div',{className:'findings prose'},report&&proof(report),...prose(report?.reply||'')),
-      input(x.changes?'Your answer or extra instructions (optional)':x.research?'Your decision (optional if you just go on)':'Your decision',text,say,true),
+      team&&h(Lineup,{team,models,question:x.question}),
+      input(team?'Extra instructions, or your decision if you keep the team':x.changes?'Your answer or extra instructions (optional)':x.research?'Your decision (optional if you just go on)':'Your decision',text,say,true),
       h('aside',null,'Every later role in this objective gets your answer, and it counts over the original description where they differ.'+(up?` Other objectives in ${up.key} are told too.`:'')),
+      team?h('div',null,row(h('button',{className:'primary',disabled:team.steps.some(y=>!y.selection)||text.length>4000,onClick:()=>use(team.steps)},'Use this team'),button('Keep the team & answer','retry',true),x.next&&button((review?'Go on to ':'Skip to ')+x.next,'next')),
+          h('details',{open:team.steps.some(y=>!y.selection)},h('summary',null,'Change the suggested team first'),h(Staffing,{o,models,presets,initial:team.steps,send:use}))):
       x.changes?row(review?.fixer&&button('Run one more round','fix',false,true),button('Review again','retry',true),button('Continue anyway','next'),review?.fixer&&!o.unlimited&&button('No round limit for this task','fix',false,false,{unlimited:true})):
         x.research?row(button(x.next?'Go on to '+x.next:'Finish with this report','next',false,true),button('Send back to '+x.role,'retry',true)):
         review?row(button('Answer & review again','retry',true,true),review.fixer&&button('Send to '+review.fixer,'fix'),button(x.next?'Go on to '+x.next:'Go on without another review','next')):
         row(button('Answer & continue','retry',true,true),x.next&&button('Skip to '+x.next,'next')),
-      h('small',null,x.changes?`One more round: ${review?.fixer} changes the work, then it is reviewed again. Continue anyway: you overrule ${x.role}.`:x.research?`Go on: ${x.next?x.next+' starts with':'the objective ends with'} this report and your decision. Send back: ${x.role} looks into it again, so write what is missing.`:review?`Review again: nothing is changed first, and ${x.role} checks it once more with your answer. Go on: your decision settles it and ${x.role} does not look again.`:`${x.role} starts a new session with your answer and its last report.`+(x.next?` Skip: its work so far is kept and goes to ${x.next}.`:'')))
+      h('small',null,team?`Use this team: what ${x.role} did so far is committed, and its report goes to the new team. Keep the team: ${x.role} tries again with your answer.`:x.changes?`One more round: ${review?.fixer} changes the work, then it is reviewed again. Continue anyway: you overrule ${x.role}.`:x.research?`Go on: ${x.next?x.next+' starts with':'the objective ends with'} this report and your decision. Send back: ${x.role} looks into it again, so write what is missing.`:review?`Review again: nothing is changed first, and ${x.role} checks it once more with your answer. Go on: your decision settles it and ${x.role} does not look again.`:`${x.role} starts a new session with your answer and its last report.`+(x.next?` Skip: its work so far is kept and goes to ${x.next}.`:'')))
   }
   function Objective({o,act,models,presets,p,projects,rounds,show}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
@@ -677,7 +689,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         o.state==='accepted'&&!up&&!o.merged&&o.tree?.head&&!asking&&btn('Merge into project',()=>act('merge'))),
       ['verification','accepted'].includes(o.state)&&!up&&!o.merged&&o.tree?.head&&h('aside',null,'Merging adds this work to the branch open in your project folder. '+(synced(p)?`It gets the newest commits from ${p.sync.remote} first and pushes the result, including commits of yours that are not pushed yet. `:'It is not pushed. ')+'It stops if local edits or conflicts are in the way, or if the work changes scripts that Git hooks run.'),
       resting&&o.state==='paused'&&h('div',null,h('aside',null,'Sessions that were already running may still finish. Nothing new starts until you continue.'),btn('Continue milestone',()=>act('continue'),'primary'))),
-      asks&&h(Decide,{key:o.runs.length,o,up,act,report:asked}),
+      asks&&h(Decide,{key:o.runs.length,o,up,act,report:asked,models,presets}),
       merging&&['paused','blocked'].includes(o.state)&&h('div',null,h('aside',null,drop?'Discards this merge attempt and its edits. Earlier commits stay.':'A merge is in progress in this worktree.'),
         row(btn(drop?'Confirm cancel merge':'Cancel merge',()=>drop?act('unmerge').then(()=>confirmDrop(false)):confirmDrop(true),drop?'danger':''),drop&&btn('Keep merging',()=>confirmDrop(false)))),
       !merging&&clash.filter(c=>c.conflict).map(c=>h('div',{key:c.id||'head',className:'clash',role:'alert'},h('strong',null,'Conflicts with '+rival(c)),h('pre',null,c.files.slice(0,20).join('\n')+(c.files.length>20?`\n… and ${c.files.length-20} more`:'')),
@@ -696,7 +708,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
           row(btn('Confirm removal · keep branch',()=>act('cleanup',{confirm:o.tree.cwd}),'danger'),btn('Cancel',()=>confirmRemoval(false)))):
           btn(o.tree.removing?'Finish removal':'Remove worktree',async()=>{if(await act('inspect'))confirmRemoval(true)}))):o.state==='waiting'?h('aside',null,'Gets its worktree when it starts, from the latest version.'):h('aside',null,'Planning uses a separate Git worktree from committed HEAD, not local edits. Read-only + Ask required.')
     const spent=i=>{const list=o.runs.filter(r=>r.index===i&&r.role===o.items[i].role&&r.endedAt);return list.length?Math.max(1,Math.round(list.reduce((n,r)=>n+r.endedAt-r.at,0)/60000))+' min':''}
-    const steps=!o.milestone&&o.state!=='staffing'&&o.items.length>0&&h('div',{className:'steps'},h('div',{className:'column'},'Steps'),h('div',{className:'chain'},o.items.map((x,i)=>h('section',{key:i,style:{'--tone':colors[i<done?x.result?2:3:i===done?lane(o):0]}},h('h2',null,`${i+1}. ${x.role}${x.round?' · Round '+x.round:''} · ${i<done?({returned:'Changes requested',overruled:'Continued anyway'})[x.result]||'✓ Done':i===done?status(o):'Waiting for '+o.items[i-1].role}`),h('small',null,[withEffort(x.selection),spent(i)].filter(Boolean).join(' · ')),h('details',{open:i===done},h('summary',null,'Assignment'),h('p',null,x.task))))),
+    const steps=!o.milestone&&o.state!=='staffing'&&o.items.length>0&&h('div',{className:'steps'},h('div',{className:'column'},'Steps'),h('div',{className:'chain'},o.items.map((x,i)=>h('section',{key:i,style:{'--tone':colors[i<done?x.result?2:3:i===done?lane(o):0]}},h('h2',null,`${i+1}. ${x.role}${x.round?' · Round '+x.round:''} · ${i<done?({returned:'Changes requested',overruled:'Continued anyway',regrouped:'Asked for another team'})[x.result]||'✓ Done':i===done?status(o):'Waiting for '+o.items[i-1].role}`),h('small',null,[withEffort(x.selection),spent(i)].filter(Boolean).join(' · ')),h('details',{open:i===done},h('summary',null,'Assignment'),h('p',null,x.task))))),
       o.state!=='accepted'&&o.items.some(x=>x.scope==='read only')&&row(h('small',null,o.unlimited?'Review rounds: no limit for this task':`Review rounds: up to ${rounds} extra`),btn(o.unlimited?'Use the limit':'Remove limit',()=>act('rounds',{unlimited:!o.unlimited}))))
     const whole=o.milestone?o.proposal&&o.state==='staffing'?h(Plan,{key:'plan'+o.runs.length,p,o,models,presets,act}):running&&h(Stages,{p,o,show}):o.state==='staffing'&&h(Staffing,{o,models,presets,act})
     // The newest report is open, unless the same text is already shown as the decision to make.
