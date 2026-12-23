@@ -34,7 +34,7 @@ In this example, saving a list came first. Two teams now build on it side by sid
 
 ![A milestone with four objectives in three steps: the first is merged, the two in step 2 are running, and the one in step 3 waits for both](docs/images/milestone.png)
 
-Every objective has its own Git worktree, a separate copy of the project, so teams do not overwrite each other's files. Conflicts between them are found early and can be resolved by a session.
+Every objective has its own copy of the project, so teams do not overwrite each other's files. [How it uses Git](#how-it-uses-git) explains this.
 
 ## See where the time goes
 
@@ -58,6 +58,26 @@ The timeline shows when each role worked, across all your projects, and what hel
 4. **You accept the result.** Only then is it merged into your project.
 
 It suits work that takes hours and is worth a plan and a review. For a quick question or a one-line fix, a normal DSH session is faster and uses less quota.
+
+## How it uses Git
+
+Every objective gets its own *worktree*: a second checkout of your repository, with its own files and its own branch. All worktrees are in one folder that you choose, outside your projects, and are named after the objective:
+
+```text
+C:\code\recipes                 your project folder
+C:\Users\you\dsh-worktrees
+├── WEB-3                       milestone, branch workstreams/WEB-3
+├── WEB-5                       objective, branch workstreams/WEB-5
+└── WEB-6                       objective, branch workstreams/WEB-6
+```
+
+1. **Start.** A worktree starts from the latest commit of your project, or of its milestone. Edits you have not committed stay out of it.
+2. **Work.** When a role finishes its part, Workstreams commits the changes to the objective's branch.
+3. **Check.** After each commit, it tests whether the branch still merges with your project and with other unfinished work. If not, a session can resolve the conflict in the worktree.
+4. **Merge.** Finished parts of a milestone are merged into the branch of the milestone. When you accept the result, it is merged into the branch that is open in your project folder.
+5. **Clean up.** You can then remove the worktree from the objective's page. Its branch stays.
+
+If the branch in your project folder is already on a remote such as GitHub, Workstreams pulls before new work starts and pushes after a merge into your project. It never force-pushes, and the `workstreams/` branches stay on your computer. You can turn this off per project under **Repository**.
 
 ## Before you install
 
