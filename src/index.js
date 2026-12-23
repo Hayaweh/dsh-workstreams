@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {engine} from './engine/core.js'
 import {refuse,stay} from './guards/guard.js'
 import {budget} from './quota/budget.js'
@@ -57,7 +58,7 @@ export function apply(ctx){
     })
     const unstay=ctx.on('working-directory/access',async({agent,path},next)=>{stay(app.find,agent.session,path);return next()})
     const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
-    const untool=ctx.tools?.register(slotTool(slots,name)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end')slots.ended(session.id)})
+    const untool=ctx.tools?.register(slotTool(slots,name)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id);app.used(session.id)}})
     // Prepended, so it sees a question before DSH's own card does.
     const unask=ctx.on('user-questions/request',(request,next)=>discord.question(request,next),true)
     const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){
@@ -76,12 +77,15 @@ export function apply(ctx){
         }
         if(a.op==='models')return reply(await app.route())
         if(a.op==='supply')return reply(app.supply())
+        if(a.op==='open')return reply(await app.peek(a.sid))
         if(a.op==='branches')return reply(await app.sources(a.project))
         if(a.op==='usage')return reply(spend.read())
         if(/^discord/.test(a.op))return reply(await discord.action(a))
         await serial(async()=>{
-          if(a.op!=='state')await app.action(a)
-          reply(app.db)
+          if(a.op!=='state'){await app.action(a);return reply(app.db)}
+          // The page asks every few seconds. It gets the board again only when something in it changed.
+          const tag=createHash('sha256').update(JSON.stringify(app.db)).digest('hex').slice(0,16)
+          reply(a.seen===tag?{same:true}:{...app.db,tag})
         })
       }catch(e){reply({error:e instanceof RangeError?e.message:'Operation failed. Check folder, provider and DSH session.'},400)}
     }})

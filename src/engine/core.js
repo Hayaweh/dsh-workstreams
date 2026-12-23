@@ -157,6 +157,27 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     if(busy.length)o.unfiled=busy;else delete o.unfiled
     return busy.length
   }
+  // Opening an archived session brings it back for a while: DSH takes no message in an archived one. It is filed again
+  // an hour after it was last used. Pinned ones stay.
+  async function peek(sid){
+    check(typeof sid==='string'&&all().some(({o})=>o.runs.some(r=>r.sid===sid)),'Unknown session')
+    const away=ctx.workspaceRegistry.archivedSessionIds?.includes(sid);if(away)await ctx.workspaceRegistry.unarchiveSession(sid)
+    if(away||db.peeked?.[sid]){db.peeked={...db.peeked,[sid]:Date.now()};commit()}
+    return {}
+  }
+  function used(sid){if(!closed&&db.peeked?.[sid]){db.peeked[sid]=Date.now();commit()}}
+  async function refile(){
+    const w=ctx.workspaceRegistry
+    for(const [sid,at] of Object.entries(db.peeked||{})){
+      if(!w.archivedSessionIds?.includes(sid)&&!w.pinnedSessionIds?.includes(sid)){
+        if(Date.now()-at<3600000)continue
+        // One that is working is tried again later.
+        try{await w.archiveSession(sid)}catch(e){if(e?.name!=='WorkspaceUnknownSessionError')continue}
+      }
+      if(closed)return
+      const {[sid]:_,...rest}=db.peeked;db.peeked=rest;commit()
+    }
+  }
   // DSH lists a session under the folder it was created in, so create it in the project, then move it to
   // the worktree. preflight() checks the move before anything is sent.
   async function open(p,o,role,cwd){
@@ -988,6 +1009,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
       fileAt=Date.now()+60000
       for(const {o} of all())if(o.unfiled&&o.state==='accepted'){await tidy(o,o.unfiled);commit()}
       for(const p of db.projects)if(p.unfiled){await tidy(p,p.unfiled);commit()}
+      await refile();if(closed)return
       for(const p of db.projects){await look(p);await probe(p)}
       await refreshDone();if(closed)return
     }
@@ -1018,5 +1040,5 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable}={}){
     retryAt=Date.now()+30000
   }
   const sources=id=>{const p=db.projects.find(x=>x.id===id);check(p,'Select a project');return branches(p.cwd)}
-  return {db,action,tick,route,supply,onboard,find,sources,close(){closed=true}}
+  return {db,action,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
 }

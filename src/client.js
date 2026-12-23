@@ -405,12 +405,14 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const kinds={plan:['Planning','#7c5fd3'],edit:['Building','#3a76dd'],review:['Reviewing','#1b8a6d'],you:['Waiting for you','#dd8f26'],quota:['Waiting for quota','#d4557a'],slot:['Waiting for a free session','#8f99b3'],other:['Waiting for another objective','#66718c'],span:['Parts in progress','#3a76dd']}
   const works=['plan','edit','review'],minute=60000,hour=60*minute,day=24*hour
   const lasted=ms=>{const m=Math.round(ms/minute);return ms<minute?Math.max(1,Math.round(ms/1000))+' s':m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d'+(Math.floor(m%1440/60)?' '+Math.floor(m%1440/60)+' h':'')}
+  // How a session ended: the words, and good, back (sent back) or bad.
+  const result=(o,r)=>o.live?.sid===r.sid?['Working now','now']:r.void?['Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:r.index<0?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
   function segments(p,o,now){
     const out=[],h=o.history,runs=o.runs.map((r,i)=>{
       const live=o.live?.sid===r.sid,item=o.items[r.index],round=item?.role===r.role&&item.round>1?' · Round '+item.round:''
       const kind=r.index<0?'plan':r.access?.sandbox==='read-only'?'review':'edit',bad=!live&&!r.passed&&r.index>=0
       return {kind,r,live,bad,label:r.role+round,from:r.at,to:live?now:r.endedAt??h.find(e=>e.at>r.at&&e.state!=='running')?.at??r.at,
-        result:live?'Working now':r.void?'Stopped or not usable':r.regrouped?'Asked for another team':r.index<0?'Plan made':r.passed?'Passed':/CHANGES_NEEDED\W*$/.test(r.reply||'')?'Asked for changes':'Ended without passing'}
+        result:result(o,r)[0]}
     })
     const add=(kind,label,from,to,more)=>{
       if(!(to-from>=(kind==='slot'?15000:1000)))return
@@ -535,21 +537,76 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=spent(current,[k]);return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
       h('div',{className:'longest'},longest('Longest steps',top(k=>works.includes(k))),longest('Longest waits',top(k=>['you','quota','slot'].includes(k)))))
   }
+  const clock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),dayOf=at=>new Date(at).setHours(0,0,0,0)
+  const dayName=d=>{const n=Math.round((dayOf(Date.now())-d)/day);return n<1?'Today':n<2?'Yesterday':new Date(d).toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}
+  const hue={good:colors[3],back:colors[2],bad:'#e0574a',now:colors[1],none:colors[0]},plural=(n,one,more)=>n+' '+(n===1?one:more||one+'s')
+  const took=(o,r)=>(o.live?.sid===r.sid?Date.now():r.endedAt??r.at)-r.at
+  const middle=list=>list.sort((a,b)=>a-b)[list.length>>1]
+  const byDay=(list,at)=>{const m=new Map();for(const x of list){const d=dayOf(at(x));m.has(d)?m.get(d).push(x):m.set(d,[x])}return [...m].sort((a,b)=>b[0]-a[0])}
+  const choices=(list,value,set)=>h('div',{className:'choices',role:'group','aria-label':'Show'},...list.map(([k,name,n])=>h('button',{key:k,className:k===value?'on':'','aria-pressed':k===value,onClick:()=>set(k)},name,n!==undefined&&h('span',{className:'count'},n))))
+  // Who works now, what waits, and how earlier sessions ended.
+  function Agents({all,query,visit}){
+    const [show,setShow]=K('agents show','all'),[most,more]=S(30),words=query.trim().toLowerCase(),match=(p,o,r)=>!words||[p.name,o.key,title(o),r?.role,r?.selection?.model].join(' ').toLowerCase().includes(words)
+    const runs=all.flatMap(({p,o})=>o.runs.map(r=>({p,o,r,end:result(o,r)}))).sort((a,b)=>b.r.at-a.r.at)
+    // The middle of the last finished sessions with the same role in the same project.
+    const usual=({p,r})=>{const same=runs.filter(x=>x.p===p&&x.r.role===r.role&&x.end[1]==='good'&&x.r.endedAt).slice(0,15);return same.length>2?middle(same.map(x=>took(x.o,x.r))):0}
+    const now=runs.filter(x=>x.end[1]==='now'&&match(x.p,x.o,x.r)).sort((a,b)=>a.r.at-b.r.at),wait=all.filter(({p,o})=>o.state==='queued'&&!o.live&&match(p,o,o.items[o.index])).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
+    const past=runs.filter(x=>x.end[1]!=='now'&&match(x.p,x.o,x.r)),of=k=>past.filter(x=>k==='all'||x.end[1]===k),shown=of(show)
+    const line=({p,o,r,end},live)=>{
+      const time=took(o,r),norm=live&&usual({p,r})
+      return h('div',{key:r.sid,className:'entry'+(live?' live':''),style:{'--tone':live&&o.input?hue.back:hue[end[1]]}},h('span',{className:'dot'}),tag(p,o.key),
+        h('button',{className:'what',title:'Go to '+named(o,200),onClick:()=>visit(p,o)},h('strong',null,r.role),h('span',null,title(o))),
+        h('span',{className:'mark'},live?status(o):end[0]),h('small',{className:'model'},withEffort(r.selection)),
+        h('span',{className:'time'},time>=1000?lasted(time):'–',h('small',{className:norm&&time>2*norm?'warn':''},live?norm?'usually '+lasted(norm):'since '+clock(r.at):clock(r.at))),sessionButton(r))
+    }
+    const teams=new Map();for(const x of runs)if(x.r.index>=0&&x.end[1]!=='now'&&match(x.p,x.o,x.r)){const k=x.r.role+'|'+withEffort(x.r.selection);teams.has(k)?teams.get(k).push(x):teams.set(k,[x])}
+    return h('div',{className:'journal'},
+      h('section',null,h('h2',null,'Working now',h('span',{className:'count'},now.length)),...now.map(x=>line(x,true)),!now.length&&empty(words?'Nobody who matches is working.':'Nobody is working right now.')),
+      wait.length>0&&h('section',null,h('h2',null,'Waiting to start',h('span',{className:'count'},wait.length)),...wait.slice(0,12).map(({p,o})=>h('div',{key:o.id,className:'entry',style:{'--tone':hue.none}},h('span',{className:'dot'}),tag(p,o.key),h('button',{className:'what',onClick:()=>visit(p,o)},h('strong',null,o.items[o.index]?.role||'Planning'),h('span',null,title(o))),
+        h('small',{className:'why'},/^Wait/.test(o.note||'')?o.note:needs(p,o).some(x=>x.state!=='accepted')?'Waits for '+needs(p,o).filter(x=>x.state!=='accepted').map(x=>x.key||title(x)).join(', '):'Waiting for its turn'))),wait.length>12&&h('small',null,'And '+(wait.length-12)+' more.')),
+      h('section',null,h('h2',null,'Finished sessions'),choices([['all','All'],['good','Went well'],['back','Asked for changes'],['bad','Did not finish']].map(([k,name])=>[k,name,of(k).length]),show,k=>{more(30);setShow(k)}),
+        ...byDay(shown.slice(0,most),x=>x.r.at).map(([d,list])=>h('div',{key:d,className:'day'},h('h3',null,dayName(d)),...list.map(x=>line(x)))),
+        !shown.length&&empty(runs.length?'No session matches.':'No sessions yet. Start with a project and request a plan.'),shown.length>most&&btn(`Show ${Math.min(50,shown.length-most)} more`,()=>more(most+50),'later')),
+      teams.size>0&&h('details',{className:'roles'},h('summary',null,'How each role does',h('span',{className:'count'},teams.size)),h('aside',null,'All finished sessions above. The usual time is the middle one of those that went well.'),
+        h('div',{className:'wide'},h('table',null,h('thead',null,h('tr',null,...['Role','Model','Sessions','Usual time','Went well','Asked for changes','Did not finish'].map(x=>h('th',{key:x,scope:'col'},x)))),h('tbody',null,...[...teams].sort((a,b)=>b[1].length-a[1].length).slice(0,20).map(([k,list])=>{
+          const n=e=>list.filter(x=>x.end[1]===e).length,good=list.filter(x=>x.end[1]==='good'&&x.r.endedAt)
+          return h('tr',{key:k},h('th',{scope:'row'},list[0].r.role),h('td',null,withEffort(list[0].r.selection)),h('td',null,list.length),h('td',null,good.length?lasted(middle(good.map(x=>took(x.o,x.r)))):'–'),...['good','back','bad'].map(e=>h('td',{key:e},n(e)||'–')))}))))))
+  }
+  // One line per objective and day: what came of it. The steps are one click away.
+  function History({rows,visit}){
+    const [show,setShow]=K('history show','all'),[most,more]=S(40),[open,toggle]=S('')
+    const act=({o,at,ev,runs},last)=>{
+      const e=ev.at(-1)??{},s=o.live&&last?'running':e.state,back=runs.filter(r=>result(o,r)[1]==='back'&&!r.regrouped),n=re=>ev.filter(x=>re.test(x.note||'')).length,stuck=ev.filter(x=>x.state==='blocked').length,you=n(/^Owner /)
+      const end=ev.some(x=>x.state==='accepted')?[(ev.find(x=>x.state==='accepted').note||'').match(/^Merged into [^.]+/)?.[0]||'Accepted','good']:({blocked:['Blocked','bad'],paused:['Paused','bad'],verification:['Ready to accept','back'],staffing:[o.milestone?'Plan ready':'Team ready','back'],backlog:['Saved to the backlog','none'],waiting:['Waits for other work','none']})[s]||(last?[status(o),'now']:['Went on','now'])
+      const names=[...new Set(back.map(r=>r.role))].join(' and '),said=[runs.length&&plural(runs.length,'session')+', '+lasted(runs.reduce((a,r)=>a+took(o,r),0)),back.length&&names+' asked for changes'+(back.length>1?' '+back.length+' times':''),stuck>(s==='blocked'?1:0)&&'blocked '+(stuck>1?stuck+' times':'once'),you&&'you decided '+(you>1?you+' times':'once'),n(/^Conflict with/)&&'conflict resolved by a session',o.milestone&&ev.some(x=>/^Plan approved/.test(x.note||''))&&'plan approved'].filter(Boolean)
+      return {end,said,needed:stuck>0||ev.some(x=>['paused','staffing','verification'].includes(x.state))||you>0}
+    }
+    // Everything per objective and day. Only the days in view are drawn.
+    const cells=new Map(),cell=(x,at)=>{const d=dayOf(at),k=x.o.id+d;if(!cells.has(k))cells.set(k,{...x,k,d,at,ev:[],runs:[]});const c=cells.get(k);c.at=Math.max(c.at,at);return c}
+    for(const x of rows){for(const e of x.o.history)cell(x,e.at).ev.push(e);for(const r of x.o.runs)cell(x,r.at).runs.push(r)}
+    const ends=new Map();for(const c of cells.values())ends.set(c.o.id,Math.max(ends.get(c.o.id)||0,c.d))
+    const list=[...cells.values()].map(c=>({...c,...act(c,ends.get(c.o.id)===c.d)})),is={all:()=>true,done:c=>c.end[1]==='good',you:c=>c.needed},all=byDay(list,c=>c.d),shown=byDay(list.filter(is[show]),c=>c.d)
+    // Whole days, until there is enough to read.
+    let days=0;for(let n=0;days<shown.length&&n<most;days++)n+=shown[days][1].length
+    const steps=({p,o,ev,runs})=>[...runs.map(r=>({at:r.at,r})),...ev.filter(e=>e.note&&!(e.state==='running'&&runs.some(r=>r.role===e.note))).map(e=>({at:e.at,e}))].sort((a,b)=>a.at-b.at)
+    return h('div',{className:'journal'},h('section',null,h('h2',null,'What happened'),choices([['all','Everything'],['done','Finished'],['you','Needed you']].map(x=>[...x,list.filter(is[x[0]]).length]),show,k=>{more(40);setShow(k)}),
+      ...shown.slice(0,days).map(([d,cs])=>{
+        const whole=all.find(x=>x[0]===d)[1],runs=whole.flatMap(c=>c.runs.map(r=>took(c.o,r))),done=whole.filter(is.done).length
+        return h('div',{key:d,className:'day'},h('h3',null,dayName(d),h('small',null,[plural(done,'objective')+' finished',runs.length&&plural(runs.length,'session')+', '+lasted(runs.reduce((a,b)=>a+b,0))+' of work',whole.some(is.you)&&whole.filter(is.you).length+' needed you'].filter(Boolean).join(' · '))),
+          ...cs.sort((a,b)=>b.at-a.at).map(c=>h('div',{key:c.k,className:'event'+(open===c.k?' open':''),style:{'--tone':hue[c.end[1]]}},
+            h('button',{className:'entry','aria-expanded':open===c.k,onClick:()=>toggle(open===c.k?'':c.k)},h('span',{className:'dot'}),tag(c.p,c.o.key),h('span',{className:'what'},h('strong',null,title(c.o),c.o.milestone&&h('span',{className:'count'},'Milestone')),c.said.length>0&&h('small',null,c.said.join(' · '))),h('span',{className:'mark'},c.end[0]),h('small',{className:'time'},clock(c.at)),h('i',{className:'turn','aria-hidden':true},'›')),
+            open===c.k&&h('div',{className:'steps1'},...steps(c).map(({at,r,e},i)=>{const end=r&&result(c.o,r);return h('div',{key:i,className:'line1',style:{'--tone':r?hue[end[1]]:hue.none}},h('small',null,clock(at)),r?h('div',null,h('strong',null,r.role),' ',h('small',null,withEffort(r.selection)+(took(c.o,r)>=1000?' · '+lasted(took(c.o,r)):''))):h('div',null,inline(e.note)),r&&h('span',{className:'mark'},end[0]),r&&sessionButton(r))}),
+              row(btn(c.o.milestone?'Go to milestone':'Go to objective',()=>visit(c.p,c.o)))))))
+      }),!shown.length&&empty(rows.length?'Nothing here matches.':'No activity yet.'),shown.length>days&&btn('Show earlier days',()=>more(shown.slice(0,days).reduce((n,x)=>n+x[1].length,60)),'later')))
+  }
   function Dashboard({db,models,visit,tab,change,run,busy,create}){
     const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
     const projects=db.projects.filter(p=>!filter||p.id===filter)
     const all=projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at)
     const rows=tab==='usage'?all:all.filter(({p,o})=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-    const runs=rows.flatMap(({p,o})=>o.runs.map(r=>({p,o,r}))).sort((a,b)=>b.r.at-a.r.at)
     const active=all.filter(x=>x.o.live),alerts=all.filter(x=>attention(x.o))
-    const events=rows.flatMap(({p,o})=>o.history.map(e=>({p,o,e}))).sort((a,b)=>b.e.at-a.e.at)
     const groups=new Map()
-    for(const {r} of runs){const s=r.actual||r.selection,k=s.provider+' / '+s.model;groups.set(k,(groups.get(k)||0)+1)}
-    function agent({p,o,r}){
-      const live=o.live?.sid===r.sid
-      return h('div',{className:'line'+(live&&o.input?' attention':''),key:r.sid},h('div',null,h('strong',null,r.role+' · '+p.name),h('small',null,named(o,100)),h('small',null,timing(r,live)+(r.quota?.every(x=>x!=null)&&r.quota.length>1?` · quota ${r.quota[0]}% → ${r.quota[1]}%`:''))),
-        h('div',null,live?status(o):r.regrouped?'Asked for another team':r.passed?'Passed'+(r.commit?' · '+r.commit.slice(0,10):''):r.reply?'Reported':'Ended',h('small',null,r.selection.model+' · '+(r.selection.reasoningEffort||'default'))),btn('Objective',()=>visit(p,o)),sessionButton(r))
-    }
+    if(tab==='usage')for(const {o} of all)for(const r of o.runs){const s=r.actual||r.selection,k=s.provider+' / '+s.model;groups.set(k,(groups.get(k)||0)+1)}
     const portfolio=h('div',{className:'grid portfolio'},...projects.map(p=>{
       const done=p.objectives.filter(x=>x.state==='accepted').length
       const {tone}=identity(p.name)
@@ -565,12 +622,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const items=cards.filter(x=>place(x.p,x.o)===i)
       return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?items.map(x=>group(x,o=>visit(x.p,o),query.trim()?hits:undefined)):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
     }))
-    return h('div',null,row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),tab!=='usage'&&h('div',{style:{flex:'1 1 180px'}},input('Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
+    return h('div',null,row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),tab!=='usage'&&h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
       tab==='timeline'&&h(Timeline,{db,rows,visit,searching:!!query.trim()}),
-      tab!=='timeline'&&h('div',{className:'metrics'},...[[projects.length,'Projects'],[active.length,'Live sessions'],[alerts.length,'Need attention'],[all.filter(x=>x.o.state==='accepted').length,'Accepted']].map(([n,label],i)=>h('div',{className:'metric',key:label},symbol(i),label,h('b',null,n)))),
+      ['board','usage'].includes(tab)&&h('div',{className:'metrics'},...[[projects.length,'Projects'],[active.length,'Live sessions'],[alerts.length,'Need attention'],[all.filter(x=>x.o.state==='accepted').length,'Accepted']].map(([n,label],i)=>h('div',{className:'metric',key:label},symbol(i),label,h('b',null,n)))),
       tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),board)),
-      tab==='agents'&&spread('Sessions · newest first',...runs.map(agent),!runs.length&&empty('No matching sessions. Start with a project and request a plan.')),
-      tab==='history'&&spread('Activity',...events.map(({p,o,e},i)=>h('div',{key:i,className:'line'},h('div',null,h('strong',null,p.name+' · '+named(o)),h('small',null,stamp(e.at)+' · '+e.state+' · '+e.note)),btn('View',()=>visit(p,o)))),!events.length&&empty('No matching activity.')),
+      tab==='agents'&&h(Agents,{all,query,visit}),
+      tab==='history'&&h(History,{rows,visit}),
       tab==='usage'&&h('div',null,h(Spend,{visit,db}),h('div',{className:'spread'},h(Reviews,{db}),h(Reserve,{db,models,run,busy}),h(Pacing,{db,models,run,busy}),card('Session starts by model',...Array.from(groups,([key,count])=>h('div',{key,className:'line'},h('div',null,key),h('b',null,count))),!groups.size&&empty('No sessions yet.'),h('aside',null,'Workstreams sessions only. Counts include attempts. Requested model shown until confirmed.')),
         card('Eligible models · shared plan quota',...models.map(m=>h('div',{key:m.provider+m.model,className:'line'},h('div',null,m.model,h('small',null,m.provider)),m.left!==null&&h('meter',{min:0,max:100,value:m.left}),m.left===null?'No quota data':m.left+'% left')),h('aside',null,'Lowest applicable window at refresh. Models may share the same allowance.')))))
   }
@@ -977,6 +1034,16 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .maker .waits{display:grid;gap:4px;justify-items:start;margin-top:14px}.wsb .maker .waits>.line{width:100%}.wsb .maker .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin-top:20px}.wsb .maker .ways>div{padding:16px 18px;border:1px solid var(--edge);border-radius:12px}.wsb .maker .ways h3{margin:0;font-size:14px}
   @container(max-width:760px){.wsb .task .piece{grid-template-columns:9px 52px minmax(0,1fr) auto}.wsb .task .piece .far{display:none}.wsb .desk .task .step>summary{grid-template-columns:9px minmax(0,1fr) auto 12px}.wsb .task .step .model,.wsb .task .step .time{display:none}.wsb .task ol.past li{grid-template-columns:1fr}.wsb .task .task1,.wsb .task .report{margin-left:12px}}`
   const newCSS=`
+  .wsb .choices{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.wsb .choices button{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px;border-radius:99px;font-size:13px}.wsb .choices .count{font-size:11px}
+  .wsb .journal{margin-top:14px}.wsb .journal>section{margin:0 0 18px;padding:20px 22px}.wsb .journal h2{display:flex;align-items:center;gap:9px;margin:0 0 12px}.wsb .journal .day{margin:0 0 22px}.wsb .journal .day h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0;padding:8px 0;font-size:14px;font-weight:600}.wsb .journal .day h3 small{font-weight:400}.wsb .journal .later{display:block;margin:6px auto 0}
+  .wsb .journal .entry{display:grid;grid-template-columns:9px 58px minmax(0,1fr) 170px 190px 118px auto;gap:14px;align-items:center;box-sizing:border-box;width:100%;margin:0;padding:7px 10px;border:0;border-top:1px solid var(--edge);border-radius:0;background:none;text-align:left;font-size:13.5px}.wsb .journal .entry:hover{background:var(--soft)}.wsb .journal .entry .dot{margin:0}.wsb .journal .entry .key{justify-self:start}.wsb .journal .entry>button:last-child{margin:0;padding:5px 10px;font-size:12.5px}
+  .wsb .journal .live{padding:11px 10px}.wsb .journal .mark{color:color-mix(in srgb,var(--tone) 72%,var(--dsw-alias-label-primary))}.wsb .journal .time{text-align:right;font-variant-numeric:tabular-nums}.wsb .journal .time small{display:block}.wsb .journal .time .warn{color:#db982f}.wsb .journal .model{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wsb .journal div.entry>.what{display:flex;gap:10px;align-items:baseline;margin:0;padding:0;border:0;background:none;text-align:left;min-width:0}.wsb .journal div.entry>.what:hover span{text-decoration:underline;text-underline-offset:3px}.wsb .journal .what strong{flex:none;font-weight:600}.wsb .journal .what>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--quiet)}.wsb .journal .why{grid-column:4/-1}
+  .wsb .journal .event>.entry{grid-template-columns:9px 58px minmax(0,1fr) auto 62px 10px;padding:10px}.wsb .journal .event .what{display:grid;gap:2px;min-width:0}.wsb .journal .event .what strong{font-weight:550}.wsb .journal .event .what .count{flex:none;display:inline-block;margin-left:9px;color:inherit;font-size:11px}.wsb .journal .turn{font-style:normal;color:var(--quiet);transition:transform .15s}.wsb .journal .open .turn{transform:rotate(90deg)}.wsb .journal .event.open{background:var(--soft)}
+  .wsb .steps1{padding:2px 10px 14px 91px}.wsb .line1{display:grid;grid-template-columns:62px minmax(0,1fr) auto auto;gap:14px;align-items:center;min-height:34px;border-top:1px solid var(--edge);font-size:13px}.wsb .line1 button{margin:3px 0;padding:4px 10px;font-size:12.5px}
+  .wsb .journal .roles{padding:18px 22px}.wsb .journal .roles td,.wsb .journal .roles th{white-space:nowrap}
+  @container(max-width:1100px){.wsb .journal .entry{grid-template-columns:9px 58px minmax(0,1fr) 150px 105px auto}.wsb .journal .entry>.model{display:none}}
+  @container(max-width:760px){.wsb .journal>section{padding:14px}.wsb .journal .entry{grid-template-columns:9px 50px minmax(0,1fr) auto;gap:6px 10px}.wsb .journal div.entry>.time{display:none}.wsb .journal .entry>button:last-child{grid-column:3/-1;justify-self:start}.wsb .journal div.entry>.what{display:grid;gap:0}.wsb .journal .why{grid-column:3/-1}.wsb .journal .event>.entry{grid-template-columns:9px 50px minmax(0,1fr) auto}.wsb .journal .event .time,.wsb .journal .turn{display:none}.wsb .steps1{padding-left:10px}.wsb .line1{grid-template-columns:52px minmax(0,1fr) auto;padding:5px 0}.wsb .line1 button{grid-column:2;justify-self:start}}
   .wsb .proof{display:grid;gap:10px;margin:4px 0 12px}.wsb .proof .chips{display:flex;flex-wrap:wrap;gap:6px}.wsb .proofChip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;color:color-mix(in srgb,var(--tone) 72%,CanvasText);background:color-mix(in srgb,var(--tone) 15%,transparent)}
   .wsb .proof .found{display:grid;gap:10px;margin:0;padding:0;list-style:none}.wsb .proof .found li{display:grid;gap:4px;margin:0;padding:10px 12px;border:1px solid var(--edge);border-radius:10px;min-width:0;overflow-wrap:anywhere}.wsb .proof .found li>div{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.wsb .proof .found p{margin:0}.wsb .proof .found code{justify-self:start}
   .wsb .revise{margin:0 0 16px}
@@ -1004,7 +1071,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const waiting=db.projects.flatMap(project=>project.objectives.filter(o=>o.input).map(o=>({project,o})))
     const refresh=()=>post('models').then(store).catch(e=>fail(e.message))
     const update=v=>board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now})
-    E(()=>{let live=true;const load=()=>post('state').then(v=>{if(live)update(v)}).catch(e=>fail(e.message));load();refresh();const timer=setInterval(load,5000);return()=>{live=false;clearInterval(timer)}},[])
+    E(()=>{let live=true;let quiet=0;const load=first=>post('state',first?{}:{seen:kept.get('board')?.tag}).then(v=>{if(!live)return;if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>fail(e.message));load(true);refresh();const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])
     async function run(op,data){
       lock(true);fail('');const p=db.projects.find(x=>x.id===data?.project),o=p?.objectives.find(x=>x.id===data.id)
       try{const v=await post(op,{...data,prev:p?.rev||0,orev:o?.rev||0});update(v);return v}catch(e){fail(e.message);await post('state').then(update).catch(()=>{});return false}finally{lock(false)}
@@ -1042,7 +1109,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Icon({size}){return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7},h('path',{d:'M6 5h5v14h6M11 12h6'}),...[ [4,5],[19,12],[19,19] ].map(([cx,cy])=>h('circle',{key:cy,cx,cy,r:2})))}
   return {inject:['slots','locale','uiWorkspace'],apply(ctx){
-    openSession=sid=>ctx.uiWorkspace.openSession(sid)
+    openSession=async sid=>{try{await post('open',{sid})}catch{ /* It opens anyway, to read. */ }ctx.uiWorkspace.openSession(sid)}
     ctx.effect(()=>ctx.locale.register(id,'en',{timeline:'Timeline',teams:'Teams',panel:'Workstreams',browse:'Browse…',board:'Board',agents:'Agents',usage:'Usage',history:'History',project:'Projects',settings:'Settings',open:'Open session'}));ctx.effect(()=>ctx.locale.register(id,'sv',{timeline:'Tidslinje',teams:'Team',panel:'Arbetsflöden',browse:'Bläddra…',board:'Tavla',agents:'Agenter',usage:'Användning',history:'Historik',project:'Projekt',settings:'Inställningar',open:'Öppna session'}));t=ctx.locale.bind(id)
     ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Page))
     ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,order:41,label:()=>t('panel')},Icon))

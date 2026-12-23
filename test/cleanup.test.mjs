@@ -13,7 +13,7 @@ const plan=()=>({provider:'anthropic',measuredMinutesAgo:0,windows:[{window:'7d'
 const ctx={
   tools:{get:()=>({execute:()=>JSON.stringify({providers:[plan()]})})},
   llm:{listProviders:()=>[{id:'anthropic'}],listModels:async()=>[{id:'opus'}],resolveModelInfo:async()=>({})},get:()=>undefined,
-  workspaceRegistry:{create:async()=>({id:'w'}),archiveSession:async()=>{}},
+  workspaceRegistry:{create:async()=>({id:'w'}),archivedSessionIds:[],pinnedSessionIds:[],async archiveSession(id){if(sessions.get(id)?.again)throw Error('busy');if(!this.archivedSessionIds.includes(id))this.archivedSessionIds.push(id)},async unarchiveSession(id){this.archivedSessionIds=this.archivedSessionIds.filter(x=>x!==id)}},
   workingDirectory:{get:s=>sessions.get(s.id).cwd,set:async(a,path)=>{sessions.get(a.session.id).cwd=path}},
   agents:{get:id=>({session:{id,header:{cwd}},model:{select(){}}})},
   permissionPresets:{resolve:()=>({sandbox:'read-only',approval:'ask'}),current:s=>sessions.get(s.id).mode,set:(s,mode)=>{sessions.get(s.id).mode=mode}},
@@ -74,6 +74,15 @@ try{
 
   // A part goes after it was merged into its milestone, while the milestone itself still runs and stays
   const m=await work(),part=await work();Object.assign(get(m),{milestone:true,state:'paused'});Object.assign(get(part),{parent:m,state:'accepted',acceptedAt:Date.now()});await hours(1);assert.ok(there(part));await hours(2);assert.ok(!there(part)&&there(m)&&there(open))
+
+  // An archived session that is opened comes back, and is filed again an hour after it was last used
+  {
+    const w=ctx.workspaceRegistry,g=await work(),sid=get(g).runs[0].sid,away=()=>w.archivedSessionIds.includes(sid);await app.peek(sid);assert.equal(app.db.peeked,undefined,'nothing to do for an open one')
+    await act('accept',g,{merge:true});assert.ok(away());await app.peek(sid);assert.ok(!away());await hours(.8,1);assert.ok(!away());app.used(sid);await hours(.8,1);assert.ok(!away(),'used in between')
+    sessions.get(sid).again=true;await hours(1,1);assert.ok(!away(),'not while it works');sessions.get(sid).again=false;await hours(0,1);assert.ok(away());assert.deepEqual(app.db.peeked,{})
+    await app.peek(sid);w.pinnedSessionIds=[sid];await hours(2,1);assert.ok(!away(),'a pinned one stays');assert.deepEqual(app.db.peeked,{});await assert.rejects(app.peek('foreign'),/Unknown session/);app.used('foreign')
+    console.log('PASS archived sessions come back for a while')
+  }
 
   // One at a time, so that the page stays quick
   const e=await work(),f=await work();for(const id of [e,f])await act('accept',id,{merge:true});await hours(3,1);assert.equal([e,f].filter(there).length,1);await hours(0,1);assert.equal([e,f].filter(there).length,0)

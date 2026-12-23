@@ -24,10 +24,14 @@ function render(){
 const click=label=>render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick()
 assert.equal(render().filter(x=>x.props?.className==='lane').length,4)
 assert.ok(JSON.stringify(render()).includes('Requires: Task 0'))
-click('agents');click('open');assert.equal(opened,'one')
-click('usage');assert.match(JSON.stringify(render()),/60/)
-click('history');assert.equal(render().filter(x=>x.children[0]==='View').length,7)
-click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 1')).props.onClick()
+{
+  const was=global.fetch,asked=[];global.fetch=async(_,q)=>{asked.push(JSON.parse(q.body));return {ok:true,json:async()=>({})}}
+  click('agents');click('open');await new Promise(r=>setTimeout(r));assert.equal(opened,'one');assert.deepEqual([asked[0].op,asked[0].sid],['open','one'],'an archived session is brought back first')
+  opened='';global.fetch=async()=>{throw Error('offline')};click('open');await new Promise(r=>setTimeout(r));assert.equal(opened,'one','opens anyway');global.fetch=was
+}
+fresh();click('usage');assert.match(JSON.stringify(render()),/60/)
+fresh();click('history');assert.equal(render().filter(x=>x.props?.className==='event').length,7)
+fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 1')).props.onClick()
 assert.match(JSON.stringify(render()),/Accept the prerequisite/)
 {const x=render().filter(x=>x.props?.['aria-label']==='Add another prerequisite').at(-1);assert.equal(x.props.value,'');const ids=JSON.stringify(x.children);assert.ok(ids.includes('Task 4'));assert.ok(!ids.includes('Task 3'),'finished already');assert.ok(!ids.includes('Task 1'),'not itself');assert.ok(!ids.includes('Task 0'),'chosen already');assert.ok(render().some(x=>x.props?.['aria-label']?.startsWith('Remove prerequisite')))}
 fresh();click('teams');state.length=12;click('+ New preset');click('+ Role')
@@ -48,6 +52,27 @@ fresh();click('project');press('Project settings')
 const removal=()=>render().find(x=>x.type==='button'&&x.children[0]==='Remove project')
 assert.ok(removal().props.disabled);control('Type Alpha to confirm').props.onChange({target:{value:'alpha'}});assert.ok(removal().props.disabled)
 control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert.ok(!removal().props.disabled)
+// Agents and History: what counts first, and only as much as one can read
+{
+  const flat=x=>x==null||x===false||x===true?'':Array.isArray(x)?x.map(flat).join(' '):typeof x==='object'?flat(x.children):String(x),M=60000,noon=new Date().setHours(12,0,0,0)-864e5
+  const run=(sid,role,from,more={})=>({sid,role,index:0,selection,at:from,endedAt:from+10*M,reply:'x',...more})
+  const o={id:'big',key:'AG-1',goal:'Big job',state:'accepted',index:1,items:project.objectives[0].items,live:null,history:[{at:noon,state:'queued',note:'Planning approved'},{at:noon+M,state:'running',note:'Engineer'},{at:noon+20*M,state:'blocked',note:'QA is blocked. Read its report.'},{at:noon+30*M,state:'queued',note:'Owner approved round 2'},{at:noon+90*M,state:'accepted',note:'Merged into main. Sessions archived'}],
+    runs:[run('p','Engineer',noon+M,{passed:true,access:{sandbox:'workspace-write'}}),run('q','QA',noon+12*M,{reply:'Fix it\nCHANGES_NEEDED'}),run('r','QA',noon+14*M,{review:{},returned:true}),run('s','QA',noon+16*M,{reply:'No\nBLOCKED'}),...Array.from({length:60},(_,i)=>run('e'+i,'Engineer',noon-(i+1)*864e5,{passed:true}))]}
+  const slow={id:'slow',key:'AG-2',goal:'Slow job',state:'running',index:0,items:o.items,history:[{at:Date.now()-60*M,state:'running',note:'Engineer'}],runs:[run('live','Engineer',Date.now()-60*M,{endedAt:undefined,reply:undefined})]};slow.live=slow.runs[0]
+  const queue={id:'queue',key:'AG-3',goal:'Next job',state:'queued',index:0,items:o.items,runs:[],live:null,note:'Waiting for quota',history:[{at:noon,state:'queued',note:''}]}
+  db.projects.push({id:'ag',name:'Agency',key:'AG',cwd:'X',brief:'',objectives:[o,slow,queue],memory:{}});fresh();click('agents')
+  const entries=()=>render().filter(x=>/^entry/.test(x.props?.className||'')),has=x=>entries().filter(e=>flat(e).includes(x)),pick=name=>render().find(x=>x.type==='button'&&x.props['aria-pressed']!==undefined&&x.children[0]===name).props.onClick()
+  assert.equal(entries()[0].props.className,'entry live');assert.match(flat(has('Slow job')),/usually 10 min/);assert.ok(render().some(x=>x.props?.className==='warn'&&/usually/.test(x.children[0])),'marked when it takes much longer');assert.match(flat(has('Next job')),/Waiting for quota/)
+  assert.equal(entries().filter(x=>x.props.className==='entry').length,31,'thirty finished ones and one that waits');click('Show 34 more');assert.equal(entries().filter(x=>x.props.className==='entry').length,65)
+  pick('Asked for changes');assert.equal(has('Big job').length,2);pick('Did not finish');assert.match(flat(has('Big job')),/Blocked/);assert.equal(has('Big job').length,1);pick('All')
+  control('Find objective, role or model').props.onChange({target:{value:'qa'}});assert.equal(has('Big job').length,3);assert.equal(has('Slow job').length,0);control('Find objective, role or model').props.onChange({target:{value:''}})
+  assert.ok(render().some(x=>x.type==='tr'&&/Engineer.*61.*10 min.*61/.test(flat(x))),'per role')
+  // History: one line per objective and day, with what came of it
+  click('history');state.length=2;const line=()=>render().find(x=>/^event/.test(x.props?.className||'')&&/Merged into main/.test(flat(x)))
+  assert.match(flat(line()),/4 sessions, 40 min · QA asked for changes 2 times · blocked once · you decided once/);assert.ok(!/Sessions archived|Owner approved round 2/.test(flat(line())));const count=render().filter(x=>/^event/.test(x.props?.className||'')).length;assert.ok(count>=40&&count<60)
+  line().children[0].props.onClick();assert.match(flat(line()),/Owner approved round 2/);assert.ok(!/running/.test(flat(line())));click('Show earlier days');assert.ok(render().filter(x=>/^event/.test(x.props?.className||'')).length>count)
+  pick('Needed you');assert.ok(line());assert.ok(render().filter(x=>/^event/.test(x.props?.className||'')).every(x=>!/Slow job/.test(flat(x))));db.projects.pop();fresh()
+}
 // Settings, conflicts and cost
 fresh();click('settings');state.length=11;assert.equal(control('Sessions at once').props.value,'2');assert.equal(control('Full test runs at once').props.value,'1');assert.match(JSON.stringify(render()),/tests that measure speed can fail/)
 project.objectives[5].clash=[{id:'6',conflict:true,files:['a.tscn']}];project.objectives[5].tree={head:'x',base:'0123456789ab',branch:'b',cwd:'W'}
