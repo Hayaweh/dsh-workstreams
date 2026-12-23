@@ -69,6 +69,9 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   assert.equal(seenIn('question'),'Red or blue?');assert.ok(find('Answer & continue').props.disabled);assert.ok(!find('Skip to QA').props.disabled);assert.ok(!find('Run one more round'))
   box().props.onChange({target:{value:'x'.repeat(4001)}});assert.ok(find('Answer & continue').props.disabled);box().props.onChange({target:{value:'Blue'}});await find('Answer & continue').props.onClick()
   const a=sent.find(x=>x.op==='decide');assert.deepEqual([a.then,a.text,a.id],['retry','Blue',fail.id]);assert.equal(box().props.value,'','the box is empty after sending')
+  // Research: going on is the main choice and needs no text
+  fail.asks={...fail.asks,role:'Researcher',research:true};const main=()=>render().find(x=>x.type==='button'&&x.props.className==='primary'&&/^(Go on|Finish)/.test(x.children[0]));assert.equal(main().children[0],'Go on to QA');assert.ok(!main().props.disabled);assert.ok(find('Send back to Researcher').props.disabled)
+  await main().props.onClick();assert.equal(sent.filter(x=>x.op==='decide').at(-1).then,'next');delete fail.asks.next;assert.equal(main().children[0],'Finish with this report');fail.asks={sid:'r',role:'Engineer',changes:false,question:'Red or blue?',next:'QA'}
   // Reports are shown as text and tables, and their markup is never turned into HTML
   const nodes=render(),report=nodes.filter(x=>x.props?.className==='prose').at(-1);assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title==='C:/x y.md'));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
   assert.ok(nodes.some(x=>x.props?.className==='steps'));assert.match(seenIn('steps'),/3 min/)

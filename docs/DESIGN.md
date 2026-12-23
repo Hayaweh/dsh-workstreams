@@ -23,6 +23,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - Reviewers cannot edit files. They get the exact version under review and report in a [fixed form](INTERFACES.md#review-evidence).
 - Changes go back to the role that did the work, then all reviews run again. After the chosen number of extra rounds the owner decides.
 - A question for the owner stops the objective until it is answered.
+- Research before any work exists is not a review. The owner's answer goes on to the next role, together with the whole report. Sending it back is a separate choice.
 
 ## Conflicts
 

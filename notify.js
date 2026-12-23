@@ -202,7 +202,7 @@ export function notifier({file,board,credentials,run=fn=>fn(),action:change,fetc
     const o=board().projects.flatMap(p=>p.objectives).find(x=>x.id===post.o),q=post.q&&asked.get(post.q)
     const strip=()=>call(`/channels/${d.channel_id??d.message.channel_id}/messages/${d.message.id}`,{method:'PATCH',body:{components:[]}}).catch(()=>{})
     if(!o||post.input&&!q||!post.input&&need(o)?.key!==post.key){await whisper('This is already settled or has changed. Nothing was done.');return strip()}
-    if(d.type===3&&['answer','feedback'].includes(word))return back({type:9,data:form(word,o,q?.questions)})
+    if(d.type===3&&['answer','feedback','more'].includes(word))return back({type:9,data:form(word,o,q?.questions)})
     const typed=(d.data.components||[]).flatMap(x=>x.components??[x.component]).map(x=>String(x?.value??'').trim())
     const text=d.type===5?(q?typed.map(x=>x.replace(/\s*\n\s*/g,' ')).join('\n'):word+' '+typed[0]):word==='pick'?pick:word
     await back({type:5})

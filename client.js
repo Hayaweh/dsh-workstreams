@@ -635,12 +635,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const button=(label,then,needsText,main,more)=>h('button',{className:main?'primary':'',disabled:needsText&&!said||text.length>4000,onClick:()=>go(then,more)},label)
     return h('section',{className:'decide',role:'alert'},h('h2',null,x.role+(x.changes?' asks for changes':' needs your decision')),
       x.question?h('p',{className:'question'},...inline(x.question)):h('div',{className:'findings prose'},report&&proof(report),...prose(report?.reply||'')),
-      input(x.changes?'Your answer or extra instructions (optional)':'Your decision',text,say,true),
+      input(x.changes?'Your answer or extra instructions (optional)':x.research?'Your decision (optional if you just go on)':'Your decision',text,say,true),
       h('aside',null,'Every later role in this objective gets your answer, and it counts over the original description where they differ.'+(up?` Other objectives in ${up.key} are told too.`:'')),
       x.changes?row(review?.fixer&&button('Run one more round','fix',false,true),button('Review again','retry',true),button('Continue anyway','next'),review?.fixer&&!o.unlimited&&button('No round limit for this task','fix',false,false,{unlimited:true})):
-        review?row(button('Answer & review again','retry',true,true),review.fixer&&button('Send to '+review.fixer,'fix'),button('Continue anyway','next')):
+        x.research?row(button(x.next?'Go on to '+x.next:'Finish with this report','next',false,true),button('Send back to '+x.role,'retry',true)):
+        review?row(button('Answer & review again','retry',true,true),review.fixer&&button('Send to '+review.fixer,'fix'),button(x.next?'Go on to '+x.next:'Go on without another review','next')):
         row(button('Answer & continue','retry',true,true),x.next&&button('Skip to '+x.next,'next')),
-      h('small',null,x.changes?`One more round: ${review?.fixer} changes the work, then it is reviewed again. Continue anyway: you overrule ${x.role}.`:review?`Review again: nothing is changed first. Continue anyway: you overrule ${x.role}.`:`${x.role} starts a new session with your answer and its last report.`+(x.next?` Skip: its work so far is kept and goes to ${x.next}.`:'')))
+      h('small',null,x.changes?`One more round: ${review?.fixer} changes the work, then it is reviewed again. Continue anyway: you overrule ${x.role}.`:x.research?`Go on: ${x.next?x.next+' starts with':'the objective ends with'} this report and your decision. Send back: ${x.role} looks into it again, so write what is missing.`:review?`Review again: nothing is changed first, and ${x.role} checks it once more with your answer. Go on: your decision settles it and ${x.role} does not look again.`:`${x.role} starts a new session with your answer and its last report.`+(x.next?` Skip: its work so far is kept and goes to ${x.next}.`:'')))
   }
   function Objective({o,act,models,presets,p,projects,rounds,show}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)

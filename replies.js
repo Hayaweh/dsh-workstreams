@@ -28,6 +28,7 @@ export function nextStep(o){
   if(!['paused','blocked'].includes(o.state)||o.live)return
   const item=o.items[o.index]
   if(o.milestone&&o.index>=0&&!item)return o.state==='paused'?{op:'continue'}:undefined
+  if(o.asks?.research)return {op:'decide',then:'next'}
   if(o.review)return o.review.fixer?{op:'again'}:undefined
   if(o.state==='blocked'&&(o.preflight||o.unsaved||o.unlanded))return {op:'recheck'}
   if(o.index<0)return {op:'resume',selection:o.planner}
@@ -41,6 +42,7 @@ export function statusText(board,needs){
 export function hint(o){
   const step=nextStep(o)
   if(o.milestone&&o.state==='staffing')return '_Reply `feedback` and what should change to have the plan revised. Approve it in Workstreams._'
+  if(o.asks?.research)return `_Reply \`answer\` and your decision to go on${o.asks.next?' to '+o.asks.next:''}, or \`more\` and what is missing to send it back to ${o.asks.role}._`
   if(o.asks&&!o.asks.changes)return '_Reply `answer` and your decision. '+o.asks.role+' then tries again with it._'
   if(step)return `_Reply \`continue\` ${step.op==='again'?'to have it fixed and reviewed again':step.op==='recheck'?'to try this step again':step.op==='continue'?'to go on':'to start a new attempt'}._`
   return ''
@@ -57,8 +59,9 @@ export function buttons(o,e,q){
   }else{
     const step=nextStep(o)
     if(o.milestone&&o.state==='staffing')list.push(b('feedback','Revise plan…'))
-    if(o.asks&&!o.asks.changes)list.push(b('answer','Answer…',1))
-    if(step)list.push(b('continue',step.op==='again'?'Fix and review again':step.op==='recheck'?'Try this step again':step.op==='continue'?'Continue':'New attempt',list.length?2:1))
+    if(o.asks&&!o.asks.changes)list.push(b('answer',o.asks.research?'Answer and go on…':'Answer…',1))
+    if(o.asks?.research)list.push(b('more','Send back…'))
+    if(step)list.push(b('continue',step.op==='again'?'Fix and review again':step.op==='recheck'?'Try this step again':step.op==='continue'?'Continue':step.op==='decide'?'Go on':'New attempt',list.length?2:1))
   }
   const rows=[];while(list.length)rows.push({type:1,components:list.splice(0,5)})
   return rows
@@ -67,9 +70,9 @@ export function buttons(o,e,q){
 export function form(word,o,q){
   const field=(i,label,max=4000)=>({type:1,components:[{type:4,custom_id:'t'+i,label:cut(label,45),style:2,required:true,max_length:max}]})
   return {custom_id:'ws:'+word,title:cut(word==='feedback'?'Revise plan '+o.key:'Answer '+o.key,45),
-    components:q?q.map((x,i)=>field(i,x.question,1000)):[field(0,word==='feedback'?'What should be different?':'Your decision')]}
+    components:q?q.map((x,i)=>field(i,x.question,1000)):[field(0,word==='feedback'?'What should be different?':word==='more'?'What is missing?':'Your decision')]}
 }
-const help='I understand `status`, `pause`, `continue`, `answer` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it.'
+const help='I understand `status`, `pause`, `continue`, `answer`, `more` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it.'
 const refuse=/^(approve|approved|accept|merge|delete|overrule|yes|ok|okay|lgtm)\b/i
 
 // post: the bot message this replies to, if known. run: does one thing at a time with the board.
@@ -82,14 +85,14 @@ export async function reply({text,post,board,asked,needs,run,action}){
     if(!q.answer({answers:list}))return 'This question is no longer open.'
     return `Sent to ${q.role}: `+list.map(x=>x.selected.length?x.selected.map(s=>cut(s,150)).join(', '):x.custom?'your text':'skipped').join(' · ')
   }
-  const m=text.match(/^(status|pause|continue|retry|feedback|answer)(?=$|[\s:])[\s:]*([\s\S]*)$/i)
+  const m=text.match(/^(status|pause|continue|retry|feedback|answer|more)(?=$|[\s:])[\s:]*([\s\S]*)$/i)
   if(!m)return refuse.test(text)?'Plans are approved and work is accepted in Workstreams, not here. '+help:help
   const word=m[1].toLowerCase();let rest=m[2].trim(),key
   if(!post){const id=rest.match(/^([a-z][a-z0-9]{1,5}-\d+)(?=$|[\s:])[\s:]*([\s\S]*)$/i);if(id){key=id[1].toUpperCase();rest=id[2].trim()}}
   if(word==='status'&&!rest&&!key)return statusText(board(),needs)
   if(word==='status')return 'Send just `status`.'
   if(!post&&!key)return `Which one? Reply to a message about it, or write for example \`${word} SG-5\`.`
-  if(!['feedback','answer'].includes(word)&&rest)return `\`${word}\` takes no extra text, so nothing was done. Send it on its own.`
+  if(!['feedback','answer','more'].includes(word)&&rest)return `\`${word}\` takes no extra text, so nothing was done. Send it on its own.`
   return run(async()=>{
     const [p,o]=board().projects.flatMap(p=>p.objectives.map(o=>[p,o])).find(([,o])=>post?o.id===post.o:o.key===key)||[]
     if(!o)return post?'This has been deleted.':`I don't know ${key}.`
@@ -105,11 +108,14 @@ export async function reply({text,post,board,asked,needs,run,action}){
       if(!o.milestone||o.state!=='staffing')return `${o.key} has no milestone plan waiting. Single objectives are changed in Workstreams.`
       await go({op:'replan',selection:o.planner,feedback:rest});return `${o.key} gets a revised plan with your feedback. I'll post when it is ready.`
     }
-    if(word==='answer'){
-      if(!rest)return 'Write your decision after `answer`.'
+    if(word==='more'&&!o.asks?.research)return `${o.key} has no research to send back. It is: ${o.state}.`
+    if(['answer','more'].includes(word)){
+      if(!rest)return word==='more'?'Write what is missing after `more`.':'Write your decision after `answer`.'
       if(rest.length>4000)return 'Keep the answer under 4,000 characters.'
       if(!o.asks||o.asks.changes)return `${o.key} is not waiting for an answer. It is: ${o.state}.`
-      const {role}=o.asks;await go({op:'decide',then:'retry',text:rest});return `Sent. ${role} tries again with your answer.`
+      const {role,next,research}=o.asks
+      if(research&&word==='answer'){await go({op:'decide',then:'next',text:rest});return next?`Sent. ${next} goes on with the report and your answer.`:'Sent. The research is finished.'}
+      await go({op:'decide',then:'retry',text:rest});return `Sent. ${role} tries again with your answer.`
     }
     const step=nextStep(o)
     if(!step)return `${o.key} can't be continued from here. Open it in Workstreams.`

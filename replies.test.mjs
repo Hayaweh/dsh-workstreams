@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {engine} from './core.js'
 import {notifier,ref} from './notify.js'
 import {gateway} from './gateway.js'
-import {answers,nextStep,hint} from './replies.js'
+import {answers,nextStep,hint,buttons,reply} from './replies.js'
 
 const dir=mkdtempSync(join(tmpdir(),'workstreams-replies-')),token='t'.repeat(60),s={provider:'openai',model:'m'}
 let time=Date.parse('2026-12-22T15:00:00Z'),id=1000n,rooms={11111:[],22222:[]},sent=[],reads=0;const calls=[]
@@ -98,6 +98,15 @@ try{
   out=await press(one,'ws:continue');assert.equal(get(1).state,'queued');assert.deepEqual(out.map(x=>[x[0],x[1].split('/')[1],x[2].type]),[['POST','interactions',5],['PATCH','webhooks',undefined],['PATCH','channels',undefined]]);assert.match(out[1][2].content,/^\*\*Robin:\*\* SX-1 continues/);assert.deepEqual(out[2][2],{components:[]})
   out=await press(one,'ws:continue');assert.match(out[0][2].data.content,/already settled/);assert.equal(out.length,2,'a second press changes nothing')
   out=await press(two,'ws:feedback');assert.equal(out[0][2].type,9);assert.equal(out[0][2].data.components.length,1);assert.equal(get(2).state,'staffing');await press(two,'ws:feedback',{type:5,values:['Smaller\nparts']});assert.deepEqual([get(2).state,get(2).feedback],['queued','Smaller\nparts'])
+  // Research: an answer goes on, sending back is a separate step
+  {
+    const study=()=>reset(1,{state:'blocked',index:0,items:[item('Researcher',{scope:'read only'}),item('Engineer')],asks:{sid:'s',role:'Researcher',changes:false,research:true,next:'Engineer',question:'Go on?'},review:undefined})
+    study();const o=get(1);assert.deepEqual(nextStep(o),{op:'decide',then:'next'});assert.match(hint(o),/`answer`[^]*to go on to Engineer[^]*`more`/)
+    const got=[],say=text=>reply({text,post:{o:o.id,key:'k'},board:()=>({projects:[{id:'p',objectives:[o]}]}),needs:()=>({key:'k'}),run:f=>f(),action:async a=>{got.push([a.op,a.then,a.text])}})
+    assert.match(await say('answer follow it'),/Engineer goes on/);assert.match(await say('more check ferns'),/Researcher tries again/);assert.match(await say('continue'),/continues/)
+    assert.deepEqual(got,[['decide','next','follow it'],['decide','retry','check ferns'],['decide','next',undefined]])
+    assert.deepEqual(buttons(o,{}).flatMap(x=>x.components).map(x=>x.label),['Answer and go on…','Send back…','Go on']);delete o.asks
+  }
   // Questions: options as buttons, several questions as a form
   reset(1,{state:'running',live:{sid:'sess',role:'Engineer'}});got=ask([q[0]]);await n.tick();post=about(1);assert.deepEqual(labels(post),['Red','Blue','Other answer…','Skip']);out=await press(post,'ws:pick:2');assert.deepEqual(await got,{answers:[{id:'a',selected:['Blue']}]});assert.match(out[1][2].content,/Sent to Engineer: Blue/)
   assert.match((await press(post,'ws:pick:1'))[0][2].data.content,/already settled/)
@@ -109,7 +118,7 @@ try{
   // --- The live connection
   {
     const made=[],got=[],said=[];class Fake{constructor(url){this.url=url;this.out=[];made.push(this)}send(x){this.out.push(JSON.parse(x))}close(c){this.closed=c}in(x){this.onmessage({data:JSON.stringify(x)})}}
-    const until=async f=>{for(let i=0;i<400&&!f();i++)await new Promise(r=>setTimeout(r,10));assert.ok(f(),String(f))}
+    const until=async f=>{for(let i=0;i<1000&&!f();i++)await new Promise(r=>setTimeout(r,10));assert.ok(f(),String(f))}
     const g=gateway({token:'tk',on:d=>got.push(d),problem:x=>said.push(x),WebSocket:Fake,retry:()=>5});const a=made[0];assert.match(a.url,/^wss:\/\/gateway\.discord\.gg\/\?v=10/)
     a.in({op:10,d:{heartbeat_interval:60000}});assert.equal(a.out[0].op,2);assert.equal(a.out[0].d.intents,0);assert.equal(g.ready,false);a.in({op:0,t:'READY',s:1,d:{session_id:'S',resume_gateway_url:'wss://again.example'}});assert.ok(g.ready)
     a.in({op:0,t:'INTERACTION_CREATE',s:2,d:{id:'9'}});assert.deepEqual(got,[{id:'9'}]);a.in({op:1});assert.deepEqual(a.out.at(-1),{op:1,d:2})

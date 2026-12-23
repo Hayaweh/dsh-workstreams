@@ -97,7 +97,7 @@ try{
   assert.match(get(id).note,/Not done automatically: This changes files that Git hooks run.*check\.sh/);assert.deepEqual(get(id).scripts.files,['check.sh']);assert.ok(!existsSync(join(cwd,'ran.log')))
   await assert.rejects(act('accept',id,{merge:true}),/check\.sh/);await assert.rejects(act('accept',id,{merge:true,scripts:was}),/check\.sh/);assert.equal(here(),was)
   await act('accept',id,{merge:true,scripts:get(id).scripts.at});assert.equal(get(id).state,'accepted');assert.equal(get(id).scripts,undefined);assert.equal(readFileSync(join(cwd,'ran.log'),'utf8'),'new\n')
-  ;[id]=await work('w9.txt','x');await until(()=>get(id).state==='accepted','other work still merges by itself');rmSync(join(cwd,'.git','hooks','post-merge'));await act('auto',null,{level:0,at:1});await until(()=>online()===here(),'pushed');console.log('PASS changed hook scripts wait for the owner')
+  await act('auto',null,{level:0,at:1});[id]=await work('w9.txt','x');await act('auto',null,{level:3,at:1});await until(()=>get(id).state==='accepted','other work still merges by itself');rmSync(join(cwd,'.git','hooks','post-merge'));await act('auto',null,{level:0,at:1});await until(()=>online()===here(),'pushed');console.log('PASS changed hook scripts wait for the owner')
   // Passwords in the address are never shown, and a fork setup is left to the owner
   git(cwd,'remote','set-url','origin','https://me:secret@example.invalid/x.git');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().sync.url,'https://example.invalid/x.git');assert.ok(!readFileSync(file,'utf8').includes('secret'))
   git(cwd,'config','remote.pushDefault','fork');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().sync,undefined)
