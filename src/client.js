@@ -264,7 +264,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
           ...[...roles].map(([role,steps])=>{const now=[...new Set(steps.map(s=>withEffort(s.item.selection)||'no model'))],k=name+'\n'+role,s=picks[k]
             return h('div',{key:role,className:'role'},h('div',null,h('strong',null,role),h('small',null,many(steps.length,'step'))),h('div',null,h('small',null,s&&!steps.every(x=>alike(s,x.item.selection))?now.join(' and ')+' → '+withEffort(s):'Now '+now.join(' and ')),picker(models,s||(now.length===1?steps[0].item.selection:null),v=>{const next={...picks};if(v)next[k]=v;else delete next[k];set(next)})))}))})),
       h('div',{className:'teamBar actions'},h('small',{role:'status'},changes.length?many(changes.length,'step')+' in '+many(where.size,'objective')+' will change.':'Pick another model to change it.'),
-        h('button',{className:'primary',disabled:!changes.length,onClick:()=>act('models',{steps:changes.map(s=>({id:s.x.id,index:s.index,role:s.item.role,selection:picks[key(s)]}))}).then(ok=>ok&&set({}))},'Change models')))
+        h('button',{className:'primary',disabled:!changes.length,onClick:()=>act('remodel',{steps:changes.map(s=>({id:s.x.id,index:s.index,role:s.item.role,selection:picks[key(s)]}))}).then(ok=>ok&&set({}))},'Change models')))
   }
   // swap: another team for approved work that has not started.
   function Staffing({o,models,presets,act,initial,submit,send,swap}){
@@ -1210,7 +1210,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .tourPill{position:fixed;right:24px;bottom:24px;z-index:30;margin:0;border-radius:99px;box-shadow:0 8px 24px #0004}.wsb .denied pre{user-select:all;white-space:pre-wrap;margin:8px 0}`
   function Page(){
     // The last known board is shown at once; rev -1 lets any answer replace it.
-    const [db,board]=S(()=>kept.has('board')?{...kept.get('board'),rev:-1}:{projects:[],presets:[]}),[models,offer]=S(()=>kept.get('models')??[]),[error,fail]=S(''),[busy,lock]=S(false),[pid,focus]=K('project',''),[name,setName]=K('new name',''),[cwd,path]=K('new folder','')
+    const [db,board]=S(()=>kept.get('board')?.projects?{...kept.get('board'),rev:-1}:{projects:[],presets:[]}),[models,offer]=S(()=>kept.get('models')??[]),[error,fail]=S(''),[busy,lock]=S(false),[pid,focus]=K('project',''),[name,setName]=K('new name',''),[cwd,path]=K('new folder','')
     const store=v=>{kept.set('models',v);offer(v)}
     const p=db.projects.find(x=>x.id===pid)??db.projects[0]
     const [tab,change]=K('tab','board'),[target,point]=K('objective','')
@@ -1227,7 +1227,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const visit=(project,o)=>{focus(project.id);point(o?.id||'');add(false);change('project')}
     const waiting=db.projects.flatMap(project=>project.objectives.filter(o=>o.input).map(o=>({project,o})))
     const refresh=()=>post('models').then(store).catch(e=>fail(e.message))
-    const update=v=>board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now})
+    // Anything that is not a board would break the page, also the next time it is opened.
+    const update=v=>{if(!v?.projects)throw Error('Unexpected answer. Nothing on this page was changed.');board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now})}
     E(()=>{let live=true;let quiet=0;const load=first=>post('state',first?{}:{seen:kept.get('board')?.tag}).then(v=>{if(!live)return;if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>fail(e.message));load(true);refresh();const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])
     async function run(op,data){
       lock(true);fail('');const p=db.projects.find(x=>x.id===data?.project),o=p?.objectives.find(x=>x.id===data.id)

@@ -466,7 +466,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       o.rev=(o.rev||0)+1;return commit()
     }
     // Other models for steps that have not started, of this objective and of a milestone's parts. All or none.
-    if(a.op==='models'){
+    if(a.op==='remodel'){
       check(Array.isArray(a.steps)&&a.steps.length&&a.steps.length<=1000,'Choose a model to change')
       const rows=await route(true),changes=a.steps.map(s=>{
         const x=[o,...parts(p,o)].find(x=>x.id===s?.id),item=x?.items[s.index]

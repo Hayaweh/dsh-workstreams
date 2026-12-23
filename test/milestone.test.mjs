@@ -103,12 +103,12 @@ try{
   // Approved work: other models for steps that have not started, and another team for a part that has not
   {
     const sonnet={provider:'anthropic',model:'sonnet'},step=(id,index)=>({id,index,role:get(id).items[index].role,selection:sonnet}),was=JSON.stringify([get(c).items,get(d).items])
-    await assert.rejects(act('models',m,{steps:[step(d,1),step(c,0)]}),/RAC-4 moved on/);await assert.rejects(act('models',m,{steps:[step(a,1)]}),/RAC-2 moved on/);await assert.rejects(act('models',m,{steps:[{...step(d,1),role:'Other'}]}),/moved on/)
-    await assert.rejects(act('models',m,{steps:[step(d,1),{...step(d,0),selection:{provider:'anthropic',model:'gone'}}]}),/eligible model/);await assert.rejects(act('models',d,{steps:[step(c,1)]}),/moved on/);await assert.rejects(act('models',m,{steps:[]}),/Choose a model/)
+    await assert.rejects(act('remodel',m,{steps:[step(d,1),step(c,0)]}),/RAC-4 moved on/);await assert.rejects(act('remodel',m,{steps:[step(a,1)]}),/RAC-2 moved on/);await assert.rejects(act('remodel',m,{steps:[{...step(d,1),role:'Other'}]}),/moved on/)
+    await assert.rejects(act('remodel',m,{steps:[step(d,1),{...step(d,0),selection:{provider:'anthropic',model:'gone'}}]}),/eligible model/);await assert.rejects(act('remodel',d,{steps:[step(c,1)]}),/moved on/);await assert.rejects(act('remodel',m,{steps:[]}),/Choose a model/)
     assert.equal(JSON.stringify([get(c).items,get(d).items]),was,'all or none')
-    const note=get(c).note,live=get(c).live.sid;await act('models',m,{steps:[step(d,1),step(c,1)]})
+    const note=get(c).note,live=get(c).live.sid;await act('remodel',m,{steps:[step(d,1),step(c,1)]})
     assert.deepEqual([get(c).items.map(x=>x.selection.model),get(d).items.map(x=>x.selection.model)],[['opus','sonnet'],['opus','sonnet']]);assert.deepEqual([get(c).state,get(c).note,get(c).live.sid,get(d).state],['running',note,live,'waiting']);assert.match(get(d).history.at(-1).note,/Reviewer uses sonnet/)
-    await act('models',c,{steps:[{...step(c,1),selection:claude}]})
+    await act('remodel',c,{steps:[{...step(c,1),selection:claude}]})
     const crew=[{role:'Tester',mandate:'Drive',scope:'read only',task:'Drive it',selection:sonnet},{role:'Reviewer',mandate:'Check',scope:'read only',task:'Check it',selection:claude}],tasks=get(d).items,after=get(d).after
     await assert.rejects(act('crew',c,{items:crew}),/already started/);await assert.rejects(act('crew',m,{items:crew}),/already started/);await assert.rejects(act('crew',d,{items:[{...crew[0],task:''}]}))
     await act('crew',d,{items:crew,team:'Testers'});assert.deepEqual([get(d).items.map(x=>x.role),get(d).team,get(d).state,get(d).after],[['Tester','Reviewer'],'Testers','waiting',after])

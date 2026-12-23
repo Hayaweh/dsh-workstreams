@@ -97,6 +97,13 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
   if(!o.runs.includes(run))o.runs=[...o.runs,run];o.input=false;fresh();click('board');const before=live();assert.ok(!/Waiting for quota/.test(seen()));const pink=()=>render().filter(x=>/\bdry\b/.test(x.props?.className||'')&&x.props.style['--tone']==='#d4557a').length;assert.equal(pink(),0);o.dry={at:Date.now()-9e6,low:true};assert.equal(pink(),1);o.dry.ready=true;assert.equal(pink(),0);delete o.dry.ready;assert.ok(/Waiting for quota/.test(seen()),JSON.stringify([o.state,o.input,o.parent,o.key]));assert.notEqual(live(),before)
   click('agents');assert.ok(/take no place until then/.test(seen()));o.dry.ready=true;assert.ok(/Waiting for a free session/.test(seen()));[o.dry,o.live,o.runs,o.input]=keep;if(!o.dry)delete o.dry
 }
+// The route answers some requests itself. An action with the same name would never reach the engine
+{
+  const {readFileSync}=await import('node:fs'),ops=f=>new Set([...readFileSync(new URL(f,import.meta.url),'utf8').matchAll(/a\.op===?'(\w+)'|\[([^\]]*)\]\.includes\(a\.op\)/g)].flatMap(m=>m[1]??[...m[2].matchAll(/'(\w+)'/g)].map(x=>x[1])))
+  const route=ops('../src/index.js'),engine=ops('../src/engine/core.js');assert.ok(route.has('models')&&engine.has('remodel')&&engine.has('restaff'));assert.deepEqual([...route].filter(x=>engine.has(x)),[])
+  // An answer that is no board leaves the page as it was, and is not remembered
+  const was=global.fetch,shown=state[0],kept=window.dshWorkstreams;let calls=0;global.fetch=async()=>{calls++;return {ok:true,json:async()=>[{model:'x'}]}};fresh();click('settings');{const f=()=>render().find(x=>x.props?.['aria-label']==='Sessions at once').props,n=calls;f().onChange({target:{value:'7'}});await f().onBlur();assert.ok(calls>n,'it was sent')};global.fetch=was;assert.equal(state[0],shown);assert.ok(!Array.isArray(kept.get('board')))
+}
 fresh();click('usage');assert.match(JSON.stringify(render()),/Reading your session history/)
 // Quota per subscription with its forecast, and the cost of each day
 {
@@ -201,7 +208,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     const lib=db.presets;db.presets=[{name:'Feature',project:null,roles:[{role:'Reviewer',mandate:'M',scope:'read only',selection:{provider:other.provider,model:'other',reasoningEffort:'high'}}]}]
     window.dshWorkstreams.clear();open();tab('Teams');const change=()=>render().find(x=>x.children[0]==='Change models');assert.equal(pickers().length,1);assert.ok(change().props.disabled)
     pickers()[0].props.onChange({target:{value:'1'}});assert.match(text(),/1 step in 1 objective will change/);press('Also later steps of AL-22');assert.equal(pickers().length,2);press('Use the models from your library');assert.match(text(),/2 steps in 2 objectives will change/)
-    await change().props.onClick();const q=sent.at(-1);assert.equal(q.op,'models');assert.deepEqual(q.steps.map(x=>[x.id,x.index,x.role,x.selection.model]).sort(),[['2',1,'Reviewer','other'],['3',0,'Engineer','other']])
+    await change().props.onClick();const q=sent.at(-1);assert.equal(q.op,'remodel');assert.deepEqual(q.steps.map(x=>[x.id,x.index,x.role,x.selection.model]).sort(),[['2',1,'Reviewer','other'],['3',0,'Engineer','other']])
     open();item('Foveation');tab('Team');render().find(x=>x.props?.['aria-label']==='Role').props.onChange({target:{value:'Tester'}});await render().find(x=>x.children[0]==='Save team').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).id,sent.at(-1).items[0].role],['crew','3','Tester'])
     const [a,b]=JSON.parse(keep);for(const [x,y] of [[two,a],[three,b]]){for(const k in x)delete x[k];Object.assign(x,y)};state[1].pop();db.presets=lib;open()
   }
