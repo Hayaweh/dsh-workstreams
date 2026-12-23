@@ -64,7 +64,7 @@ Sessions use your model subscriptions or paid keys. **Without a quota source, Wo
 2. In DSH, ask: "Install the local plugin bundle in `<that folder>`". DSH links the folder, so it must not be moved afterwards.
 3. Open **Workstreams** in the sidebar. The first time, a tour starts by itself. Later you find it under **Tour**.
 
-To update, pull the repository, then turn the plugin off and on in DSH. Running sessions continue.
+To update, pull the repository, then turn the plugin off and on in DSH. Running sessions continue. When you update from 0.2.2 or older, restart DSH once instead: the files have moved, and DSH remembers the old place until it restarts.
 
 ## First steps
 
