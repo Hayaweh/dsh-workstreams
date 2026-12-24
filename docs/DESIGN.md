@@ -74,6 +74,7 @@ Also:
 - An idle session is judged by how its last turn ended in DSH's log. If it was cut off, the same session goes on.
 - A session that ran out of quota keeps its context and worktree, but not its place. It is never a problem for the owner to solve, however long it takes. Other provider errors stop after three in six hours.
 - When the log does not make clear what happened, the objective pauses and says so.
+- The owner can attach files to an objective or milestone. They are kept next to the board, not in a worktree, and every session gets their paths. A goal over 8,000 characters is handed over the same way: its start in the prompt and all of it in a text file.
 - Pausing never cuts a session off. It finishes its step, with any test it waits for, and the page says so until then.
 - Workstreams saves the time every 30 seconds. A gap of more than two minutes means that DSH was off or the PC slept. The timeline shows it as **DSH was off**, and it does not count as work or waiting. Turning only the plugin off does not count, because DSH's sessions go on.
 - Do not also turn on DSH's own "Session auto-resume". Both would tell the session to go on.

@@ -146,6 +146,26 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     const r=await fetch('/local-workstreams',{method:'POST',headers:{'Content-Type':'application/json','x-workstreams':'1'},body:JSON.stringify({op,...data})})
     const v=await r.json();if(!r.ok)throw Error(v.error);return v
   }
+  async function upload(file){
+    const r=await fetch('/local-workstreams',{method:'POST',headers:{'x-workstreams':'1','x-file-name':encodeURIComponent(file.name||'file')},body:file}),v=await r.json()
+    if(!r.ok)throw Error(v.error);return v
+  }
+  const bytes=n=>n<1000?n+' bytes':n<1e6?Math.round(n/1000)+' KB':(n/1e6).toFixed(1)+' MB'
+  // Files for the sessions of an objective. box: the text field that also takes dropped and pasted files.
+  function Files({list,set,box,hint}){
+    const [note,tell]=S(''),busy=note.startsWith('Adding')
+    async function add(files){
+      files=[...files];if(!files.length||busy)return
+      if(list.length+files.length>20)return tell('You can attach up to 20 files.')
+      const got=[];let bad=''
+      for(const f of files){if(f.size>25e6){bad=f.name+' is larger than 25 MB.';continue}tell('Adding '+f.name+'…');try{got.push(await upload(f))}catch(e){bad=f.name+': '+e.message}}
+      if(got.length)await set([...list,...got]);tell(bad)
+    }
+    const take=(e,data)=>{if(data?.files?.length){e.preventDefault();add(data.files)}}
+    return h('div',{className:'files1',onPaste:e=>take(e,e.clipboardData),onDragOver:e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault()},onDrop:e=>take(e,e.dataTransfer)},box,
+      h('div',{className:'given'},...list.map(x=>h('span',{key:x.id,className:'file'},x.name,h('small',null,bytes(x.size)),h('button',{'aria-label':'Remove '+x.name,title:'Remove',onClick:()=>set(list.filter(y=>y.id!==x.id))},'×'))),
+        h('label',{className:'attach'},'+ Attach files',h('input',{type:'file',multiple:true,'aria-label':'Attach files',onChange:e=>{const files=[...e.target.files];e.target.value='';add(files)}})),h('small',{role:'status'},note||(list.length?'':hint||'Or drop or paste them here.'))))
+  }
   const row=(...children)=>h('div',{className:'row'},...children)
   const card=(title,...children)=>h('section',null,h('h2',null,title),...children)
   const spread=(title,...children)=>h('section',{className:'spread'},h('h2',null,title),...children)
@@ -933,7 +953,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function Changes({o,act,models}){
     const at='changes '+o.id+' ',[text,say]=K(at+'text',''),[by,choose]=remembered(models,o.planner,at+'planner'),plan=o.items[o.index]?.plan,long=text.length>textLimit,again=plan&&o.state==='staffing'
     const send=()=>act(again?'replan':'revise',again?{selection:by,feedback:text}:{selection:by,text}).then(ok=>ok&&say(''))
-    const ask=(label,help,go)=>h('div',{className:'asking'},input(label,text,say,true),long&&h('small',{className:'warn'},'Keep it under 50,000 characters.'),h('aside',null,help),row(picker(models,by,choose),h('button',{className:again?'':'primary',disabled:!text.trim()||long||!by,onClick:send},go)))
+    const ask=(label,help,go)=>h('div',{className:'asking'},h(Files,{list:o.files||[],set:files=>act('files',{files}),box:input(label,text,say,true)}),long&&h('small',{className:'warn'},'Keep it under 50,000 characters.'),h('aside',null,help),row(picker(models,by,choose),h('button',{className:again?'':'primary',disabled:!text.trim()||long||!by,onClick:send},go)))
     if(!plan)return h('details',{className:'revise'},h('summary',null,'Request changes'),ask('What should change?','The Orchestrator looks at the result and plans '+(o.milestone?'further objectives':'further steps')+' for this. What is finished stays.','Plan the changes'))
     return h('section',{className:'wanted'},h('small',null,'You asked for'),h('p',null,o.items[o.index].task),
       again&&!o.milestone&&h('details',{className:'revise'},h('summary',null,'Ask for another plan'),ask('What should be different?','This replaces the steps below, including your edits.','Plan again')),
@@ -1005,6 +1025,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const proposed=o.state==='staffing',main=o.milestone?o.proposal&&proposed?h(Plan,{key:'plan'+o.runs.length,p,o,models,presets,act,most}):running&&h('div',null,o.state!=='accepted'&&ownWidth(),h(Stages,{p,o,show})):proposed&&h(Staffing,{o,models,presets,act})
     const steps=h(Steps,{o,asks,rounds,act}),decisions=o.decisions||[]
     const about=h('div',null,h('section',null,h('h2',null,title(o)),text?h('div',{className:'goal prose'},...prose(text)):h('small',null,'No further description.')),
+      o.state==='accepted'?o.files?.length>0&&h('section',null,h('h2',null,'Files'),...o.files.map(x=>h('p',{key:x.id},x.name,' ',h('small',null,bytes(x.size))))):h('section',null,h('h2',null,'Files'),h(Files,{list:o.files||[],set:files=>act('files',{files}),hint:'Sessions that start from now on can open them.'})),
+      up?.files?.length>0&&h('section',null,h('h2',null,'Files of '+up.key),...up.files.map(x=>h('p',{key:x.id},x.name,' ',h('small',null,bytes(x.size))))),
       before.length>0&&h('section',null,h('h2',null,'Starts after'),...before.map(x=>h('button',{key:x.id,className:'piece slim',style:{'--tone':shade(x)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),h('span',{className:'what'},title(x)),h('span',{className:'mark'},status(x))))),
       decisions.length>0&&h('section',null,h('h2',null,'Your decisions',h('span',{className:'count'},decisions.length)),...decisions.map((x,i)=>h('div',{key:i,className:'said'},h('small',null,`${stamp(x.at)} · to ${x.role}`),h('p',null,x.text)))))
     const details=h('div',null,o.milestone&&!running&&!proposed&&o.state!=='accepted'&&h('section',null,h('h2',null,'Limit'),ownWidth()),merged,o.live?.access&&h('section',null,h('h2',null,'Rights of the running session'),h('small',null,`${o.live.access.sandbox} · ${o.live.access.approval}`)),
@@ -1027,7 +1049,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       now.start&&row(h('strong',null,'Backlog items at once'),h(NumberField,{key:'at'+now.at,label:'Backlog items at once',value:now.at,min:1,max:10,save:at=>set({at})})))
   }
   function Project({p,db,models,run,target,show,create}){
-    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K('new goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false)
+    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K('new goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[files,give]=K('new files',[]),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false)
     const after=needs(p,{after:wait}).map(x=>x.id),branches=useBranches(p),[from,startFrom]=K('from '+p.id,'')
     const o=p.objectives.find(x=>x.id===target)
     const act=(op,data)=>run(op,{project:p.id,id:o?.id,...data})
@@ -1071,13 +1093,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     if(target==='new')return page('new',crumbs(['New objective or milestone']),h('section',{className:'maker','data-tour':'compose'},h('h2',null,'What do you want to get done?'),
       db.projects.length>1&&h('label',{className:'where'},'Project',h('select',{'aria-label':'Project for the new work',value:p.id,onChange:e=>create(e.target.value)},...db.projects.map(x=>h('option',{key:x.id,value:x.id},x.name)))),
       h('div',{className:'kinds'},...[[false,'Objective','One job for one team, in one worktree.'],[true,'Milestone','A bigger goal. It is split into objectives that run in parallel.']].map(([k,name,help])=>h('button',{key:name,className:k===milestone?'on':'','aria-pressed':k===milestone,onClick:()=>setKind(k)},h('strong',null,name),h('small',null,help)))),
-      input(milestone?'What should the milestone deliver? List its requirements.':'What should change? Describe the result you want.',goal,set,true),goal.length>8000&&h('small',{className:'length'+(goal.length>textLimit?' over':'')},goal.length>textLimit?`${goal.length.toLocaleString('en')} characters. The limit is 50,000.`:`${goal.length.toLocaleString('en')} characters. Every session of this ${milestone?'milestone':'objective'} reads all of it, which uses quota. A document in the project that you name here also works.`),
+      h(Files,{list:files,set:give,box:input(milestone?'What should the milestone deliver? List its requirements.':'What should change? Describe the result you want.',goal,set,true)}),goal.length>8000&&h('small',{className:'length'+(goal.length>textLimit?' over':'')},goal.length>textLimit?`${goal.length.toLocaleString('en')} characters. The limit is 50,000.`:`${goal.length.toLocaleString('en')} characters. Sessions get the start of it and a text file with everything.`),
       p.objectives.length>0&&h(Waits,{p,ids:after,set:depend}),
       branchPicker('Start from the latest project version',branches,from,startFrom),from&&h('aside',null,'Gets its own copy of this branch, so the branch itself stays as it is. The latest project version is merged in before work starts. If that conflicts, you are asked first.'),
       h('div',{className:'ways'},
         !after.length&&h('div',null,h('h3',null,'Plan it now'),h('aside',null,pending(p)?'Review or skip the project excerpts before planning.':'A model reads your project and proposes a plan. '+(freely?'It is approved by itself, as set under Unattended work, unless it adds a new role or uses one with full access.':'You approve it before any work starts.')+' The plan is based on your latest commit, without uncommitted edits.'),
-          pending(p)?btn('Review excerpts',()=>show('settings')):row(picker(models,planner,choose),btn('Request plan',async()=>{const v=await act('plan',{goal,selection:planner,milestone,branch:from});if(v){set('');startFrom('');choose(undefined);made(v)}},'primary'))),
-        h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':flows?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,after,milestone,branch:from})){set('');depend('');startFrom('');show('')}})))))
+          pending(p)?btn('Review excerpts',()=>show('settings')):row(picker(models,planner,choose),btn('Request plan',async()=>{const v=await act('plan',{goal,files,selection:planner,milestone,branch:from});if(v){set('');give([]);startFrom('');choose(undefined);made(v)}},'primary'))),
+        h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':flows?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,files,after,milestone,branch:from})){set('');give([]);depend('');startFrom('');show('')}})))))
     // What needs the owner comes first, accepted work is folded. The backlog is in the order it starts by itself.
     const top=p.objectives.filter(x=>orphan(p,x)),start=x=>x.history[0]?.at||0,names=['Backlog','In progress','Needs attention','Accepted']
     const lots=[2,1,0,3].map(i=>[i,top.filter(x=>place(p,x)===i)]).filter(([,list])=>list.length);lots.find(([i])=>i===0)?.[1].sort((a,b)=>(b.first||0)-(a.first||0)||start(a)-start(b))
@@ -1232,6 +1254,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .maker .waits{display:grid;gap:4px;justify-items:start;margin-top:14px}.wsb .maker .waits>.line{width:100%}.wsb .maker .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin-top:20px}.wsb .maker .ways>div{padding:16px 18px;border:1px solid var(--edge);border-radius:12px}.wsb .maker .ways h3{margin:0;font-size:14px}
   @container(max-width:760px){.wsb .task .piece{grid-template-columns:9px 52px minmax(0,1fr) auto}.wsb .task .piece .far{display:none}.wsb .desk .task .step>summary{grid-template-columns:9px minmax(0,1fr) auto 12px}.wsb .task .step .model,.wsb .task .step .time{display:none}.wsb .task ol.past li{grid-template-columns:1fr}.wsb .task .task1,.wsb .task .report{margin-left:12px}}`
   const usageCSS=`
+  .wsb .files1{display:grid;gap:8px;min-width:0}.wsb .files1 textarea{max-height:38vh}.wsb .given{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.wsb .file{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:3px 4px 3px 11px;border:1px solid var(--edge);border-radius:9px;font-size:13px;overflow-wrap:anywhere}.wsb .file button{margin:0;padding:0 8px;min-height:24px;border:0;background:none;font-size:16px;line-height:1}.wsb .attach{position:relative;display:inline-flex;overflow:hidden;padding:6px 12px;border:1px dashed var(--edge);border-radius:9px;font-size:13px;cursor:pointer}.wsb .attach:is(:hover,:focus-within){border-color:#528ff2}.wsb .attach input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
   .wsb .pill.armed{display:inline-block;margin:0 0 0 8px;padding:1px 9px;font-weight:600;color:#fff;background:#c43d33}.wsb :is(.builder,.panel,.card,section) small.warn{color:#e06d49}.wsb .risk{margin:4px 0 12px;padding:12px 16px;border:1px solid #c43d33;border-radius:10px;background:color-mix(in srgb,#c43d33 11%,transparent)}.wsb .risk ul{margin:8px 0 12px;padding-left:20px;display:grid;gap:5px;font-weight:400}
   .wsb .tlGrid b{position:absolute;top:30px;bottom:0;background:color-mix(in srgb,currentColor 9%,transparent)}.wsb .track .nap{position:absolute;top:0;bottom:0;display:grid;place-items:center;overflow:hidden;font-size:11.5px;font-weight:500;color:var(--quiet);white-space:nowrap}
   .wsb .autos{display:grid;gap:8px;margin:4px 0 10px}.wsb .autos .auto1{display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;margin:0;padding:13px 16px;text-align:left;border-radius:12px}.wsb .autos .auto1 span{min-width:0}.wsb .autos .auto1 strong{display:block;font-weight:600}.wsb .autos .auto1 small{display:block;margin-top:2px;font-weight:400;color:var(--quiet)}.wsb .autos .auto1 i{flex:none;position:relative;width:40px;height:22px;border-radius:22px;background:color-mix(in srgb,var(--quiet) 38%,transparent);transition:background .15s}.wsb .autos .auto1 i:after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}.wsb .autos .on i{background:#2f9e6d}.wsb .autos .on i:after{left:21px}.wsb .autos .part i{background:#c98a2b}.wsb .autos .part i:after{left:12px}.wsb .autos .on{border-color:color-mix(in srgb,#2f9e6d 55%,transparent);background:color-mix(in srgb,#2f9e6d 9%,transparent)}.wsb .autos .all{margin-bottom:6px;background:var(--soft)}.wsb .autos .all.on{background:color-mix(in srgb,#2f9e6d 16%,transparent)}.wsb .now .revise{margin-top:14px}.wsb .asking{display:grid;gap:8px;margin-top:10px}.wsb .asking>*{margin:0;min-width:0}.wsb .asking .warn{color:#e06d49}.wsb .now .wanted,.wsb .head .wanted,.wsb .wanted{margin-top:14px;padding:12px 16px;border-left:3px solid #db982f}.wsb .wanted p{margin:4px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}@media(prefers-reduced-motion:reduce){.wsb .autos i,.wsb .autos i:after{transition:none!important}}

@@ -3,7 +3,7 @@ import {engine} from '../src/engine/core.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join,dirname} from 'node:path'
 import {unchanged} from '../src/engine/isolation.js'
 
 // A role with full access to the PC: only the owner gives it, and what uses it waits for him.
@@ -57,6 +57,16 @@ try{
   const plain=await begin('Plain work');assert.equal(get(plain).live.access.sandbox,'workspace-write');assert.ok(!/full access to his PC/.test(last()))
   console.log('PASS a role with full access')
 
+  // --- Files from the owner reach every session, and a long goal comes as a file
+  {
+    const file1=app.attach('con.txt',Buffer.from('spec')),read=p=>readFileSync(p,'utf8'),long='Long goal\n'+'word '.repeat(3000)+'last.';assert.equal(file1.name,'_con.txt')
+    await assert.rejects(act('plan',null,{goal:'X',selection:claude,files:[{id:'../x'}]}),/Unknown file/);await assert.rejects(act('plan',null,{goal:'X',selection:claude,files:[{id:'gone'}]}),/Attach it again/)
+    await act('plan',null,{goal:long,selection:claude,milestone:true,files:[file1]});const {id}=by('Long goal');await ticks();const at=last().match(/^- (.*_con\.txt) \(4 bytes\)$/m)[1];assert.equal(read(at),'spec');assert.match(last(),/Open all of them before you plan/)
+    const full=last().match(/as a whole: (.*description\.txt)/)[1];assert.ok(last().length<16000&&!last().includes('last.'));assert.equal(read(full).replace(/\s+/g,' ').trim(),long.replace(/\s+/g,' ').trim());assert.ok(read(full).split('\n').every(l=>l.length<=160))
+    await turn(id,JSON.stringify({objectives:[{id:'1',goal:'Part A',after:[],team:'Pair',tasks:['a','b']}]}));await act('approveMilestone',id,get(id).proposal);await ticks();assert.equal(by('Part A').parent,id);assert.match(last(),/for the whole milestone[^]*_con\.txt[^]*Open the ones your work needs/);assert.match(last(),/where it matters to your part/)
+    const part=by('Part A').id,two=app.attach('two.txt',Buffer.from('2'));await act('files',part,{files:[two]});assert.deepEqual(get(part).files,[two]);await act('files',part,{files:[]});assert.ok(!get(part).files);assert.throws(()=>read(join(dirname(dirname(at)),two.id,'two.txt')))
+    await act('pause',part);await turn(part,'Built\nWORK_DONE');await act('preview',id);await act('delete',id,{keep:false});assert.ok(!get(id));assert.throws(()=>read(at));assert.throws(()=>read(full))
+  }
   // --- Every team gets its own color; the owner's choice stays
   const color=n=>app.db.presets.find(x=>x.name===n)?.color;for(const name of ['C1','C2','C3'])await app.action({op:'savePreset',name,roles:pair.roles});assert.equal(new Set(app.db.presets.map(x=>x.color)).size,app.db.presets.length)
   await assert.rejects(app.action({op:'savePreset',name:'C4',color:'red;x',roles:pair.roles}),/Invalid color/);const c2=color('C2');await app.action({op:'savePreset',name:'C1',color:'#ABCDEF',replace:true,roles:pair.roles});assert.equal(color('C1'),'#abcdef');await app.action({op:'savePreset',name:'C1',replace:true,roles:pair.roles});assert.deepEqual([color('C1'),color('C2')],['#abcdef',c2])

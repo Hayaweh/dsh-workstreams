@@ -5,6 +5,7 @@ import {budget} from './quota/budget.js'
 import {notifier} from './discord/notify.js'
 import {slot,slotTool,jobsOf} from './engine/slot.js'
 import {take} from './engine/import.js'
+import {largest} from './engine/files.js'
 import {pulse} from './engine/pulse.js'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
@@ -68,6 +69,12 @@ export function apply(ctx){
       function reply(body,status=200){res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body))}
       if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers['x-workstreams']!=='1'||req.method!=='POST'||(req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`))return reply({error:'Local access only'},403)
       try{
+        // A file for an objective comes as it is, with its name in a header.
+        if(req.headers['x-file-name']){
+          const parts=[];let size=0
+          for await(const part of req){size+=part.length;if(size>largest)return reply({error:'A file can be up to 25 MB'},413);parts.push(Buffer.from(part))}
+          return reply(app.attach(decodeURIComponent(req.headers['x-file-name']),Buffer.concat(parts)))
+        }
         let body='';req.setEncoding('utf8')
         for await(const part of req){body+=part;if(body.length>1000000)return reply({error:'Request too large'},413)}
         const a=JSON.parse(body)
