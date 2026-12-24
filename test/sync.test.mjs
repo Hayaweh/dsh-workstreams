@@ -4,6 +4,8 @@ import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,exi
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+// Unattended work: 1 starts approved plans, 2 also approves plans, 3 also accepts results.
+const upTo=n=>({start:n>0,plans:n>1,teams:false,results:n>2})
 
 // Pulling and pushing against a real remote on disk, with a second clone playing another computer.
 const temp=mkdtempSync(join(realpathSync(tmpdir()),'workstreams-sync-')),cwd=join(temp,'repo'),origin=join(temp,'origin.git'),away=join(temp,'away'),file=join(temp,'board.json'),trees=join(temp,'trees')
@@ -93,11 +95,11 @@ try{
   await act('autosync',null,{on:true});await act('sync');await until(()=>online()===here(),'on again')
   // Work that changes a script a hook runs is never merged by itself, and the approval counts for that version only
   put(join(cwd,'.git','hooks'),'post-merge','#!/bin/sh\nsh check.sh\n');save(cwd,'check.sh','echo old >> ran.log\n');put(join(cwd,'.git','info'),'exclude','pushed.log\nran.log\n')
-  ;[id]=await work('check.sh','echo new >> ran.log\n');was=here();await act('auto',null,{level:3,at:1});await until(()=>get(id).scripts,'asks');await app.tick();assert.equal(get(id).state,'verification');assert.equal(here(),was)
+  ;[id]=await work('check.sh','echo new >> ran.log\n');was=here();await act('auto',null,{...upTo(3),at:1});await until(()=>get(id).scripts,'asks');await app.tick();assert.equal(get(id).state,'verification');assert.equal(here(),was)
   assert.match(get(id).note,/Not done automatically: This changes files that Git hooks run.*check\.sh/);assert.deepEqual(get(id).scripts.files,['check.sh']);assert.ok(!existsSync(join(cwd,'ran.log')))
   await assert.rejects(act('accept',id,{merge:true}),/check\.sh/);await assert.rejects(act('accept',id,{merge:true,scripts:was}),/check\.sh/);assert.equal(here(),was)
   await act('accept',id,{merge:true,scripts:get(id).scripts.at});assert.equal(get(id).state,'accepted');assert.equal(get(id).scripts,undefined);assert.equal(readFileSync(join(cwd,'ran.log'),'utf8'),'new\n')
-  await act('auto',null,{level:0,at:1});[id]=await work('w9.txt','x');await act('auto',null,{level:3,at:1});await until(()=>get(id).state==='accepted','other work still merges by itself');rmSync(join(cwd,'.git','hooks','post-merge'));await act('auto',null,{level:0,at:1});await until(()=>online()===here(),'pushed');console.log('PASS changed hook scripts wait for the owner')
+  await act('auto',null,{...upTo(0),at:1});[id]=await work('w9.txt','x');await act('auto',null,{...upTo(3),at:1});await until(()=>get(id).state==='accepted','other work still merges by itself');rmSync(join(cwd,'.git','hooks','post-merge'));await act('auto',null,{...upTo(0),at:1});await until(()=>online()===here(),'pushed');console.log('PASS changed hook scripts wait for the owner')
   // Passwords in the address are never shown, and a fork setup is left to the owner
   git(cwd,'remote','set-url','origin','https://me:secret@example.invalid/x.git');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().sync.url,'https://example.invalid/x.git');assert.ok(!readFileSync(file,'utf8').includes('secret'))
   git(cwd,'config','remote.pushDefault','fork');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().sync,undefined)

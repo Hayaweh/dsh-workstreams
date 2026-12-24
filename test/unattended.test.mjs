@@ -5,6 +5,8 @@ import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,exi
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join,dirname,basename} from 'node:path'
+// Unattended work: 1 starts approved plans, 2 also approves plans, 3 also accepts results.
+const upTo=n=>({start:n>0,plans:n>1,teams:false,results:n>2})
 
 // Restarts and unattended work, against real Git worktrees and a mock DSH that keeps logs like the real one.
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-unattended-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
@@ -143,8 +145,8 @@ try{
   // The backlog: off until allowed, then in order, with plans and results as far as allowed
   const draft=async(goal,data={})=>{ahead+=1000;await act('backlog',null,{goal,milestone:true,...data});return by(goal).id}
   const one=await draft('One'),two=await draft('Two',{after:one}),three=await draft('Three'),four=await draft('Four');await act('hold',four,{on:true})
-  await minutes(1);assert.equal(get(one).state,'backlog');await assert.rejects(app.action({op:'auto',project:P().id,prev:P().rev,level:9,at:1}),/what happens/)
-  await act('auto',null,{level:1,at:1});await minutes(1);assert.equal(get(one).state,'backlog','no plan is approved yet')
+  await minutes(1);assert.equal(get(one).state,'backlog');await assert.rejects(app.action({op:'auto',project:P().id,prev:P().rev,...upTo(1),plans:1,at:1}),/what happens/)
+  await act('auto',null,{...upTo(1),at:1});await minutes(1);assert.equal(get(one).state,'backlog','no plan is approved yet')
   // The prerequisite can still change while nothing has started
   await act('after',two,{after:null});assert.equal(get(two).after,null);await act('after',two,{after:three});await act('after',three,{after:one})
   await assert.rejects(act('after',one,{after:two}),/waits for/);await assert.rejects(act('after',one,{after:one}),/waits for/);await assert.rejects(act('after',one,{after:'nope'}),/in this project/);assert.equal(get(one).after,null)
@@ -157,8 +159,8 @@ try{
   // Planned now, started later: by the owner, or by itself when it is its turn
   const later=async(id,goals)=>{await act('startDraft',id,{selection:claude});await ticks();await answer(id,planned(goals));assert.equal(get(id).state,'staffing');await act('approveMilestone',id,{...get(id).proposal,later:true})}
   await later(four,[['Four a']]);assert.equal(get(four).state,'backlog');assert.equal(by('Four a'),undefined);await minutes(1);assert.equal(get(four).state,'backlog','held');await assert.rejects(act('startDraft',four,{selection:claude}),/no longer/)
-  await act('change',four);assert.equal(get(four).state,'staffing');get(four).proposal.objectives[0].goal='Four b';await act('auto',null,{level:0,at:1});await act('approveMilestone',four,{...get(four).proposal,later:true});await act('hold',four);save('newer.txt','n\n')
-  crash();await minutes(1);assert.equal(get(four).state,'backlog','switched off: waits for the owner');await act('auto',null,{level:1,at:1});await minutes(1)
+  await act('change',four);assert.equal(get(four).state,'staffing');get(four).proposal.objectives[0].goal='Four b';await act('auto',null,{...upTo(0),at:1});await act('approveMilestone',four,{...get(four).proposal,later:true});await act('hold',four);save('newer.txt','n\n')
+  crash();await minutes(1);assert.equal(get(four).state,'backlog','switched off: waits for the owner');await act('auto',null,{...upTo(1),at:1});await minutes(1)
   assert.equal(get(four).state,'running');assert.match(get(four).history.at(-1).note,/Approved plan started automatically: 1/);assert.equal(get(four).ready,undefined);await minutes(1);const fb=by('Four b');assert.equal(fb.live.role,'Engineer');assert.equal(read(fb.tree.cwd,'newer.txt'),'n\n','starts from the newest project version')
   await later(three,[['Three a']]);await minutes(1);assert.equal(get(three).state,'backlog','one at a time');const old=four
   // A single objective, started by hand; its team is kept
@@ -167,10 +169,10 @@ try{
   await answer(solo,'Built\nWORK_DONE');await answer(solo,'Good\nWORK_DONE');await act('accept',solo,{merge:false})
   put(fb.tree.cwd,'four.txt','4\n');await answer(fb.id,'Built\nWORK_DONE');await answer(fb.id,'Good\nWORK_DONE');assert.equal(get(old).state,'verification');await act('accept',old,{merge:true});await minutes(1);assert.equal(get(three).state,'running','the next approved plan follows')
   await later(one,[['One a']])
-  await act('auto',null,{level:2,at:2});await minutes(1);assert.equal(get(one).state,'running');assert.match(get(one).history.at(-1).note,/started automatically/)
+  await act('auto',null,{...upTo(2),at:2});await minutes(1);assert.equal(get(one).state,'running');assert.match(get(one).history.at(-1).note,/started automatically/)
   const pass=async(name,f)=>{const id=by(name).id;put(get(id).tree.cwd,f,name+'\n');await answer(id,'Built\nWORK_DONE');await answer(id,'Good\nWORK_DONE')}
   await pass('One a','one-a.txt');await minutes(1);assert.equal(get(one).state,'verification','results wait too');assert.equal(get(two).state,'backlog')
-  await act('auto',null,{level:3,at:3});put(cwd,'one-a.txt','mine\n');await minutes(1);assert.equal(get(one).state,'verification');assert.match(get(one).note,/Not done automatically: /);assert.match(P().pilot,/waits for other work/);assert.equal(read(cwd,'one-a.txt'),'mine\n')
+  await act('auto',null,{...upTo(3),at:3});put(cwd,'one-a.txt','mine\n');await minutes(1);assert.equal(get(one).state,'verification');assert.match(get(one).note,/Not done automatically: /);assert.match(P().pilot,/waits for other work/);assert.equal(read(cwd,'one-a.txt'),'mine\n')
   rmSync(join(cwd,'one-a.txt'));save('more.txt','m\n');await minutes(1);assert.equal(get(one).state,'accepted',get(one).note);assert.equal(read(cwd,'one-a.txt'),'One a\n');assert.ok(get(two).live)
   // A plan with a new role, or without the model the owner named, stays with the owner. Known roles in a new combination do not
   assert.match(started.at(-1)[1],/recommendation by the owner is a decision/);assert.match(started.at(-1)[1],/Available: opus/)
@@ -183,7 +185,7 @@ try{
   await answer(two,JSON.stringify({objectives:[{id:'1',goal:'Two a',after:[],team:'New team',tasks:['x']}],newTeams:[{name:'New team',useFor:'x',roles:[{role:'engineer',mandate:'Anything',scope:'read only'}]}]}));await minutes(1)
   assert.equal(get(two).state,'running',get(two).note);{const x=get(by('Two a').id).items[0];assert.deepEqual([x.selection,x.role,x.mandate,x.scope,get(two).novel],[claude,'Engineer','Build','workspace edits',undefined],'the role as it is in the library')}
   // Doing something next, and stopping when three wait for the owner
-  const five=await draft('Five'),six=await draft('Six');await act('auto',null,{level:0,at:1});await act('first',five);await act('auto',null,{level:2,at:4});await minutes(1);assert.ok(get(five).live)
+  const five=await draft('Five'),six=await draft('Six');await act('auto',null,{...upTo(0),at:1});await act('first',five);await act('auto',null,{...upTo(2),at:4});await minutes(1);assert.ok(get(five).live)
   await answer(five,'no plan');await minutes(1);assert.equal(get(five).state,'blocked');await answer(six,'no plan');await answer(by('Two a').id,'Stuck\nBLOCKED');await act('pause',two);await draft('Seven');await minutes(1)
   assert.equal(by('Seven').state,'backlog');assert.match(P().pilot,/4 are waiting for you/)
   console.log('PASS backlog in order, plans and merges only as far as allowed')

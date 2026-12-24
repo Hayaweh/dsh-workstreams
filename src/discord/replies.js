@@ -23,6 +23,7 @@ export function answers(q,text){
     return same?{id:x.id,selected:[same]}:{id:x.id,selected:[],custom:s}
   })
 }
+const replans=o=>o.state==='staffing'&&!!o.items[o.index]?.plan
 // The same step as the main button in Workstreams, with the model already chosen for it.
 export function nextStep(o){
   if(!['paused','blocked'].includes(o.state)||o.live)return
@@ -42,6 +43,8 @@ export function statusText(board,needs){
 export function hint(o){
   const step=nextStep(o)
   if(o.milestone&&o.state==='staffing')return '_Reply `feedback` and what should change to have the plan revised. Approve it in Workstreams._'
+  if(o.state==='verification')return '_Reply `feedback` and what should change to get a plan for that. Accept the result in Workstreams._'
+  if(replans(o))return '_Reply `feedback` and what should be different to have the plan for your changes revised. Approve it in Workstreams._'
   if(o.asks?.research)return `_Reply \`answer\` and your decision to go on${o.asks.next?' to '+o.asks.next:''}, or \`more\` and what is missing to send it back to ${o.asks.role}._`
   if(o.asks?.team)return '_Approve the team in Workstreams. To keep the current one, reply `answer` and your decision._'
   if(o.asks&&!o.asks.changes)return '_Reply `answer` and your decision. '+o.asks.role+' then tries again with it._'
@@ -59,7 +62,8 @@ export function buttons(o,e,q){
     list.push(b('answer',options.length?'Other answer…':'Answer…',options.length?2:1));if(q.length===1)list.push(b('pick:skip','Skip'))
   }else{
     const step=nextStep(o)
-    if(o.milestone&&o.state==='staffing')list.push(b('feedback','Revise plan…'))
+    if(o.milestone&&o.state==='staffing'||replans(o))list.push(b('feedback','Revise plan…'))
+    if(o.state==='verification')list.push(b('feedback','Request changes…'))
     if(o.asks&&!o.asks.changes)list.push(b('answer',o.asks.research?'Answer and go on…':'Answer…',1))
     if(o.asks?.research)list.push(b('more','Send back…'))
     if(step)list.push(b('continue',step.op==='again'?'Fix and review again':step.op==='recheck'?'Try this step again':step.op==='continue'?'Continue':step.op==='decide'?'Go on':'New attempt',list.length?2:1))
@@ -67,11 +71,11 @@ export function buttons(o,e,q){
   const rows=[];while(list.length)rows.push({type:1,components:list.splice(0,5)})
   return rows
 }
-// The form behind Answer… and Revise plan….
+// The form behind Answer…, Revise plan… and Request changes….
 export function form(word,o,q){
   const field=(i,label,max=4000)=>({type:1,components:[{type:4,custom_id:'t'+i,label:cut(label,45),style:2,required:true,max_length:max}]})
-  return {custom_id:'ws:'+word,title:cut(word==='feedback'?'Revise plan '+o.key:'Answer '+o.key,45),
-    components:q?q.map((x,i)=>field(i,x.question,1000)):[field(0,word==='feedback'?'What should be different?':word==='more'?'What is missing?':'Your decision')]}
+  return {custom_id:'ws:'+word,title:cut(word==='feedback'?(o.state==='verification'?'Request changes to ':'Revise plan ')+o.key:'Answer '+o.key,45),
+    components:q?q.map((x,i)=>field(i,x.question,1000)):[field(0,word==='feedback'?(o.state==='verification'?'What should change?':'What should be different?'):word==='more'?'What is missing?':'Your decision')]}
 }
 const help='I understand `status`, `pause`, `continue`, `answer`, `more` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it.'
 const refuse=/^(approve|approved|accept|merge|delete|overrule|yes|ok|okay|lgtm)\b/i
@@ -106,7 +110,8 @@ export async function reply({text,post,board,asked,needs,run,action}){
     if(word==='feedback'){
       if(!rest)return 'Write what should change after `feedback`.'
       if(rest.length>4000)return 'Keep the feedback under 4,000 characters.'
-      if(!o.milestone||o.state!=='staffing')return `${o.key} has no milestone plan waiting. Single objectives are changed in Workstreams.`
+      if(o.state==='verification'&&!o.parent){await go({op:'revise',text:rest});return `${o.key} gets a plan for these changes. What is done stays. I'll post when the plan is ready.`}
+      if(o.state!=='staffing'||!o.milestone&&!replans(o))return `${o.key} has no milestone plan or finished result waiting. The team of a single objective is changed in Workstreams.`
       await go({op:'replan',selection:o.planner,feedback:rest});return `${o.key} gets a revised plan with your feedback. I'll post when it is ready.`
     }
     if(word==='more'&&!o.asks?.research)return `${o.key} has no research to send back. It is: ${o.state}.`

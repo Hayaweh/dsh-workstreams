@@ -7,6 +7,8 @@ import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync} fr
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+// Unattended work: 1 starts approved plans, 2 also approves plans, 3 also accepts results.
+const upTo=n=>({start:n>0,plans:n>1,teams:false,results:n>2})
 
 // --- The fixed form of a review
 const F='```',block=(v,kind='review')=>`${F}${kind}\n${typeof v==='string'?v:JSON.stringify(v)}\n${F}`
@@ -131,7 +133,7 @@ try{
   // --- Work that waits for a model does not hold up work for another one
   await app.action({op:'settings',reserve:{key:'openai/astra',keep:0}});await app.action({op:'savePreset',name:'Feature team',roles:crew(claude,gpt)})
   for(const goal of ['Oldest','Middle','Newest']){await act('backlog',null,{goal});ahead+=1000}
-  await act('after',by('Newest').id,{after:[by('Middle').id]});await act('auto',null,{level:3,at:1});await ticks()
+  await act('after',by('Newest').id,{after:[by('Middle').id]});await act('auto',null,{...upTo(3),at:1});await ticks()
   const [o1,o2,o3]=['Oldest','Middle','Newest'].map(x=>by(x).id);assert.ok(get(o1).live);assert.equal(get(o2).state,'backlog','one at a time')
   const plan=JSON.stringify({team:'Feature team',tasks:['do','check']});await turn(o1,plan);assert.equal(get(o1).live.role,'Engineer')
   left.openai=3;writeFileSync(join(get(o1).tree.cwd,'c.txt'),'1\n');await turn(o1,'Built\nWORK_DONE')

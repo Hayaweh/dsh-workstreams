@@ -170,7 +170,7 @@ fresh();click('project')
   click('board');assert.equal(creates(),1);compose();const where=()=>control('Project for the new work'),goal='What should change? Describe the result you want.';assert.equal(where().props.value,'a')
   control(goal).props.onChange({target:{value:'New thing'}});where().props.onChange({target:{value:'b'}});settle();assert.equal(where().props.value,'b');assert.equal(control(goal).props.value,'New thing');control(goal).props.onChange({target:{value:''}})
   // It says so when a project approves plans and starts work without the owner
-  const says=x=>JSON.stringify(render()).includes(x);assert.ok(says('You approve it before any work starts'));db.projects[1].auto={level:2,at:1};assert.ok(!says('You approve it before'));assert.ok(says('approved by itself'));assert.ok(says('starts by itself when it is its turn'));delete db.projects[1].auto
+  const says=x=>JSON.stringify(render()).includes(x);assert.ok(says('You approve it before any work starts'));db.projects[1].auto={start:true,plans:true,at:1};assert.ok(!says('You approve it before'));assert.ok(says('approved by itself'));assert.ok(says('starts by itself when it is its turn'));db.projects[1].auto.start=false;assert.ok(says('approved by itself'));assert.ok(says('No model is used'));delete db.projects[1].auto
   press('← Beta');assert.ok(render().some(x=>x.children[0]==='Nothing here yet'));assert.equal(creates(),1)
 }
 fresh();click('project');press('Project settings')
@@ -220,6 +220,19 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   item('Interior')
   assert.equal(render().find(x=>x.props?.role==='tab'&&x.props['aria-selected']).children[0],'Conflicts','a conflict the owner can resolve comes first')
   assert.equal(render().filter(x=>x.children[0]==='Resolve conflict').length,1);assert.ok(!render().some(x=>x.children[0]==='Authorize next session'));assert.ok(render().some(x=>String(x.children[0]).startsWith('AL-20 · ')&&x.type==='button'))
+  // Finished work that is not right yet: ask for changes, look at the steps for them, or take it back
+  {
+    const old=project.objectives,step=(role,x={})=>({role,task:'Do '+role,mandate:'M',scope:role==='Engineer'?'workspace edits':'read only',selection,...x}),run=(i,role,x={})=>({sid:'c'+i,index:i,role,selection,at:1,endedAt:2,reply:'Report\nWORK_DONE',passed:true,access:{sandbox:role==='Engineer'?'workspace-write':'read-only'},...x})
+    const c={id:'c',key:'AL-70',goal:'Colours',state:'verification',index:2,planner:selection,items:[step('Engineer',{result:'done'}),step('Reviewer',{result:'done'})],runs:[run(0,'Engineer'),run(1,'Reviewer')],history:[{state:'verification',at:1}],live:null,tree:{cwd:'W',base:'0123456789',branch:'b',head:'h'}}
+    project.objectives=[c];fresh();click('project');item('Colours')
+    const go=()=>render().find(x=>x.children[0]==='Plan the changes');assert.ok(go().props.disabled,'nothing written yet');control('What should change?').props.onChange({target:{value:'Make it red'}});await go().props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).id,sent.at(-1).text,sent.at(-1).selection.model],['revise','c','Make it red',selection.model])
+    Object.assign(c,{state:'staffing',items:[...c.items,step('Orchestrator',{task:'Make it red',plan:{at:5}}),step('Engineer',{task:'Paint'}),step('Reviewer')],runs:[...c.runs,run(2,'Orchestrator',{passed:undefined,reply:'{"team":"x"}'})]});fresh();click('project');item('Colours')
+    assert.ok(!go());assert.match(text(),/You asked for/);assert.match(text(),/"2 \/ 12 serial sessions"/);assert.ok(!render().some(x=>x.children[0]==='Approve, start later'),'it has started already')
+    await render().find(x=>x.children[0]==='Approve these steps').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).items.map(x=>x.task)],['approve',['Paint','Do Reviewer']])
+    control('What should be different?').props.onChange({target:{value:'Smaller'}});await render().find(x=>x.children[0]==='Plan again').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).feedback],['replan','Smaller'])
+    await render().find(x=>x.children[0]==='Keep the result as it was').props.onClick();assert.equal(sent.at(-1).op,'keep')
+    tab('Sessions');assert.match(text(),/3\. Orchestrator · Plan for your changes/);project.objectives=old;open()
+  }
   m.state='paused';open();assert.ok(render().some(x=>x.children[0]==='Continue milestone'))
   Object.assign(m,{state:'verification',tree:{...m.tree,head:'h'}});assert.ok(render().some(x=>x.children[0]==='Accept & merge into project'))
   // Deleting: stop first, then see what is lost, then confirm
@@ -278,8 +291,15 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   delete project.sync;fresh();click('project');press('Project settings');assert.ok(has('Local only'));assert.ok(!button('Sync now'))
   project.sync={...sync,known:false};assert.ok(has('Not published'));assert.ok(!button('Sync now'))
   project.sync={...sync,ahead:2};assert.ok(has('2 to push'));await button('Sync now').props.onClick();assert.equal(sent.at(-1).op,'sync')
-  await button('Only start approved plans').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).level,sent.at(-1).at],['auto',1,1]);assert.ok(!has('Backlog items at once'))
-  project.auto={level:2,at:2};project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));press('Project settings');await button('Also merge results').props.onClick();assert.deepEqual([sent.at(-1).level,sent.at(-1).at],[3,2]);await button('You start everything').props.onClick();assert.equal(sent.at(-1).level,0);delete project.auto;delete project.pilot;fresh();click('project');press('Project settings')
+  {
+    const flip=l=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']===l),names=()=>render().filter(x=>x.props?.role==='switch').map(x=>x.props['aria-label']),state=()=>render().filter(x=>x.props?.role==='switch').map(x=>x.props['aria-checked']),last=()=>{const {start,plans,teams,results,at,op}=sent.at(-1);return [op,start,plans,teams,results,at]}
+    assert.deepEqual(names(),['All automations','Auto-start approved plans','Auto-approve plans','Auto-approve team revisions','Auto-accept results']);assert.deepEqual(state(),[false,false,false,false,false]);assert.ok(has('Off'))
+    await flip('Auto-accept results').props.onClick();assert.deepEqual(last(),['auto',false,false,false,true,1],'results without plans');assert.ok(!has('Backlog items at once'))
+    project.auto={start:true,plans:false,teams:true,results:false,at:2};assert.deepEqual(state(),['mixed',true,false,true,false]);assert.ok(has('2 of 4 on'));assert.ok(has('Backlog items at once'))
+    await flip('Auto-start approved plans').props.onClick();assert.deepEqual(last(),['auto',false,false,true,false,2]);await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',true,true,true,true,2])
+    project.auto={start:true,plans:true,teams:true,results:true,at:3};assert.equal(state()[0],true);assert.ok(has('All on'));await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',false,false,false,false,3])
+    project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));delete project.auto;delete project.pilot;fresh();click('project');press('Project settings')
+  }
   await button('Turn syncing off').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['autosync',false])
   project.sync={...sync,problem:'Edits are in the way.'};click('board');assert.ok(has('Not in sync with '));assert.ok(has('Edits are in the way.'));button('View project').props.onClick();assert.ok(button('Sync now'))
   project.autosync=false;assert.ok(!has('Not in sync with '));assert.ok(!button('Sync now'));await button('Turn syncing on').props.onClick();assert.equal(sent.at(-1).on,true)

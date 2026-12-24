@@ -48,7 +48,7 @@ The timeline shows when each role worked, across all your projects, and what hel
 - **Your project folder stays yours.** It changes only when finished work is merged.
 - **It knows your quota.** Work waits when a subscription runs low, and goes on by itself. A session cut off in the middle picks up where it was. You can keep a share for reviews.
 - **It survives a restart.** After a crash or restart, sessions go on where they stopped. If it is not clear what happened, the objective pauses and says so.
-- **It can work while you are away.** Per project you choose how far it goes without a click: start approved plans, approve plans too, or also merge. This is off at first.
+- **It can work while you are away.** Per project you switch on what may happen without a click: start approved plans, approve plans, approve other teams, accept results. All of it is off at first.
 - **Discord, if you want.** Messages when you are needed, with buttons to answer.
 
 ## How it works
@@ -56,7 +56,7 @@ The timeline shows when each role worked, across all your projects, and what hel
 1. **You describe the goal.** A large goal is a *milestone*, a small one is an *objective*.
 2. **A planning session proposes the work.** A milestone is split into objectives, with their order and a team for each. You change what you like and approve it.
 3. **Teams do the work.** The roles of a team run one after another, for example Engineer then Reviewer. Each one is a new DSH session.
-4. **You accept the result.** Only then is it merged into your project.
+4. **You accept the result.** Only then is it merged into your project. If something is not right, write what should change and the Orchestrator plans the next steps.
 
 It suits work that takes hours and is worth a plan and a review. For a quick question or a one-line fix, a normal DSH session is faster and uses less quota.
 

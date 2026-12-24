@@ -247,6 +247,11 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   }
   // Steps that have not started, of an objective or of a milestone's parts.
   const ahead=x=>x.index<0||['accepted','staffing','backlog'].includes(x.state)?[]:x.items.map((item,index)=>({x,item,index})).slice(x.index+(x.live?1:0))
+  // Sessions that plan: the first one, and those that plan the changes the owner asked for.
+  const planned=(o,r)=>r.index<0||!!o.items[r.index]?.plan&&r.role===o.items[r.index].role
+  // The first step that can still be changed, and how many steps count for the size of the team.
+  const open1=o=>Math.max(0,o.index)+(o.items[o.index]?.plan?1:0)
+  const sized=items=>items.slice(items.findLastIndex(x=>x.plan)+1).filter(x=>!x.round&&!x.merge).length
   const begun=x=>!!x.live||x.runs.some(r=>r.index>=0)
   const alike=(a,b)=>a?.provider===b?.provider&&a?.model===b?.model&&(a?.reasoningEffort||'')===(b?.reasoningEffort||'')
   // Other models for work that was already approved, one choice for each role of each team.
@@ -268,11 +273,11 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   }
   // swap: another team for approved work that has not started.
   function Staffing({o,models,presets,act,initial,submit,send,swap}){
-    const revise=o&&o.state!=='staffing'&&!swap,[from,chose]=K(`staff ${o?.id} ${o?.history?.length} team`,'')
-    const at=`staff ${o?.id} ${swap?'swap '+o.history.length:o?.runs.length} ${!!revise} ${send?'suggested ':''}`,[items,set]=K(at+'items',initial||o.items.slice(revise?o.index:0)),[name,save]=K(at+'name',!revise&&o?.from?.fresh?o.from.name:'')
+    const revise=o&&o.state!=='staffing'&&!swap,more=o&&!swap&&!send&&!!o.items[o.index]?.plan,[from,chose]=K(`staff ${o?.id} ${o?.history?.length} team`,'')
+    const at=`staff ${o?.id} ${swap?'swap '+o.history.length:o?.runs.length} ${!!revise} ${send?'suggested ':''}`,[items,set]=K(at+'items',initial||o.items.slice(swap?0:open1(o))),[name,save]=K(at+'name',!revise&&o?.from?.fresh?o.from.name:'')
     function update(i,patch){set(items.map((x,j)=>i===j?{...x,...patch}:x))}
     const roles=presets.flatMap(p=>p.roles.map(r=>({count:1,tools:'',scope:'inherit',selection:null,...r,label:p.name+(p.project?' · project':'')+' · '+r.role})))
-    const total=items.reduce((n,x)=>n+(x.count||1),0),limit=12-(revise?o.items.slice(0,o.index+(send?1:0)).filter(x=>!x.round&&!x.merge).length:0)
+    const total=items.reduce((n,x)=>n+(x.count||1),0),limit=12-(revise?sized(o.items.slice(0,open1(o)+(send?1:0))):0)
     return card(`${total} / ${limit} serial sessions`,h('aside',null,'Each instance runs in order in a fresh session. Read only is enforced. Tool instructions are guidance only. '+(submit?'Models are optional until approval.':swap?'Check each assignment before saving.':'Check each assignment before approving.')),
       !submit&&presets.length>0&&select('Replace team · retain tasks by position',presets.map((x,i)=>[i,x.name+' · '+x.roles.length+' roles']),'',v=>{if(v!==''){chose(presets[v].name);set(presets[v].roles.map((r,i)=>({...r,task:items[i]?.task||''})))}}),
       ...items.map((x,i)=>h('section',{key:i},row(h('strong',null,`0${i+1}`.slice(-2)),x.novel&&h('span',{className:'pill fresh',title:x.why},'New role'),roles.length>0&&select('Reuse role',roles.map((r,j)=>[j,r.label]),'',v=>{if(v!=='')update(i,roles[v])}),btn('Remove',()=>set(items.filter((_,j)=>j!==i))),i>0&&btn('Move up',()=>{const a=items.slice();a.splice(i-1,0,...a.splice(i,1));set(a)})),
@@ -281,8 +286,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
          input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),picker(models,x.selection,v=>update(i,{selection:v})),
          x.selection&&!models.some(m=>m.provider===x.selection.provider&&m.model===x.selection.model)&&h('small',null,x.selection.model+' cannot start now. This step waits until it has quota again.'))),
        btn('+ Role',()=>set([...items,blank()])),!submit&&!send&&!swap&&h('aside',null,name.trim()?'Saved to your team library when you approve, so later work can reuse it. Clear the name to skip that.':'Give the team a name to save it to your library.'),!submit&&!send&&!swap&&input('Save team as global preset (optional)',name,save),
-       h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>swap?act('crew',{items,team:from}):send?send(items):submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},swap?'Save team':send?'Use the changed team':submit?'Save preset':revise?'Approve remaining sessions & resume':'Approve & start'),
-       !submit&&!revise&&!swap&&h('button',{disabled:!total||total>limit,onClick:()=>act('approve',{items,preset:name,later:true})},'Approve, start later'))
+       h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>swap?act('crew',{items,team:from}):send?send(items):submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},swap?'Save team':send?'Use the changed team':submit?'Save preset':more?'Approve these steps':revise?'Approve remaining sessions & resume':'Approve & start'),
+       !submit&&!revise&&!swap&&!more&&h('button',{disabled:!total||total>limit,onClick:()=>act('approve',{items,preset:name,later:true})},'Approve, start later'))
   }
   let openSession
   const sessionButton=r=>btn(t('open'),()=>openSession(r.sid))
@@ -309,7 +314,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const progress=(p,o)=>{const k=parts(p,o);return k.length?[k.filter(x=>x.state==='accepted').length,k.length,'objectives']:[Math.max(0,o.index),o.items.length,'assignments']}
   // Takes one of the places. A session that waits for quota does not.
   const going=o=>o.live&&!o.dry
-  const status=o=>o.input?'Input required':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='running'?'Testing':'Waiting to test':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
+  const status=o=>o.input?'Input required':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='running'?'Testing':'Waiting to test':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
   const lane=o=>attention(o)?2:['backlog','waiting'].includes(o.state)?0:o.state==='accepted'?3:1
   const colors=['#8796b7','#528ff2','#db982f','#24ae8b']
   // Out of quota has its own colour, the same as on the timeline. A milestone gets it when all its sessions are out.
@@ -477,7 +482,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // Which models did the work, and what kind of work.
   function Starts({db}){
-    const groups=new Map(),kindOf=(o,r)=>r.index<0?'plan':o.items[r.index]?.scope==='read only'?'review':'edit',list=['plan','edit','review']
+    const groups=new Map(),kindOf=(o,r)=>planned(o,r)?'plan':o.items[r.index]?.scope==='read only'?'review':'edit',list=['plan','edit','review']
     for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs){const s=r.actual||r.selection,x=groups.get(s.model)??{n:0,plan:0,edit:0,review:0};x.n++;x[kindOf(o,r)]++;groups.set(s.model,x)}
     const rows=[...groups].sort((a,b)=>b[1].n-a[1].n),most=rows[0]?.[1].n,sum=rows.reduce((n,x)=>n+x[1].n,0)
     return h('section',{className:'starts'},h('div',{className:'top'},h('h2',null,'Sessions by model'),rows.length>0&&keysOf(list.map(k=>kinds[k]))),
@@ -489,11 +494,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const works=['plan','edit','review'],minute=60000,hour=60*minute,day=24*hour
   const lasted=ms=>{const m=Math.round(ms/minute);return ms<minute?Math.max(1,Math.round(ms/1000))+' s':m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d'+(Math.floor(m%1440/60)?' '+Math.floor(m%1440/60)+' h':'')}
   // How a session ended: the words, and good, back (sent back) or bad.
-  const result=(o,r)=>o.live?.sid===r.sid?['Working now','now']:r.void?['Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:r.index<0?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
+  const result=(o,r)=>o.live?.sid===r.sid?['Working now','now']:r.void?['Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:planned(o,r)?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
   function segments(p,o,now){
     const out=[],h=o.history,runs=o.runs.map((r,i)=>{
       const live=o.live?.sid===r.sid,item=o.items[r.index],round=item?.role===r.role&&item.round>1?' · Round '+item.round:''
-      const kind=r.index<0?'plan':r.access?.sandbox==='read-only'?'review':'edit',bad=!live&&!r.passed&&r.index>=0
+      const kind=planned(o,r)?'plan':r.access?.sandbox==='read-only'?'review':'edit',bad=!live&&!r.passed&&!planned(o,r)
       return {kind,r,live,bad,label:r.role+round,from:r.at,to:live?now:r.endedAt??h.find(e=>e.at>r.at&&e.state!=='running')?.at??r.at,
         result:result(o,r)[0]}
     })
@@ -641,7 +646,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function Roles({runs}){
     const [open,setOpen]=K('roles open',false),groups=[['Building',true,{good:'No changes asked',back:'Sent back by a review',bad:'Did not finish',none:'Not reviewed yet'}],['Reviewing and research',false,{good:'Passed',back:'Asked for changes',bad:'Did not finish'}]]
     const draw=([name,build,words])=>{
-      const roles=new Map();for(const {o,r} of runs)if(r.index>=0&&!r.regrouped&&builds(r)===build){
+      const roles=new Map();for(const {o,r} of runs)if(!planned(o,r)&&!r.regrouped&&builds(r)===build){
         const models=roles.get(r.role)||new Map(),k=withEffort(r.selection),x=models.get(k)||{n:0,good:0,back:0,bad:0,none:0,times:[]};roles.set(r.role,models.set(k,x))
         x.n++;x[outcome(o,r)]++;if(result(o,r)[1]==='good'&&r.endedAt)x.times.push(took(o,r))
       }
@@ -673,7 +678,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('span',{className:'mark'},live?status(o):end[0]),h('small',{className:'model'},withEffort(r.selection)),
         h('span',{className:'time'},time>=1000?lasted(time):'–',h('small',{className:norm&&time>2*norm?'warn':''},live?norm?'usually '+lasted(norm):'since '+clock(r.at):clock(r.at))),sessionButton(r))
     }
-    const judged=runs.filter(x=>x.r.index>=0&&x.end[1]!=='now'&&match(x.p,x.o,x.r))
+    const judged=runs.filter(x=>!planned(x.o,x.r)&&x.end[1]!=='now'&&match(x.p,x.o,x.r))
     return h('div',{className:'journal'},
       h('section',null,h('h2',null,'Working now',h('span',{className:'count'},now.length)),...now.map(x=>line(x,true)),!now.length&&empty(words?'Nobody who matches is working.':'Nobody is working right now.')),
       dry.length>0&&h('section',null,h('h2',null,'Waiting for quota',h('span',{className:'count'},dry.length)),...dry.map(x=>line(x,true)),h('aside',null,'Cut off when their model ran out. The same sessions go on by themselves, and take no place until then.')),
@@ -809,28 +814,28 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'planGrid'},...used.map(t=>h('section',{key:teams.indexOf(t),className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},t.fresh?input('Name of the new team',t.name,name=>team(t,{name})):h('h2',null,t.name),h('span',{className:'pill'},t.fresh?'New team':'From your library')),
         t.about&&h('small',null,t.about),
         ...t.roles.map((r,j)=>h('div',{key:j,className:'role'},h('div',null,h('strong',null,(r.count>1?r.count+' × ':'')+r.role),r.novel&&h('span',{className:'pill fresh'},'New role'),h('small',null,r.scope)),h('div',null,h('small',null,r.mandate),r.novel&&h('small',{className:'why'},(r.selection?'Suggested model. ':'No model suggested. ')+(r.why||'')),picker(models,r.selection,s=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,selection:s}:y)})))))))),
-      list.length>1&&h(Width,{value:own,most,set:setOwn,direct:true}),
-      h('div',{className:'teamBar actions'},h('small',{role:'status'},issue),h('button',{className:'primary',disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own})},'Approve plan & start'),h('button',{disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own,later:true})},'Approve, start later')))
+      list.length>1&&!o.items[o.index]?.plan&&h(Width,{value:own,most,set:setOwn,direct:true}),
+      h('div',{className:'teamBar actions'},h('small',{role:'status'},issue),h('button',{className:'primary',disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own})},'Approve plan & start'),!o.items[o.index]?.plan&&h('button',{disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own,later:true})},'Approve, start later')))
   }
   // Parts of a milestone in the order they can run.
   function Stages({p,o,show}){
     const list=parts(p,o),depth=x=>Math.max(-1,...needs(p,x).map(depth))+1,steps=[];for(const x of list)(steps[depth(x)]??=[]).push(x)
     return h('div',{className:'stages'},...steps.map((xs,i)=>h('div',{key:i,className:'stage'},h('h3',null,i?'Step '+(i+1):steps.length>1?'Step 1 · nothing to wait for':'Objectives',h('span',{className:'count'},`${xs.filter(x=>x.state==='accepted').length} of ${xs.length} done`)),...xs.map(x=>piece(p,x,show)))))
   }
-  const ends={returned:'Changes requested',overruled:'Continued anyway',regrouped:'Asked for another team'}
+  const ends={returned:'Changes requested',overruled:'Continued anyway',regrouped:'Asked for another team',dropped:'Not used'}
   // Every step with its assignment and what came out of it. Long histories fold up to the last two finished steps.
   function Steps({o,asks,rounds,act}){
     const done=Math.max(0,o.index),newest=o.runs.at(-1),plans=o.runs.filter(r=>r.index<0),extra=o.runs.filter(r=>r.index>=o.items.length)
     const report=r=>h('div',{key:r.sid,className:'report'},h('div',{className:'by'},h('small',null,(o.live?.sid===r.sid?'Working since ':'Report · ')+timing(r,o.live?.sid===r.sid)),o.live?.sid!==r.sid&&sessionButton(r)),
       r.art&&h('p',{role:'alert'},'This role changed 3D files, which only the 3D Artist should do: '+r.art.join(', ')),
-      r.reply?h('div',{className:'prose'},...(r.index<0?[h('pre',{key:0},r.reply)]:[proof(r),r.target&&!r.review&&h('small',{key:'plain'},'Plain report: this reviewer did not use the fixed form.'),...prose(r.reply)])):o.live?.sid!==r.sid&&h('small',null,'No report. Open the session to see what happened.'))
+      r.reply?h('div',{className:'prose'},...(planned(o,r)?[h('pre',{key:0},r.reply)]:[proof(r),r.target&&!r.review&&h('small',{key:'plain'},'Plain report: this reviewer did not use the fixed form.'),...prose(r.reply)])):o.live?.sid!==r.sid&&h('small',null,'No report. Open the session to see what happened.'))
     const line=(key,name,runs,x)=>{
       const last=runs.at(-1),must=last?.review?.findings.filter(y=>y.severity==='must').length,live=runs.some(r=>o.live?.sid===r.sid),time=runs.reduce((n,r)=>n+took(o,r),0)
-      const open=live||!!newest?.reply&&newest.index>=0&&runs.includes(newest)&&!(asks&&!asks.question)
+      const open=live||!!newest?.reply&&!planned(o,newest)&&runs.includes(newest)&&!(asks&&!asks.question)
       return h('details',{key,className:'step'+(x.off?' off':''),style:{'--tone':x.tone},open},h('summary',null,h('span',{className:'dot'}),h('strong',null,name),h('span',{className:'mark'},x.label,must>0&&h('small',null,' · '+must+' to fix')),h('small',{className:'model'},withEffort(last?.selection??x.selection)),h('small',{className:'time'},time>0?lasted(time):'')),
         ...(runs.some(r=>r.reply)?[...runs.slice().reverse().map(report),x.task&&h('details',{key:'task',className:'task1'},h('summary',null,'Assignment'),h('div',{className:'prose'},...prose(x.task)))]:[x.task&&h('div',{key:'task',className:'task1'},h('h4',null,'Assignment'),h('div',{className:'prose'},...prose(x.task))),...runs.slice().reverse().map(report)]))
     }
-    const steps=o.items.map((x,i)=>line(i,`${i+1}. ${x.role}${x.round>1?' · Round '+x.round:''}`,o.runs.filter(r=>r.index===i),{task:x.task,selection:x.selection,off:i>done,
+    const steps=o.items.map((x,i)=>line(i,`${i+1}. ${x.role}${x.plan?' · Plan for your changes':''}${x.round>1?' · Round '+x.round:''}`,o.runs.filter(r=>r.index===i),{task:x.task,selection:x.selection,off:i>done,
       tone:i===done?shade(o):colors[i<done?ends[x.result]?2:3:0],label:i<done?ends[x.result]||'✓ Done':i===done?status(o):'Not started'}))
     const fold=Math.min(done,steps.length)-2,past=fold>2?steps.splice(0,fold):[]
     const limit=!o.milestone&&!['accepted','staffing'].includes(o.state)&&o.items.some(x=>x.scope==='read only')
@@ -883,6 +888,16 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         row(button('Answer & continue','retry',true,true),x.next&&button('Skip to '+x.next,'next')),
       h('small',null,team?`Use this team: what ${x.role} did so far is committed, and its report goes to the new team. Keep the team: ${x.role} tries again with your answer.`:x.changes?`One more round: ${review?.fixer} changes the work, then it is reviewed again. Continue anyway: you overrule ${x.role}.`:x.research?`Go on: ${x.next?x.next+' starts with':'the objective ends with'} this report and your decision. Send back: ${x.role} looks into it again, so write what is missing.`:review?`Review again: nothing is changed first, and ${x.role} checks it once more with your answer. Go on: your decision settles it and ${x.role} does not look again.`:`${x.role} starts a new session with your answer and its last report.`+(x.next?` Skip: its work so far is kept and goes to ${x.next}.`:'')))
   }
+  // Finished work that is not right yet. The Orchestrator plans further steps; nothing that was done is lost.
+  function Changes({o,act,models}){
+    const at='changes '+o.id+' ',[text,say]=K(at+'text',''),[by,choose]=remembered(models,o.planner,at+'planner'),plan=o.items[o.index]?.plan,long=text.length>4000,again=plan&&o.state==='staffing'
+    const send=()=>act(again?'replan':'revise',again?{selection:by,feedback:text}:{selection:by,text}).then(ok=>ok&&say(''))
+    const ask=(label,help,go)=>h('div',{className:'asking'},input(label,text,say,true),long&&h('small',{className:'warn'},'Keep it under 4,000 characters.'),h('aside',null,help),row(picker(models,by,choose),h('button',{className:again?'':'primary',disabled:!text.trim()||long||!by,onClick:send},go)))
+    if(!plan)return h('details',{className:'revise'},h('summary',null,'Request changes'),ask('What should change?','The Orchestrator looks at the result and plans '+(o.milestone?'further objectives':'further steps')+' for this. What is finished stays.','Plan the changes'))
+    return h('section',{className:'wanted'},h('small',null,'You asked for'),h('p',null,o.items[o.index].task),
+      again&&!o.milestone&&h('details',{className:'revise'},h('summary',null,'Ask for another plan'),ask('What should be different?','This replaces the steps below, including your edits.','Plan again')),
+      !o.live&&row(btn('Keep the result as it was',()=>act('keep')),h('small',null,'Takes your request back. Nothing was changed yet.')))
+  }
   function Objective({o,act,models,presets,p,projects,rounds,most,show}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
     const at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):o.index<0?o.planner:o.items[o.index]?.selection,at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false)
@@ -894,7 +909,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const hits=merging?[]:clash.filter(c=>c.conflict),shared=merging?[]:clash.filter(c=>!c.conflict),due=hits.some(canResolve),[view,look]=K('view '+o.id,due&&!asks?'conflicts':'work')
     if(o.state==='backlog'){
       const deps=needs(p,o),waits=deps.some(x=>x.state!=='accepted'),plan=o.proposal?.objectives.map(x=>x.goal.trim().split('\n')[0])??o.items.map(x=>x.role+': '+x.task.split('\n')[0])
-      const turn=p.auto&&(p.auto.level>1||o.ready)&&h('div',null,h('aside',null,o.hold?'On hold: it does not start by itself.':'Starts by itself when it is its turn.'),row(!o.hold&&btn('Do this next',()=>act('first')),btn(o.hold?'Release':'Hold',()=>act('hold',{on:!o.hold}))))
+      const turn=p.auto?.start&&(p.auto.plans||o.ready)&&h('div',null,h('aside',null,o.hold?'On hold: it does not start by itself.':'Starts by itself when it is its turn.'),row(!o.hold&&btn('Do this next',()=>act('first')),btn(o.hold?'Release':'Hold',()=>act('hold',{on:!o.hold}))))
       // Everything that already waits for this one, directly or not, cannot come before it.
       const later=new Set([o.id]);for(let n=0;n!==later.size;){n=later.size;for(const x of p.objectives)if(!x.parent&&needs(p,x).some(y=>later.has(y.id)))later.add(x.id)}
       const before=h(Waits,{p,ids:deps.map(x=>x.id),skip:later,set:after=>act('after',{after})})
@@ -914,6 +929,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       o.stale&&h('aside',{role:'alert'},'Not updated to the latest project version: '+o.stale),
       o.input&&h('p',{role:'alert'},'Input required — review the request in the active session.'),
       finished&&!up&&!o.merged&&o.tree?.head&&h('aside',null,'Merging adds this work to the branch open in your project folder. '+(synced(p)?`It gets the newest commits from ${p.sync.remote} first and pushes the result, including commits of yours that are not pushed yet. `:'It is not pushed. ')+'It stops if local edits or conflicts are in the way, or if the work changes scripts that Git hooks run.'),
+      o.state==='verification'&&!up&&h(Changes,{key:'changes',o,act,models}),o.items[o.index]?.plan&&h(Changes,{key:'wanted',o,act,models}),
       resting&&o.state==='paused'&&h('aside',null,'Sessions that were already running may still finish. Nothing new starts until you continue.')),
       asking&&h('section',{role:'alert',className:'decide'},h('h2',null,'This changes scripts that run by themselves'),
         h('p',null,'Git hooks in this project run these files, outside the sandbox and with your full rights. An agent changed them, so check them before you merge.'),
@@ -957,8 +973,18 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     return h('div',{className:'task'},now,h('div',{className:'views',role:'tablist'},...tabs.map(([k,name,,n,warn])=>h('button',{key:k,role:'tab','aria-selected':k===current,className:k===current?'on':'',onClick:()=>look(k)},name,n>0&&h('span',{className:'count'+(warn?' warn':'')},n)))),
       ...tabs.map(([k,,body])=>h('div',{key:k,role:'tabpanel','data-keep':o.id+' '+k,className:'panel',hidden:k!==current},body)))
   }
-  // How far a project goes on without a click. Each step includes the ones before it.
-  const alone=[['You start everything','Nothing in the backlog starts by itself.'],['Only start approved plans','Starts backlog items whose plan you approved. You ask for plans yourself.'],['Also approve plans','Plans the backlog and starts from the plan as it is. A plan with a role that is not in your team library waits for you. You accept the result.'],['Also merge results','Finished work goes into your project, and is pushed if syncing is on.']]
+  // What a project does without a click. Each is on or off by itself.
+  const alone=[['start','Auto-start approved plans','A backlog item with an approved plan starts when it is its turn.'],
+    ['plans','Auto-approve plans','A plan is approved as it is, also for changes you asked for. With auto-start on, backlog items without a plan are planned too. A plan with a new role still waits for you.'],
+    ['teams','Auto-approve team revisions','When an agent finds that a role is missing, the team it suggests takes over. New roles and other questions still wait for you.'],
+    ['results','Auto-accept results','Finished work goes into your project at once, and is pushed if syncing is on. There is no time to ask for changes first.']]
+  function Automations({p,act}){
+    const now=p.auto||{},on=alone.filter(([k])=>now[k]).length,all=on===alone.length,set=x=>act('auto',{...Object.fromEntries(alone.map(([k])=>[k,!!now[k]])),at:now.at||1,...x})
+    const flip=(key,name,help,state,go)=>h('button',{key,role:'switch','aria-checked':state,'aria-label':name,className:'auto1'+(key==='all'?' all':'')+(state===true?' on':state==='mixed'?' part':''),onClick:go},h('span',null,h('strong',null,name),h('small',null,help)),h('i',{'aria-hidden':true}))
+    return h('div',{className:'autos'},flip('all','All automations',all?'Everything below is on.':on?`${on} of ${alone.length} are on. Click to turn on all.`:'Everything is off: nothing goes on without you.',all||(on?'mixed':false),()=>set(Object.fromEntries(alone.map(([k])=>[k,!all])))),
+      ...alone.map(([k,name,help])=>flip(k,name,help,!!now[k],()=>set({[k]:!now[k]}))),
+      now.start&&row(h('strong',null,'Backlog items at once'),h(NumberField,{key:'at'+now.at,label:'Backlog items at once',value:now.at,min:1,max:10,save:at=>set({at})})))
+  }
   function Project({p,db,models,run,target,show,create}){
     const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K('new goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false)
     const after=needs(p,{after:wait}).map(x=>x.id),branches=useBranches(p),[from,startFrom]=K('from '+p.id,'')
@@ -972,9 +998,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('aside',null,'Review excerpts for sensitive or outdated content. Approved text goes to the models you select for future objectives. Skipping removes previous excerpts, not your notes.'),
         row(!p.memoryError&&p.memory&&btn('Use excerpts',()=>act('memory',{draft:p.memory.draft,use:true}),'primary'),!p.memoryError&&p.memory&&btn('Skip excerpts',()=>act('memory',{draft:p.memory.draft,use:false})),btn('Rescan',()=>act('refresh'))),
         h('small',null,'The last three accepted outcomes are included automatically.')),
-      h('details',{'data-tour':'auto'},h('summary',null,'Unattended work',h('span',{className:p.pilot?'warn':'count'},p.auto?alone[p.auto.level][0]:'Off')),
-        h('div',{className:'kinds'},...alone.map(([name,help],i)=>h('button',{key:name,className:i===(p.auto?.level||0)?'on':'','aria-pressed':i===(p.auto?.level||0),onClick:()=>act('auto',{level:i,at:p.auto?.at||1})},name,h('small',null,help)))),
-        p.auto&&row(h('strong',null,'At once'),h(NumberField,{key:'at'+p.auto.at,label:'Backlog items at once',value:p.auto.at,min:1,max:10,save:at=>act('auto',{level:p.auto.level,at})})),
+      h('details',{'data-tour':'auto'},h('summary',null,'Unattended work',h('span',{className:p.pilot?'warn':'count'},(n=>n===alone.length?'All on':n?`${n} of ${alone.length} on`:'Off')(alone.filter(([k])=>p.auto?.[k]).length))),
+        h(Automations,{p,act}),
         p.pilot&&h('p',{role:'status'},p.pilot),
         h('aside',null,'You choose for each plan whether its work starts at once or later. Oldest first, unless you choose Do this next on an item. Items on hold are skipped, and so are items whose prerequisite is not merged yet. Work that waits for a model\'s quota takes no place, so items that can start on another model go on. Nothing new starts while three wait for you. Blocked work and questions always stay yours.')),
       h('details',null,h('summary',null,'Owner notes',brief!==p.brief&&h('span',{className:'warn'},'Unsaved')),h('aside',null,'Shared separately with new objectives.'),input('Architecture, decisions, constraints and useful paths',brief,edit,true),btn('Save notes',()=>act('brief',{brief}))),
@@ -992,7 +1017,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('aside',null,'Deletes this project’s objectives, reports, notes and project teams from Workstreams, and its worktrees including Git-ignored files. Your project folder and Git branches stay. DSH sessions are archived, not deleted. Stops if a worktree has changes that are not committed.'),
         input('Type '+p.name+' to confirm',typed,type),
         h('button',{className:'danger',disabled:typed!==p.name,onClick:()=>act('removeProject',{confirm:typed})},'Remove project')))
-    const freely=p.auto?.level>1
+    const freely=!!p.auto?.plans,flows=freely&&p.auto.start
     // Where you are and the way back. The last one is this page.
     const crumbs=(...path)=>h('nav',{className:'crumbs','aria-label':'Path'},h('button',{onClick:()=>show('')},'← '+p.name),...path.map(([label,id])=>h('span',{key:label},h('i',{'aria-hidden':true},'/'),id?h('button',{onClick:()=>show(id)},label):h('b',{'aria-current':'page'},label))))
     const page=(name,...body)=>h('div',{className:'desk solo',style:{'--tone':tone},'data-keep':name},h('div',{className:'task'},...body))
@@ -1011,7 +1036,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'ways'},
         !after.length&&h('div',null,h('h3',null,'Plan it now'),h('aside',null,pending(p)?'Review or skip the project excerpts before planning.':'A model reads your project and proposes a plan. '+(freely?'It is approved by itself, as set under Unattended work, unless it adds a new role.':'You approve it before any work starts.')+' The plan is based on your latest commit, without uncommitted edits.'),
           pending(p)?btn('Review excerpts',()=>show('settings')):row(picker(models,planner,choose),btn('Request plan',async()=>{const v=await act('plan',{goal,selection:planner,milestone,branch:from});if(v){set('');startFrom('');choose(undefined);made(v)}},'primary'))),
-        h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':freely?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,after,milestone,branch:from})){set('');depend('');startFrom('');show('')}})))))
+        h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':flows?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,after,milestone,branch:from})){set('');depend('');startFrom('');show('')}})))))
     // What needs the owner comes first, accepted work is folded. The backlog is in the order it starts by itself.
     const top=p.objectives.filter(x=>orphan(p,x)),start=x=>x.history[0]?.at||0,names=['Backlog','In progress','Needs attention','Accepted']
     const lots=[2,1,0,3].map(i=>[i,top.filter(x=>place(p,x)===i)]).filter(([,list])=>list.length);lots.find(([i])=>i===0)?.[1].sort((a,b)=>(b.first||0)-(a.first||0)||start(a)-start(b))
@@ -1061,7 +1086,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // What each model delivers as a reviewer, so that they can be compared. Research before any work exists is not a review.
   function Reviews({db}){
-    const list=new Map(),reviewed=(o,r)=>r.index>=0&&r.endedAt&&!r.void&&r.reply&&(r.target||o.items[r.index]?.scope==='read only'&&o.items[r.index].role===r.role&&(o.branch||o.items.slice(0,r.index).some(x=>x.scope!=='read only')))
+    const list=new Map(),reviewed=(o,r)=>!planned(o,r)&&r.endedAt&&!r.void&&r.reply&&(r.target||o.items[r.index]?.scope==='read only'&&o.items[r.index].role===r.role&&(o.branch||o.items.slice(0,r.index).some(x=>x.scope!=='read only')))
     for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs)if(reviewed(o,r)){
       const key=withEffort(r.selection),x=list.get(key)??{n:0,form:0,back:0,must:0,other:0,tests:0,over:0,time:0,quota:0,read:0}
       const must=r.review?.findings.filter(f=>f.severity==='must').length||0
@@ -1123,7 +1148,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     {title:'Read a review',tab:'project',spot:'now',body:()=>[h('p',{key:1},'A reviewer reports which version it checked, which tests ran and what has to change. You find that under Steps, when you open the step of the reviewer.'),h('p',{key:2},'If something must change, the engineer fixes it and the review runs again by itself. After a few rounds, or when a decision is yours, the objective asks you and waits.')]},
     {title:'Accept the result',tab:'project',spot:'now',task:'When everything has passed, press Accept & merge into project.',done:(db,base)=>since(db,base).some(o=>o.state==='accepted'),
       body:()=>[h('p',{key:1},'Finished objectives are collected in the milestone. Only this last step changes your own project folder. Try the result first: its folder is shown under Details.')]},
-    {title:'Let it run by itself',tab:'project',to:'settings',spot:'auto',body:()=>[h('p',{key:1},'In the project settings, under Unattended work, you choose how far Workstreams goes without a click: start approved plans, approve plans too, or also merge.'),h('p',{key:2},'Usage shows what is left of your subscriptions. There you can keep quota for reviews. Settings can connect Discord, so that you hear when you are needed.')]},
+    {title:'Let it run by itself',tab:'project',to:'settings',spot:'auto',body:()=>[h('p',{key:1},'In the project settings, under Unattended work, you choose what happens without a click: starting approved plans, approving plans, approving other teams and accepting results. Each has its own switch.'),h('p',{key:2},'Usage shows what is left of your subscriptions. There you can keep quota for reviews. Settings can connect Discord, so that you hear when you are needed.')]},
     {title:'That was the whole round',tab:'board',body:()=>[h('p',{key:1},'Add ideas to the backlog whenever you have them. Tour at the top of the page brings this back.')]}
   ]
   function Tour({db,at,go}){
@@ -1166,6 +1191,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .maker .waits{display:grid;gap:4px;justify-items:start;margin-top:14px}.wsb .maker .waits>.line{width:100%}.wsb .maker .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin-top:20px}.wsb .maker .ways>div{padding:16px 18px;border:1px solid var(--edge);border-radius:12px}.wsb .maker .ways h3{margin:0;font-size:14px}
   @container(max-width:760px){.wsb .task .piece{grid-template-columns:9px 52px minmax(0,1fr) auto}.wsb .task .piece .far{display:none}.wsb .desk .task .step>summary{grid-template-columns:9px minmax(0,1fr) auto 12px}.wsb .task .step .model,.wsb .task .step .time{display:none}.wsb .task ol.past li{grid-template-columns:1fr}.wsb .task .task1,.wsb .task .report{margin-left:12px}}`
   const usageCSS=`
+  .wsb .autos{display:grid;gap:8px;margin:4px 0 10px}.wsb .autos .auto1{display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;margin:0;padding:13px 16px;text-align:left;border-radius:12px}.wsb .autos .auto1 span{min-width:0}.wsb .autos .auto1 strong{display:block;font-weight:600}.wsb .autos .auto1 small{display:block;margin-top:2px;font-weight:400;color:var(--quiet)}.wsb .autos .auto1 i{flex:none;position:relative;width:40px;height:22px;border-radius:22px;background:color-mix(in srgb,var(--quiet) 38%,transparent);transition:background .15s}.wsb .autos .auto1 i:after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}.wsb .autos .on i{background:#2f9e6d}.wsb .autos .on i:after{left:21px}.wsb .autos .part i{background:#c98a2b}.wsb .autos .part i:after{left:12px}.wsb .autos .on{border-color:color-mix(in srgb,#2f9e6d 55%,transparent);background:color-mix(in srgb,#2f9e6d 9%,transparent)}.wsb .autos .all{margin-bottom:6px;background:var(--soft)}.wsb .autos .all.on{background:color-mix(in srgb,#2f9e6d 16%,transparent)}.wsb .now .revise{margin-top:14px}.wsb .asking{display:grid;gap:8px;margin-top:10px}.wsb .asking>*{margin:0;min-width:0}.wsb .asking .warn{color:#e06d49}.wsb .now .wanted,.wsb .head .wanted,.wsb .wanted{margin-top:14px;padding:12px 16px;border-left:3px solid #db982f}.wsb .wanted p{margin:4px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}@media(prefers-reduced-motion:reduce){.wsb .autos i,.wsb .autos i:after{transition:none!important}}
   .wsb .planItem .teamBar .pill{white-space:nowrap}.wsb .pill.fresh{display:inline-block;margin:0 0 0 8px;padding:1px 9px;background:color-mix(in srgb,#db982f 24%,transparent)}.wsb .planItem .role .why{margin:4px 0;color:var(--dsw-alias-label-primary)}
   .wsb .swaps>.planItem{margin:10px 0 4px}.wsb .swaps .role{grid-template-columns:minmax(110px,25%) minmax(0,1fr)}.wsb .swaps .role .row{gap:8px}.wsb .swaps .role .row select{margin:3px 0}
   .wsb .tile.dry,.wsb .kids .tile.dry{border-color:color-mix(in srgb,var(--tone) 60%,transparent);background:color-mix(in srgb,var(--tone) 13%,var(--surface))}.wsb .tile.dry .top small{color:color-mix(in srgb,var(--tone) 70%,var(--dsw-alias-label-primary));font-weight:600}

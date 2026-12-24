@@ -5,6 +5,8 @@ import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,exi
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+// Unattended work: 1 starts approved plans, 2 also approves plans, 3 also accepts results.
+const upTo=n=>({start:n>0,plans:n>1,teams:false,results:n>2})
 const temp=mkdtempSync(join(realpathSync(tmpdir()),'workstreams-import-')),cwd=join(temp,'repo'),started=[]
 const ctx={tools:{get:()=>undefined},get:()=>undefined,llm:{listProviders:()=>[{id:'a'}],listModels:async()=>[{id:'m'}],resolveModelInfo:async()=>({})},workspaceRegistry:{create:async()=>({id:'w'}),archiveSession:async()=>{}},
   sessionController:{create:async()=>{started.push(1);throw Error('nothing may start')}},agents:{get:()=>undefined}}
@@ -16,7 +18,7 @@ try{
   app=engine(ctx,join(temp,'board.json'),join(temp,'trees'))
   await app.action({op:'project',name:'Racer',key:'RA',cwd});const p=app.db.projects[0]
   await app.action({op:'backlog',project:p.id,prev:p.rev||0,goal:'Old one',after:null});const old=p.objectives[0]
-  await app.action({op:'hold',on:true,project:p.id,id:old.id,orev:old.rev});await app.action({op:'auto',project:p.id,prev:p.rev,level:3,at:3})
+  await app.action({op:'hold',on:true,project:p.id,id:old.id,orev:old.rev});await app.action({op:'auto',project:p.id,prev:p.rev,...upTo(3),at:3})
   const put=x=>writeFileSync(join(temp,'import.json'),typeof x==='string'?x:JSON.stringify(x)),result=()=>JSON.parse(readFileSync(join(temp,'import-result.json')))
   await take(app,temp);assert.ok(!existsSync(join(temp,'import-result.json')),'no list, nothing happens')
   put('\uFEFF'+JSON.stringify([{project:'RA',ref:'x',goal:'First\nmore',milestone:true,hold:true,branch:'ABC-1'},{project:'RA',ref:'y',goal:'Second',after:['x',old.key]}]))

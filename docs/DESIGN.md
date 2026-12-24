@@ -25,10 +25,18 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - A question for the owner stops the objective until it is answered.
 - Research before any work exists is not a review. The owner's answer goes on to the next role, together with the whole report. Sending it back is a separate choice.
 
+## Changes to a finished result
+
+- Before accepting, the owner can write what should change. The Orchestrator looks at the finished work and plans only what the changes need.
+- An objective gets further steps after the finished ones, in the same worktree. A milestone gets further objectives that start from its finished state.
+- The owner approves, edits or replans these steps like any other plan. Auto-approve plans covers them too.
+- He can take the request back until the new steps are approved. The result is then as it was.
+- Each such plan may have up to 12 sessions of its own.
+
 ## A missing role
 
 - An agent that finds that the rest of the objective needs a role its team does not have stops and [suggests the team from there on](INTERFACES.md#suggested-team).
-- Nothing changes until the owner approves it on the page, also when unattended work is on. He can change the suggestion first, or keep the team and answer.
+- Nothing changes until the owner approves it on the page, unless he switched on [auto-approve team revisions](#unattended-work). He can change the suggestion first, or keep the team and answer.
 - After approval, the work so far is committed under the role that did it, and its report goes to the new team. The new assignments count over the objective where they differ.
 - A role that already exists keeps its rights and model, whatever the agent wrote. A new role is read only unless the suggestion says otherwise, and the card shows which roles may edit files and which are dropped.
 
@@ -47,7 +55,14 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 ## Unattended work
 
-Off by default, per project. Each step includes the ones before it: start approved plans, approve plans, merge results. A plan with a new role, or without a model the owner asked for, always waits for him.
+Four switches per project, each by itself and off at first. One more turns all of them on or off.
+
+- **Auto-start approved plans:** backlog items whose plan is approved start when it is their turn.
+- **Auto-approve plans:** plans are approved as they are. Together with auto-start, backlog items without a plan are planned too. Without auto-start, an approved plan waits in the backlog. A plan with a new role, or without a model the owner asked for, always waits for him.
+- **Auto-approve team revisions:** a team that an agent suggests takes over at once. It still waits for the owner if it has a role that is neither in the library nor in the team, if a role has no model, or if the agent also asks a question.
+- **Auto-accept results:** finished work is merged. The owner cannot ask for changes first.
+
+Also:
 
 - Nothing new starts while three items wait for the owner. Otherwise a failing backlog would be burnt through while nobody looks.
 - A prerequisite must be merged before what waits for it starts.
@@ -68,4 +83,4 @@ Off by default, per project. Each step includes the ones before it: start approv
 - Worktrees are cleaned up by themselves, 24 hours after the merge unless set otherwise. This only happens when all changes are committed and merged, no session is busy and no program uses the folder. Work that was accepted but not merged keeps its worktree. The branch always stays. Ignored files are deleted without asking.
 - The page talks to the plugin over DSH's local web server. Only this computer can reach it.
 - Git hooks run in the project folder during a merge and a push, so that Git LFS and similar tools work. They run outside the sandbox. A merge that changes what they run waits for the owner, and the approval counts for that commit only. Hooks never run for merges and commits in worktrees.
-- From Discord, people you choose can answer, continue, pause and ask for a revised plan. Approving plans and teams, accepting, merging and deleting are only possible on the page.
+- From Discord, people you choose can answer, continue, pause, ask for a revised plan and ask for changes to a finished result. Approving plans and teams, accepting, merging and deleting are only possible on the page.
