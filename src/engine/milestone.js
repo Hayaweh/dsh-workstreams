@@ -38,7 +38,7 @@ function parse(reply){
   try{return JSON.parse(plain)}catch{return JSON.parse(plain.slice(plain.search(/[[{]/),Math.max(plain.lastIndexOf('}'),plain.lastIndexOf(']'))+1))}
 }
 const same=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase()
-const assign=(roles,tasks)=>roles.map((r,i)=>({...r,task:typeof tasks?.[i]==='string'&&tasks[i].trim()?tasks[i].trim().slice(0,4000):`Do the ${r.role} part of this objective.`}))
+const assign=(roles,tasks)=>roles.map((r,i)=>({...r,task:typeof tasks?.[i]==='string'&&tasks[i].trim()?tasks[i].trim().slice(0,50000):`Do the ${r.role} part of this objective.`}))
 // The owner's version of a role, from any team in the library.
 const theirs=(teams,name)=>{const list=teams.flatMap(t=>t.roles).filter(r=>same(r.role,name));return list.find(r=>r.selection)??list[0]}
 const strange=(roles,teams)=>[...new Set(roles.filter(r=>!theirs(teams,r.role)).map(r=>r.role))]
@@ -91,7 +91,7 @@ export function regroup(v,o,teams,usual=()=>undefined){
   const done=sized(o.items.slice(0,o.index+1))
   if(done+v.steps.length>12)return {issue:`it needs ${v.steps.length} more sessions, and an objective can have 12 in total`}
   const steps=v.steps.map(x=>{
-    const is=y=>same(y.role,x.role),i=pool.findIndex(is),own=i>=0?pool.splice(i,1)[0]:undefined,task=str(x.task,4000)
+    const is=y=>same(y.role,x.role),i=pool.findIndex(is),own=i>=0?pool.splice(i,1)[0]:undefined,task=str(x.task,50000)
     // A role that is already part of this objective keeps its rights and model, whatever the agent wrote.
     const from=own??o.items.find(y=>!y.merge&&is(y))??teams.find(t=>same(t.name,x.team))?.roles.find(is)??teams.flatMap(t=>t.roles).find(is)
     // For a role that nobody knows, its assignment also has to say what it is for.

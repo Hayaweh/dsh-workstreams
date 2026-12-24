@@ -69,7 +69,7 @@ export function apply(ctx){
       if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers['x-workstreams']!=='1'||req.method!=='POST'||(req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`))return reply({error:'Local access only'},403)
       try{
         let body='';req.setEncoding('utf8')
-        for await(const part of req){body+=part;if(body.length>100000)return reply({error:'Request too large'},413)}
+        for await(const part of req){body+=part;if(body.length>1000000)return reply({error:'Request too large'},413)}
         const a=JSON.parse(body)
         if(a.op==='pickFolder'){
           if(picking)return reply({error:'A folder picker is already open.'},409)

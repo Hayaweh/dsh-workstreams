@@ -12,7 +12,8 @@ export {quota,forecast,catalog} from '../quota/quota.js'
 
 const palette=['#528ff2','#e59641','#9a7ce8','#25ac99','#e0699f','#d4b43c','#3fb6d8','#e0675a']
 export function check(ok,msg){if(!ok) throw new RangeError(msg)}
-export function text(s,n=4000){check(typeof s==='string' && s.trim() && s.length<=n,`Enter 1–${n} characters`);return s.trim()}
+// Only a guard against a file pasted by accident: every session of an objective gets its whole goal.
+export function text(s,n=50000){check(typeof s==='string' && s.trim() && s.length<=n,`Enter 1–${n} characters`);return s.trim()}
 function selection(s,rows){
   const m=rows.find(x=>x.provider===s?.provider&&x.model===s.model)
   check(m&&(!s.reasoningEffort||m.efforts.includes(s.reasoningEffort)),'Choose an eligible model and effort. Fresh quota above 5% required.')

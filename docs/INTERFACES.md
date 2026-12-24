@@ -126,7 +126,7 @@ Write a list to `~/.dsh/workstreams/import.json`. Workstreams picks it up within
 | --- | --- |
 | `project` | Acronym of the project. |
 | `ref` | Your own name for the entry, used by `after`. |
-| `goal` | What should be true at the end, up to 4,000 characters. |
+| `goal` | What should be true at the end, up to 50,000 characters. |
 | `milestone` | `true` for a goal that is split into objectives. |
 | `after` | Entries above it, or IDs on the board, that must be finished first. |
 | `branch` | An existing branch to continue. |

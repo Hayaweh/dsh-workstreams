@@ -35,6 +35,10 @@ fresh();click('history');assert.equal(render().filter(x=>x.props?.className==='e
 fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 1')).props.onClick()
 assert.match(JSON.stringify(render()),/Accept the prerequisite/)
 {const x=render().filter(x=>x.props?.['aria-label']==='Add another prerequisite').at(-1);assert.equal(x.props.value,'');const ids=JSON.stringify(x.children);assert.ok(ids.includes('Task 4'));assert.ok(!ids.includes('Task 3'),'finished already');assert.ok(!ids.includes('Task 1'),'not itself');assert.ok(!ids.includes('Task 0'),'chosen already');assert.ok(render().some(x=>x.props?.['aria-label']?.startsWith('Remove prerequisite')))}
+// A goal without a title line shows its start as the title and the whole text below
+{
+  const o=db.projects[0].objectives.find(x=>x.live),was=o.goal;o.goal='word '.repeat(2000).trim();const shown=()=>render().filter(x=>x.type!=='style').flatMap(x=>x.children.flat(9)).filter(x=>typeof x==='string');fresh();click('board');assert.ok(shown().some(x=>x.endsWith('word…')));assert.ok(shown().every(x=>x.length<300),'only its start on the board');render().find(x=>x.type==='button'&&/^tile/.test(x.props.className||'')&&JSON.stringify(x.children).includes('word…')).props.onClick();state.length=2;render().find(x=>x.type==='button'&&x.children.flat(9)[0]==='Description').props.onClick();assert.ok(shown().some(x=>x.includes(o.goal)),'all of it on its own page');o.goal=was;fresh()
+}
 // Each team has its own color, and the owner can change it
 {
   const kept=db.presets;db.presets=[{name:'A',color:'#528ff2',roles:[{role:'x',mandate:'y'}]},{name:'B',color:'#123456',roles:[{role:'x',mandate:'y'}]}];fresh();click('teams')
@@ -148,7 +152,7 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   const kept={...fail};delete fail.review;Object.assign(fail,{index:0,runs:[{sid:'r',role:'Engineer',index:0,selection,at:1,endedAt:180001,reply:'# Found\n\n| A | B |\n|---|---|\n| **one** | [two](<C:/x y.md>) |\n\n- <b>raw</b>\n\nOWNER DECISION\nRed or blue?\nBLOCKED'}],asks:{sid:'r',role:'Engineer',changes:false,question:'Red or blue?',next:'QA'}})
   global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
   assert.equal(seenIn('question'),'Red or blue?');assert.ok(find('Answer & continue').props.disabled);assert.ok(!find('Skip to QA').props.disabled);assert.ok(!find('Run one more round'))
-  box().props.onChange({target:{value:'x'.repeat(4001)}});assert.ok(find('Answer & continue').props.disabled);box().props.onChange({target:{value:'Blue'}});await find('Answer & continue').props.onClick()
+  box().props.onChange({target:{value:'x'.repeat(50001)}});assert.ok(find('Answer & continue').props.disabled);box().props.onChange({target:{value:'Blue'}});await find('Answer & continue').props.onClick()
   const a=sent.find(x=>x.op==='decide');assert.deepEqual([a.then,a.text,a.id],['retry','Blue',fail.id]);assert.equal(box().props.value,'','the box is empty after sending')
   // Research: going on is the main choice and needs no text
   fail.asks={...fail.asks,role:'Researcher',research:true};const main=()=>render().find(x=>x.type==='button'&&x.props.className==='primary'&&/^(Go on|Finish)/.test(x.children[0]));assert.equal(main().children[0],'Go on to QA');assert.ok(!main().props.disabled);assert.ok(find('Send back to Researcher').props.disabled)
