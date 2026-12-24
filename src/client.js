@@ -399,9 +399,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const stamp=at=>new Date(at).toLocaleString()
   const empty=msg=>h('div',{className:'empty'},msg)
   const creator=onClick=>h('button',{className:'create',onClick},h('span',{'aria-hidden':true},'+'),'New objective or milestone')
+  // When DSH was off, set from the board. Nothing ran then, so that time is not work and not waiting.
+  let downs=[]
+  const downFor=(from,to)=>downs.reduce((n,x)=>n+Math.max(0,Math.min(x.to,to)-Math.max(x.from,from)),0)
+  // The times off that interrupted a session of this objective.
+  const wasOff=x=>'DSH was off until '+stamp(x.to)+' ('+lasted(x.to-x.from)+'). The work went on after that.'
+  const cutOff=o=>downs.filter(x=>o.runs.some(r=>r.at<x.to&&(o.live?.sid===r.sid?Infinity:r.endedAt??r.at)>x.from))
   const timing=(r,live)=>{
     if(!live&&!r.endedAt)return stamp(r.at)
-    const seconds=Math.max(0,Math.floor(((r.endedAt||Date.now())-r.at)/1000))
+    const seconds=Math.max(0,Math.floor(((r.endedAt||Date.now())-r.at-downFor(r.at,r.endedAt||Date.now()))/1000))
     return `${stamp(r.at)} · ${Math.floor(seconds/60)}m ${seconds%60}s`
   }
   const usd=n=>n>0&&n<.01?'<$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
@@ -490,11 +496,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       !rows.length&&empty('No sessions yet.'),h('aside',null,'Workstreams sessions only, repeated tries included.'))
   }
   // --- Timeline: what each step took, and what the time between steps was spent on.
-  const kinds={plan:['Planning','#7c5fd3'],edit:['Building','#3a76dd'],review:['Reviewing','#1b8a6d'],you:['Waiting for you','#dd8f26'],quota:['Waiting for quota','#d4557a'],slot:['Waiting for a free session','#8f99b3'],other:['Waiting for another objective','#66718c'],span:['Parts in progress','#3a76dd']}
+  const kinds={plan:['Planning','#7c5fd3'],edit:['Building','#3a76dd'],review:['Reviewing','#1b8a6d'],you:['Waiting for you','#dd8f26'],quota:['Waiting for quota','#d4557a'],slot:['Waiting for a free session','#8f99b3'],other:['Waiting for another objective','#66718c'],off:['DSH was off','#5b616e'],span:['Parts in progress','#3a76dd']}
   const works=['plan','edit','review'],minute=60000,hour=60*minute,day=24*hour
   const lasted=ms=>{const m=Math.round(ms/minute);return ms<minute?Math.max(1,Math.round(ms/1000))+' s':m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d'+(Math.floor(m%1440/60)?' '+Math.floor(m%1440/60)+' h':'')}
   // How a session ended: the words, and good, back (sent back) or bad.
   const result=(o,r)=>o.live?.sid===r.sid?['Working now','now']:r.void?['Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:planned(o,r)?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
+  // A stretch of time without what lies in the times off.
+  const apart=(from,to)=>downs.reduce((list,d)=>list.flatMap(([a,b])=>d.to<=a||d.from>=b?[[a,b]]:[[a,d.from],[d.to,b]].filter(([x,y])=>y>x)),[[from,to]])
   function segments(p,o,now){
     const out=[],h=o.history,runs=o.runs.map((r,i)=>{
       const live=o.live?.sid===r.sid,item=o.items[r.index],round=item?.role===r.role&&item.round>1?' · Round '+item.round:''
@@ -521,8 +529,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         if(why)idle('you',why,from,to)
       }
     })
-    for(const {r,to} of runs)for(const w of r.waits||[])if((w.end??to)-w.at>=1000)out.push({kind:w.why==='quota'?'quota':'you',label:w.why==='quota'?r.role+' waited for quota':'Question from '+r.role,from:w.at,to:Math.min(w.end??to,to),inside:true,under:r.access?.sandbox==='read-only'?'review':'edit'})
-    return [...runs,...out].filter(x=>x.to>x.from).map(x=>({...x,id:[o.id,x.kind,x.from].join()}))
+    for(const {r,to} of runs)for(const w of r.waits||[])for(const [a,b] of apart(w.at,Math.min(w.end??to,to)))if(b-a>=1000)out.push({kind:w.why==='quota'?'quota':'you',label:w.why==='quota'?r.role+' waited for quota':'Question from '+r.role,from:a,to:b,inside:true,under:r.access?.sandbox==='read-only'?'review':'edit'})
+    const all=[...runs,...out].filter(x=>x.to>x.from),off=all.filter(x=>!x.inside).flatMap(x=>downs.map(d=>({kind:'off',label:kinds.off[0],from:Math.max(x.from,d.from),to:Math.min(x.to,d.to),inside:true,under:x.kind}))).filter(x=>x.to-x.from>=1000)
+    // time: how long it really went on.
+    return [...all.map(x=>({...x,time:x.to-x.from-downFor(x.from,x.to)})),...off.map(x=>({...x,time:x.to-x.from}))].map(x=>({...x,id:[o.id,x.kind,x.from].join()}))
   }
   // Round local times, also across a change to or from summer time.
   function ticks(from,end,most){
@@ -580,8 +590,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const waits=k=>!works.includes(k)&&k!=='span'
     const spot=b=>{const a=Math.max(b.from,from-span*.01);return {left:x(a)+'%',width:(Math.min(b.to,end+span*.01)-a)/span*100+'%','--tone':kinds[b.kind][1]}}
     function bar(b){
-      const style=spot(b),width=parseFloat(style.width),text=b.label+' · '+lasted(b.to-b.from),slim=width*wide/100<44
-      return h('button',{key:b.id,className:['bar',b.kind==='span'?'span':waits(b.kind)&&'wait',b.inside&&'inside',b.bad&&'bad',b.live&&'live',slim&&'slim',picked===b.id&&'on'].filter(Boolean).join(' '),style,title:text+(b.result?' · '+b.result:''),'aria-label':text,tabIndex:b.kind==='span'?-1:undefined,onClick:()=>{if(!me.moved)pick(picked===b.id?'':b.id)}},!slim&&!waits(b.kind)&&b.kind!=='span'&&b.label)
+      const style=spot(b),width=parseFloat(style.width),text=b.label+' · '+lasted(b.time),slim=width*wide/100<44
+      return h('button',{key:b.id,className:['bar',b.kind==='span'?'span':b.kind==='off'?'down':waits(b.kind)&&'wait',b.inside&&'inside',b.bad&&'bad',b.live&&'live',slim&&'slim',picked===b.id&&'on'].filter(Boolean).join(' '),style,title:text+(b.result?' · '+b.result:''),'aria-label':text,tabIndex:b.kind==='span'?-1:undefined,onClick:()=>{if(!me.moved)pick(picked===b.id?'':b.id)}},!slim&&!waits(b.kind)&&b.kind!=='span'&&b.label)
     }
     const start=x=>x.o.runs[0]?.at??x.o.history[0].at,order=a=>a.sort((a,b)=>start(a)-start(b))
     const chosen=bars.find(b=>b.id===picked)
@@ -602,8 +612,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       return lines.length>0&&[h('div',{key:p.id,className:'tlRow group',style:{'--tone':identity(p.name).tone}},h('div',{className:'who'},h('span',{className:'dot',style:{'--tone':identity(p.name).tone}}),p.name),h('div',{className:'track'})),...lines]
     }).filter(Boolean)
     const current=bars.filter(b=>b.kind!=='span'&&seen(b))
-    const top=test=>current.filter(b=>test(b.kind)).sort((a,b)=>b.to-b.from-(a.to-a.from)).slice(0,5)
-    const longest=(name,found)=>h('div',null,h('h2',{className:'heading'},name),found.length?found.map(b=>h('button',{key:b.id,onClick:()=>{const n=b.to-b.from;pick(b.id);if(b.o.parent)fold({...folded,[b.o.parent]:false});me.show(Math.max(n*1.6,10*minute),b.to+Math.max(n*.3,5*minute))}},h('span',{className:'dot',style:{'--tone':kinds[b.kind][1]}}),h('span',null,(b.o.key||title(b.o))+' · '+b.label),h('b',null,lasted(b.to-b.from)))):empty('None in this period'))
+    const top=test=>current.filter(b=>test(b.kind)).sort((a,b)=>b.time-a.time).slice(0,5)
+    const longest=(name,found)=>h('div',null,h('h2',{className:'heading'},name),found.length?found.map(b=>h('button',{key:b.id,onClick:()=>{const n=b.to-b.from;pick(b.id);if(b.o.parent)fold({...folded,[b.o.parent]:false});me.show(Math.max(n*1.6,10*minute),b.to+Math.max(n*.3,5*minute))}},h('span',{className:'dot',style:{'--tone':kinds[b.kind][1]}}),h('span',null,(b.o.key||title(b.o))+' · '+b.label),h('b',null,lasted(b.time)))):empty('None in this period'))
     const jump=e=>{
       const el=e.currentTarget,b=el.getBoundingClientRect(),at=v=>first+clamp((v.clientX-b.left)/b.width,0,1)*(now-first),t=at(e),v=me.view,grip=t>v.end-v.span&&t<v.end?v.end-t:v.span/2
       const move=n=>me.show(me.view.span,at(n)+grip),up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up)}
@@ -615,21 +625,21 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     return h('div',null,
       h('div',{className:'tlBar'},h('strong',null,when(from,Math.min(end,now))),h('button',{'aria-label':'Earlier',onClick:()=>me.pan(-.5)},'←'),h('button',{'aria-label':'Later',onClick:()=>me.pan(.5)},'→'),h('button',{'aria-label':'Zoom out',onClick:()=>me.zoom(1.5)},'−'),h('button',{'aria-label':'Zoom in',onClick:()=>me.zoom(.67)},'+'),
         ...[['1 hour',hour],['6 hours',6*hour],['1 day',day],['1 week',7*day]].filter(([,s])=>s<total).map(x=>preset(...x)),preset('All',total*1.06),h('button',{disabled:end>=edge(span)-span*.002,onClick:()=>me.show(span)},'Now')),
-      h('div',{className:'mini',title:'All work so far. Drag to move through time.',onPointerDown:jump},...bars.filter(b=>b.kind!=='span'&&b.kind!=='other').map(b=>h('i',{key:b.id,className:waits(b.kind)?'wait':'',style:{left:small(b.from)+'%',width:small(b.to)-small(b.from)+'%','--tone':kinds[b.kind][1]}})),h('span',{style:{left:Math.min(small(from),99)+'%',width:small(end)-small(from)+'%'}})),
+      h('div',{className:'mini',title:'All work so far. Drag to move through time.',onPointerDown:jump},...bars.filter(b=>b.kind!=='span'&&b.kind!=='other').map(b=>h('i',{key:b.id,className:b.kind==='off'?'down':waits(b.kind)?'wait':'',style:{left:small(b.from)+'%',width:small(b.to)-small(b.from)+'%','--tone':kinds[b.kind][1]}})),h('span',{style:{left:Math.min(small(from),99)+'%',width:small(end)-small(from)+'%'}})),
       h('div',{className:'tl',ref:me.ref,tabIndex:0,role:'group','aria-label':'Timeline. Arrow keys move, plus and minus zoom.',onKeyDown:keys,onClick:e=>{if(picked&&!me.moved&&!e.target.closest('button'))pick('')}},
         h('div',{className:'tlRow axis'},h('span'),h('div',{className:'track'},marks.map(m=>h('span',{key:m.at,className:m.day?'day':'',style:{left:x(m.at)+'%'}},m.label)))),
         h('div',{className:'tlRow tlGrid','aria-hidden':true},h('span'),h('div',null,marks.map(m=>h('i',{key:m.at,className:m.day?'day':'',style:{left:x(m.at)+'%'}})),h('i',{key:'now',className:'now',style:{left:x(now)+'%'}}))),
         groups.length?groups:empty('Nothing happened in this period.')),
       h('aside',null,'Drag to move through time, or use Shift + mouse wheel. Ctrl + mouse wheel zooms. Select a bar for details, and empty space to close them. An orange edge marks a step that did not pass.'),
-      chosen&&h('section',null,h('h2',null,named(chosen.o)),h('strong',null,chosen.label+' · '+lasted(chosen.to-chosen.from)),h('p',null,[kinds[chosen.kind][0],chosen.result,when(chosen.from,chosen.to),chosen.r?.selection.model].filter(Boolean).join(' · ')),row(btn('View objective',()=>visit(chosen.p,chosen.o)),chosen.r&&sessionButton(chosen.r))),
-      h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=spent(current,[k]);return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
+      chosen&&h('section',null,h('h2',null,named(chosen.o)),h('strong',null,chosen.label+' · '+lasted(chosen.time)),h('p',null,[kinds[chosen.kind][0],chosen.result,when(chosen.from,chosen.to),chosen.r?.selection.model].filter(Boolean).join(' · ')),row(btn('View objective',()=>visit(chosen.p,chosen.o)),chosen.r&&sessionButton(chosen.r))),
+      h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=k==='off'?downFor(from,Math.min(end,now)):spent(current,[k]);return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
       h('div',{className:'longest'},longest('Longest steps',top(k=>works.includes(k))),longest('Longest waits',top(k=>['you','quota','slot'].includes(k)))))
   }
   const clock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),dayOf=at=>new Date(at).setHours(0,0,0,0)
   const dayName=d=>{const n=Math.round((dayOf(Date.now())-d)/day);return n<1?'Today':n<2?'Yesterday':new Date(d).toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}
   const hue={good:colors[3],back:colors[2],bad:'#e0574a',now:colors[1],none:colors[0]},plural=(n,one,more)=>n+' '+(n===1?one:more||one+'s')
-  const dryFor=(r,to)=>(r.waits||[]).reduce((n,w)=>n+(w.why==='quota'?Math.max(0,(w.end??to)-w.at):0),0)
-  // Without the time it waited for quota.
+  const dryFor=(r,to)=>(r.waits||[]).reduce((n,w)=>n+(w.why==='quota'?Math.max(0,(w.end??to)-w.at-downFor(w.at,w.end??to)):0),downFor(r.at,to))
+  // Without the time it waited for quota or DSH was off.
   const took=(o,r)=>{const to=o.live?.sid===r.sid?Date.now():r.endedAt??r.at;return to-r.at-dryFor(r,to)}
   const middle=list=>list.sort((a,b)=>a-b)[list.length>>1]
   const byDay=(list,at)=>{const m=new Map();for(const x of list){const d=dayOf(at(x));m.has(d)?m.get(d).push(x):m.set(d,[x])}return [...m].sort((a,b)=>b[0]-a[0])}
@@ -705,7 +715,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const list=[...cells.values()].map(c=>({...c,...act(c,ends.get(c.o.id)===c.d)})),is={all:()=>true,done:c=>c.end[1]==='good',you:c=>c.needed},all=byDay(list,c=>c.d),shown=byDay(list.filter(is[show]),c=>c.d)
     // Whole days, until there is enough to read.
     let days=0;for(let n=0;days<shown.length&&n<most;days++)n+=shown[days][1].length
-    const steps=({p,o,ev,runs})=>[...runs.map(r=>({at:r.at,r})),...ev.filter(e=>e.note&&!(e.state==='running'&&runs.some(r=>r.role===e.note))).map(e=>({at:e.at,e}))].sort((a,b)=>a.at-b.at)
+    const steps=({p,o,d,ev,runs})=>[...runs.map(r=>({at:r.at,r})),...cutOff(o).filter(x=>dayOf(x.from)===d).map(x=>({at:x.from,e:{note:wasOff(x)}})),...ev.filter(e=>e.note&&!(e.state==='running'&&runs.some(r=>r.role===e.note))).map(e=>({at:e.at,e}))].sort((a,b)=>a.at-b.at)
     return h('div',{className:'journal'},h('section',null,h('h2',null,'What happened'),choices([['all','Everything'],['done','Finished'],['you','Needed you']].map(x=>[...x,list.filter(is[x[0]]).length]),show,k=>{more(40);setShow(k)}),
       ...shown.slice(0,days).map(([d,cs])=>{
         const whole=all.find(x=>x[0]===d)[1],runs=whole.flatMap(c=>c.runs.map(r=>took(c.o,r))),done=whole.filter(is.done).length
@@ -967,7 +977,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       before.length>0&&h('section',null,h('h2',null,'Starts after'),...before.map(x=>h('button',{key:x.id,className:'piece slim',style:{'--tone':shade(x)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),h('span',{className:'what'},title(x)),h('span',{className:'mark'},status(x))))),
       decisions.length>0&&h('section',null,h('h2',null,'Your decisions',h('span',{className:'count'},decisions.length)),...decisions.map((x,i)=>h('div',{key:i,className:'said'},h('small',null,`${stamp(x.at)} · to ${x.role}`),h('p',null,x.text)))))
     const details=h('div',null,o.milestone&&!running&&!proposed&&o.state!=='accepted'&&h('section',null,h('h2',null,'Limit'),ownWidth()),merged,o.live?.access&&h('section',null,h('h2',null,'Rights of the running session'),h('small',null,`${o.live.access.sandbox} · ${o.live.access.approval}`)),
-      h('details',null,h('summary',null,'History',h('span',{className:'count'},o.history.length)),h('ol',{className:'past'},...o.history.slice().reverse().map((x,i)=>h('li',{key:i},h('small',null,stamp(x.at)),h('b',null,x.state),h('span',null,x.note))))),h(Delete,{p,o,act,show}))
+      h('details',null,h('summary',null,'History',h('span',{className:'count'},o.history.length)),h('ol',{className:'past'},...[...o.history,...cutOff(o).map(x=>({at:x.from,state:'off',note:wasOff(x)}))].sort((a,b)=>a.at-b.at).reverse().map((x,i)=>h('li',{key:i},h('small',null,stamp(x.at)),h('b',null,x.state),h('span',null,x.note))))),h(Delete,{p,o,act,show}))
     const tabs=[['work',o.milestone?proposed?'Plan':running?'Objectives':'Planning':proposed?'Team':'Steps',main||steps],[o,...parts(p,o)].some(x=>ahead(x).length)&&['team',o.milestone?'Teams':'Team',!o.milestone&&['waiting','queued'].includes(o.state)&&!begun(o)?h(Staffing,{key:'team'+o.history.length,o,models,presets,act,swap:true}):h(Models,{p,o,models,presets,act})],main&&o.runs.length>0&&['sessions','Sessions',steps,o.runs.length],['about','Description',about],
       (o.tree?.head||clash.length>0)&&['conflicts','Conflicts',conflicts,hits.length,due],['details','Details',details]].filter(Boolean),current=tabs.some(x=>x[0]===view)?view:'work'
     return h('div',{className:'task'},now,h('div',{className:'views',role:'tablist'},...tabs.map(([k,name,,n,warn])=>h('button',{key:k,role:'tab','aria-selected':k===current,className:k===current?'on':'',onClick:()=>look(k)},name,n>0&&h('span',{className:'count'+(warn?' warn':'')},n)))),
@@ -1191,6 +1201,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .maker .waits{display:grid;gap:4px;justify-items:start;margin-top:14px}.wsb .maker .waits>.line{width:100%}.wsb .maker .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;margin-top:20px}.wsb .maker .ways>div{padding:16px 18px;border:1px solid var(--edge);border-radius:12px}.wsb .maker .ways h3{margin:0;font-size:14px}
   @container(max-width:760px){.wsb .task .piece{grid-template-columns:9px 52px minmax(0,1fr) auto}.wsb .task .piece .far{display:none}.wsb .desk .task .step>summary{grid-template-columns:9px minmax(0,1fr) auto 12px}.wsb .task .step .model,.wsb .task .step .time{display:none}.wsb .task ol.past li{grid-template-columns:1fr}.wsb .task .task1,.wsb .task .report{margin-left:12px}}`
   const usageCSS=`
+  .wsb .track>.bar.down{z-index:2;padding:0;border-radius:0;background:repeating-linear-gradient(115deg,#4b505b 0 6px,#3a3e47 6px 12px)}.wsb .mini i.down{background:#4b505b;opacity:1}
   .wsb .autos{display:grid;gap:8px;margin:4px 0 10px}.wsb .autos .auto1{display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;margin:0;padding:13px 16px;text-align:left;border-radius:12px}.wsb .autos .auto1 span{min-width:0}.wsb .autos .auto1 strong{display:block;font-weight:600}.wsb .autos .auto1 small{display:block;margin-top:2px;font-weight:400;color:var(--quiet)}.wsb .autos .auto1 i{flex:none;position:relative;width:40px;height:22px;border-radius:22px;background:color-mix(in srgb,var(--quiet) 38%,transparent);transition:background .15s}.wsb .autos .auto1 i:after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}.wsb .autos .on i{background:#2f9e6d}.wsb .autos .on i:after{left:21px}.wsb .autos .part i{background:#c98a2b}.wsb .autos .part i:after{left:12px}.wsb .autos .on{border-color:color-mix(in srgb,#2f9e6d 55%,transparent);background:color-mix(in srgb,#2f9e6d 9%,transparent)}.wsb .autos .all{margin-bottom:6px;background:var(--soft)}.wsb .autos .all.on{background:color-mix(in srgb,#2f9e6d 16%,transparent)}.wsb .now .revise{margin-top:14px}.wsb .asking{display:grid;gap:8px;margin-top:10px}.wsb .asking>*{margin:0;min-width:0}.wsb .asking .warn{color:#e06d49}.wsb .now .wanted,.wsb .head .wanted,.wsb .wanted{margin-top:14px;padding:12px 16px;border-left:3px solid #db982f}.wsb .wanted p{margin:4px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}@media(prefers-reduced-motion:reduce){.wsb .autos i,.wsb .autos i:after{transition:none!important}}
   .wsb .planItem .teamBar .pill{white-space:nowrap}.wsb .pill.fresh{display:inline-block;margin:0 0 0 8px;padding:1px 9px;background:color-mix(in srgb,#db982f 24%,transparent)}.wsb .planItem .role .why{margin:4px 0;color:var(--dsw-alias-label-primary)}
   .wsb .swaps>.planItem{margin:10px 0 4px}.wsb .swaps .role{grid-template-columns:minmax(110px,25%) minmax(0,1fr)}.wsb .swaps .role .row{gap:8px}.wsb .swaps .role .row select{margin:3px 0}
@@ -1242,6 +1253,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [tab,change]=K('tab','board'),[target,point]=K('objective','')
     const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[moved,setTour]=S(null)
     // Offered by itself on an empty board. step -1: ended, so only the button brings it back.
+    downs=db.off||[]
     const loaded=db.rev>=0,tour=moved??db.tour,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
     const go=n=>{
       const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];setTour(v);post('tour',v).then(update).catch(()=>{})

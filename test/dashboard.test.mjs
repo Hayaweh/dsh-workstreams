@@ -355,6 +355,14 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   one.state='accepted';one.live=null;one.acceptedAt=at(25);assert.deepEqual(bars('T-2'),['Waiting for T-1 · 5 min','Waiting for a free session · 25 min'])
   const find=label=>render().find(x=>x.props?.['aria-label']===label);find('Reviewer · 5 min').props.onClick();assert.match(JSON.stringify(render()),/Reviewing · Asked for changes/)
   const range=()=>JSON.stringify(render().find(x=>x.props?.className==='tlBar')),first=range();click('1 hour');assert.notEqual(range(),first);assert.ok(!find('Engineer · 40 min'),'outside the shown hour');find('Earlier').props.onClick();find('Earlier').props.onClick();find('Earlier').props.onClick();find('Earlier').props.onClick();assert.ok(find('Engineer · 40 min'));click('Now');assert.ok(!find('Engineer · 40 min'))
+  // While DSH was off nothing worked or waited, also when a step began before and ended after it
+  {
+    const {live:_,...rest}=one,cut=obj('9',{state:'running',index:1,live:{sid:'t140',role:'Reviewer',selection:sel},runs:[run(0,600,50,{passed:true,waits:[{at:at(590),end:at(570)},{at:at(560),end:at(90),why:'quota'}]}),run(1,40)],history:[{state:'running',at:at(600)},{state:'queued',at:at(50)},{state:'running',at:at(40)}]})
+    cut.live.sid=cut.runs[1].sid;db.off=[{from:at(580),to:at(100)},{from:at(30),to:at(20)}];db.projects.splice(0,9,{id:'t',name:'Time',objectives:[cut]});fresh();click('timeline')
+    assert.deepEqual(bars('T-9'),['Engineer · 1 h 10 min','Reviewer · 30 min','Question from Engineer · 10 min','Engineer waited for quota · 10 min','Waiting for a free session · 10 min','DSH was off · 8 h','DSH was off · 10 min'].sort((a,b)=>bars('T-9').indexOf(a)-bars('T-9').indexOf(b)))
+    assert.match(JSON.stringify(render()),/"Work 1 h 20 min · waited 30 min"/);assert.match(JSON.stringify(render().find(x=>x.props?.className==='legend')),/DSH was off.*8 h 10 min/)
+    click('history');const row=render().find(x=>x.props?.className==='entry'&&x.props['aria-expanded']===false);assert.match(JSON.stringify(row),/2 sessions, 1 h 30 min/);row.props.onClick();assert.match(JSON.stringify(render()),/DSH was off until .*10 min/);delete db.off
+  }
   db.projects.splice(0,9,{id:'t',name:'Time',objectives:[]});fresh();click('timeline');assert.match(JSON.stringify(render()),/Nothing to show yet/)
   db.projects.splice(0,9,...was);fresh()
 }

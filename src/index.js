@@ -5,6 +5,7 @@ import {budget} from './quota/budget.js'
 import {notifier} from './discord/notify.js'
 import {slot,slotTool,jobsOf} from './engine/slot.js'
 import {take} from './engine/import.js'
+import {pulse} from './engine/pulse.js'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {mkdirSync,readFileSync} from 'node:fs'
@@ -49,6 +50,7 @@ export function apply(ctx){
     const app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,tests:{of:sid=>slots.testing(sid),stop:sid=>slots.drop(sid)}})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
     const discord=notifier({file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a)})
+    const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off}),heart=setInterval(alive.beat,30000)
     let tail=Promise.resolve(),pending=false,picking=false
     function serial(fn){const next=tail.then(fn);tail=next.catch(()=>{});return next}
     serial(app.onboard).catch(()=>ctx.logger.warn('Project onboarding unavailable'))
@@ -83,10 +85,10 @@ export function apply(ctx){
         if(a.op==='usage')return reply(spend.read())
         if(/^discord/.test(a.op))return reply(await discord.action(a))
         await serial(async()=>{
-          if(a.op!=='state'){await app.action(a);return reply(app.db)}
+          if(a.op!=='state'){await app.action(a);return reply(board())}
           // The page asks every few seconds. It gets the board again only when something in it changed.
-          const tag=createHash('sha256').update(JSON.stringify(app.db)).digest('hex').slice(0,16)
-          reply(a.seen===tag?{same:true}:{...app.db,tag})
+          const tag=createHash('sha256').update(JSON.stringify(board())).digest('hex').slice(0,16)
+          reply(a.seen===tag?{same:true}:{...board(),tag})
         })
       }catch(e){reply({error:e instanceof RangeError?e.message:'Operation failed. Check folder, provider and DSH session.'},400)}
     }})
@@ -97,6 +99,6 @@ export function apply(ctx){
     const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
     // Hourly, so usage survives sessions and worktrees that are deleted later.
     const meter=setInterval(spend.scan,3600000)
-    return ()=>{clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();app.close();slots.close();untool?.();unslot();unguard();unstay();unask();off()}
+    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();app.close();slots.close();untool?.();unslot();unguard();unstay();unask();off()}
   },'Workstreams board')
 }
