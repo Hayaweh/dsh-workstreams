@@ -151,6 +151,9 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     if(!r.ok)throw Error(v.error);return v
   }
   const bytes=n=>n<1000?n+' bytes':n<1e6?Math.round(n/1000)+' KB':(n/1e6).toFixed(1)+' MB'
+  // What the planner can pass on, and who gets it. The same rule as in the engine.
+  const goods=o=>[...(o.goal.length>8000?[{id:o.id,name:'The full description'}]:[]),...(o.files||[])]
+  const PassOn=({list,on=[],set})=>h('div',{className:'chips'},h('small',null,on.some(id=>list.some(y=>y.id===id))?'Gets these files':'Gets none of your files. Pass on:'),...list.map(y=>{const has=on.includes(y.id);return h('button',{key:y.id,className:has?'on':'','aria-pressed':has,title:has?'Do not pass this on':'Pass this on',onClick:()=>set(has?on.filter(id=>id!==y.id):[...on,y.id])},y.name)}))
   // Files for the sessions of an objective. box: the text field that also takes dropped and pasted files.
   function Files({list,set,box,hint}){
     const [note,tell]=S(''),busy=note.startsWith('Adding')
@@ -164,7 +167,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     const take=(e,data)=>{if(data?.files?.length){e.preventDefault();add(data.files)}}
     return h('div',{className:'files1',onPaste:e=>take(e,e.clipboardData),onDragOver:e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault()},onDrop:e=>take(e,e.dataTransfer)},box,
       h('div',{className:'given'},...list.map(x=>h('span',{key:x.id,className:'file'},x.name,h('small',null,bytes(x.size)),h('button',{'aria-label':'Remove '+x.name,title:'Remove',onClick:()=>set(list.filter(y=>y.id!==x.id))},'×'))),
-        h('label',{className:'attach'},'+ Attach files',h('input',{type:'file',multiple:true,'aria-label':'Attach files',onChange:e=>{const files=[...e.target.files];e.target.value='';add(files)}})),h('small',{role:'status'},note||(list.length?'':hint||'Or drop or paste them here.'))))
+        h('label',{className:'attach'},'+ Attach files',h('input',{type:'file',multiple:true,'aria-label':'Attach files',onChange:e=>{const files=[...e.target.files];e.target.value='';add(files)}})),h('small',{role:'status'},note||(list.length?'':hint||'Or drop or paste them here. The planner opens them and decides who else gets them.'))))
   }
   const row=(...children)=>h('div',{className:'row'},...children)
   const card=(title,...children)=>h('section',null,h('h2',null,title),...children)
@@ -312,15 +315,16 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   function Staffing({o,models,presets,act,initial,submit,send,swap}){
     const revise=o&&o.state!=='staffing'&&!swap,more=o&&!swap&&!send&&!!o.items[o.index]?.plan,[from,chose]=K(`staff ${o?.id} ${o?.history?.length} team`,'')
     const at=`staff ${o?.id} ${swap?'swap '+o.history.length:o?.runs.length} ${!!revise} ${send?'suggested ':''}`,[items,set]=K(at+'items',initial||o.items.slice(swap?0:open1(o))),[name,save]=K(at+'name',!revise&&o?.from?.fresh?o.from.name:''),[warned,warn]=S(-1)
+    const sorts=o&&!o.parent?goods(o).filter(y=>o.sorted?.includes(y.id)):[]
     function update(i,patch){set(items.map((x,j)=>i===j?{...x,...patch}:x))}
     const roles=presets.flatMap(p=>p.roles.map(r=>({count:1,tools:'',scope:'inherit',selection:null,...r,label:p.name+(p.project?' · project':'')+' · '+r.role})))
     const total=items.reduce((n,x)=>n+(x.count||1),0),limit=12-(revise?sized(o.items.slice(0,open1(o)+(send?1:0))):0)
     return card(`${total} / ${limit} serial sessions`,h('aside',null,'Each instance runs in order in a fresh session. Read only is enforced. Tool instructions are guidance only. '+(submit?'Models are optional until approval.':swap?'Check each assignment before saving.':'Check each assignment before approving.')),
-      !submit&&presets.length>0&&select('Replace team · retain tasks by position',presets.map((x,i)=>[i,x.name+' · '+x.roles.length+' roles']),'',v=>{if(v!==''){chose(presets[v].name);set(presets[v].roles.map((r,i)=>({...r,task:items[i]?.task||''})))}}),
+      !submit&&presets.length>0&&select('Replace team · retain tasks by position',presets.map((x,i)=>[i,x.name+' · '+x.roles.length+' roles']),'',v=>{if(v!==''){chose(presets[v].name);set(presets[v].roles.map((r,i)=>({...r,task:items[i]?.task||'',...(items[i]?.files?{files:items[i].files}:{})})))}}),
       ...items.map((x,i)=>h('section',{key:i},row(h('strong',null,`0${i+1}`.slice(-2)),x.novel&&h('span',{className:'pill fresh',title:x.why},'New role'),roles.length>0&&select('Reuse role',roles.map((r,j)=>[j,r.label]),'',v=>{if(v!=='')update(i,roles[v])}),btn('Remove',()=>set(items.filter((_,j)=>j!==i))),i>0&&btn('Move up',()=>{const a=items.slice();a.splice(i-1,0,...a.splice(i,1));set(a)})),
          input('Role',x.role,v=>update(i,{role:v})),input('Responsibilities',x.mandate,v=>update(i,{mandate:v})),
          row(h(RoleRights,{value:x.scope,set:scope=>update(i,{scope}),asking:warned===i,ask:on=>warn(on?i:-1)}),select('Instances',Array.from({length:12},(_,j)=>[j+1,`${j+1} × serial`]),x.count||1,v=>update(i,{count:Number(v)||1}))),
-         roleRisk({value:x.scope,set:scope=>update(i,{scope}),asking:warned===i,ask:on=>warn(on?i:-1)}),input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),picker(models,x.selection,v=>update(i,{selection:v})),
+         roleRisk({value:x.scope,set:scope=>update(i,{scope}),asking:warned===i,ask:on=>warn(on?i:-1)}),input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),!submit&&sorts.length>0&&h(PassOn,{list:sorts,on:x.files,set:files=>update(i,{files})}),picker(models,x.selection,v=>update(i,{selection:v})),
          x.selection&&!models.some(m=>m.provider===x.selection.provider&&m.model===x.selection.model)&&h('small',null,x.selection.model+' cannot start now. This step waits until it has quota again.'))),
        btn('+ Role',()=>set([...items,blank()])),!submit&&!send&&!swap&&h('aside',null,name.trim()?'Saved to your team library when you approve, so later work can reuse it. Clear the name to skip that.':'Give the team a name to save it to your library.'),!submit&&!send&&!swap&&input('Save team as global preset (optional)',name,save),
        h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>swap?act('crew',{items,team:from}):send?send(items):submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},swap?'Save team':send?o.asks?.misfit?'Use this team':'Use the changed team':submit?'Save preset':more?'Approve these steps':revise?'Approve remaining sessions & resume':'Approve & start'),
@@ -862,6 +866,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('aside',null,'Objectives without a prerequisite start together, within your session limit. The others start once the ones they wait for have passed review and are merged.'),
       h('div',{className:'planGrid'},...list.map((x,i)=>{const t=teams.find(y=>y.name===x.team);return h('section',{key:x.id,className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},h('h2',null,label(x,160)),list.length>1&&btn('Remove',()=>set({...plan,objectives:list.filter(y=>y!==x).map(y=>({...y,after:y.after.filter(a=>a!==x.id)}))}))),
         h('label',null,'Goal and acceptance criteria',input('Goal '+(i+1),x.goal,goal=>edit(x,{goal}),true)),
+        goods(o).length>0&&h(PassOn,{list:goods(o),on:x.files,set:files=>edit(x,{files})}),
         list.length>1&&h('div',{className:'chips'},h('small',null,x.after.length?'Waits for':'Starts right away. Wait for:'),...list.filter(y=>y!==x).map(y=>{const on=x.after.includes(y.id);return h('button',{key:y.id,className:on?'on':'','aria-pressed':on,onClick:()=>edit(x,{after:on?x.after.filter(a=>a!==y.id):[...x.after,y.id]})},label(y))})),
         row(select('Choose a team',options.map(y=>[y.name,y.name+(y.fresh?' · new':'')]),x.team,v=>pick(x,v)),branchPicker('Starts from this milestone',branches,x.branch,branch=>edit(x,{branch}))),
         t&&h('details',null,h('summary',null,'Assignments',h('span',{className:'count'},t.roles.length)),...t.roles.map((r,j)=>h('label',{key:j},r.role,input(r.role+' assignment '+(i+1),x.tasks[j]||'',v=>edit(x,{tasks:t.roles.map((_,k)=>k===j?v:x.tasks[k]||'')}),true)))))})),
@@ -1031,8 +1036,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const proposed=o.state==='staffing',main=o.milestone?o.proposal&&proposed?h(Plan,{key:'plan'+o.runs.length,p,o,models,presets,act,most}):running&&h('div',null,o.state!=='accepted'&&ownWidth(),h(Stages,{p,o,show})):proposed&&h(Staffing,{o,models,presets,act})
     const steps=h(Steps,{o,asks,rounds,act}),decisions=o.decisions||[]
     const about=h('div',null,h('section',null,h('h2',null,title(o)),text?h('div',{className:'goal prose'},...prose(text)):h('small',null,'No further description.')),
-      o.state==='accepted'?o.files?.length>0&&h('section',null,h('h2',null,'Files'),...o.files.map(x=>h('p',{key:x.id},x.name,' ',h('small',null,bytes(x.size))))):h('section',null,h('h2',null,'Files'),h(Files,{list:o.files||[],set:files=>act('files',{files}),hint:'Sessions that start from now on can open them.'})),
-      up?.files?.length>0&&h('section',null,h('h2',null,'Files of '+up.key),...up.files.map(x=>h('p',{key:x.id},x.name,' ',h('small',null,bytes(x.size))))),
+      o.state==='accepted'?o.files?.length>0&&h('section',null,h('h2',null,'Files'),...o.files.map(x=>h('p',{key:x.id},x.name,' ',h('small',null,bytes(x.size))))):h('section',null,h('h2',null,'Files'),h(Files,{list:o.files||[],set:files=>act('files',{files}),hint:o.index<0?undefined:o.milestone?'Only the planner opens these, when you ask for changes. To give a file to one objective, open that objective.':'Every step that starts from now on gets what you add here.'})),
+      up&&o.state!=='accepted'&&goods(up).length>0&&h('section',null,h('h2',null,'Files of '+up.key),h(PassOn,{list:goods(up),on:o.given,set:files=>act('given',{files})})),
       before.length>0&&h('section',null,h('h2',null,'Starts after'),...before.map(x=>h('button',{key:x.id,className:'piece slim',style:{'--tone':shade(x)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),h('span',{className:'what'},title(x)),h('span',{className:'mark'},status(x))))),
       decisions.length>0&&h('section',null,h('h2',null,'Your decisions',h('span',{className:'count'},decisions.length)),...decisions.map((x,i)=>h('div',{key:i,className:'said'},h('small',null,`${stamp(x.at)} · to ${x.role}`),h('p',null,x.text)))))
     const details=h('div',null,o.milestone&&!running&&!proposed&&o.state!=='accepted'&&h('section',null,h('h2',null,'Limit'),ownWidth()),merged,o.live?.access&&h('section',null,h('h2',null,'Rights of the running session'),h('small',null,`${o.live.access.sandbox} · ${o.live.access.approval}`)),
@@ -1099,7 +1104,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     if(target==='new')return page('new',crumbs(['New objective or milestone']),h('section',{className:'maker','data-tour':'compose'},h('h2',null,'What do you want to get done?'),
       db.projects.length>1&&h('label',{className:'where'},'Project',h('select',{'aria-label':'Project for the new work',value:p.id,onChange:e=>create(e.target.value)},...db.projects.map(x=>h('option',{key:x.id,value:x.id},x.name)))),
       h('div',{className:'kinds'},...[[false,'Objective','One job for one team, in one worktree.'],[true,'Milestone','A bigger goal. It is split into objectives that run in parallel.']].map(([k,name,help])=>h('button',{key:name,className:k===milestone?'on':'','aria-pressed':k===milestone,onClick:()=>setKind(k)},h('strong',null,name),h('small',null,help)))),
-      h(Files,{list:files,set:give,box:input(milestone?'What should the milestone deliver? List its requirements.':'What should change? Describe the result you want.',goal,set,true)}),goal.length>8000&&h('small',{className:'length'+(goal.length>textLimit?' over':'')},goal.length>textLimit?`${goal.length.toLocaleString('en')} characters. The limit is 50,000.`:`${goal.length.toLocaleString('en')} characters. Sessions get the start of it and a text file with everything.`),
+      h(Files,{list:files,set:give,box:input(milestone?'What should the milestone deliver? List its requirements.':'What should change? Describe the result you want.',goal,set,true)}),goal.length>8000&&h('small',{className:'length'+(goal.length>textLimit?' over':'')},goal.length>textLimit?`${goal.length.toLocaleString('en')} characters. The limit is 50,000.`:`${goal.length.toLocaleString('en')} characters. The planner gets all of it as a text file, and tells each ${milestone?'objective':'step'} what it needs from it.`),
       p.objectives.length>0&&h(Waits,{p,ids:after,set:depend}),
       branchPicker('Start from the latest project version',branches,from,startFrom),from&&h('aside',null,'Gets its own copy of this branch, so the branch itself stays as it is. The latest project version is merged in before work starts. If that conflicts, you are asked first.'),
       h('div',{className:'ways'},

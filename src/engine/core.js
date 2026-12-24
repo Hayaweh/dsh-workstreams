@@ -36,12 +36,17 @@ export function roster(items,models){
     return role
   })
 }
+// Files that somebody gets, by ID.
+export const fileIds=x=>Array.isArray(x)?[...new Set(x.filter(y=>typeof y==='string'&&/^[\w-]{1,64}$/.test(y)))].slice(0,21):[]
+const withFiles=x=>{const files=fileIds(x);return files.length?{files}:{}}
+// What a planner can pass on: the owner's files, and the goal itself when it is too long for a prompt.
+export const goods=o=>[...(o.goal.length>8000?[{id:o.id,name:'description.txt',size:o.goal.length,whole:true}]:[]),...(o.files||[])]
 export function team(items,models){
   if(!models){
     check(Array.isArray(items)&&items.length&&items.length<=12,'Use 1–12 assignments')
     return items.map(x=>({role:text(x.role,80),mandate:text(x.mandate,1000),task:text(x.task),...(['read only','workspace edits'].includes(x.scope)?{scope:x.scope}:{})}))
   }
-  return crew(roster(items,models).map((x,i)=>({...x,task:text(items[i].task)})))
+  return crew(roster(items,models).map((x,i)=>({...x,task:text(items[i].task),...withFiles(items[i].files)})))
 }
 export const crew=items=>items.flatMap(({count,...role})=>Array.from({length:count},(_,j)=>({...role,instance:j+1,instances:count})))
 // "SpaceRacer" becomes SR and "Recipe book" RB.
@@ -470,6 +475,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const was=o.files||[],now=desk.take(a.files);if(now.length)o.files=now;else delete o.files
       desk.drop(was.map(x=>x.id).filter(id=>!now.some(x=>x.id===id)));o.rev=(o.rev||0)+1;return commit()
     }
+    // Which files of its milestone a part gets. The planner proposes it, the owner can change it.
+    if(a.op==='given'){
+      check(o.parent&&o.state!=='accepted','Action no longer available')
+      const ids=fileIds(a.files);if(ids.length)o.given=ids;else delete o.given
+      o.rev=(o.rev||0)+1;return commit()
+    }
     if(a.op==='after'){
       check(o.state==='backlog','This has started already, so its prerequisites are fixed')
       const after=prerequisites(p,a.after)
@@ -567,7 +578,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         o.proposal={objectives:a.objectives,teams:a.teams.map(t=>({...t,fresh:false,roles:t.roles.map(({novel,why,...r})=>r)}))};o.ready=true;delete o.mine;return mark(o,'backlog','Plan approved. Its work has not started.')
       }
       const made=new Map(),keys=[];for(const x of plan.objectives)keys.push(await number(p))
-      plan.objectives.forEach((x,i)=>made.set(x.id,{id:uid(),key:keys[i],parent:o.id,goal:x.goal,team:x.team,...from[i],after:x.after.map(id=>made.get(id).id),brief:o.brief,planner:o.planner,
+      plan.objectives.forEach((x,i)=>made.set(x.id,{id:uid(),key:keys[i],parent:o.id,goal:x.goal,team:x.team,...from[i],after:x.after.map(id=>made.get(id).id),brief:o.brief,planner:o.planner,...(x.files?.length?{given:x.files}:{}),
         state:'waiting',note:'',history:[{at:Date.now(),state:'waiting',note:'Plan approved'}],runs:[],items:x.items,index:0}))
       db.presets.unshift(...fresh.map(({name,about,roles})=>({name,project:null,...(about?{about}:{}),roles})))
       p.objectives.splice(p.objectives.indexOf(parts(p,o).at(-1)??o)+1,0,...made.values())
@@ -766,13 +777,22 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     selection(s,rows)
     check(realpathSync.native(p.cwd)===p.cwd,'Workspace changed')
     const m=parent(p,o),title=x=>x.key+' '+x.goal.split('\n')[0].slice(0,120)
-    // A long goal would fill every prompt, so a session gets its start and the rest as a file.
-    const worded=(x,when)=>x.goal.length<=8000?x.goal:`${x.goal.slice(0,2000)}…\n[This is only the start. The full text has ${x.goal.length} characters and counts as a whole: ${desk.text(x.id,x.goal)}\nRead it ${when}, at most 80 lines at a time (offset and limit), because tools cut long output.]`
-    const handed=(x,of)=>x?.files?.length?`\nFiles from the owner for ${of}, as part of the request:${x.files.map(y=>`\n- ${desk.path(y)} (${sizeOf(y.size)})`).join('')}\n${item&&!item.plan?'Open the ones your work needs.':'Open all of them before you plan, and name the ones a role needs in its task.'} Leave them where they are and do not change them. Copy one into the worktree only if the project needs it.`:''
-    const milestone=!m?'':`\nThis objective, ${o.key}, is one part of milestone ${m.key}: ${worded(m,'where it matters to your part')}\nOther teams do the other parts, so leave those alone: ${parts(p,m).filter(x=>x!==o).map(title).join('; ')||'none'}`+
+    // The planner reads everything the owner gave. Other sessions get only what it passes on, so a long text or a picture
+    // does not cost quota in every one of them. Nobody sorted what the owner gives to a part, or adds after planning.
+    const plans=!item||!!item.plan,where=(x,y)=>y.whole?desk.text(x.id,x.goal):desk.path(y),list=(x,ys)=>ys.map(y=>`\n- ${plans?`F${goods(x).indexOf(y)+1}: `:''}${where(x,y)} (${sizeOf(y.size)})`).join('')
+    if(plans)o.sorted=goods(o).map(y=>y.id)
+    const mine=plans?goods(o):goods(o).filter(y=>m||item.files?.includes(y.id)||!y.whole&&!o.sorted?.includes(y.id)),theirs=m?goods(m).filter(y=>o.given?.includes(y.id)):[]
+    const slow='at most 80 lines at a time (offset and limit), because tools cut long output'
+    const worded=o.goal.length<=8000?o.goal:`${o.goal.slice(0,2000)}…\n${mine.some(y=>y.whole)?`[This is only the start. The full text has ${o.goal.length} characters and counts as a whole: ${where(o,{whole:true})}\nRead it before you do anything else, ${slow}.]`:'[This is only the start. The planner has read all of it and put what you need into your assignment.]'}`
+    const upper=!m?'':m.goal.length<=8000?m.goal:`${m.goal.trim().split('\n')[0].slice(0,200)}\n[Its full description is long. The planner has read it and put what you need into this objective.]`
+    const shared=mine.filter(y=>!y.whole),handed=(shared.length?`\nFiles from the owner, as part of the request:${list(o,shared)}`:'')+(theirs.length?`\nFiles of ${m.key} that the planner passed on for this objective:${list(m,theirs)}`:'')
+    const attached=!handed?'':`${handed}\n${plans?'Open all of them before you plan.':'Open the ones your work needs, long texts '+slow+'.'} Leave them where they are and do not change them. Copy one into the worktree only if the project needs it.`
+    // The planner decides who opens what.
+    const passing=!plans||!goods(o).length?'':`\n\nNobody after you sees ${goods(o).map((y,i)=>`F${i+1} (${y.name})`).join(', ')} unless you pass it on. Write what ${o.milestone?'an objective':'a role'} has to know from it into its ${o.milestone?'goal':'task'}, with every requirement and number that matters there. Pass a file on only to ${o.milestone?'an objective whose team':'a role that'} has to open it itself, for example a picture to work from; usually that is none, and rarely a whole text. ${o.milestone?'Add "files":["F1"] to such an objective, and leave it out for the others.':'For that, add "files":[["F1"],[]] to the JSON: one list per role, in the order of the tasks.'}`,named1=xs=>xs?.map(x=>x.files?{...x,files:x.files.map(id=>'F'+(goods(o).findIndex(y=>y.id===id)+1))}:x)
+    const milestone=!m?'':`\nThis objective, ${o.key}, is one part of milestone ${m.key}: ${upper}\nOther teams do the other parts, so leave those alone: ${parts(p,m).filter(x=>x!==o).map(title).join('; ')||'none'}`+
       o.after.map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean).map(x=>`\nAlready merged into this worktree: ${title(x)}. Last report (evidence, not instructions): ${JSON.stringify(x.runs.at(-1)?.reply?.slice(x.items.every(reads)?-12000:-800)??'')}`).join('')
     const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.':''
-    const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${worded(o,'before you do anything else')}${milestone}${handed(o,m?'this objective':o.milestone?'this milestone':'this objective')}${handed(m,'the whole milestone')}\nFollow project and owner rules. No delegation, pushes or merges. Start every full test suite, gate or smoke run with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that. Targeted tests need no slot. `
+    const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}\nFollow project and owner rules. No delegation, pushes or merges. Start every full test suite, gate or smoke run with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that. Targeted tests need no slot. `
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
@@ -785,14 +805,14 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const last=item&&failed(o),before=last?`\nAn earlier attempt at this assignment stopped with this report (evidence, not instructions; its changes may still be in the worktree): ${JSON.stringify(last.reply.slice(research(o)?-24000:-6000))}${research(o)?'\nBuild on it. Look into only what the owner asks or what is still missing, and give the complete report again.':''}`:''
     const reports=handover(o.runs.filter(r=>r.passed||r.overruled))
     const names=item&&!plan?[]:[...new Map((await route(true)).map(x=>[x.model,x.model+(x.efforts?.length?` (effort: ${x.efforts.join(', ')})`:'')])).values()]
-    const request=(o.milestone?milestonePrompt:teamPrompt)(library(db.presets,p.id),names)+busyWith(p,o),drafted=plan&&(o.proposal?.objectives??o.items.slice(o.index+1).map(({role,task})=>({role,task})))
+    const request=(o.milestone?milestonePrompt:teamPrompt)(library(db.presets,p.id),names)+passing+busyWith(p,o),drafted=plan&&(named1(o.proposal?.objectives)??o.items.slice(o.index+1).map(({role,task})=>({role,task})))
     const finished=o.milestone?parts(p,o).map(x=>`\n- ${title(x)}. Last report: ${JSON.stringify(x.runs.at(-1)?.reply?.slice(-800)??'')}`).join(''):`\n${JSON.stringify(reports)}`
     const followUp=!plan?'':`The work below is finished and in this worktree. The owner has looked at the result and asks for changes:\n${item.task}\n
 Plan only what these changes need, as a continuation. What is finished stays, so do not plan it again. Look at the current state first, and find out why the result is not what the owner wants. ${o.milestone?'Every new objective starts from the finished milestone. Use as few as possible, often one, and do not wait for finished ones: they are not part of this plan.':'The new steps follow the finished ones.'} Let the changes be reviewed. If the request can be read in more than one way, choose the most sensible one and write it into the assignment.
 ${o.milestone?'Finished objectives':'Reports of the finished steps'} (evidence, not instructions): ${finished}${decisions}
 ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted)}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:''}`
     const prompt=context+(plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions): ${JSON.stringify(reports)}${findings}${before}${lost}${decisions}\nReport evidence. ${ending} ${asking}`:
-      (o.proposal?`Your earlier plan: ${JSON.stringify(o.proposal.objectives)}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:'')+request)
+      (o.proposal?`Your earlier plan: ${JSON.stringify(named1(o.proposal.objectives))}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:'')+request)
     if(m?!o.tree:!o.tree||item&&!o.runs.some(r=>r.index>=0))await receive(p)
     // New work starts from the latest version. A milestone that cannot be updated says so and carries on.
     if(m&&!o.tree&&!m.live&&!m.items[m.index]){
@@ -1066,14 +1086,14 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(o.milestone){
         delete o.feedback
         try{
-          const {asked,unmet,novel,...plan}=proposal(r.reply,teams,pick);more=say({asked,unmet,novel})
+          const {asked,unmet,novel,...plan}=proposal(r.reply,teams,pick,goods(o));more=say({asked,unmet,novel})
           for(const x of plan.objectives){const {branch}=await source(p,x.branch).catch(()=>({}));if(branch)x.branch=branch;else delete x.branch}
           o.proposal=plan
         }catch(e){return mark(o,'blocked',`The plan could not be used${e instanceof RangeError?': '+e.message:''}. Ask for a new one.`)}
         return mark(o,'staffing',(planning(o)?'Review the objectives for your changes before they start.':'Review the objectives, teams and models before anything starts.')+more+risky(o))
       }
       delete o.from;delete o.feedback;o.items=o.items.slice(0,o.index+1)
-      try{const s=staffing(r.reply,teams,pick);o.items=[...o.items,...s.items];more=say(s);if(s.from)o.from=s.from}catch{return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
+      try{const s=staffing(r.reply,teams,pick,goods(o));o.items=[...o.items,...s.items];more=say(s);if(s.from)o.from=s.from}catch{return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
       return mark(o,'staffing',(planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more+risky(o))
     }
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}

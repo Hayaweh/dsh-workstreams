@@ -1,5 +1,5 @@
 // Planning: choosing teams from the library and splitting a milestone into objectives. No I/O here.
-import {check,text,roster,team,crew,sized} from './core.js'
+import {check,text,roster,team,crew,sized,fileIds} from './core.js'
 
 /** Teams a project can use. A project team replaces a global one with the same name. */
 export function library(presets,project){
@@ -67,13 +67,19 @@ function honour(list,teams,pick){
   }
   return {asked:[...new Set(asked)],unmet:[...new Set(unmet)]}
 }
+// The planner names files as F1, F2 or by name. Unknown ones are left out.
+const chosen=(names,goods)=>{
+  const files=[...new Set((Array.isArray(names)?names:[]).map(n=>goods.find((y,i)=>same('F'+(i+1),n)||same(y.name,n))?.id).filter(Boolean))]
+  return files.length?{files}:{}
+}
 /** The planner's team for one objective. A plain list of roles is accepted too. */
-export function staffing(reply,teams,pick=()=>undefined){
+export function staffing(reply,teams,pick=()=>undefined,goods=[]){
   const v=parse(reply)
   if(Array.isArray(v)){const items=team(v);return {items,novel:strange(items,teams)}}
   const t=v.newTeam?design(v.newTeam,teams.map(x=>x.name),teams,pick):teams.find(x=>same(x.name,v.team))
   check(t,'Unknown team')
-  const items=assign(t.roles,v.tasks)
+  // One list per role. A single list is meant for all of them.
+  const flat=Array.isArray(v.files)&&v.files.some(x=>typeof x==='string'),items=assign(t.roles,v.tasks).map((x,i)=>({...x,...chosen(flat?v.files:v.files?.[i],goods)}))
   return {items,novel:strange(items,teams),...honour(v.models,[{is:()=>true,roles:items}],pick),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
 }
 /** Tells a session how to ask for a role that its team does not have. */
@@ -97,7 +103,7 @@ export function regroup(v,o,teams,usual=()=>undefined){
     // For a role that nobody knows, its assignment also has to say what it is for.
     const role={role:from?.role??str(x.role,80),mandate:from?.mandate??(str(x.mandate,1000)||task.slice(0,1000)),scope:from?from.scope||'inherit':x.scope==='workspace edits'?x.scope:'read only',tools:from?.tools||'',count:1}
     const s=from?.selection??usual(role)
-    return {...role,selection:s?{...s}:null,task:task||own?.task||`Do the ${role.role} part of this objective.`,was:!own?'new':task&&task!==own.task?'changed':'kept',...(from?{}:{novel:true})}
+    return {...role,selection:s?{...s}:null,task:task||own?.task||`Do the ${role.role} part of this objective.`,...(own?.files?{files:own.files}:{}),was:!own?'new':task&&task!==own.task?'changed':'kept',...(from?{}:{novel:true})}
   })
   const vague=steps.find(x=>!x.mandate);if(vague)return {issue:`it does not say what ${vague.role} is for`}
   const plain=list=>list.map(x=>x.role).join('\n'),now=plain(steps)
@@ -116,16 +122,16 @@ export function order(list){
   }
   return out
 }
-const shape=(x,i)=>({id:text(String(x.id??i+1),40),goal:text(x.goal),after:[...new Set((Array.isArray(x.after)?x.after:[]).map(String))],...(typeof x.branch==='string'&&x.branch.trim()?{branch:text(x.branch,250)}:{})})
+const shape=(x,i)=>({id:text(String(x.id??i+1),40),goal:text(x.goal),after:[...new Set((Array.isArray(x.after)?x.after:[]).map(String))],...(typeof x.branch==='string'&&x.branch.trim()?{branch:text(x.branch,250)}:{}),...(fileIds(x.files).length?{files:fileIds(x.files)}:{})})
 const few=list=>{check(Array.isArray(list)&&list.length&&list.length<=10,'Use 1–10 objectives');return list}
 /** The planner's proposal, for the owner to edit. */
-export function proposal(reply,teams,pick=()=>undefined){
+export function proposal(reply,teams,pick=()=>undefined,goods=[]){
   const v=parse(reply),taken=teams.map(x=>x.name)
   const made=(Array.isArray(v.newTeams)?v.newTeams:[]).map(x=>[x?.name,design(x,taken,teams,pick)])
   const find=name=>made.find(([n])=>same(n,name))?.[1]??teams.find(x=>same(x.name,name))
   const used=new Set(),objectives=order(few(v.objectives).map((x,i)=>{
     const t=find(x.team);if(t)used.add(t)
-    return {...shape(x,i),team:t?.name??'',tasks:t?assign(t.roles,x.tasks).map(r=>r.task):[]}
+    return {...shape({...x,files:chosen(x.files,goods).files},i),team:t?.name??'',tasks:t?assign(t.roles,x.tasks).map(r=>r.task):[]}
   }))
   const mine=[...used].map(t=>({name:t.name,about:t.about||'',fresh:!!t.fresh,roles:t.roles.map(r=>({...r}))}))
   return {objectives,teams:mine,novel:strange(mine.flatMap(t=>t.roles),teams),...honour(v.models,mine.map(t=>({is:n=>same(n,t.name)||find(n)?.name===t.name,roles:t.roles})),pick)}

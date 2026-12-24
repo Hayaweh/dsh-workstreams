@@ -61,11 +61,22 @@ try{
   {
     const file1=app.attach('con.txt',Buffer.from('spec')),read=p=>readFileSync(p,'utf8'),long='Long goal\n'+'word '.repeat(3000)+'last.';assert.equal(file1.name,'_con.txt')
     await assert.rejects(act('plan',null,{goal:'X',selection:claude,files:[{id:'../x'}]}),/Unknown file/);await assert.rejects(act('plan',null,{goal:'X',selection:claude,files:[{id:'gone'}]}),/Attach it again/)
-    await act('plan',null,{goal:long,selection:claude,milestone:true,files:[file1]});const {id}=by('Long goal');await ticks();const at=last().match(/^- (.*_con\.txt) \(4 bytes\)$/m)[1];assert.equal(read(at),'spec');assert.match(last(),/Open all of them before you plan/)
+    await act('plan',null,{goal:long,selection:claude,milestone:true,files:[file1]});const {id}=by('Long goal');await ticks();const at=last().match(/^- F2: (.*_con\.txt) \(4 bytes\)$/m)[1];assert.equal(read(at),'spec');assert.match(last(),/Open all of them before you plan/)
     const full=last().match(/as a whole: (.*description\.txt)/)[1];assert.ok(last().length<16000&&!last().includes('last.'));assert.equal(read(full).replace(/\s+/g,' ').trim(),long.replace(/\s+/g,' ').trim());assert.ok(read(full).split('\n').every(l=>l.length<=160))
-    await turn(id,JSON.stringify({objectives:[{id:'1',goal:'Part A',after:[],team:'Pair',tasks:['a','b']}]}));await act('approveMilestone',id,get(id).proposal);await ticks();assert.equal(by('Part A').parent,id);assert.match(last(),/for the whole milestone[^]*_con\.txt[^]*Open the ones your work needs/);assert.match(last(),/where it matters to your part/)
-    const part=by('Part A').id,two=app.attach('two.txt',Buffer.from('2'));await act('files',part,{files:[two]});assert.deepEqual(get(part).files,[two]);await act('files',part,{files:[]});assert.ok(!get(part).files);assert.throws(()=>read(join(dirname(dirname(at)),two.id,'two.txt')))
+    assert.match(last(),/Nobody after you sees F1 \(description\.txt\), F2 \(_con\.txt\) unless you pass it on/);const kid=(k,goal,more)=>({id:k,goal,after:k==='2'?['1']:[],team:'Pair',tasks:['a','b'],...more})
+    await turn(id,JSON.stringify({objectives:[kid('1','Part A'),kid('2','Part B',{files:['f2','F9']})]}));assert.deepEqual(get(id).proposal.objectives.map(x=>x.files),[undefined,[file1.id]]);await act('approveMilestone',id,get(id).proposal);await ticks();assert.equal(by('Part A').parent,id)
+    // Not passed on: neither the file nor the long text, only the title and the planner's words
+    assert.ok(!/_con\.txt|description\.txt|word word/.test(last()));assert.match(last(),/put what you need into this objective/);const b2=by('Part B');assert.deepEqual(b2.given,[file1.id]);await act('given',b2.id,{files:[]});assert.ok(!get(b2.id).given);await act('given',b2.id,{files:[file1.id]})
+    await turn(by('Part A').id,'Built\nWORK_DONE');await turn(by('Part A').id,'Good\nWORK_DONE');assert.equal(get(b2.id).live?.role,'Engineer');assert.match(last(),/that the planner passed on for this objective:\n- .*_con\.txt \(4 bytes\)\nOpen the ones your work needs/);assert.ok(!/description\.txt/.test(last()))
+    const part=by('Part B').id,two=app.attach('two.txt',Buffer.from('2'));await act('files',part,{files:[two]});assert.deepEqual(get(part).files,[two]);await act('files',part,{files:[]});assert.ok(!get(part).files);assert.throws(()=>read(join(dirname(dirname(at)),two.id,'two.txt')))
     await act('pause',part);await turn(part,'Built\nWORK_DONE');await act('preview',id);await act('delete',id,{keep:false});assert.ok(!get(id));assert.throws(()=>read(at));assert.throws(()=>read(full))
+  }
+  // One objective: each step gets only what the plan gives it, and what the owner adds later
+  {
+    const pic=app.attach('pic.png',Buffer.from('p')),long='Long one\n'+'word '.repeat(3000)+'last.';await act('plan',null,{goal:long,selection:claude,files:[pic]});const {id}=by('Long one');await ticks()
+    await turn(id,JSON.stringify({team:'Pair',tasks:['x','y'],files:[['F2'],['F1']]}));assert.deepEqual(get(id).items.map(x=>x.files),[[pic.id],[id]]);await act('approve',id,{items:get(id).items,preset:''});await ticks()
+    assert.match(last(),/pic\.png/);assert.ok(!/description\.txt/.test(last()));assert.match(last(),/put what you need into your assignment/);const add=app.attach('late.txt',Buffer.from('l'));await act('files',id,{files:[pic,add]});await turn(id,'Built\nWORK_DONE')
+    assert.match(last(),/description\.txt\nRead it before/);assert.match(last(),/late\.txt/);assert.ok(!/pic\.png/.test(last()));await turn(id,'Good\nWORK_DONE');assert.equal(get(id).state,'verification')
   }
   // --- Every team gets its own color; the owner's choice stays
   const color=n=>app.db.presets.find(x=>x.name===n)?.color;for(const name of ['C1','C2','C3'])await app.action({op:'savePreset',name,roles:pair.roles});assert.equal(new Set(app.db.presets.map(x=>x.color)).size,app.db.presets.length)
