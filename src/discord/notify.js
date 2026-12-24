@@ -14,6 +14,7 @@ export function needs(o,q){
   const at=o.history?.length||0
   if(o.live&&q)return {key:`${o.id}:input:${o.live.sid}:${q.id}`,input:true,q:q.id,head:'Needs your answer',text:`${o.live.role} asks:\n${questionText(q.questions)}`,color:orange}
   if(o.live&&o.input)return {key:`${o.id}:input:${o.live.sid}`,input:true,head:'Needs your decision',text:`${o.live.role} is waiting for you in its session. Open it in DSH.`,color:orange}
+  if(o.open?.length&&!(o.state==='blocked'&&o.asks)){const x=o.open[0];return {key:`${o.id}:asks:${x.sid}`,head:'Question for you',text:`${x.role} asks:\n${x.question}`,color:orange}}
   if(o.live&&o.dry&&o.state==='running'){
     const back=Date.parse(o.dry.back)
     return {key:`${o.id}:quota:${o.dry.at}`,patient:!o.dry.low,head:'Waiting for quota',text:`${o.live.role} was cut off: ${o.live.selection.model} ran out of quota.${back?` It resets <t:${Math.floor(back/1000)}:f>.`:''}\nNothing to do. The same session goes on by itself when there is quota again, and other work can use its place meanwhile.`,color:orange}

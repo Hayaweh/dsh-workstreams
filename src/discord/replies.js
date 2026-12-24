@@ -42,6 +42,7 @@ export function statusText(board,needs){
 }
 export function hint(o){
   const step=nextStep(o)
+  if(o.open?.length&&!o.asks)return '_Reply `answer` and your decision. Every step that starts after that gets it._'
   if(o.milestone&&o.state==='staffing')return '_Reply `feedback` and what should change to have the plan revised. Approve it in Workstreams._'
   if(o.state==='verification')return '_Reply `feedback` and what should change to get a plan for that. Accept the result in Workstreams._'
   if(replans(o))return '_Reply `feedback` and what should be different to have the plan for your changes revised. Approve it in Workstreams._'
@@ -63,6 +64,7 @@ export function buttons(o,e,q){
     list.push(b('answer',options.length?'Other answer…':'Answer…',options.length?2:1));if(q.length===1)list.push(b('pick:skip','Skip'))
   }else{
     const step=nextStep(o)
+    if(o.open?.length&&!o.asks)list.push(b('answer','Answer…',1))
     if(o.milestone&&o.state==='staffing'||replans(o))list.push(b('feedback','Revise plan…'))
     if(o.state==='verification')list.push(b('feedback','Request changes…'))
     if(o.asks&&!o.asks.changes)list.push(b('answer',o.asks.research?'Answer and go on…':'Answer…',1))
@@ -119,6 +121,7 @@ export async function reply({text,post,board,asked,needs,run,action}){
     if(['answer','more'].includes(word)){
       if(!rest)return word==='more'?'Write what is missing after `more`.':'Write your decision after `answer`.'
       if(rest.length>4000)return 'Keep the answer under 4,000 characters.'
+      if(o.open?.length&&!o.asks&&word==='answer'){const x=o.open[0];await go({op:'reply',sid:x.sid,text:rest});return `Sent. Every step of ${o.key} that starts from now on gets your answer to ${x.role}.`}
       if(!o.asks||o.asks.changes)return `${o.key} is not waiting for an answer. It is: ${o.state}.`
       const {role,next,research}=o.asks
       if(research&&word==='answer'){await go({op:'decide',then:'next',text:rest});return next?`Sent. ${next} goes on with the report and your answer.`:'Sent. The research is finished.'}

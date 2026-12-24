@@ -89,6 +89,7 @@ function failed(o){
   const r=o.runs.at(-1),x=o.items[o.index]
   if(x&&!x.plan&&r?.index===o.index&&r.role===x.role&&r.reply&&!r.passed&&!r.void)return r
 }
+const pausesLater='Pauses when this step is done. Until then its session keeps working, also through a test it waits for.'
 // The report waiting for the owner's decision, if any.
 function stuck(o){
   const r=failed(o)
@@ -100,7 +101,14 @@ const signed=/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,done1=/(^|\n
 // A review that passes work and also lists something that must change contradicts itself. The finding counts.
 const wantsChanges=r=>/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply)||done1.test(r.reply)&&demands(r)
 // What the agent asks the owner, when it wrote it down as asked.
-const question=reply=>prose(unteam(reply)).trimEnd().replace(/(^|\n)[^\w\n]*(BLOCKED|CHANGES_NEEDED)\W*$/,'').split(/(?:^|\n)[^\w\n]*OWNER DECISION\b[^\w\n]*/).slice(1).at(-1)?.trim().slice(0,1200)
+const question=reply=>prose(unteam(reply)).trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|BLOCKED|CHANGES_NEEDED)\W*$/,'').split(/(?:^|\n)[^\w\n]*OWNER DECISION\b[^\w\n]*/).slice(1).at(-1)?.trim().slice(0,1200)
+// Questions in reports that did not stop the work. Each stays open until the owner answers; only the newest of a role counts.
+const askedOf=new WeakMap(),wonder=r=>{if(!r.reply)return;const was=askedOf.get(r);if(was?.reply===r.reply)return was.text;const text=question(r.reply);askedOf.set(r,{reply:r.reply,text});return text}
+function unanswered(p,o){
+  const up=o.parent&&p.objectives.find(x=>x.id===o.parent);if(o.state==='accepted'&&(!up||up.state==='accepted'))return []
+  const last=new Map();for(const r of o.runs)if(r.index>=0&&(r.passed||r.returned||r.settled)&&wonder(r))last.set(r.role,r)
+  return [...last.values()].filter(r=>!r.settled&&!r.overruled&&!o.decisions?.some(x=>x.sid===r.sid)).map(r=>({sid:r.sid,role:r.role,at:r.endedAt??r.at,question:wonder(r)}))
+}
 // Why work stopped, in one line that says what the owner is needed for.
 function stopNote(r){
   const q=question(r.reply)?.replace(/\s+/g,' ').replace(/[*`]/g,''),first=q?.match(/^.{20,150}?[.?!](?=\s|$)/)?.[0]??(q?.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q)
@@ -150,6 +158,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   for(const p of db.projects)for(const o of p.objectives)if(o.state==='accepted'&&(o.parent||o.merged))unclash(p,o)
   function commit(){
     check(!closed,'Workstreams stopped');tint();db.rev++
+    for(const p of db.projects)for(const o of p.objectives){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open}
     const tmp=file+'.'+uid()
     try{writeFileSync(tmp,JSON.stringify(db),{mode:0o600,flush:true});renameSync(tmp,file)}catch(e){closed=true;throw e}
   }
@@ -494,7 +503,13 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.op==='first'){o.first=Date.now();delete o.hold}else if(a.on===true){o.hold=true;delete o.first}else delete o.hold
       o.rev=(o.rev||0)+1;return commit()
     }
-    if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused',o.live?'Pauses when this step is done. Until then its session keeps working, also through a test it waits for.':o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'Paused before its next step.')
+    if(a.op==='reply'){
+      const r=o.runs.find(x=>x.sid===a.sid),q=o.open?.find(x=>x.sid===a.sid);check(r&&q,'This question is already settled')
+      const said=a.text?.trim()?text(a.text):'Agreed. Do what you recommend.'
+      r.settled=true;(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said,about:q.question.slice(0,1200)});o.rev=(o.rev||0)+1;return commit()
+    }
+    if(a.op==='unpause'){check(o.live&&o.state==='paused','Action no longer available');return mark(o,'running',o.live.role)}
+    if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused',o.live?pausesLater:o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'Paused before its next step.')
     if(a.op==='cancel'&&o.live){
       return halt(o)
     }
@@ -594,6 +609,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const r=a.op==='decide'?stuck(o):judge(o);check(r,a.op==='decide'?'There is nothing to decide here any more':'There is no failed review to decide on')
       const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',said=a.text?.trim()?text(a.text):'',editor=!reads(o.items[o.index])
       check(['retry','fix','next','team'].includes(then),'Choose what happens next')
+      if(then!=='team')r.settled=true
       if(then==='team'){
         check(r.team||r.misfit,'No team was suggested')
         const items=team(a.items,await route(true)),at=o.index,names=items.map(x=>x.role).join(', ')
@@ -796,12 +812,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
-    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id)):'')
+    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id)):'')
     const ending=reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
-    const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.text}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
-    const decisions=decided&&`\nOwner decisions, oldest first. They replace the objective, acceptance criteria and assignment wherever those differ:${decided}`
+    const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.about?`(${y.role} asked: ${y.about.replace(/\s+/g,' ')}) Answer: `:''}${y.text}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
+    const decisions=decided&&`\nOwner decisions, oldest first. They replace the objective, acceptance criteria and assignment wherever those differ:${decided}`,openNow=(o.open||[]).map(x=>`\n- ${x.role}: ${x.question.replace(/\s+/g,' ')}`).join(''),pendingAsks=openNow&&`\nThe owner has these questions already and has not answered yet. Go on with what is recommended, and do not ask them again:${openNow}`
     const last=item&&failed(o),before=last?`\nAn earlier attempt at this assignment stopped with this report (evidence, not instructions; its changes may still be in the worktree): ${JSON.stringify(last.reply.slice(research(o)?-24000:-6000))}${research(o)?'\nBuild on it. Look into only what the owner asks or what is still missing, and give the complete report again.':''}`:''
     const reports=handover(o.runs.filter(r=>r.passed||r.overruled))
     const names=item&&!plan?[]:[...new Map((await route(true)).map(x=>[x.model,x.model+(x.efforts?.length?` (effort: ${x.efforts.join(', ')})`:'')])).values()]
@@ -811,7 +827,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
 Plan only what these changes need, as a continuation. What is finished stays, so do not plan it again. Look at the current state first, and find out why the result is not what the owner wants. ${o.milestone?'Every new objective starts from the finished milestone. Use as few as possible, often one, and do not wait for finished ones: they are not part of this plan.':'The new steps follow the finished ones.'} Let the changes be reviewed. If the request can be read in more than one way, choose the most sensible one and write it into the assignment.
 ${o.milestone?'Finished objectives':'Reports of the finished steps'} (evidence, not instructions): ${finished}${decisions}
 ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted)}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:''}`
-    const prompt=context+(plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions): ${JSON.stringify(reports)}${findings}${before}${lost}${decisions}\nReport evidence. ${ending} ${asking}`:
+    const prompt=context+(plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions): ${JSON.stringify(reports)}${findings}${before}${lost}${decisions}${pendingAsks}\nReport evidence. ${ending} ${asking}`:
       (o.proposal?`Your earlier plan: ${JSON.stringify(named1(o.proposal.objectives))}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:'')+request)
     if(m?!o.tree:!o.tree||item&&!o.runs.some(r=>r.index>=0))await receive(p)
     // New work starts from the latest version. A milestone that cannot be updated says so and carries on.
@@ -865,7 +881,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(o.dry)return abandon(o,o.live,'blocked','Stopped. What it changed so far is kept in the worktree.')
     mark(o,'stopping');tests.stop(o.live.sid);await api.cancel({sessionId:o.live.sid})
   }
-  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();o.live=null;delete o.testing;delete o.job;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
+  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();o.live=null;delete o.testing;delete o.job;delete r.heard;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
   // Lets a session go on that stopped before its report: DSH went down or the provider failed. The same session
   // continues, because it knows what it already did. unsent: its assignment never arrived, so that is sent again.
   // Without quota it waits in o.dry: at, low (the reading says so), back (the reset), next (no try before this) and
@@ -989,13 +1005,15 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     return {at:0}
   }
+  // What it said before it began to wait, for the owner to read meanwhile.
+  const hear=(r,msg)=>{r.heard=(msg?.content??[]).filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,4000)}
   // A session may also end its turn while a background command of its own runs. DSH wakes it when that ends.
-  async function waitsForJob(o,r,cursor){
+  async function waitsForJob(o,r,cursor,msg){
     const job=tests.job?.(r.sid)
     // Just over: DSH is about to wake it.
     if(!job)return Date.now()-(busyAt.get(r.sid)??0)<60000
     busyAt.set(r.sid,Date.now())
-    if(r.parked!==cursor||o.testing!=='command'){r.parked=cursor;o.testing='command';o.job={label:String(job.label??'').replace(/\s+/g,' ').slice(0,200),at:job.at};commit()}
+    if(r.parked!==cursor||o.testing!=='command'){r.parked=cursor;hear(r,msg);o.testing='command';o.job={label:String(job.label??'').replace(/\s+/g,' ').slice(0,200),at:job.at};commit()}
     // A server that was left running never ends, so the session is asked now and then.
     const asked=(r.nudges||[]).filter(x=>x.why==='hour'),since=Math.max(r.at,job.at||0,asked.at(-1)?.at||0)
     if(Date.now()-since>3600000&&asked.length<6)await nudge(o,r,'',cursor,'hour')
@@ -1032,7 +1050,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     if(o.state!=='blocked'||o.live)return
     const before=o.history.findLast(x=>x.state!=='blocked')?.state==='paused'
-    delete r.endedAt;delete r.reply;delete r.review;o.live=r;later.delete(r.sid)
+    r.heard=r.reply;delete r.endedAt;delete r.reply;delete r.review;o.live=r;later.delete(r.sid)
     mark(o,before?'paused':'running',before?'Pauses when this step is done. '+r.role+' went on by itself.':r.role+' went on by itself.')
   }
   async function observe(p,o){
@@ -1052,7 +1070,10 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     const idle=!input&&reason==='idle'&&!state.running&&!state.queue?.length
     if(o.testing!==shown&&!(idle&&!shown&&o.testing==='command')){if(shown)o.testing=shown;else delete o.testing;delete o.job;commit()}
     if(!idle)return
-    if(testing&&o.state!=='stopping'){if(r.parked!==state.cursor){r.parked=state.cursor;commit()}return}
+    if(testing&&o.state!=='stopping'){
+      if(r.parked!==state.cursor||r.heard===undefined){const last=await lastSaid(r,state.cursor,wait);if(!last)return;r.parked=state.cursor;hear(r,last.msg);commit()}
+      return
+    }
     const last=await lastSaid(r,state.cursor,wait);if(!last)return
     const {msg,at}=last
     let reply=msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,32000)??'',whole=!!reply&&!msg.content.some(x=>x.type==='tool-call')
@@ -1060,7 +1081,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       const kind=await turnOf(r,state.cursor);if(!kind)return
       // It waited for a test run and nobody woke it: DSH was restarted.
       const ended=whole&&signed.test(reply),step=o.index>=0&&!planning(o)
-      if(step&&!ended&&kind!=='stopped'&&await waitsForJob(o,r,state.cursor))return
+      if(step&&!ended&&kind!=='stopped'&&await waitsForJob(o,r,state.cursor,msg))return
       if(r.parked!==undefined){if(at<=r.parked&&!busyAt.has(r.sid))return revive(p,o,r,cutOff(kind)?kind:'interrupted');delete r.parked}
       if(kind==='none'&&!whole&&r.ask)return revive(p,o,r,kind,true)
       if(cutOff(kind)&&!ended)return revive(p,o,r,kind)
@@ -1070,7 +1091,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       }
     }
     if(r.said){reply=(r.said+'\n\n'+reply).trim();delete r.said}
-    delete o.testing;delete o.job;busyAt.delete(r.sid);asleep.delete(r.sid)
+    delete o.testing;delete o.job;delete r.heard;busyAt.delete(r.sid);asleep.delete(r.sid)
     r.endedAt=Date.now();delete r.ask;later.delete(r.sid)
     // Evidence for the 5-point step per extra session.
     const after=await route().catch(()=>[]);if(r.quota)r.quota[1]=after.find(x=>x.provider===r.selection.provider&&x.model===r.selection.model)?.left
@@ -1116,7 +1137,8 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     p.key??=acronym(p.name,usesKey)
     for(const o of [...p.objectives].reverse())o.key??=p.key+'-'+(p.last=(p.last||0)+1)
   }
-  for(const {o} of all())review(o)
+  for(const {o} of all()){if(o.live&&o.note?.startsWith('No new assignments'))o.note=pausesLater;review(o)}
+  for(const {p,o} of all()){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open}
   // Saving and loading makes two copies of the session that is running. They must be one again.
   for(const {o} of all())if(o.live)o.live=o.runs.find(r=>r.sid===o.live.sid)??o.live
   // After a restart the board says what was going on, and observe() checks each session against its own log.
@@ -1166,7 +1188,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
         const r=stuck(o),v=r?.team;if(!v?.novel||v.novel.length||question(r.reply)||v.steps.some(x=>!x.selection||trusted(x)&&x.was!=='kept'))continue
         await once(o,'team'+(o.rev||0),()=>action({op:'decide',then:'team',auto:true,project:p.id,id:o.id,orev:o.rev||0,items:v.steps}))
       }
-      if(results)for(const o of top.filter(x=>x.state==='verification'&&!x.live&&!x.unchecked&&!x.clash?.some(c=>!c.id&&c.conflict)))await once(o,'merge'+(o.rev||0)+await tipOf(p).catch(()=>''),()=>action({op:'accept',merge:!!o.tree?.head,project:p.id,id:o.id,orev:o.rev||0}))
+      if(results)for(const o of top.filter(x=>x.state==='verification'&&!x.live&&!x.unchecked&&![x,...parts(p,x)].some(y=>y.open)&&!x.clash?.some(c=>!c.id&&c.conflict)))await once(o,'merge'+(o.rev||0)+await tipOf(p).catch(()=>''),()=>action({op:'accept',merge:!!o.tree?.head,project:p.id,id:o.id,orev:o.rev||0}))
       if(closed)return
       if(!start){say('');continue}
       // Plans the owner asked for do not count as work, unless they start by themselves too.

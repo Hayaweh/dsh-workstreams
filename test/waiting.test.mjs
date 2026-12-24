@@ -58,11 +58,11 @@ try{
 
   // Its own background command: in progress, however long it takes, and also after the plugin was loaded again
   let o=await begin('Waits'),id=sid(o),k=started.length;jobs.set(id,{label:'run  the\nsuite',at:Date.now()});await end(o,'The suite takes 5 minutes. I will report then.')
-  assert.deepEqual([get(o).state,get(o).testing,get(o).job.label],['running','command','run the suite']);await later(600);app.close();app=start0();await later(60);assert.equal(get(o).state,'running');assert.equal(started.length,k)
+  assert.deepEqual([get(o).state,get(o).testing,get(o).job.label,get(o).live.heard],['running','command','run the suite','The suite takes 5 minutes. I will report then.']);await later(600);app.close();app=start0();await later(60);assert.equal(get(o).state,'running');assert.equal(started.length,k)
   jobs.delete(id);await later(20);assert.equal(get(o).live.sid,id,'DSH is about to wake it');wake(id);await ticks();assert.ok(!get(o).testing&&!get(o).job)
   put(get(o).tree.cwd,'a.txt','a');await end(o,'Built\n**WORK_DONE**');assert.equal(get(o).live.role,'Reviewer');assert.equal(get(o).runs.at(-2).reply,'Built\n**WORK_DONE**');assert.equal(started.length,k+1)
   // A command that never ends: the session is asked once an hour. The owner pausing changes nothing about waiting
-  id=sid(o);jobs.set(id,{label:'server',at:Date.now()});await act('pause',o);await end(o,'Started it.');assert.deepEqual([get(o).state,get(o).testing],['paused','command']);await later(3700);await later(10)
+  id=sid(o);jobs.set(id,{label:'server',at:Date.now()});await act('pause',o);await end(o,'Started it.');assert.deepEqual([get(o).state,get(o).testing],['paused','command']);await act('unpause',o);assert.deepEqual([get(o).state,get(o).note],['running','Reviewer']);await act('pause',o);await later(3700);await later(10)
   assert.equal(last()[0],id);assert.match(last()[1],/running for over an hour/);jobs.delete(id);await end(o,'Fine\nWORK_DONE');assert.equal(get(o).state,'verification')
   console.log('PASS waiting for a command of its own')
 
@@ -79,6 +79,14 @@ try{
   // Stopped by hand in DSH: nobody is asked
   k=started.length;id=sid(o);say(id,'Half');stop(id,{kind:'aborted',reason:{kind:'user'}});await later(60);assert.equal(get(o).state,'blocked');assert.equal(started.length,k)
   console.log('PASS unclear endings are asked back')
+
+  // A question in finished work: the work goes on, and the question stays until it is answered
+  o=await begin('Asks');id=sid(o);await end(o,'Built\nOWNER DECISION\nRed or blue? I recommend blue.\nWORK_DONE');assert.equal(get(o).live.role,'Reviewer');assert.deepEqual(get(o).open.map(x=>[x.sid,x.role,x.question]),[[id,'Engineer','Red or blue? I recommend blue.']]);assert.match(last()[1],/has not answered yet.*\n- Engineer: Red or blue/)
+  await end(o,'It is wrong\nOWNER DECISION: Big or small?\nCHANGES_NEEDED');assert.equal(get(o).live.role,'Engineer');assert.deepEqual(get(o).open.map(x=>x.question),['Red or blue? I recommend blue.','Big or small?'])
+  await act('reply',o,{sid:id,text:''});await assert.rejects(act('reply',o,{sid:id,text:'x'}),/already settled/);await act('reply',o,{sid:get(o).open[0].sid,text:'Small'});assert.ok(!get(o).open);await end(o,'Fixed\nWORK_DONE');assert.match(last()[1],/Engineer asked: Red or blue\? I recommend blue\.\) Answer: Agreed/);assert.match(last()[1],/Big or small\?\) Answer: Small/)
+  app.close();app=start0();await end(o,'Good\nOWNER DECISION: Ship it?\nWORK_DONE');assert.deepEqual([get(o).state,get(o).open.length],['verification',1]);await act('auto',null,{start:false,plans:false,teams:false,results:true,at:1});await later(20);assert.equal(get(o).state,'verification','not accepted while a question is open')
+  await act('reply',o,{sid:get(o).open[0].sid,text:'Yes'});await later(20);assert.equal(get(o).state,'accepted');await act('auto',null,{start:false,plans:false,teams:false,results:false,at:1})
+  console.log('PASS questions stay open until answered')
 
   // Given up too early, as versions before did: a result that comes later still counts, and a pause stays a pause
   for(const paused of [false,true]){

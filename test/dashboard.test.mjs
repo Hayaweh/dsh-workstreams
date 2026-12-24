@@ -72,6 +72,14 @@ click('Remove');assert.equal(control('Role').props.value,'QA');assert.ok(!disabl
 // A page opened by a click starts with its own state, as a keyed component does in React
 const settle=()=>{offset=0;Page();state.length=offset},item=name=>{render().find(x=>x.props?.className==='piece'&&JSON.stringify(x).includes(name)).props.onClick();settle()},press=label=>{click(label);settle()}
 const compose=()=>{render().find(x=>x.props?.className==='create').props.onClick();settle()}
+// A session that waits while a pause is on: nothing to do, its newest words, and the pause can be taken back. Then a question in finished work.
+{
+  const {o,p}=db.projects.flatMap(p=>p.objectives.map(o=>({o,p}))).find(({o})=>o.live),kept=structuredClone(p.objectives),list=p.objectives,run={role:'Engineer',index:0,at:1,sid:'w1',selection:{provider:'local',model:'m'},heard:'Third in line.'}
+  const one={id:'w',key:'AL-90',goal:'Wait here',state:'paused',note:'Pauses when this step is done.',testing:'waiting',index:0,items:[{role:'Engineer',task:'t',mandate:'m',scope:'workspace edits',selection:run.selection}],history:[{state:'paused',at:1,note:''}],runs:[run],live:run}
+  const all=()=>JSON.stringify(render());p.objectives=[one];fresh();click('project');item('Wait here');assert.match(all(),/Nothing for you to do/);assert.match(all(),/in line for its turn/);assert.match(all(),/Third in line/);assert.ok(render().some(x=>x.type==='button'&&x.children[0]==='Do not pause'));assert.ok(!/has a question for you/.test(all()))
+  one.open=[{sid:'w1',role:'Engineer',at:1,question:'Red or **blue**? I recommend blue.'}];assert.match(all(),/Engineer has a question for you/);assert.match(all(),/Agree with the recommendation/);assert.match(all(),/Waiting to test, then pauses/,'the step still says what it does');assert.ok(render().find(x=>x.type==='button'&&x.children[0]==='Send answer').props.disabled)
+  fresh();click('board');assert.match(all(),/Question for you/);assert.match(all(),/Engineer asks: Red or blue\?/);p.objectives=list;assert.deepEqual(p.objectives,kept);fresh()
+}
 fresh();click('project');press('Project settings')
 const removal=()=>render().find(x=>x.type==='button'&&x.children[0]==='Remove project')
 assert.ok(removal().props.disabled);control('Type Alpha to confirm').props.onChange({target:{value:'alpha'}});assert.ok(removal().props.disabled)
