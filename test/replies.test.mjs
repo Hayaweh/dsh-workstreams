@@ -6,6 +6,7 @@ import {engine} from '../src/engine/core.js'
 import {notifier,ref} from '../src/discord/notify.js'
 import {gateway} from '../src/discord/gateway.js'
 import {answers,nextStep,hint,buttons,reply} from '../src/discord/replies.js'
+import {asks} from '../src/engine/asks.js'
 
 const dir=mkdtempSync(join(tmpdir(),'workstreams-replies-')),token='t'.repeat(60),s={provider:'openai',model:'m'}
 let time=Date.parse('2026-12-22T15:00:00Z'),id=1000n,rooms={11111:[],22222:[]},sent=[],reads=0;const calls=[]
@@ -34,7 +35,8 @@ const file=join(dir,'board.json');writeFileSync(file,JSON.stringify({rev:1,proje
 const plans={providers:[{provider:'openai',measuredMinutesAgo:0,windows:[{window:'w',leftPct:80,resetsAt:new Date(Date.now()+9e6).toISOString()}]}]}
 const ctx={get:()=>undefined,agents:{get:()=>undefined},sessionController:{},workspaceRegistry:{archiveSession:async()=>{}},tools:{get:()=>({execute:async()=>JSON.stringify(plans)})},llm:{listProviders:()=>[{id:'openai'}],listModels:async()=>[{id:'m'}],resolveModelInfo:async()=>({})}}
 const app=engine(ctx,file,dir),get=n=>app.db.projects[0].objectives.find(o=>o.key==='SX-'+n),vault={}
-const cfg=join(dir,'discord.json'),make=()=>notifier({file:cfg,board:()=>app.db,credentials:()=>({resolve:async r=>vault[r]&&{value:vault[r]},set:async(r,v)=>{vault[r]=v},unset:async r=>{delete vault[r]}}),action:a=>app.action(a),fetch,connect:o=>{if(buttonsOn===null)o.problem('No connection');return {ready:buttonsOn,close(){}}},hold:0,now:()=>time})
+const held=asks({open:new Map(),live:sid=>app.db.projects.flatMap(p=>p.objectives).find(o=>o.live?.sid===sid)?.live})
+const cfg=join(dir,'discord.json'),make=()=>notifier({asked:held.open,file:cfg,board:()=>app.db,credentials:()=>({resolve:async r=>vault[r]&&{value:vault[r]},set:async(r,v)=>{vault[r]=v},unset:async r=>{delete vault[r]}}),action:a=>app.action(a),fetch,connect:o=>{if(buttonsOn===null)o.problem('No connection');return {ready:buttonsOn,close(){}}},hold:0,now:()=>time})
 let buttonsOn=null,n
 // null: the live connection failed. false: it is not up yet.
 n=make();const last=()=>sent.at(-1).content,says=async(re,...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k+1,'one answer to '+a[0]);assert.match(last(),re)},quiet=async(...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k,'no answer to '+a[0])}
@@ -70,7 +72,7 @@ try{
   // A question: the card and Discord both offer it, the first answer wins
   const q=[{id:'a',question:'Which one?',options:[{label:'Red',description:'warm'},{label:'Blue'}]},{id:'b',question:'Which sizes?',options:[{label:'S'},{label:'M'},{label:'L'}],multiSelect:true},{id:'c',question:'Why?'}]
   Object.assign(get(1),{state:'running',live:{sid:'sess',role:'Engineer'}});const agent={id:'sess'}
-  let signal,card;const ask=(questions=q,a=agent,own=new AbortController())=>{const r={questions,agent:a,signal:own.signal};return n.question(r,()=>{signal=r.signal;return new Promise((res,rej)=>{card=res;r.signal.addEventListener('abort',()=>rej(r.signal.reason))})})}
+  let signal,card;const ask=(questions=q,a=agent,own=new AbortController())=>{const r={questions,agent:a,signal:own.signal};return held.question(r,()=>{signal=r.signal;return new Promise((res,rej)=>{card=res;r.signal.addEventListener('abort',()=>rej(r.signal.reason))})})}
   let got=ask();await n.tick();let post=about(1);assert.match(post.embeds[0].title,/Needs your answer/);assert.match(post.embeds[0].description,/Engineer asks:[\s\S]*`1` Red · warm[\s\S]*3 lines/);assert.equal(post.content,'<@100001>')
   await says(/There are 3 questions/,'1',{to:post.id});await says(/from 1 to 2 for question 1/,'3\n1\nx',{to:post.id});await says(/Choose one option/,'1,2\n1\nx',{to:post.id});assert.equal(signal.aborted,false)
   await says(/Sent to Engineer: Blue · S, L · your text/,'2\n1, 3\nbecause pause',{to:post.id})
@@ -78,8 +80,8 @@ try{
   await says(/no longer open/,'1\n1\nx',{to:post.id})
   got=ask([q[2]]);await n.tick();post=about(1);card({answers:[{id:'c',selected:[],custom:'in DSH'}]});assert.equal((await got).answers[0].custom,'in DSH');await says(/no longer open/,'late',{to:post.id})
   const own=new AbortController();got=ask([q[2]],agent,own);own.abort(Error('stopped'));await assert.rejects(got,/stopped/)
-  // Approvals, plan reviews and other sessions stay in DSH
-  const passed={};assert.equal(n.question({agent,questions:[{...q[0],intent:{kind:'approval'}}]},()=>passed),passed);assert.equal(n.question({agent:{id:'other'},questions:q},()=>passed),passed)
+  // Plan reviews and permission requests are never offered in Discord
+  const still=sent.length;got=ask([{...q[0],intent:{kind:'approval'}}]);await n.tick();card('here');await got;const p=new AbortController();got=held.permission({agent,toolName:'pwsh',signal:p.signal},()=>new Promise(r=>card=r));await n.tick();card('rejected');await got;assert.equal(sent.length,still)
   get(1).input=true;await n.tick();post=about(1);assert.match(post.embeds[0].title,/Needs your decision/);await says(/permission request/,'yes',{to:post.id})
   // Restart: known posts, no repeats. Later removal stops reading
   n.close();n=make();const before=sent.length;await n.tick();assert.equal(sent.length,before);await says(/permission request/,'1',{to:post.id})

@@ -145,6 +145,24 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
   // An answer that is no board leaves the page as it was, and is not remembered
   const was=global.fetch,shown=state[0],kept=window.dshWorkstreams;let calls=0;global.fetch=async()=>{calls++;return {ok:true,json:async()=>[{model:'x'}]}};fresh();click('settings');{const f=()=>render().find(x=>x.props?.['aria-label']==='Sessions at once').props,n=calls;f().onChange({target:{value:'7'}});await f().onBlur();assert.ok(calls>n,'it was sent')};global.fetch=was;assert.equal(state[0],shown);assert.ok(!Array.isArray(kept.get('board')))
 }
+// A session that waits: its question is answered on the page
+{
+  const o=db.projects[0].objectives[0],keep=[o.live,o.input,o.state],posts=[],was=global.fetch;o.live={role:'QA',selection,sid:'one'};o.input=true;o.state='running'
+  global.fetch=async(_,q)=>{posts.push(JSON.parse(q.body));return {ok:true,json:async()=>({...db,rev:1})}}
+  const all=()=>JSON.stringify(render()),lines=()=>render().filter(x=>x.props?.className==='event'),openIt=()=>{fresh();click('board');render().find(y=>/^metric/.test(y.props?.className||'')&&y.children.includes('Need attention')).props.onClick();lines().find(x=>JSON.stringify(x).includes('Task 0')).children[0].props.onClick()}
+  const button=l=>render().find(x=>x.type==='button'&&x.children.flat().includes(l)),opt=l=>render().find(x=>/\boption\b/.test(x.props?.className||'')&&x.children[0].children[0]===l)
+  // Not known here: straight to the session
+  delete db.prompts;openIt();assert.match(all(),/QA waits for you in its session/);assert.equal(button('Open session').props.className,'primary')
+  // A question with options, and one without
+  db.prompts=[{id:'x1',sid:'one',role:'QA',questions:[{id:'a',question:'Red or **blue**?',options:[{label:'Red',description:'warm'},{label:'Blue'}]},{id:'b',question:'Why?'}]},{id:'x2',sid:'else',role:'Other',questions:[{id:'z',question:'Not mine?'}]}]
+  openIt();assert.match(all(),/QA has 2 questions for you/);assert.ok(!render().some(x=>x.children.some(y=>/Not mine|waits for you in its session/.test(y))));assert.equal(button('Send answers').props.disabled,true)
+  opt('Blue').props.onClick();assert.equal(opt('Blue').props['aria-pressed'],true);opt('Red').props.onClick();assert.equal(opt('Blue').props['aria-pressed'],false);assert.equal(button('Send answers').props.disabled,true)
+  render().find(x=>x.type==='textarea'&&x.props['aria-label']==='Your answer').props.onChange({target:{value:'It is warm'}});button('Send answers').props.onClick();await new Promise(r=>setTimeout(r,20))
+  const sent=posts.find(x=>x.op==='prompt');assert.deepEqual([sent.prompt,sent.answers],['x1',[{id:'a',selected:['Red'],custom:''},{id:'b',selected:[],custom:'It is warm'}]])
+  // Permission
+  db.prompts=[{id:'x3',sid:'one',role:'QA',guarded:true,permission:{tool:'pwsh',reason:'r',command:{text:'git push',cut:true},rights:'danger-full-access',why:'It has to go out'}}];state[0]=db;openIt();assert.match(all(),/QA asks for permission/);assert.match(all(),/git push/);assert.match(all(),/with your full rights/);assert.match(all(),/only the start/);button('Do not allow').props.onClick();await new Promise(r=>setTimeout(r,20));assert.equal(posts.at(-1).op==='prompt'?posts.at(-1).allow:posts.findLast(x=>x.op==='prompt').allow,false)
+  global.fetch=was;delete db.prompts;[o.live,o.input,o.state]=keep;state.length=0;state.push(db,[{...selection,left:60,efforts:[]}])
+}
 // A new version: a button on every page, and what became of the last update
 {
   const button=()=>render().find(x=>x.type==='button'&&x.props.className==='updateNow'),all=()=>JSON.stringify(render());fresh();click('board');assert.ok(!button())

@@ -8,6 +8,7 @@ import {take} from './engine/import.js'
 import {largest} from './engine/files.js'
 import {pulse} from './engine/pulse.js'
 import {updater} from './update.js'
+import {asks} from './engine/asks.js'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {mkdirSync,readFileSync} from 'node:fs'
@@ -51,8 +52,9 @@ export function apply(ctx){
   ctx.effect(()=>{
     const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid)}})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
-    const discord=notifier({file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a)})
-    const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off,update:fresh.state}),heart=setInterval(alive.beat,30000)
+    const prompts=asks({live:sid=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===sid)return o.live}})
+    const discord=notifier({asked:prompts.open,file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a)})
+    const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off,update:fresh.state,prompts:prompts.list()}),heart=setInterval(alive.beat,30000)
     // DSH hands out services in the name of the plugin that asks. This plugin ends in the middle of an update, so the service itself is used.
     const fresh=updater({file:join(dir,'update.json'),board:join(dir,'board.json'),manager:()=>{const pm=ctx.get('pluginManager');return pm?.[Symbol.for('cordis.original')]??pm},log:x=>console.info(x)})
     let tail=Promise.resolve(),pending=false,picking=false
@@ -66,8 +68,8 @@ export function apply(ctx){
     const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1,jobs:commands}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
     const untool=ctx.tools?.register(slotTool(slots,name)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
     const watch=setInterval(()=>slots.look(),3000)
-    // Prepended, so it sees a question before DSH's own card does.
-    const unask=ctx.on('user-questions/request',(request,next)=>discord.question(request,next),true)
+    // Prepended, so they see a request before DSH's own card does.
+    const unasks=[ctx.on('tools/pre-execute',(exec,next)=>{prompts.saw(exec);return next()},true),ctx.on('user-questions/request',(request,next)=>prompts.question(request,next),true),ctx.on('approval/request',(request,next)=>prompts.permission(request,next),true)]
     const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){
       function reply(body,status=200){res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body))}
       if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers['x-workstreams']!=='1'||req.method!=='POST'||(req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`))return reply({error:'Local access only'},403)
@@ -97,6 +99,7 @@ export function apply(ctx){
           // Started from a click, never from a timer of this plugin: DSH counts those as part of the reload that made them, and refuses another.
           const go=await fresh.prepare();reply(board());return void setImmediate(go)
         }
+        if(a.op==='prompt'){prompts.settle(a);return reply(board())}
         if(/^update/.test(a.op))return reply(await fresh.action(a))
         if(/^discord/.test(a.op))return reply(await discord.action(a))
         await serial(async()=>{
@@ -114,6 +117,6 @@ export function apply(ctx){
     const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
     // Hourly, so usage survives sessions and worktrees that are deleted later.
     const meter=setInterval(spend.scan,3600000)
-    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();unask();off()}
+    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();off()}
   },'Workstreams board')
 }

@@ -1,0 +1,57 @@
+import {randomUUID} from 'node:crypto'
+import {check} from './core.js'
+
+// What a worker session is waiting for: an answer to its question, or permission for one action. DSH shows its own card in the
+// session. The page (and Discord, for questions) offers the same thing, and whichever is answered first wins.
+// Kept outside this copy of the plugin, so that an open question survives an update.
+const shared=()=>globalThis[Symbol.for('dsh-workstreams.asks.1')]??=new Map()
+const most=20000,cut=s=>s.length>most?{text:s.slice(0,most),cut:true}:{text:s}
+
+// The action in full, so that the owner sees exactly what he allows.
+export function action(tool,args={}){
+  const {command,description,justification,sandbox_permissions:rights,...rest}=args&&typeof args==='object'?args:{}
+  const text=typeof command==='string'?command:'',more=Object.entries(rest).filter(([,v])=>v!==undefined)
+  const lines=more.map(([k,v])=>k+': '+(typeof v==='string'?v:JSON.stringify(v))).join('\n')
+  return {tool,...(text?{command:cut(text)}:{}),...(lines?{details:cut(lines)}:{}),...(typeof description==='string'&&description?{about:description.slice(0,300)}:{}),...(typeof justification==='string'?{why:justification.slice(0,2000)}:{}),...(typeof rights==='string'?{rights}:{})}
+}
+
+// live: the running step of a worker session, or nothing for any other session.
+export function asks({live,open=shared(),now=Date.now}){
+  const calls=new Map()
+  function saw(exec){
+    const sid=String(exec.agent?.id??'');if(!exec.callId||!live(sid))return
+    calls.set(exec.callId,{name:exec.name,args:exec.arguments});if(calls.size>200)calls.delete(calls.keys().next().value)
+  }
+  function hold(request,next,what){
+    const sid=String(request.agent?.id??''),step=sid&&live(sid);if(!step)return next()
+    const id=randomUUID(),card=new AbortController(),own=request.signal
+    try{request.signal=own?AbortSignal.any([own,card.signal]):card.signal}catch{return next()}
+    return new Promise((resolve,reject)=>{
+      open.set(id,{id,sid,role:step.role,at:now(),...what(),answer(v){if(!open.delete(id))return false;resolve(v);card.abort(new Error('Answered in Workstreams'));return true}})
+      own?.addEventListener('abort',()=>open.delete(id),{once:true})
+      const inDsh=(async()=>next())()
+      inDsh.finally(()=>open.delete(id)).then(resolve,reject)
+    })
+  }
+  return {
+    open,saw,
+    question:(request,next)=>hold(request,next,()=>({questions:request.questions,...(request.questions.some(q=>q.intent)?{guarded:true}:{})})),
+    permission:(request,next)=>hold(request,next,()=>{const c=calls.get(request.callId);return {guarded:true,permission:{reason:String(request.reason??'').slice(0,2000),...action(request.toolName,c?.name===request.toolName?c.args:undefined)}}}),
+    // For the page. answer stays here.
+    list:()=>[...open.values()].map(({answer,...x})=>x),
+    settle({prompt,answers,allow}){
+      const q=open.get(prompt);check(q,'This was already answered, or the session no longer waits for it')
+      if(q.permission){check(typeof allow==='boolean','Choose whether to allow this');q.answer(allow?'allowed-once':'rejected');return}
+      check(Array.isArray(answers),'Answer every question')
+      const list=q.questions.map(x=>{
+        const a=answers.find(y=>y?.id===x.id),labels=(x.options||[]).map(o=>o.label),custom=typeof a?.custom==='string'?a.custom.trim():''
+        let selected=[...new Set(Array.isArray(a?.selected)?a.selected:[])];if(custom&&!x.multiSelect)selected=[]
+        check(selected.every(s=>labels.includes(s))&&(x.multiSelect||selected.length<2),'Choose one of the options')
+        check(!custom||x.intent?.kind!=='approval','Choose one of the options');check(custom.length<=20000,'Keep the answer under 20,000 characters')
+        check(selected.length||custom,'Answer every question')
+        return {id:x.id,selected,...(custom?{custom}:{})}
+      })
+      q.answer({answers:list})
+    }
+  }
+}

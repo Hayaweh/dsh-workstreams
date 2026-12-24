@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict'
+import {action,asks} from '../src/engine/asks.js'
+
+const open=new Map(),a=asks({open,live:sid=>sid==='s1'?{role:'QA'}:undefined}),agent={id:'s1'},later=()=>new Promise(r=>setTimeout(r))
+// next stands for DSH's own card: it closes when its signal ends.
+const ask=(kind,request)=>{const own=new AbortController(),r={agent,signal:own.signal,...request};let card;const got=a[kind](r,()=>new Promise((res,rej)=>{card={answer:res,signal:r.signal};r.signal.addEventListener('abort',()=>rej(r.signal.reason))}));return {got,own,get card(){return card},id:[...open.keys()].at(-1)}}
+const questions=[{id:'a',question:'Which?',options:[{label:'Red',description:'warm'},{label:'Blue'}]},{id:'b',question:'Sizes?',multiSelect:true,options:[{label:'S'},{label:'M'}]},{id:'c',question:'Why?'}]
+
+// --- A question
+let q=ask('question',{questions});assert.equal(q.card.signal.aborted,false);const [shown]=a.list();assert.deepEqual([shown.sid,shown.role,shown.questions,'answer' in shown],['s1','QA',questions,false]);JSON.stringify(shown)
+const say=answers=>a.settle({prompt:q.id,answers});for(const bad of [undefined,[],[{id:'a',selected:['Green']},{id:'b',selected:['S']},{id:'c',custom:'x'}],[{id:'a',selected:['Red','Blue']},{id:'b',selected:['S']},{id:'c',custom:'x'}],[{id:'a',selected:['Red']},{id:'b',selected:['S']},{id:'c',custom:' '}]])assert.throws(()=>say(bad),RangeError)
+assert.equal(open.size,1,'nothing was answered yet');say([{id:'a',selected:['Red'],custom:'Green'},{id:'b',selected:['S','M'],custom:'XL'},{id:'c',custom:' because '}])
+assert.deepEqual(await q.got,{answers:[{id:'a',selected:[],custom:'Green'},{id:'b',selected:['S','M'],custom:'XL'},{id:'c',selected:[],custom:'because'}]});assert.equal(q.card.signal.aborted,true,'the card in the session closes');assert.throws(()=>say([]),/already answered/)
+// Answered in the session, stopped, and a session that is none of ours
+q=ask('question',{questions});q.card.answer('there');assert.equal(await q.got,'there');assert.equal(open.size,0);q=ask('question',{questions});q.own.abort(Error('stopped'));await assert.rejects(q.got,/stopped/);assert.equal(open.size,0)
+const passed={};assert.equal(a.question({agent:{id:'other'},questions},()=>passed),passed);assert.equal(a.permission({toolName:'x'},()=>passed),passed);assert.equal(open.size,0)
+// Asked with an intent: only its own options count
+q=ask('question',{questions:[{id:'p',question:'Use it?',detail:'All of it',intent:{kind:'approval'},options:[{label:'Yes'},{label:'No'}]}]});assert.equal(a.list()[0].guarded,true);assert.throws(()=>a.settle({prompt:q.id,answers:[{id:'p',custom:'sure'}]}),RangeError);a.settle({prompt:q.id,answers:[{id:'p',selected:['No']}]});assert.deepEqual((await q.got).answers[0].selected,['No'])
+console.log('PASS questions of a session')
+
+// --- Permission for one action, shown in full
+const args={command:'git push',description:'Push it',justification:'It has to go out',sandbox_permissions:'danger-full-access',workdir:'C:/x'};a.saw({agent,callId:'c1',name:'pwsh',arguments:args});a.saw({agent:{id:'other'},callId:'c2',name:'pwsh',arguments:args})
+q=ask('permission',{toolName:'pwsh',callId:'c1',reason:'escalate'});let p=a.list()[0];assert.equal(p.guarded,true);assert.deepEqual(p.permission,{reason:'escalate',tool:'pwsh',command:{text:'git push'},details:{text:'workdir: C:/x'},about:'Push it',why:'It has to go out',rights:'danger-full-access'})
+assert.throws(()=>a.settle({prompt:q.id}),RangeError);assert.throws(()=>a.settle({prompt:q.id,allow:'yes'}),RangeError);a.settle({prompt:q.id,allow:true});assert.equal(await q.got,'allowed-once');assert.equal(q.card.signal.aborted,true)
+q=ask('permission',{toolName:'pwsh',callId:'c1'});a.settle({prompt:q.id,allow:false});assert.equal(await q.got,'rejected')
+q=ask('permission',{toolName:'pwsh',callId:'c2'});assert.ok(!a.list()[0].permission.command,'unknown, and the page says so');q.card.answer('rejected');await q.got
+const big=action('Write',{file_path:'a',content:'x'.repeat(30000)});assert.equal(big.details.cut,true);assert.equal(big.details.text.length,20000)
+// It survives a reload of the plugin
+const one=asks({live:()=>({role:'QA'})}),r={agent,questions:[questions[2]]},got=one.question(r,()=>new Promise((_,no)=>r.signal.addEventListener('abort',()=>no(Error('closed')))));const two=asks({live:()=>({role:'QA'})});assert.equal(two.list().length,1);two.settle({prompt:two.list()[0].id,answers:[{id:'c',custom:'yes'}]});assert.equal((await got).answers[0].custom,'yes');await later();assert.equal(two.list().length,0)
+console.log('PASS permission requests, and a reload in between')

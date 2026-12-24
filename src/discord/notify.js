@@ -13,7 +13,7 @@ const title=o=>short(o.goal.trim().split('\n')[0],180)
 export function needs(o,q){
   const at=o.history?.length||0
   if(o.live&&q)return {key:`${o.id}:input:${o.live.sid}:${q.id}`,input:true,q:q.id,head:'Needs your answer',text:`${o.live.role} asks:\n${questionText(q.questions)}`,color:orange}
-  if(o.live&&o.input)return {key:`${o.id}:input:${o.live.sid}`,input:true,head:'Needs your decision',text:`${o.live.role} is waiting for you in its session. Open it in DSH.`,color:orange}
+  if(o.live&&o.input)return {key:`${o.id}:input:${o.live.sid}`,input:true,head:'Needs your decision',text:`${o.live.role} is waiting for you. Answer it in Workstreams.`,color:orange}
   if(o.open?.length&&!(o.state==='blocked'&&o.asks)){const x=o.open[0];return {key:`${o.id}:asks:${x.sid}`,head:'Question for you',text:`${x.role} asks:\n${x.question}`,color:orange}}
   if(o.live&&o.dry&&o.state==='running'){
     const back=Date.parse(o.dry.back)
@@ -37,14 +37,15 @@ function finished(p,o){
 }
 
 // hold: how long something must need the owner before it is posted, so a quick answer posts nothing.
+// asked: open requests of the sessions, see engine/asks.js. Plan reviews and permission requests are guarded: they stay in DSH and Workstreams.
 // run and action change the board; replies older than stale are not carried out.
-export function notifier({file,board,credentials,run=fn=>fn(),action:change,fetch=globalThis.fetch,connect=gateway,hold=20000,patience=900000,stale=600000,now=Date.now}){
+export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),action:change,fetch=globalThis.fetch,connect=gateway,hold=20000,patience=900000,stale=600000,now=Date.now}){
   const blank=()=>({projects:{},seen:[],people:[],posts:{},cursors:{}})
   let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',line,lineAt=0,lineProblem=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   cfg={...blank(),...cfg}
-  const first=new Map(),asked=new Map(),told=new Set()
-  const open=o=>o.live&&[...asked.values()].find(q=>q.sid===o.live.sid),need=o=>needs(o,open(o))
+  const first=new Map(),told=new Set()
+  const open=o=>o.live&&cfg.people.some(x=>x.reply)&&[...asked.values()].find(q=>q.sid===o.live.sid&&!q.guarded),need=o=>needs(o,open(o))
   const channels=()=>[...new Set([cfg.attention,cfg.progress,...Object.values(cfg.projects)].filter(Boolean))]
   const hangUp=()=>{line?.close();line=undefined;lineProblem=''}
   const reset=()=>{sendProblem=readProblem='';nextAt=fails=readAt=readFails=0}
@@ -255,18 +256,5 @@ export function notifier({file,board,credentials,run=fn=>fn(),action:change,fetc
       await read()
     }finally{busy=false}
   }
-  // Offers a worker's question in Discord next to DSH's own card. Whichever is answered first wins.
-  // Plan reviews and permission approvals carry an intent, or never come this way, and stay in DSH.
-  function question(request,next){
-    const sid=request.agent?.id,o=!closed&&cfg.attention&&cfg.people.some(x=>x.reply)&&sid&&!request.questions.some(q=>q.intent)&&board().projects.flatMap(p=>p.objectives).find(o=>o.live?.sid===sid)
-    if(!o)return next()
-    const id=uid(),card=new AbortController()
-    request.signal=request.signal?AbortSignal.any([request.signal,card.signal]):card.signal
-    return new Promise((resolve,reject)=>{
-      asked.set(id,{id,sid,role:o.live.role,questions:request.questions,answer(v){if(!asked.delete(id))return false;resolve(v);card.abort(new Error('Answered in Discord'));return true}})
-      const inDsh=(async()=>next())()
-      inDsh.finally(()=>asked.delete(id)).then(resolve,reject)
-    })
-  }
-  return {action,status,tick,question,press,close(){closed=true;hangUp()}}
+  return {action,status,tick,press,close(){closed=true;hangUp()}}
 }
