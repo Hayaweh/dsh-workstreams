@@ -114,6 +114,8 @@ try{
   // Questions: options as buttons, several questions as a form
   reset(1,{state:'running',live:{sid:'sess',role:'Engineer'}});got=ask([q[0]]);await n.tick();post=about(1);assert.deepEqual(labels(post),['Red','Blue','Other answer…','Skip']);out=await press(post,'ws:pick:0:2');assert.deepEqual(await got,{answers:[{id:'a',selected:['Blue']}]});assert.match(out[1][2].content,/Sent to Engineer: Blue/)
   assert.match((await press(post,'ws:pick:0:1'))[0][2].data.content,/already settled/)
+  // Finished, but with an open question: an answer, or with the right to approve also as it is
+  {const o={key:'A-1',state:'blocked',items:[item('Engineer')],index:0,runs:[],asks:{sid:'s',role:'Engineer',done:true,question:'Ship it?'}},names=x=>buttons(o,{},undefined,x).flatMap(x=>x.components).map(x=>x.label);assert.deepEqual([names(),names({may:true})],[['Answer…'],['Answer…','Finish as it is']]);assert.equal(nextStep(o),undefined);assert.match(hint(o,true),/Engineer then goes on with it\. Reply .next. to go on without that: finish as it is/)}
   // Several questions, one after another in the same message
   got=ask();await n.tick();post=about(1);assert.deepEqual(labels(post),['Red','Blue','Other answer…','Skip']);out=await press(post,'ws:pick:0:1');assert.equal(out.length,1);assert.equal(out[0][2].type,7);assert.match(out[0][2].data.embeds[0].description,/✅ Red[^]*2 of 3/)
   assert.match((await press(post,'ws:pick:0:2'))[0][2].data.content,/just answered/,'a double press does not answer the next one')

@@ -4,7 +4,7 @@ import {join} from 'node:path'
 
 // Files the owner gives to an objective, and goals that are too long for a prompt. They stay on this computer, next to the
 // board: never in a worktree, so they cannot end up in a commit. Each has its own folder, so equal names do not clash.
-export const largest=25e6,many=20
+export const largest=25e6,many=100
 const check=(ok,msg)=>{if(!ok)throw new RangeError(msg)}
 function safe(name){
   const s=String(name).split(/[\\/]/).at(-1).replace(/[<>:"|?*\x00-\x1f\x7f]/g,'_').replace(/[. ]+$/,'').trim()||'file',dot=s.lastIndexOf('.'),end=dot>0?s.slice(dot).slice(0,12):''

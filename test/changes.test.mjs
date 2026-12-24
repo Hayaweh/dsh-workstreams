@@ -81,6 +81,22 @@ try{
   await assert.rejects(act('approveMilestone',m,{...get(m).proposal,later:true}),/no longer available/);await act('approveMilestone',m,get(m).proposal);await ticks();assert.deepEqual(kids(),['Doors accepted','Lamps accepted','Oil running']);assert.deepEqual([get(m).state,get(m).index,get(m).proposal],['running',1,undefined]);assert.match(last(),/about the whole milestone\) The doors squeak/)
   assert.ok(existsSync(join(get(by('Oil').id).tree.cwd,'Doors.txt')),'starts from the finished milestone');await pass(by('Oil').id,'oil.txt');await ticks();assert.equal(get(m).state,'verification')
   await act('revise',m,{text:'More'});await ticks();await turn(m,split('Extra'));await act('keep',m);assert.deepEqual([get(m).state,get(m).proposal,kids().length],['verification',undefined,3]);await act('accept',m,{merge:true});assert.ok(existsSync(join(cwd,'oil.txt')))
+  // The last step of the last objective ends with a question: neither it nor the milestone is finished before the answer
+  {
+    const m=await start('House','Roof','Walls'),roof=by('Roof').id,walls=by('Walls').id
+    put(roof,'roof.txt');await turn(roof,'Built\nWORK_DONE');await turn(roof,'Good\nOWNER DECISION\nTiles or thatch? I recommend tiles.\nWORK_DONE');await ticks();assert.deepEqual([get(roof).state,get(roof).open.length],['accepted',1],'others still go on, so this does not hold them up')
+    put(walls,'walls.txt');await turn(walls,'Built\nWORK_DONE');await turn(walls,'Good\nOWNER DECISION\nWhite walls?\nWORK_DONE');await ticks();assert.deepEqual([get(walls).state,get(walls).asks.done,get(m).state],['blocked',true,'running'])
+    await act('decide',walls,{then:'retry',text:'Yes'});await ticks();assert.equal(get(walls).live.role,'Reviewer');await turn(walls,'Good\nWORK_DONE');await ticks()
+    // An answer that is still missing for the part merged earlier
+    assert.deepEqual([get(walls).state,get(m).state],['accepted','running']);assert.match(get(m).note,new RegExp('Answer the open question in '+get(roof).key));const n=get(m).history.length;await ticks();assert.equal(get(m).history.length,n)
+    await act('pause',m);await act('continue',m);await ticks();assert.equal(get(m).state,'running')
+    await act('reply',roof,{sid:get(roof).open[0].sid,text:''});await ticks();assert.equal(get(m).state,'verification')
+    // Files with a request for changes are added to those that are there, and marked as new for the planner
+    const file=(n,s='x')=>app.attach(n,Buffer.from(s)),old=file('old.txt'),fresh=file('fresh.png'),more=file('more.png');await act('files',m,{files:[old]});await act('revise',m,{text:'Look at this',files:[fresh]});await ticks()
+    assert.deepEqual(get(m).files.map(x=>x.name),['old.txt','fresh.png']);assert.match(last(),/F1: .*old\.txt \(1 bytes\)\n/);assert.match(last(),/F2: .*fresh\.png \(1 bytes\), new with this request for changes/)
+    await turn(m,split('Extra'));await act('replan',m,{selection:claude,feedback:'And this',files:[more]});await ticks();assert.deepEqual(get(m).files.length,3);assert.ok(!/fresh\.png \(1 bytes\), new/.test(last()));assert.match(last(),/more\.png \(1 bytes\), new/)
+    await turn(m,split('Extra'));await act('keep',m);assert.deepEqual([get(m).state,get(m).files],['verification',[old]],'taken back, with its files')
+  }
   console.log('PASS changes to a finished milestone')
 
   // --- Each switch by itself

@@ -111,15 +111,16 @@ function unanswered(p,o){
 }
 // Why work stopped, in one line that says what the owner is needed for.
 function stopNote(r){
-  const q=question(r.reply)?.replace(/\s+/g,' ').replace(/[*`]/g,''),first=q?.match(/^.{20,150}?[.?!](?=\s|$)/)?.[0]??(q?.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q)
-  return q?`${r.role} needs your decision: ${first}`:signed.test(r.reply)?`${r.role} could not go on and did not say what it needs from you.`:`${r.role} stopped without a clear result.`
+  const q=(question(r.reply)??r.over?.[0]?.question)?.replace(/\s+/g,' ').replace(/[*`]/g,''),first=q?.match(/^.{20,150}?[.?!](?=\s|$)/)?.[0]??(q?.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q)
+  return q?r.over?`The work is done, but ${question(r.reply)?r.role:r.over[0].role} has a question: ${first}`:`${r.role} needs your decision: ${first}`:signed.test(r.reply)?`${r.role} could not go on and did not say what it needs from you.`:`${r.role} stopped without a clear result.`
 }
 function review(o){
   const r=stuck(o),x=o.items[o.index]
   delete o.asks;delete o.review
   if(!r)return
-  // next: the role that can take over when an editor has nothing to change.
-  o.asks={sid:r.sid,role:r.role,changes:reads(x)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:question(r.reply)||r.team?.why||undefined,...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),...(r.misfit?{misfit:r.misfit}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
+  // next: the role that can take over when an editor has nothing to change. done: only the answer to a question is missing, see finish().
+  const own=question(r.reply),open=[...(r.over||[]),...(own?[{role:r.role,question:own}]:[])]
+  o.asks={sid:r.sid,role:r.role,changes:reads(x)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:(open.length>1?open.map(y=>`**${y.role}:** ${y.question}`).join('\n\n'):open[0]?.question)||r.team?.why||undefined,...(r.over?{done:true}:{}),...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),...(r.misfit?{misfit:r.misfit}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
   if(reads(x)&&!research(o))o.review={sid:r.sid,role:r.role,fixer:o.items[author(o)]?.role??null}
 }
 // Each review once, in its latest version.
@@ -191,7 +192,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].filter(x=>x.live&&!x.dry).length>=m.limit?m:undefined}
   function complete(p,o,note){
     if(o.parent)return mark(o,'merging',note)
-    if(o.milestone&&parts(p,o).some(x=>x.state!=='accepted'))return mark(o,o.state==='paused'?'paused':'running',note)
+    if(o.milestone&&parts(p,o).some(x=>x.state!=='accepted'||unanswered(p,x).length))return mark(o,o.state==='paused'?'paused':'running',note)
     return mark(o,'verification',note)
   }
   const live=()=>all().filter(({o})=>o.live)
@@ -491,6 +492,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       p.objectives.unshift(o);return enqueue(o,'Planning approved')
     }
     const o=target
+    // Files that come with a request for changes join those of the objective. fresh: the new ones, for the planner.
+    const joined=()=>{
+      const more=given(a).files||[],now=[...(o.files||[]),...more];check(now.length<=100,'This would have more than 100 files')
+      delete o.fresh;if(more.length){o.files=now;o.fresh=more.map(x=>x.id)}
+      return more.map(x=>x.id)
+    }
     if(a.op==='files'){
       check(o.state!=='accepted','This work is finished, so its files are fixed')
       const was=o.files||[],now=desk.take(a.files);if(now.length)o.files=now;else delete o.files
@@ -636,15 +643,18 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       }
       check(said||then!=='retry'||!o.asks?.question&&!o.asks?.changes&&!o.asks?.research&&!r.team&&!r.misfit,'Write your decision first')
       check(then!=='fix'||!editor,'Only a review can be sent back')
-      check(then!=='next'||!editor||o.asks?.next,'There is no next role to go on with')
+      check(then!=='next'||!editor||o.asks?.next||o.asks?.done,'There is no next role to go on with')
       check(then!=='fix'||author(o)>=0,'No earlier role can make changes')
-      if(said)(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said,...more})
+      // The answer also settles what earlier steps asked, when this is all that was left.
+      for(const x of r.over||[]){const y=o.runs.find(y=>y.sid===x.sid);if(y)y.settled=true;if(said)(o.decisions??=[]).push({at:Date.now(),role:x.role,sid:x.sid,text:said,about:x.question})}
+      if(said&&(!r.over?.length||question(r.reply)))(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said,...(r.over?{about:question(r.reply)}:{}),...more})
+      else if(said&&more.files)Object.assign(o.decisions.at(-1),more)
       if(then==='retry'){
         r.answered=true;delete o.preflight
         return enqueue(o,said?`Owner answered. ${r.role} tries again`:`Owner lets ${r.role} try again`)
       }
       // The owner is satisfied with the research: the next role gets the report and the answer.
-      if(then==='next'&&research(o)){
+      if(then==='next'&&(research(o)||r.over)){
         const at=o.index;o.state='blocked';delete o.preflight
         await finish(p,o,r)
         if(o.index===at||!o.items[o.index])return commit()
@@ -721,21 +731,22 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // Changes to finished work, before it is accepted. Everything that was done stays.
     if(a.op==='revise'){
       check(o.state==='verification'&&!o.parent,'You can ask for changes when the work is finished and not accepted yet')
-      const ask=text(a.text),at=Date.now();o.planner=selection(a.selection??o.planner,await route(true))
+      const ask=text(a.text),at=Date.now();o.planner=selection(a.selection??o.planner,await route(true));const added=joined()
       ;(o.decisions??=[]).push({at,role:'Orchestrator',text:ask})
-      o.items.push({role:'Orchestrator',mandate:'Plan the steps for the changes the owner asks for.',scope:'read only',tools:'',task:ask,selection:o.planner,instance:1,instances:1,plan:{at}})
+      o.items.push({role:'Orchestrator',mandate:'Plan the steps for the changes the owner asks for.',scope:'read only',tools:'',task:ask,selection:o.planner,instance:1,instances:1,plan:{at,...(added.length?{files:added}:{})}})
       delete o.scripts;delete o.from;return enqueue(o,'Owner asked for changes')
     }
     // The owner takes the request back. The result is as it was.
     if(a.op==='keep'){
       const x=planning(o);check(x&&['queued','paused','blocked','staffing'].includes(o.state),'Action no longer available')
+      if(x.files){desk.drop(x.files);o.files=(o.files||[]).filter(y=>!x.files.includes(y.id));if(!o.files.length)delete o.files}
       o.decisions=(o.decisions||[]).filter(y=>y.at!==x.at);o.items[o.index].result='dropped';o.items=o.items.slice(0,++o.index)
       for(const k of ['proposal','feedback','from','unmet','novel','mine','preflight','unsaved'])delete o[k]
       return complete(p,o,'Owner kept the result without the changes')
     }
     if(a.op==='replan'&&(o.milestone||planning(o))&&o.state==='staffing'){
       o.planner=selection(a.selection,await route());if(planning(o))o.items[o.index].selection=o.planner
-      o.feedback=a.feedback?text(a.feedback):''
+      o.feedback=a.feedback?text(a.feedback):'';const added=joined(),x=planning(o);if(x&&added.length)x.files=[...(x.files||[]),...added]
       return enqueue(o,'Owner asked to revise the plan')
     }
     const revise=a.op==='restaff'&&['paused','blocked'].includes(o.state)&&o.index>=0
@@ -808,7 +819,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // The planner reads everything the owner gave. Other sessions get only what it passes on, so a long text or a picture
     // does not cost quota in every one of them. Nobody sorted what the owner gives to a part, or adds after planning.
     const named=ys=>ys.map(y=>`\n  - ${desk.path(y)} (${sizeOf(y.size)})`).join(''),early=o.runs.filter(r=>r.index===o.index).flatMap(r=>r.files||[])
-    const plans=!item||!!item.plan,where=(x,y)=>y.whole?desk.text(x.id,x.goal):desk.path(y),list=(x,ys)=>ys.map(y=>`\n- ${plans?`F${goods(x).indexOf(y)+1}: `:''}${where(x,y)} (${sizeOf(y.size)})`).join('')
+    const plans=!item||!!item.plan,where=(x,y)=>y.whole?desk.text(x.id,x.goal):desk.path(y),list=(x,ys)=>ys.map(y=>`\n- ${plans?`F${goods(x).indexOf(y)+1}: `:''}${where(x,y)} (${sizeOf(y.size)})${plans&&x.fresh?.includes(y.id)?', new with this request for changes':''}`).join('')
     if(plans)o.sorted=goods(o).map(y=>y.id)
     const mine=plans?goods(o):goods(o).filter(y=>m||item.files?.includes(y.id)||!y.whole&&!o.sorted?.includes(y.id)),theirs=m?goods(m).filter(y=>o.given?.includes(y.id)):[]
     const slow='at most 80 lines at a time (offset and limit), because tools cut long output'
@@ -963,12 +974,20 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       }
     }catch{o.unchecked=true}
   }
+  // Whether a step that has not started yet could still use an answer to this objective's question.
+  const later1=(p,o)=>!!parent(p,o)&&parts(p,parent(p,o)).some(x=>x!==o&&x.state!=='accepted'&&x.items.length>x.index+(x.live?1:0)&&!(x.state==='blocked'&&x.items.length===x.index+1))
   async function finish(p,o,r){
     try{
       const head=await save(p,o,r);if(head)r.commit=head
     }catch(e){
       o.unsaved=true
       return mark(o,'blocked',(e instanceof RangeError?e.message:'Could not commit the changes.')+' The work is kept in the worktree.')
+    }
+    // The last step is done, but a question is open and nobody comes after it who could use the answer. So it is not finished yet.
+    const end=o.items[o.index]
+    if(!o.milestone&&o.index===o.items.length-1&&!end.merge&&!end.plan&&!r.settled&&!later1(p,o)){
+      const over=unanswered(p,o).filter(x=>x.sid!==r.sid).map(({sid,role,question})=>({sid,role,question}))
+      if(over.length||question(r.reply)){r.over=over;return mark(o,'blocked',stopNote(r))}
     }
     if(reads(o.items[o.index])&&o.findings?.role===r.role)delete o.findings
     const by=o.items[o.index];r.art=undefined
@@ -998,6 +1017,9 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     for(const o of list)if(o.state==='waiting'&&o.after.every(id=>list.find(x=>x.id===id)?.state==='accepted'))enqueue(o,o.after.length?'Everything it waited for is merged':'Ready to start')
     if(!list.length||!list.every(x=>x.state==='accepted'))return
+    // Every answer comes before the end, also one to a part that was merged while others still went on.
+    const asking=list.filter(x=>unanswered(p,x).length)
+    if(asking.length){const note=`Everything is merged. Answer the open question in ${asking.map(x=>x.key).join(', ')}, then this is ready to accept.`;if(m.note!==note)mark(m,'running',note);return}
     await survey(p,m);if(!await settle(p,m))mark(m,'verification',`All ${list.length} objectives passed review and are merged into ${m.tree.branch}.`)
   }
   function find(session){

@@ -30,13 +30,14 @@ const replans=o=>o.state==='staffing'&&!!o.items[o.index]?.plan
 // Stopped without saying what it needs.
 const silent=x=>x&&!x.question&&!x.team&&!x.misfit&&!x.changes&&!x.research
 // Going on although this role is not satisfied, or not done.
-const passes=o=>['paused','blocked'].includes(o.state)&&!o.live&&o.asks&&!o.asks.research&&(o.review||o.asks.next)?o.asks.changes?'Continue anyway':o.asks.next?(o.review?'Go on to ':'Skip to ')+o.asks.next:'Go on without another review':undefined
+const passes=o=>['paused','blocked'].includes(o.state)&&!o.live&&o.asks&&!o.asks.research&&(o.review||o.asks.next||o.asks.done)?o.asks.done?'Finish as it is':o.asks.changes?'Continue anyway':o.asks.next?(o.review?'Go on to ':'Skip to ')+o.asks.next:'Go on without another review':undefined
 // The same step as the main button in Workstreams, with the model already chosen for it.
 export function nextStep(o){
   if(!['paused','blocked'].includes(o.state)||o.live)return
   const item=o.items[o.index]
   if(o.milestone&&o.index>=0&&!item)return o.state==='paused'?{op:'continue'}:undefined
   if(o.asks?.research)return {op:'decide',then:'next'}
+  if(o.asks?.done)return
   if(silent(o.asks))return {op:'decide',then:'retry'}
   if(o.review)return o.review.fixer?{op:'again'}:undefined
   if(o.state==='blocked'&&(o.preflight||o.unsaved||o.unlanded))return {op:'recheck'}
@@ -60,7 +61,7 @@ export function hint(o,may,a){
   if(o.asks?.research)return `_Reply \`answer\` and your decision to go on${o.asks.next?' to '+o.asks.next:''}, or \`more\` and what is missing to send it back to ${o.asks.role}._`
   if(o.asks?.team)return '_Approve the team in Workstreams. To keep the current one, reply `answer` and your decision._'
   if(o.asks?.misfit)return '_Choose the team in Workstreams. To keep the current one, reply `answer` and your decision._'
-  if(o.asks&&!o.asks.changes)return '_Reply `answer` and your decision. '+o.asks.role+' then tries again with it.'+also+'_'
+  if(o.asks&&!o.asks.changes)return '_Reply `answer` and your decision. '+o.asks.role+(o.asks.done?' then goes on with it.':' then tries again with it.')+also+'_'
   if(step)return `_Reply \`continue\` ${step.op==='again'?'to have it fixed and reviewed again':step.op==='recheck'?'to try this step again':step.op==='continue'?'to go on':step.then==='retry'?'to let '+o.asks.role+' try again':'to start a new attempt'}.${also}_`
   return ''
 }
@@ -167,10 +168,9 @@ export async function reply({text,post,board,asked,needs,run,action,may=false,of
     if(word==='feedback'){
       if(!rest)return 'Write what should change after `feedback`.'
       if(rest.length>4000)return 'Keep the feedback under 4,000 characters.'
-      if(o.state==='verification'&&!o.parent){if(extra)await go({op:'files',files:[...(o.files||[]),...got]});await go({op:'revise',text:rest});return `${o.key} gets a plan for these changes. What is done stays. I'll post when the plan is ready.`}
+      if(o.state==='verification'&&!o.parent){await go({op:'revise',text:rest,...with1});return `${o.key} gets a plan for these changes. What is done stays. I'll post when the plan is ready.`}
       if(o.state!=='staffing'||!o.milestone&&!replans(o))return `${o.key} has no milestone plan or finished result waiting. The team of a single objective is changed in Workstreams.`
-      if(extra)await go({op:'files',files:[...(o.files||[]),...got]})
-      await go({op:'replan',selection:o.planner,feedback:rest});return `${o.key} gets a revised plan with your feedback. I'll post when it is ready.`
+      await go({op:'replan',selection:o.planner,feedback:rest,...with1});return `${o.key} gets a revised plan with your feedback. I'll post when it is ready.`
     }
     if(word==='more'&&!o.asks?.research)return `${o.key} has no research to send back. It is: ${o.state}.`
     if(['answer','more'].includes(word)){
@@ -180,7 +180,7 @@ export async function reply({text,post,board,asked,needs,run,action,may=false,of
       if(!o.asks||o.asks.changes)return `${o.key} is not waiting for an answer. It is: ${o.state}.`
       const {role,next,research}=o.asks
       if(research&&word==='answer'){await go({op:'decide',then:'next',text:rest,...with1});return next?`Sent. ${next} goes on with the report and your answer.`:'Sent. The research is finished.'}
-      await go({op:'decide',then:'retry',text:rest,...with1});return `Sent. ${role} tries again with your answer.`
+      await go({op:'decide',then:'retry',text:rest,...with1});return `Sent. ${role} ${o.asks?.done?'goes on':'tries again'} with your answer.`
     }
     const step=nextStep(o)
     if(!step)return `${o.key} can't be continued from here. Open it in Workstreams.`
