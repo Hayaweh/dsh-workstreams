@@ -9,6 +9,7 @@ import {largest} from './engine/files.js'
 import {pulse} from './engine/pulse.js'
 import {updater} from './update.js'
 import {asks} from './engine/asks.js'
+import {locate,show} from './open.js'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {mkdirSync,readFileSync} from 'node:fs'
@@ -95,6 +96,11 @@ export function apply(ctx){
         if(a.op==='open')return reply(await app.peek(a.sid))
         if(a.op==='branches')return reply(await app.sources(a.project))
         if(a.op==='usage')return reply(spend.read())
+        if(a.op==='show'){
+          const found=locate(a.path,app.db.projects.flatMap(p=>p.objectives.flatMap(o=>o.tree?.cwd?[[o.tree.cwd,p.cwd]]:[])))
+          await show(found);return reply(found)
+        }
+        if(a.op==='testing')return reply(spend.testing())
         if(a.op==='updateInstall'){
           // Started from a click, never from a timer of this plugin: DSH counts those as part of the reload that made them, and refuses another.
           const go=await fresh.prepare();reply(board());return void setImmediate(go)

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join,dirname,basename} from 'node:path'
 import {scan,claim} from '../src/quota/usage-scan.mjs'
 import {summarize,cost} from '../src/quota/budget.js'
+import {note,tested,isTest} from '../src/quota/test-time.mjs'
 
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-usage-')),file=join(temp,'usage.json'),dir=join(temp,'sessions')
 const now=new Date(2026,11,24,12).getTime(),D=86400000 // a Thursday
@@ -46,8 +47,26 @@ try{
     const db=JSON.parse(readFileSync(file,'utf8')),old=db.files['g/renamed'];assert.match(Object.keys(old.rows)[0],/Unowned$/)
     // An index from before the rename is read again. Deleted logs keep their totals.
     db.version=1;old.rows={wrong:[0,0,0,0,0]};writeFileSync(file,JSON.stringify(db));assert.ok(await scan(dir,file,projects,{web:false,shared})>1)
-    const now2=JSON.parse(readFileSync(file,'utf8'));assert.equal(now2.version,2);assert.match(Object.keys(now2.files['g/renamed'].rows)[0],/Unowned$/);assert.equal(priced().total[3],1496);assert.ok(now2.files['g/moved'])
+    const now2=JSON.parse(readFileSync(file,'utf8'));assert.equal(now2.version,3);assert.match(Object.keys(now2.files['g/renamed'].rows)[0],/Unowned$/);assert.equal(priced().total[3],1496);assert.ok(now2.files['g/moved'])
     assert.equal(await scan(dir,file,projects,{web:false,shared}),0)
+  }
+  // When a session tested, and when it waited for its turn
+  {
+    for(const x of ['npm test','dotnet test a.csproj','powershell -File ci.ps1 -unit > logs/u.txt','python -m pytest -q','cd x; ./run-smoke.sh','foreach($p in "Core.Tests"){ ./go.ps1 $p }','bin/UnitTestRunner.exe all'])assert.ok(isTest(x),x)
+    for(const x of ['git diff -- tests/a.cs','Get-Content logs/test.log -Tail 5','dotnet build tests/a.csproj','rg latest src','$d="C:/x/tests"; ls $d',"@'\nrun the tests\n'@ | Set-Content a.txt",'npm ci','contest.exe'])assert.ok(!isTest(x),x)
+    assert.ok(isTest('./all.ps1','Run the full suite'));assert.ok(!isTest('./all.ps1','Read the test plan'))
+    const s={created:0},T=60000,say=(type,min,data)=>note(JSON.stringify({type,seq:1,time:min*T,data}),s),tool=(min,id,name,a)=>say('tool/call',min,{callId:id,name,arguments:JSON.stringify(a)}),result=(min,id,text)=>say('tool/result',min,{message:{toolCallId:id,content:[{type:'text',text}]}})
+    const job=(from,to,id,call,label)=>{const d={jobId:id,kind:'pwsh',label,startedAt:from*T,toolCall:{callId:call}};say('job/registered',from,d);if(to)say('job/settled',to,{...d,finishedAt:to*T})},rows=()=>tested(s).map(([a,b,...x])=>[a/T,b===null?null:b/T,...x])
+    tool(1,'a','pwsh',{command:'x',description:'Run unit tests'});job(1,3,'j1','a','./x.ps1');tool(4,'b','pwsh',{description:'Look'});job(4,4.5,'j2','b','git log');tool(5,'c','pwsh',{description:'Compile'});job(5,8,'j3','c','dotnet build')
+    assert.deepEqual(rows(),[[1,3,0,'Run unit tests'],[5,8,2,'Compile']],'short commands are only work')
+    // In line: the wait counts from the end of the turn, because until then the session did other work
+    tool(10,'d','test_slot',{op:'run',description:'Full suite'});result(10,'d','In line: X has had it for 5 min');say('turn/end',12,{});say('turn/start',15,{});say('turn/end',16,{});assert.deepEqual(rows().slice(2),[[12,15,1],[16,null,1]]);job(20,0,'j4','test-slot-1','node all.mjs');assert.deepEqual(rows().slice(2),[[12,15,1],[16,20,1],[20,null,0,'Full suite']]);say('job/settled',30,{jobId:'j4',kind:'pwsh',finishedAt:30*T});assert.deepEqual(rows().at(-1),[20,30,0,'Full suite']);assert.ok(!s.going&&!s.slot)
+    // Taken by hand: each call waits, and a longer command is the test
+    tool(31,'e','test_slot',{op:'take'});result(35,'e','Not free yet: X');tool(36,'f','test_slot',{op:'take'});result(37,'f','The test slot is yours for 60 minutes');job(37,37.1,'j5','','a.exe');job(38,40,'j6','','a.exe');tool(40,'g','test_slot',{op:'done'});job(41,43,'j7','','a.exe');assert.deepEqual(rows().slice(-4),[[31,35,1],[36,37,1],[38,40,0],[41,43,2]])
+    tool(50,'h','mcp__editor__test_run',{});result(52,'h','ok');assert.deepEqual(rows().at(-1),[50,52,0,'editor test_run']);const n=rows().length;s.created=1e12;tool(60,'i','pwsh',{});job(60,70,'j8','i','npm test');assert.equal(rows().length,n,'a fork repeats older events')
+    // The scan keeps them, also when a command is still running between two reads
+    const j=(type,at,more)=>({type,time:now+at,data:{jobId:'j',kind:'pwsh',label:'npm test',startedAt:now,toolCall:{callId:'z'},...more}}),f=log('tests',frame(head('tests',game,now-D),j('job/registered',0)));await scan(dir,file,projects,{web:false,shared});assert.deepEqual(tested(read().files['g/tests']),[[now,null,0]])
+    appendFileSync(f,frame(j('job/settled',5*T,{finishedAt:now+5*T})));await scan(dir,file,projects,{web:false,shared});assert.deepEqual(tested(read().files['g/tests']),[[now,now+5*T,0]])
   }
   // Long prompts use the higher price step.
   const tiered={rate:[1,1,1,1],tiers:[[272000,2,2,2,2]]};assert.equal(cost(tiered,1,[1e6,0,0,0]),1);assert.equal(cost(tiered,2,[1e6,0,0,0]),2)

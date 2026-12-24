@@ -39,7 +39,7 @@ Every objective has its own copy of the project, so teams do not overwrite each 
 
 ## See where the time goes
 
-The timeline shows when each role worked, across all your projects, and what held the work up: you, your quota, a free session or another objective.
+The timeline shows when each role worked, across all your projects, and what held the work up: you, your quota, a free session or another objective. Inside each step you see how long its tests and other long commands ran, and how long it waited for its turn to test.
 
 ![The timeline of two projects, with overlapping bars for building and reviewing, one objective that waits for the owner and one that waits for other objectives](docs/images/timeline.png)
 

@@ -3,6 +3,7 @@ import {readFileSync,statSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {resolve} from 'node:path'
 import {day,under,sharing} from './usage-scan.mjs'
+import {tested} from './test-time.mjs'
 
 const names={anthropic:'Anthropic',openai:'OpenAI','codex-runtime':'OpenAI','kimi-coding':'Moonshot (Kimi)',moonshotai:'Moonshot (Kimi)',kimi:'Moonshot (Kimi)',unsloth:'Local models','lm-studio':'Local models',ollama:'Local models'}
 // Prompt sizes are stored in steps: up to 100k, up to 272k, above.
@@ -66,5 +67,17 @@ export function budget(dir,file,projects,shared=[]){
       return {...state,...summarize(cache,projects(),Date.now(),shared)}
     }catch{return state}
   }
-  return {read,scan,close(){closed=true;child?.kill()}}
+  // When the sessions of the board ran tests and waited to test. ready: false until older logs have been read once for this.
+  function testing(){
+    scan()
+    const state={scanning:!!child,ready:false,sessions:{}}
+    try{
+      const at=statSync(file).mtimeMs;if(at!==stamp){cache=JSON.parse(readFileSync(file,'utf8'));stamp=at}
+      if(cache.version<3)return state
+      const mine=new Set(projects().flatMap(p=>p.objectives.flatMap(o=>o.runs.map(r=>r.sid))))
+      for(const [key,s] of Object.entries(cache.files)){const sid=key.slice(key.indexOf('/')+1);if(!mine.has(sid))continue;const list=tested(s);if(list.length)state.sessions[sid]=list}
+      return {...state,ready:true}
+    }catch{return state}
+  }
+  return {read,scan,testing,close(){closed=true;child?.kill()}}
 }

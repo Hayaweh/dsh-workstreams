@@ -6,6 +6,7 @@ import {execFileSync} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
 import {zstdDecompressSync} from 'node:zlib'
 import os from 'node:os'
+import {note} from './test-time.mjs'
 
 const magic=Buffer.from([0x28,0xb5,0x2f,0xfd])
 export const day=at=>{const d=new Date(at),n=x=>String(x).padStart(2,'0');return `${d.getFullYear()}-${n(d.getMonth()+1)}-${n(d.getDate())}`}
@@ -35,6 +36,7 @@ export const sharing=names=>cwd=>names.length>0&&cwd.toLowerCase().split(/[\\/]/
 let shared=()=>false
 const moved=/"(?:workspace-root|working-directory)\/change"/ // DSH renamed this event
 function entry(line,s){
+  if(s.created!==undefined)note(line,s)
   if(line.includes('"type":"tool/call"')&&shared(s.cwd)){
     s.paths??={}
     for(const m of line.matchAll(/\b([a-z]):[\\/]+([^\\/"'\s:*?<>|]+)[\\/]+([^\\/"'\s:*?<>|]+)(?:[\\/]+([^\\/"'\s:*?<>|]+))?/gi)){
@@ -127,9 +129,9 @@ function worktrees(cwd){
 }
 export async function scan(dir,file,projects,{web=true,shared:names=[]}={}){
   shared=sharing(names)
-  let db;try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;db={version:2,files:{}}}
-  // Version 1 missed renamed folder moves. Read every log that still exists again.
-  if(db.version<2){for(const s of Object.values(db.files))Object.assign(s,{redo:true,bytes:-1});db.version=2}
+  let db;try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;db={version:3,files:{}}}
+  // Version 1 missed renamed folder moves, version 2 had no test times. Read every log that still exists again.
+  if(db.version<3){for(const s of Object.values(db.files))Object.assign(s,{redo:true,bytes:-1});db.version=3}
   db.skipped=0
   const before=JSON.stringify([db.roots,db.prices]),changed=sessions(dir,db)
   claim(db,projects,worktrees);await prices(db,web)

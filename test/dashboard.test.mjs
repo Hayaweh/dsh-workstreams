@@ -13,8 +13,10 @@ await import('../src/client.js')
 // A new window: nothing remembered
 const fresh=()=>{state.length=2;window.dshWorkstreams.clear()}
 function render(){
-  offset=0;const nodes=[]
+  offset=0;let links=0;const nodes=[]
   function walk(x){if(Array.isArray(x))return x.forEach(walk);if(!x?.type)return
+    // Links in a text come and go with it, so their hooks do not take part in the order of the others.
+    if(x.type.name==='Place'){const at=offset;offset=900+links++;const y=x.type(x.props);offset=at;return walk(y)}
     if(typeof x.type==='function')return walk(x.type(x.props))
     if(x.props?.hidden)return
     nodes.push(x);x.children.forEach(walk)
@@ -161,6 +163,12 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
   const sent=posts.find(x=>x.op==='prompt');assert.deepEqual([sent.prompt,sent.answers],['x1',[{id:'a',selected:['Red'],custom:'',files:[{id:'f-a.png',name:'a.png',size:5}]},{id:'b',selected:[],custom:'It is warm'}]])
   // Permission
   db.prompts=[{id:'x3',sid:'one',role:'QA',guarded:true,permission:{tool:'pwsh',reason:'r',command:{text:'git push',cut:true},rights:'danger-full-access',why:'It has to go out'}}];state[0]=db;openIt();assert.match(all(),/QA asks for permission/);assert.match(all(),/git push/);assert.match(all(),/with your full rights/);assert.match(all(),/Loading the rest/);assert.equal(button('Allow once').props.disabled,true,'not before all of it can be read');button('Do not allow').props.onClick();await new Promise(r=>setTimeout(r,20));assert.equal(posts.at(-1).op==='prompt'?posts.at(-1).allow:posts.findLast(x=>x.op==='prompt').allow,false)
+  // A link to a folder opens it on the computer, and one to somewhere unknown shows where it points
+  {
+    const sent=[];db.prompts=[{...db.prompts[0],permission:undefined,guarded:undefined,questions:[{id:'q',question:'See the [Picture index](<W:/x y/pictures>), [notes](docs/n.md) and [site](https://e.x/).'}]}];state[0]=db;openIt()
+    global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:false,json:async()=>({error:'This does not exist any more'})}}
+    const link=()=>render().find(x=>x.props?.className==='ref');assert.equal(link().children[0],'Picture index');link().props.onClick({preventDefault(){},stopPropagation(){}});await new Promise(r=>setTimeout(r,20));const open=sent.find(x=>x.op==='show');assert.equal(open.path,'W:/x y/pictures');assert.match(all(),/This does not exist any more/);assert.match(all(),/docs\/n\.md/);assert.match(all(),/"href":"https:\/\/e\.x\/"/)
+  }
   global.fetch=was;delete db.prompts;[o.live,o.input,o.state]=keep;state.length=0;state.push(db,[{...selection,left:60,efforts:[]}])
 }
 // A new version: a button on every page, and what became of the last update
@@ -228,7 +236,7 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   await find('Use this team').props.onClick();assert.equal(sent.at(-1).then,'team');assert.ok(sent.at(-1).items.length>0);fail.runs[0].reply=plainReply;if(asked)fail.asks.question=asked;delete fail.runs[0].misfit;delete fail.asks.misfit
   fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
   // Reports are shown as text and tables, and their markup is never turned into HTML
-  const nodes=render(),report=nodes.slice(nodes.findIndex(x=>x.props?.className==='report')).find(x=>x.props?.className==='prose');assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title==='C:/x y.md'));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
+  const nodes=render(),report=nodes.slice(nodes.findIndex(x=>x.props?.className==='report')).find(x=>x.props?.className==='prose');assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title==='Open on this computer: C:/x y.md'));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
   assert.ok(nodes.some(x=>x.props?.className==='steps'));assert.match(seenIn('steps'),/3 min/)
   for(const k of Object.keys(fail))delete fail[k];Object.assign(fail,kept);global.fetch=was
 }
@@ -415,7 +423,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const flat=x=>Array.isArray(x)?x.flatMap(flat):x?.children?[x,...flat(x.children)]:[],bars=key=>flat(line(key)).filter(x=>/^bar/.test(x.props?.className||'')).map(x=>x.props['aria-label'])
   assert.deepEqual(bars('T-1'),['Orchestrator · 10 min','Engineer · 40 min','Reviewer · 5 min','Engineer · Round 2 · 40 min','Reviewer · Round 2 · 10 min',
     'Waiting for a free session · 3 min','Team ready to approve · 10 min','Waiting for a free session · 5 min','Waiting for quota · 5 min','Waiting for a free session · 5 min','Blocked · 58 min','Waiting for a free session · 2 min','Waiting for a free session · 10 min','Question from Engineer · 10 min'],'a pause during a running session is work, not waiting')
-  assert.match(JSON.stringify(line('T-1')),/Work 1 h 35 min · waited 1 h 48 min/)
+  assert.match(JSON.stringify(line('T-1')).replaceAll('\u00a0',' '),/Work 1 h 35 min · waited 1 h 48 min/)
   assert.deepEqual(bars('T-2'),['Waiting for T-1 · 30 min']);assert.deepEqual(bars('T-3'),['Orchestrator · 5 min','Plan ready to approve · 5 min','Parts in progress · 1 h 30 min']);assert.deepEqual(bars('T-4'),['Waiting for T-1 · 1 h 30 min'])
   assert.deepEqual(bars('T-5'),['Engineer · 1 min'],'a session without an end time stops at the next change')
   assert.deepEqual(render().filter(x=>/^tlRow( part)?( alt)?$/.test(x.props?.className||'')).map(x=>x.props.className.replace(' alt','')+JSON.stringify(x).match(/T-\d/)[0]),['tlRowT-1','tlRowT-3','tlRow partT-4','tlRowT-2','tlRowT-5'],'parts under their milestone, oldest first')
@@ -427,7 +435,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const lanes=()=>render().filter(x=>/^tlRow( part)?( alt)?$/.test(x.props?.className||'')).map(x=>x.props.className.replace('tlRow','')+JSON.stringify(x).match(/T-\d/)[0]),busy=()=>render().filter(x=>x.props?.className==='bar busy').length
   part.runs=[run(0,80,70,{passed:true})];assert.deepEqual(lanes(),['T-1',' altT-3',' partT-4',' altT-2','T-5']);assert.equal(busy(),0)
   label('Engineer · 10 min').props.onClick();assert.ok(shown());label('Hide the objectives of T-3').props.onClick();assert.ok(!shown(),'hidden steps are not left selected')
-  assert.deepEqual(lanes(),['T-1',' altT-3','T-2',' altT-5']);assert.equal(busy(),1);assert.match(JSON.stringify(line('T-3')),/1 objective · Work 15 min · waited 5 min/)
+  assert.deepEqual(lanes(),['T-1',' altT-3','T-2',' altT-5']);assert.equal(busy(),1);assert.match(JSON.stringify(line('T-3')).replaceAll('\u00a0',' '),/1 objective · Work 15 min · waited 5 min/)
   state.length=2;assert.deepEqual(lanes().length,4,'stays collapsed after leaving the page')
   render().find(x=>x.type==='button'&&JSON.stringify(x).includes('T-4 · Engineer')).props.onClick();assert.ok(lanes().some(x=>/part.*T-4/.test(x)),'a hidden step chosen from the list is shown');assert.ok(shown());click('All')
   label('Hide the objectives of T-3').props.onClick();label('Show the objectives of T-3').props.onClick();assert.equal(lanes().length,5);part.runs=[]
@@ -443,8 +451,19 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     const {live:_,...rest}=one,cut=obj('9',{state:'running',index:1,live:{sid:'t140',role:'Reviewer',selection:sel},runs:[run(0,600,50,{passed:true,waits:[{at:at(590),end:at(570)},{at:at(560),end:at(90),why:'quota'}]}),run(1,40)],history:[{state:'running',at:at(600)},{state:'queued',at:at(50)},{state:'running',at:at(40)}]})
     cut.live.sid=cut.runs[1].sid;db.off=[{from:at(580),to:at(100)},{from:at(30),to:at(20)}];db.projects.splice(0,9,{id:'t',name:'Time',objectives:[cut]});fresh();click('timeline')
     assert.deepEqual(bars('T-9').filter(Boolean),['Engineer · 1 h 10 min','Reviewer · 30 min','Question from Engineer · 10 min','Engineer waited for quota · 10 min','Waiting for a free session · 10 min'].sort((a,b)=>bars('T-9').indexOf(a)-bars('T-9').indexOf(b)))
-    assert.equal(render().filter(x=>x.props?.className==='nap').length,2);assert.equal(render().filter(x=>x.type==='button'&&/^bar\b/.test(x.props?.className||'')&&/^Engineer · 1 h/.test(x.props.title)).length,2,'the bar stops and goes on');assert.match(JSON.stringify(render()),/"Work 1 h 20 min · waited 30 min"/);assert.match(JSON.stringify(render().find(x=>x.props?.className==='legend')),/DSH was off.*8 h 10 min/)
+    assert.equal(render().filter(x=>x.props?.className==='nap').length,2);assert.equal(render().filter(x=>x.type==='button'&&/^bar\b/.test(x.props?.className||'')&&/^Engineer · 1 h/.test(x.props.title)).length,2,'the bar stops and goes on');assert.match(JSON.stringify(render()).replaceAll('\u00a0',' '),/"Work 1 h 20 min · waited 30 min"/);assert.match(JSON.stringify(render().find(x=>x.props?.className==='legend')),/DSH was off.*8 h 10 min/)
     click('history');const row=render().find(x=>x.props?.className==='entry'&&x.props['aria-expanded']===false);assert.match(JSON.stringify(row),/2 sessions, 1 h 30 min/);row.props.onClick();assert.match(JSON.stringify(render()),/DSH was off until .*10 min/);delete db.off
+  }
+  // Tests, other long commands and the wait for a turn to test, inside the steps. Each moment counts once
+  {
+    const cut=obj('8',{state:'verification',index:2,runs:[run(0,100,40,{passed:true,waits:[{at:at(70),end:at(65)}]}),run(1,40,20,{passed:true})],history:[{state:'running',at:at(100)},{state:'verification',at:at(20)}]})
+    const times={ready:true,sessions:{t0100:[[at(95),at(85),0,'Run unit tests'],[at(90),at(80),0],[at(82),at(76),2,'Build'],[at(75),at(60),1],[at(45),null,0,'Full suite']],t140:[[at(39),at(38.99),1]]}}
+    db.projects.splice(0,9,{id:'t',name:'Time',objectives:[cut]});fresh();window.dshWorkstreams.set('testing',times);click('timeline')
+    const seen=bars('T-8').filter(x=>/:|waits to test/.test(x));assert.deepEqual(seen,['Engineer: Run unit tests · 15 min','Engineer: Full suite · 5 min','Engineer: Build · 4 min','Engineer waits to test · 5 min','Engineer waits to test · 5 min'])
+    assert.deepEqual(render().filter(x=>/^bar\b/.test(x.props?.className||'')&&/filled/.test(x.props.className)).map(x=>x.children.find(y=>typeof y==='string')),['Engineer'],'its label makes room')
+    assert.match(JSON.stringify(render()).replaceAll('\u00a0',' '),/"Work 1 h 5 min \(20 min testing\) · waited 35 min"/);const legend=JSON.stringify(render().find(x=>x.props?.className==='legend'));for(const x of [/Testing.*?20 min/,/Other long commands.*?4 min/,/Waiting to test.*?10 min/,/Building.*?21 min/])assert.match(legend,x)
+    assert.match(JSON.stringify(render().find(x=>x.props?.className==='longest')),/Longest tests and commands.*T-8 · Engineer: Run unit tests/)
+    fresh();window.dshWorkstreams.set('testing',{ready:false,sessions:{}});click('timeline');assert.match(JSON.stringify(render()),/Reading the test times of earlier sessions/);assert.ok(!bars('T-8').some(x=>/:/.test(x)))
   }
   db.projects.splice(0,9,{id:'t',name:'Time',objectives:[]});fresh();click('timeline');assert.match(JSON.stringify(render()),/Nothing to show yet/)
   db.projects.splice(0,9,...was);fresh()

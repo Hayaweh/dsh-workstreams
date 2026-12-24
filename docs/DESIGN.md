@@ -82,6 +82,8 @@ Also:
 - A question in a report is shown until the owner answers it, also when the report says the work is done. Meanwhile the work goes on with what the agent recommends. After the last step nobody could use the answer any more, so the objective is not finished until the owner answers: the same role then goes on with the answer, or the owner finishes it as it is. A milestone waits for the open questions of all its parts.
 - Pausing never cuts a session off. It finishes its step, with any test it waits for, and the page says so until then.
 - Workstreams saves the time every 30 seconds. A gap of more than two minutes means that DSH was off or the PC slept. The timeline shows it as **DSH was off**, and it does not count as work or waiting. Turning only the plugin off does not count, because DSH's sessions go on.
+- The timeline also shows test runs, other commands of a minute or longer, and waiting for a turn to test. DSH's session logs hold these times, so they are there for older sessions too. `src/quota/test-time.mjs` reads them along with the token counts. A command counts as a test if it ran in the test slot, or if its text or description says so. This is a guess: a script with a name that says nothing counts as another command. Each moment counts once, and waiting for a turn is not work.
+- A link in a report to a file or folder opens it on this computer. A folder or picture opens. Any other file is only shown in its folder, because models write these links and a file could be a program. Network paths are refused. When a worktree is gone, the same file in the project is used.
 - Do not also turn on DSH's own "Session auto-resume". Both would tell the session to go on.
 
 ## Updates
