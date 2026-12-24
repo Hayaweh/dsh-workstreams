@@ -1312,5 +1312,15 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     retryAt=Date.now()+30000
   }
   const sources=id=>{const p=db.projects.find(x=>x.id===id);check(p,'Select a project');return branches(p.cwd)}
-  return {db,action,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
+  // What the owner can approve now as it is, for a place where he cannot edit it. A plan he is changing on the page is left out.
+  function offer(o){
+    const full=x=>({...x,selection:x.selection??usual(x)??o.planner})
+    if(o.live)return
+    if(o.state==='staffing'&&!o.mine){
+      if(o.milestone)return o.proposal?.objectives?.length&&o.proposal.teams?{op:'approveMilestone',teams:o.proposal.teams.map(t=>({...t,roles:t.roles.map(full)})),objectives:o.proposal.objectives}:undefined
+      const items=(planning(o)?o.items.slice(o.index+1):o.items).map(full);return items.length?{op:'approve',items}:undefined
+    }
+    const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return {op:'decide',then:'team',items:wish.steps.map(full)}
+  }
+  return {db,action,offer,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
 }

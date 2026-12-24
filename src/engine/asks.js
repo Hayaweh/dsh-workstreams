@@ -6,13 +6,15 @@ import {check} from './core.js'
 // Kept outside this copy of the plugin, so that an open question survives an update.
 const shared=()=>globalThis[Symbol.for('dsh-workstreams.asks.1')]??=new Map()
 const most=20000,cut=s=>s.length>most?{text:s.slice(0,most),cut:true}:{text:s}
+// The page asks for the board often, so a long text comes separately, see text().
+const brief=x=>({...x,...(x.command?{command:cut(x.command)}:{}),...(x.details?{details:cut(x.details)}:{})})
 
 // The action in full, so that the owner sees exactly what he allows.
 export function action(tool,args={}){
   const {command,description,justification,sandbox_permissions:rights,...rest}=args&&typeof args==='object'?args:{}
   const text=typeof command==='string'?command:'',more=Object.entries(rest).filter(([,v])=>v!==undefined)
   const lines=more.map(([k,v])=>k+': '+(typeof v==='string'?v:JSON.stringify(v))).join('\n')
-  return {tool,...(text?{command:cut(text)}:{}),...(lines?{details:cut(lines)}:{}),...(typeof description==='string'&&description?{about:description.slice(0,300)}:{}),...(typeof justification==='string'?{why:justification.slice(0,2000)}:{}),...(typeof rights==='string'?{rights}:{})}
+  return {tool,...(text?{command:text}:{}),...(lines?{details:lines}:{}),...(typeof description==='string'&&description?{about:description.slice(0,300)}:{}),...(typeof justification==='string'?{why:justification.slice(0,2000)}:{}),...(typeof rights==='string'?{rights}:{})}
 }
 
 // live: the running step of a worker session, or nothing for any other session.
@@ -38,7 +40,9 @@ export function asks({live,open=shared(),now=Date.now}){
     question:(request,next)=>hold(request,next,()=>({questions:request.questions,...(request.questions.some(q=>q.intent)?{guarded:true}:{})})),
     permission:(request,next)=>hold(request,next,()=>{const c=calls.get(request.callId);return {guarded:true,permission:{reason:String(request.reason??'').slice(0,2000),...action(request.toolName,c?.name===request.toolName?c.args:undefined)}}}),
     // For the page. answer stays here.
-    list:()=>[...open.values()].map(({answer,...x})=>x),
+    list:()=>[...open.values()].map(({answer,...x})=>x.permission?{...x,permission:brief(x.permission)}:x),
+    // The whole request, however long.
+    text(id){const x=open.get(id)?.permission;check(x,'This was already answered, or the session no longer waits for it');return {command:x.command,details:x.details}},
     settle({prompt,answers,allow}){
       const q=open.get(prompt);check(q,'This was already answered, or the session no longer waits for it')
       if(q.permission){check(typeof allow==='boolean','Choose whether to allow this');q.answer(allow?'allowed-once':'rejected');return}

@@ -28,7 +28,7 @@ try{
   await assert.rejects(n.action({op:'discordToken',token:'short'}),/does not look like/)
   await assert.rejects(n.action({op:'discordToken',token:'x'.repeat(60)}),/rejected/);assert.deepEqual(vault,{},'a refused token is not stored')
   s=await n.action({op:'discordToken',token:' '+token+' '});assert.equal(vault[ref],token)
-  assert.equal(s.bot,'My bot');assert.match(s.invite,/client_id=777&scope=bot&permissions=84992/);assert.deepEqual(s.channels.map(c=>c.name),['#attention · Home','#progress · Home'])
+  assert.equal(s.bot,'My bot');assert.match(s.invite,/client_id=777&scope=bot&permissions=117760/);assert.deepEqual(s.channels.map(c=>c.name),['#attention · Home','#progress · Home'])
   assert.ok(!JSON.stringify(s).includes(token),'the token never goes back')
   await assert.rejects(n.action({op:'discordTest'}),/Choose a channel/);await assert.rejects(n.action({op:'discordChannels',attention:'../x'}),/from the list/)
   await n.action({op:'discordChannels',attention:'11111'});await n.action({op:'discordChannels',project:'p',channel:'22222'})

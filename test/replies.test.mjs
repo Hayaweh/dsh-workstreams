@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {engine} from '../src/engine/core.js'
 import {notifier,ref} from '../src/discord/notify.js'
 import {gateway} from '../src/discord/gateway.js'
+import {permissionCard,questionCard,planCard,reportCard} from '../src/discord/cards.js'
 import {answers,nextStep,hint,buttons,reply} from '../src/discord/replies.js'
 import {asks} from '../src/engine/asks.js'
 
@@ -21,7 +22,7 @@ async function fetch(url,init){
   if(path==='/guilds/1/members/search')return answer(u.searchParams.get('query')==='li'?[{nick:null,user:{id:'100002',username:'lisa'}},{user:{id:'5',username:'librarian',bot:true}}]:[])
   const c=path.match(/^\/channels\/(\d+)\/messages$/)[1]
   if(init.method==='GET'){reads++;const after=u.searchParams.get('after'),all=rooms[c].filter(m=>!after||BigInt(m.id)>BigInt(after)).reverse();return answer(all.slice(0,Number(u.searchParams.get('limit'))))}
-  const m={id:String(++id),type:0,author:{id:'900000',bot:true},timestamp:new Date(time).toISOString(),c,...JSON.parse(init.body)};rooms[c].push(m);sent.push(m);return answer(m)
+  const m={id:String(++id),type:0,author:{id:'900000',bot:true},timestamp:new Date(time).toISOString(),c,...JSON.parse(init.body?.get?.('payload_json')??init.body)};if(refuseAll&&(m.components||init.body?.get))return answer({},400);if(init.body?.get){if(noFiles)return answer({},403);m.file=await init.body.get('files[0]').text()}rooms[c].push(m);sent.push(m);return answer(m)
 }
 const write=(content,{to,from='100001',mention=!!to,at=time,room='11111',...more}={})=>{rooms[room].push({id:String(++id),type:to?19:0,author:{id:from},content,timestamp:new Date(at).toISOString(),mentions:mention?[{id:'900000'}]:[],...(to?{message_reference:{message_id:to},referenced_message:{author:{id:'900000'}}}:{}),...more})}
 const item=(role,more={})=>({role,task:'x',mandate:'y',scope:'inherit',tools:'',selection:s,instance:1,instances:1,...more})
@@ -36,8 +37,8 @@ const plans={providers:[{provider:'openai',measuredMinutesAgo:0,windows:[{window
 const ctx={get:()=>undefined,agents:{get:()=>undefined},sessionController:{},workspaceRegistry:{archiveSession:async()=>{}},tools:{get:()=>({execute:async()=>JSON.stringify(plans)})},llm:{listProviders:()=>[{id:'openai'}],listModels:async()=>[{id:'m'}],resolveModelInfo:async()=>({})}}
 const app=engine(ctx,file,dir),get=n=>app.db.projects[0].objectives.find(o=>o.key==='SX-'+n),vault={}
 const held=asks({open:new Map(),live:sid=>app.db.projects.flatMap(p=>p.objectives).find(o=>o.live?.sid===sid)?.live})
-const cfg=join(dir,'discord.json'),make=()=>notifier({asked:held.open,file:cfg,board:()=>app.db,credentials:()=>({resolve:async r=>vault[r]&&{value:vault[r]},set:async(r,v)=>{vault[r]=v},unset:async r=>{delete vault[r]}}),action:a=>app.action(a),fetch,connect:o=>{if(buttonsOn===null)o.problem('No connection');return {ready:buttonsOn,close(){}}},hold:0,now:()=>time})
-let buttonsOn=null,n
+const cfg=join(dir,'discord.json'),make=()=>notifier({asked:held.open,offer:o=>app.offer(o),file:cfg,board:()=>app.db,credentials:()=>({resolve:async r=>vault[r]&&{value:vault[r]},set:async(r,v)=>{vault[r]=v},unset:async r=>{delete vault[r]}}),action:a=>app.action(a),fetch,connect:o=>{if(buttonsOn===null)o.problem('No connection');return {ready:buttonsOn,close(){}}},hold:0,now:()=>time})
+let buttonsOn=null,noFiles=false,refuseAll=false,n
 // null: the live connection failed. false: it is not up yet.
 n=make();const last=()=>sent.at(-1).content,says=async(re,...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k+1,'one answer to '+a[0]);assert.match(last(),re)},quiet=async(...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k,'no answer to '+a[0])}
 const about=n=>sent.findLast(m=>m.embeds?.[0].title.startsWith(`SX-${n} `))
@@ -57,7 +58,7 @@ try{
   await says(/I got no text/,'',{to:first.id,mention:false});await says(/nothing was done/,'continue',{to:first.id,at:time-700000});assert.equal(get(1).state,'blocked')
   // Commands
   await says(/SX-3\*\* · Blocked[\s\S]*SX-4\*\* · Ready to accept/,'<@900000> status',{mention:true});assert.ok(!/SX-6/.test(last()))
-  await says(/takes no extra text/,'continue but skip the tests',{to:first.id});await says(/not here/,'approve',{to:about(2).id});await says(/not here/,'merge it',{to:about(4).id});await says(/I understand/,'hello',{to:first.id});await says(/Which one/,'<@900000> pause',{mention:true});await says(/don't know SX-99/,'<@900000> pause SX-99',{mention:true})
+  await says(/takes no extra text/,'continue but skip the tests',{to:first.id});await says(/not approve/,'approve',{to:about(2).id});await says(/takes no extra text|not approve/,'merge it',{to:about(4).id});await says(/exact word/,'yes',{to:about(4).id});await says(/I understand/,'hello',{to:first.id});await says(/Which one/,'<@900000> pause',{mention:true});await says(/don't know SX-99/,'<@900000> pause SX-99',{mention:true})
   assert.deepEqual([1,2,3,4].map(i=>get(i).state),['blocked','staffing','blocked','verification'],'nothing changed so far')
   await says(/SX-1 continues/,'Continue',{to:first.id});assert.equal(get(1).state,'queued');await says(/has changed since/,'continue',{to:first.id})
   await says(/SX-1 is paused/,'<@900000> pause sx-1',{mention:true});assert.equal(get(1).state,'paused');await says(/not running/,'pause',{to:first.id});await says(/SX-1 continues/,'<@!900000> retry SX-1',{mention:true})
@@ -73,18 +74,18 @@ try{
   const q=[{id:'a',question:'Which one?',options:[{label:'Red',description:'warm'},{label:'Blue'}]},{id:'b',question:'Which sizes?',options:[{label:'S'},{label:'M'},{label:'L'}],multiSelect:true},{id:'c',question:'Why?'}]
   Object.assign(get(1),{state:'running',live:{sid:'sess',role:'Engineer'}});const agent={id:'sess'}
   let signal,card;const ask=(questions=q,a=agent,own=new AbortController())=>{const r={questions,agent:a,signal:own.signal};return held.question(r,()=>{signal=r.signal;return new Promise((res,rej)=>{card=res;r.signal.addEventListener('abort',()=>rej(r.signal.reason))})})}
-  let got=ask();await n.tick();let post=about(1);assert.match(post.embeds[0].title,/Needs your answer/);assert.match(post.embeds[0].description,/Engineer asks:[\s\S]*`1` Red · warm[\s\S]*3 lines/);assert.equal(post.content,'<@100001>')
+  let got=ask();await n.tick();let post=about(1);assert.match(post.embeds[0].title,/Needs your answer/);assert.match(post.embeds[0].description,/Engineer\*\* has 3 questions[\s\S]*1 of 3[\s\S]*`1` \*\*Red\*\* · warm[\s\S]*3 lines/);assert.equal(post.content,'<@100001>')
   await says(/There are 3 questions/,'1',{to:post.id});await says(/from 1 to 2 for question 1/,'3\n1\nx',{to:post.id});await says(/Choose one option/,'1,2\n1\nx',{to:post.id});assert.equal(signal.aborted,false)
   await says(/Sent to Engineer: Blue · S, L · your text/,'2\n1, 3\nbecause pause',{to:post.id})
   assert.deepEqual(await got,{answers:[{id:'a',selected:['Blue']},{id:'b',selected:['S','L']},{id:'c',selected:[],custom:'because pause'}]});assert.equal(signal.aborted,true,'the card in DSH closes')
-  await says(/no longer open/,'1\n1\nx',{to:post.id})
-  got=ask([q[2]]);await n.tick();post=about(1);card({answers:[{id:'c',selected:[],custom:'in DSH'}]});assert.equal((await got).answers[0].custom,'in DSH');await says(/no longer open/,'late',{to:post.id})
+  await says(/already answered/,'1\n1\nx',{to:post.id})
+  got=ask([q[2]]);await n.tick();post=about(1);card({answers:[{id:'c',selected:[],custom:'in DSH'}]});assert.equal((await got).answers[0].custom,'in DSH');await says(/already answered/,'late',{to:post.id})
   const own=new AbortController();got=ask([q[2]],agent,own);own.abort(Error('stopped'));await assert.rejects(got,/stopped/)
-  // Plan reviews and permission requests are never offered in Discord
+  // Without the right to approve, plan reviews and permission requests are not offered in Discord
   const still=sent.length;got=ask([{...q[0],intent:{kind:'approval'}}]);await n.tick();card('here');await got;const p=new AbortController();got=held.permission({agent,toolName:'pwsh',signal:p.signal},()=>new Promise(r=>card=r));await n.tick();card('rejected');await got;assert.equal(sent.length,still)
-  get(1).input=true;await n.tick();post=about(1);assert.match(post.embeds[0].title,/Needs your decision/);await says(/permission request/,'yes',{to:post.id})
+  get(1).input=true;await n.tick();post=about(1);assert.match(post.embeds[0].title,/Needs your decision/);await says(/Open it in Workstreams/,'yes',{to:post.id})
   // Restart: known posts, no repeats. Later removal stops reading
-  n.close();n=make();const before=sent.length;await n.tick();assert.equal(sent.length,before);await says(/permission request/,'1',{to:post.id})
+  n.close();n=make();const before=sent.length;await n.tick();assert.equal(sent.length,before);await says(/Open it in Workstreams/,'1',{to:post.id})
   await n.action({op:'discordTest'});assert.equal(sent.at(-2).content,'<@100001>');assert.equal(sent.at(-1).content,undefined,'progress tags nobody')
   await n.action({op:'discordPerson',id:'100001',remove:true});reads=0;await n.tick();assert.equal(reads,0);assert.ok(!readFileSync(cfg,'utf8').includes(token))
   assert.deepEqual(answers([q[0]],'blue'),[{id:'a',selected:['Blue']}]);assert.deepEqual(answers([q[2]],'2'),[{id:'c',selected:[],custom:'2'}]);assert.deepEqual(answers([q[0]],'skip'),[{id:'a',selected:[]}])
@@ -93,7 +94,7 @@ try{
   // --- Buttons
   buttonsOn=true;time+=60000;plans.providers[0].windows[0].leftPct=80;const reset=(k,x)=>Object.assign(get(k),x,{input:false,live:x.live??null});reset(1,{state:'blocked',note:'Engineer is blocked. Read its report.',history:[{at:1},{at:2},{at:3}]});reset(2,{state:'staffing',index:-1,items:[],proposal:{objectives:[]},history:[{at:1},{at:2},{at:3}]})
   n=make();await n.action({op:'discordPerson',id:'100001',name:'Robin'});await n.action({op:'discordPerson',id:'100001',reply:true});await n.tick()
-  const labels=m=>(m.components||[]).flatMap(x=>x.components).map(x=>x.label),press=async(m,id,{user='100001',type=3,values}={})=>{const from=calls.length;await n.press({id:'77',token:'tk',application_id:'900000',type,channel_id:'11111',member:{user:{id:user}},message:{id:m.id,channel_id:'11111'},data:{custom_id:id,...(values?{components:values.map(value=>({components:[{value}]}))}:{})}});return calls.slice(from)}
+  const labels=m=>(m.components||[]).flatMap(x=>x.components).map(x=>x.label),press=async(m,id,{user='100001',type=3,values}={})=>{const from=calls.length;await n.press({id:'77',token:'tk',application_id:'900000',type,channel_id:'11111',member:{user:{id:user}},message:{id:m.id,channel_id:'11111'},data:{custom_id:id,...(values?type===5?{components:values.map(value=>({components:[{value}]}))}:{values}:{})}});return calls.slice(from)}
   let one=about(1),two=about(2);assert.deepEqual(labels(one),['New attempt']);assert.ok(!/_Reply/.test(one.embeds[0].description));assert.deepEqual(labels(two),['Revise plan…']);assert.match(two.embeds[0].description,/Approve it in Workstreams/);assert.deepEqual(labels(about(4)),[],'accepting stays in Workstreams')
   let out=await press(one,'ws:continue',{user:'100002'});assert.equal(out.length,1);assert.equal(out[0][2].data.flags,64);assert.match(out[0][2].data.content,/Only people allowed/);assert.equal(get(1).state,'blocked')
   assert.deepEqual(await press(one,'other:continue'),[]);assert.match((await press({id:'1'},'ws:continue'))[0][2].data.content,/too old/)
@@ -110,9 +111,45 @@ try{
     assert.deepEqual(buttons(o,{}).flatMap(x=>x.components).map(x=>x.label),['Answer and go on…','Send back…','Go on']);delete o.asks
   }
   // Questions: options as buttons, several questions as a form
-  reset(1,{state:'running',live:{sid:'sess',role:'Engineer'}});got=ask([q[0]]);await n.tick();post=about(1);assert.deepEqual(labels(post),['Red','Blue','Other answer…','Skip']);out=await press(post,'ws:pick:2');assert.deepEqual(await got,{answers:[{id:'a',selected:['Blue']}]});assert.match(out[1][2].content,/Sent to Engineer: Blue/)
-  assert.match((await press(post,'ws:pick:1'))[0][2].data.content,/already settled/)
-  got=ask();await n.tick();post=about(1);assert.deepEqual(labels(post),['Answer…']);out=await press(post,'ws:answer');assert.equal(out[0][2].data.components.length,3);await press(post,'ws:answer',{type:5,values:['1','1,2','two\nlines']});assert.deepEqual((await got).answers.map(x=>x.custom??x.selected),[['Red'],['S','M'],'two lines'])
+  reset(1,{state:'running',live:{sid:'sess',role:'Engineer'}});got=ask([q[0]]);await n.tick();post=about(1);assert.deepEqual(labels(post),['Red','Blue','Other answer…','Skip']);out=await press(post,'ws:pick:0:2');assert.deepEqual(await got,{answers:[{id:'a',selected:['Blue']}]});assert.match(out[1][2].content,/Sent to Engineer: Blue/)
+  assert.match((await press(post,'ws:pick:0:1'))[0][2].data.content,/already settled/)
+  // Several questions, one after another in the same message
+  got=ask();await n.tick();post=about(1);assert.deepEqual(labels(post),['Red','Blue','Other answer…','Skip']);out=await press(post,'ws:pick:0:1');assert.equal(out.length,1);assert.equal(out[0][2].type,7);assert.match(out[0][2].data.embeds[0].description,/✅ Red[^]*2 of 3/)
+  assert.match((await press(post,'ws:pick:0:2'))[0][2].data.content,/just answered/,'a double press does not answer the next one')
+  const menu=out[0][2].data.components[0].components[0];assert.deepEqual([menu.type,menu.max_values,menu.options.map(x=>x.label)],[3,3,['S','M','L']]);out=await press(post,'ws:pick:1',{values:['1','2']});assert.match(out[0][2].data.embeds[0].description,/✅ S, M/);assert.deepEqual(labels(out[0][2].data),['Answer…','Skip'])
+  out=await press(post,'ws:answer:2');assert.equal(out[0][2].data.custom_id,'ws:answer:2');out=await press(post,'ws:answer:2',{type:5,values:['two\nlines']});assert.match(out[1][2].content,/Sent to Engineer/);assert.deepEqual((await got).answers.map(x=>x.custom??x.selected),[['Red'],['S','M'],'two\nlines'])
+  // --- Deciding needs a right of its own
+  {
+    const desc=m=>m.embeds[0].description,permit=(command,more={})=>{const id='c'+command.length;held.saw({agent,callId:id,name:'pwsh',arguments:{command,...more}});const own=new AbortController();return held.permission({agent,toolName:'pwsh',callId:id,reason:'r',signal:own.signal},()=>new Promise(()=>{}))}
+    got=permit('git push');await n.tick();assert.match(sent.at(-1).embeds?.[0].title??'',/Needs|Asks|SX/);assert.ok(!/git push/.test(JSON.stringify(sent)),'nobody may approve, so the command is not sent')
+    await n.action({op:'discordPerson',id:'100002',reply:true});await n.action({op:'discordPerson',id:'100001',decide:true});await n.tick();post=about(1);assert.match(post.embeds[0].title,/Asks for permission/);assert.match(desc(post),/```powershell\ngit push\n```/);assert.deepEqual(labels(post),['Allow once','Do not allow']);assert.equal(post.file,undefined)
+    out=await press(post,'ws:allow',{user:'100002'});assert.match(out[0][2].data.content,/not approve/);await says(/not approve/,'allow',{to:post.id,from:'100002'});assert.equal(held.open.size,1)
+    out=await press(post,'ws:allow');assert.equal(await got,'allowed-once');assert.match(out[1][2].content,/Allowed once/);assert.deepEqual(out[2][2],{components:[]})
+    got=permit('rm x');await n.tick();await says(/`allow`/,'yes',{to:about(1).id});await says(/was told/,'refuse',{to:about(1).id});assert.equal(await got,'rejected')
+    // Long: all of it as a file. Without the right to attach files there is no way to allow it.
+    const long='echo '+'y'.repeat(9000);got=permit(long);await n.tick();post=about(1);assert.equal(post.file,long);assert.match(desc(post),/only the start/);assert.deepEqual(labels(post),['Allow once','Do not allow']);await press(post,'ws:refuse');await got
+    noFiles=true;got=permit(long+'z');await n.tick();post=about(1);assert.deepEqual(labels(post),['Do not allow']);assert.match(desc(post),/may not attach files/);await says(/not shown here in full/,'allow',{to:post.id});assert.equal(held.open.size,1);await press(post,'ws:refuse');await got;noFiles=false
+    // A message Discord does not take goes out in a plain form
+    refuseAll=true;got=permit('dir');await n.tick();post=about(1);refuseAll=false;assert.match(desc(post),/^Open it in Workstreams/);assert.deepEqual(labels(post),[]);await says(/was told/,'refuse',{to:post.id});await got
+    // Answered elsewhere: the buttons go away
+    got=permit('ls');await n.tick();post=about(1);const [open]=held.list();held.settle({prompt:open.id,allow:true});await got;let from=calls.length;await n.tick();await n.tick();assert.ok(calls.slice(from).some(x=>x[0]==='PATCH'&&x[1].endsWith('/messages/'+post.id)&&!x[2].components.length))
+    // A plan review keeps to its options
+    got=ask([{id:'p',question:'Use the plan?',intent:{kind:'approval'},options:[{label:'Yes'},{label:'No'}]}]);await n.tick();post=about(1);assert.deepEqual(labels(post),['Yes','No']);assert.match((await press(post,'ws:pick:0:1',{user:'100002'}))[0][2].data.content,/not approve/);await press(post,'ws:pick:0:2');assert.deepEqual((await got).answers[0].selected,['No'])
+    // Plans, results and going on anyway
+    const did=[],o=get(1),run=(text,x,may=true)=>reply({text,post:{o:o.id,key:'k',whole:true},may,board:()=>({projects:[{id:'p',objectives:[Object.assign(o,{live:null,asks:undefined,review:undefined,tree:undefined},x)]}]}),needs:()=>({key:'k'}),run:f=>f(),offer:o=>app.offer(o),action:async a=>{did.push([a.op,a.then,a.merge,a.items?.map(x=>x.role)])}})
+    assert.match(await run('approve',{state:'staffing',index:0,items:[item('Engineer'),item('Reviewer')]}),/is approved/);assert.match(await run('merge',{state:'verification',tree:{head:'c'}}),/merged/);assert.match(await run('accept',{state:'verification'}),/is accepted/);assert.match(await run('merge',{state:'verification'}),/no changes to merge/)
+    assert.match(await run('next',{state:'blocked',asks:{role:'Reviewer',changes:true},review:{fixer:'Engineer'}}),/continue anyway/);assert.match(await run('next',{state:'blocked'}),/not waiting for that/);assert.match(await run('approve',{state:'verification'}),/not waiting for that/);assert.match(await run('accept',{state:'verification'},false),/not approve/)
+    assert.deepEqual(did,[['approve',undefined,undefined,['Engineer','Reviewer']],['accept',undefined,true,undefined],['accept',undefined,undefined,undefined],['decide','next',undefined,undefined]])
+    Object.assign(o,{state:'verification',tree:{head:'c'}});assert.deepEqual(buttons(o,{},undefined,{may:true}).flatMap(x=>x.components).map(x=>x.label),['Accept and merge','Accept without merging','Request changes…']);assert.deepEqual(buttons(o,{}).flatMap(x=>x.components).map(x=>x.label),['Request changes…']);assert.deepEqual(labels({components:buttons(o,{},undefined,{may:true,whole:false})}),['Request changes…'])
+    // The real thing, from the button to the board
+    reset(1,{state:'staffing',index:0,items:[item('Engineer'),item('Reviewer',{scope:'read only'})],asks:undefined,review:undefined,tree:undefined,open:undefined,history:[{at:1},{at:5}]});get(1).live=null;await n.tick();post=about(1);assert.match(post.embeds[0].title,/Plan ready/);assert.match(desc(post),/\*\*1\. Engineer\*\* · m · changes files/);assert.match(post.file,/# 2\. Reviewer/);assert.deepEqual(labels(post),['Approve and start'])
+    get(1).items[0].task='Another task';out=await press(post,'ws:approve');assert.match(out[0][2].data.content,/has changed/);assert.equal(get(1).state,'staffing','what was approved is what was shown');await n.tick();out=await press(about(1),'ws:approve');assert.match(out[1][2].content,/is approved/);assert.equal(get(1).state,'queued')
+  }
+  // Every message stays within what Discord takes
+  {
+    const huge='w'.repeat(20000),role='Engineer';for(const c of [permissionCard({role,permission:{tool:'pwsh',why:huge,about:huge,command:huge}}),permissionCard({role,permission:{tool:'x',details:'a ``` b'}}),questionCard(role,Array(9).fill({id:'q',question:huge,header:huge,options:Array(9).fill({label:huge,description:huge})})),planCard({note:huge},{items:Array(12).fill(item('Role',{task:huge}))}),planCard({},{objectives:Array(10).fill({id:'a',goal:huge,team:'T',after:['a']}),teams:[{name:'T',fresh:true,roles:Array(12).fill(item('R',{mandate:huge,scope:'full access'}))}]})]){assert.ok(c.text.length<=3700,String(c.text.length));assert.ok(c.file&&(c.needed||c.file.name==='question.md'))}
+    const r=reportCard({role:'QA',reply:'Fine.\n```review\n{"commit":"","tests":[{"name":"a","result":"pass"}],"findings":[{"severity":"must","title":"Broken"},{"severity":"idea","title":"Nice"}]}\n```\nCHANGES_NEEDED'});assert.match(r.text,/^\*\*Report of QA\*\*\nFine\.\n\n[^]*✅ 1 passed[^]*🔴 Broken\n💡 Nice$/);assert.ok(r.file)
+  }
   n.close();buttonsOn=false
   // Without a connection the message still goes out after a moment, with the written hint
   reset(1,{state:'blocked',note:'Again blocked.',history:[{at:1},{at:2},{at:3},{at:4}]});n=make();let was=sent.length;await n.tick();assert.equal(sent.length,was,'waits for the connection first');time+=16000;await n.tick();assert.deepEqual(labels(about(1)),[]);assert.match(about(1).embeds[0].description,/Reply/);n.close()

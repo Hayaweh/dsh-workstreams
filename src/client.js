@@ -995,13 +995,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const sentTo=new Map(),toSession=(r,main)=>btn('Open session',()=>openSession(r.sid),main?'primary':''),answerOf=v=>v&&(v.custom?.trim()||v.selected?.length)
   const wider={'danger-full-access':'outside the sandbox, with your full rights','workspace-write':'with the right to change files in its folder'}
   function SessionAsk({x,act}){
-    const [v,fill]=K('prompt '+x.id,{}),permit=x.permission,send=data=>act('prompt',{prompt:x.id,...data}).then(ok=>{if(ok){sentTo.set(x.sid,Date.now());fill({})}}),set=(q,y)=>fill({...v,[q.id]:{...v[q.id],...y}})
+    const [v,fill]=K('prompt '+x.id,{}),[whole,load]=S(null),permit=x.permission,long=!!(permit?.command?.cut||permit?.details?.cut),send=data=>act('prompt',{prompt:x.id,...data}).then(ok=>{if(ok){sentTo.set(x.sid,Date.now());fill({})}}),set=(q,y)=>fill({...v,[q.id]:{...v[q.id],...y}})
+    E(()=>{if(long)post('promptText',{prompt:x.id}).then(load).catch(()=>load({failed:true}))},[x.id])
+    const parts=permit?(whole&&!whole.failed?[whole.command,whole.details]:[permit.command?.text,permit.details?.text]).filter(Boolean):[],waiting=long&&(!whole||whole.failed)
     if(permit)return h('section',{className:'decide ask',role:'alert'},h('h2',null,x.role+' asks for permission'),
       h('p',{className:'todo'},h('strong',null,'What to do: '),'allow this one action, or refuse it. The session waits until you do, and goes on by itself.'),
       h('p',{className:'question'},`It wants to use ${permit.tool}${wider[permit.rights]?' '+wider[permit.rights]:''}.`,(permit.why||permit.reason)&&h('span',null,'\nReason given: '+(permit.why||permit.reason))),permit.about&&h('small',null,permit.about),
-      ...[permit.command,permit.details].filter(Boolean).flatMap((y,i)=>[h('pre',{key:i},y.text),y.cut&&h('p',{key:'cut'+i,className:'warn'},'This is only the start. Open the session to read all of it before you allow it.')]),
+      ...parts.map((y,i)=>h('pre',{key:i},y)),waiting&&h('p',{className:'warn'},whole?.failed?'This is only the start, because the rest could not be loaded. Open the session to read all of it.':'Loading the rest…'),
       !permit.command&&!permit.details&&h('p',{className:'warn'},'What exactly it wants to do is not known here. Open the session to see it.'),
-      row(h('button',{className:'primary',onClick:()=>send({allow:true})},'Allow once'),btn('Do not allow',()=>send({allow:false})),(!permit.command&&!permit.details||permit.command?.cut||permit.details?.cut)&&toSession(x)))
+      row(h('button',{className:'primary',disabled:waiting,onClick:()=>send({allow:true})},'Allow once'),btn('Do not allow',()=>send({allow:false})),(!permit.command&&!permit.details||whole?.failed)&&toSession(x)))
     const many=x.questions.length>1
     return h('section',{className:'decide ask',role:'alert'},h('h2',null,x.role+(many?` has ${x.questions.length} questions for you`:' has a question for you')),
       h('p',{className:'todo'},h('strong',null,'What to do: '),many?'answer each of them here. ':'answer here. ','The session waits until you do, and goes on by itself.'),
@@ -1194,12 +1196,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
           ...s.people.map(x=>h('div',{key:x.id,className:'row'},h('span',null,x.name),
             h('label',null,h('input',{type:'checkbox',disabled:working,checked:x.tag,onChange:e=>call('discordPerson',{id:x.id,tag:e.target.checked})}),'Tag when needed'),
             h('label',null,h('input',{type:'checkbox',disabled:working,checked:x.reply,onChange:e=>call('discordPerson',{id:x.id,reply:e.target.checked})}),'May reply'),
+            x.reply&&h('label',{title:'Allow commands, approve plans and teams, accept and merge results.'},h('input',{type:'checkbox',disabled:working,checked:!!x.decide,onChange:e=>call('discordPerson',{id:x.id,decide:e.target.checked})}),'May approve'),
             h('button',{disabled:working,'aria-label':'Remove '+x.name,onClick:()=>call('discordPerson',{id:x.id,remove:true})},'Remove'))),
           s.owner&&!s.people.some(x=>x.id===s.owner.id)&&h('div',{className:'row'},h('button',{disabled:working,onClick:()=>call('discordPerson',s.owner)},'Add '+s.owner.name)),
           h('div',{className:'path'},input('Find by name',who,seek),h('button',{disabled:working||!who.trim(),onClick:()=>call('discordFind',{query:who})},'Search')),
           s.found?.filter(x=>!s.people.some(y=>y.id===x.id)).map(x=>h('div',{key:x.id,className:'row'},h('span',null,x.name+' (@'+x.user+')'),h('button',{disabled:working,onClick:()=>call('discordPerson',{id:x.id,name:x.name})},'Add')))),
         s.attention&&h('button',{disabled:working,onClick:()=>call('discordTest',{},'Test message sent')},'Send test message')):!s.problem&&h('small',null,'The bot is not in a server yet. Add it, then refresh.'),extra),
-      'Posts when a plan is ready, something is blocked, a session waits for your answer or for quota, work is ready to accept or a project cannot sync with its remote. A lost connection is posted after 15 minutes. Also posts when an objective is merged or a milestone is accepted. Messages contain the ID, title, status note and any question an agent asks you, not the reports. People marked May reply get buttons under the messages: answer a question, revise a milestone plan or continue. Replies work too, also with status and pause. Approving, accepting, merging and deleting stay here. The bot ignores everything except replies to it and messages that mention it.')
+      'Posts when a plan is ready, something is blocked, a session waits for your answer or for quota, work is ready to accept or a project cannot sync with its remote. A lost connection is posted after 15 minutes. Also posts when an objective is merged or a milestone is accepted. Messages contain the ID, title, status note and any question an agent asks you. People marked May reply get buttons under the messages: answer a question, ask for changes or continue. Replies work too, also with status and pause. People marked May approve can also allow a command, approve a plan or a team, and accept and merge results. If you mark somebody, the messages also hold what is decided on: the command, the plan or the last report, as a file when it is long. Everybody in the channel can read them. Deleting, choosing another team and merging changed hook scripts stay here. The bot ignores everything except replies to it and messages that mention it.')
   }
   // Saves on Enter or when the field loses focus, so typing 12 never saves 1 first.
   function NumberField({label,value,min,max,unit,save}){

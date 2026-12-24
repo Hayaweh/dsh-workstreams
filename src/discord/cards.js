@@ -1,0 +1,56 @@
+// What a decision is about, written for Discord: a short text for the message, and the rest as a file next to it.
+// needed: the file belongs to the decision, so without it the message may not offer to approve.
+import {evidence,prose} from '../engine/review.js'
+export const cut=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s}
+const line=(s,n)=>cut(String(s??'').trim().split('\n')[0],n),fence='```',model=s=>s?s.model+(s.reasoningEffort?' · '+s.reasoningEffort:''):'no model yet'
+const rights=x=>x.scope==='read only'?'only reads':x.scope==='full access'?'**full access to your PC**':'changes files'
+const wider={'danger-full-access':' outside the sandbox, with your full rights','workspace-write':' with the right to change files in its folder'}
+
+export function permissionCard({role,permission:x}){
+  const shell=/^(pwsh|powershell)$/i.test(x.tool)?'powershell':/^(bash|sh)$/i.test(x.tool)?'bash':'',whole=[x.command,x.details].filter(Boolean).join('\n\n')
+  const top=`**${role}** wants to use \`${x.tool}\`${wider[x.rights]??''}.${x.why||x.reason?`\n\n**Why**\n${cut(x.why||x.reason,900)}`:''}${x.about?`\n\n**What it does, in its own words**\n${cut(x.about,300)}`:''}`
+  if(!whole)return {text:top+'\n\nWhat exactly it wants to do is not known here. Open the session in DSH to see it.',blind:true}
+  // A code block ends at the first fence, so a command that has one goes into the file.
+  const short=whole.length<=2400&&!whole.includes(fence)
+  return {text:`${top}\n\n**${x.command?'Command':'Details'}**\n`+(short?`${fence}${shell}\n${whole}\n${fence}`:`${fence}${shell}\n${whole.slice(0,600).replaceAll(fence,"'''")}\n${fence}\n⚠️ This is only the start. All of it is in the attached file.`),...(short?{}:{file:{name:shell==='powershell'?'command.ps1.txt':'request.txt',text:whole},needed:true})}
+}
+
+export function questionCard(role,list,done=[],hint=''){
+  const many=list.length>1,part=(x,i,n)=>{
+    const a=done[i],head=many||x.header?`**${[many&&`${i+1} of ${list.length}`,x.header&&line(x.header,60)].filter(Boolean).join(' · ')}**\n`:''
+    if(a)return `${head}${cut(x.question,300)}\n✅ ${a.selected.length?a.selected.map(s=>cut(s,150)).join(', '):a.custom?cut(a.custom,200):'Skipped'}`
+    return `${head}${cut(x.question,n)}${x.detail?'\n\n'+cut(x.detail,n):''}${(x.options||[]).map((o,j)=>`\n\`${j+1}\` **${cut(o.label,150)}**${o.description?' · '+cut(o.description,n>500?400:120):''}`).join('')}`
+  }
+  const write=n=>`**${role}** ${many?`has ${list.length} questions`:'asks'}:\n\n`+list.map((x,i)=>part(x,i,n)).join('\n\n')
+  const full=write(1e6),text=full.length<=3300?full:cut(write(Math.max(200,Math.floor(2400/list.length))),3300)
+  return {text:text+(hint?'\n\n'+hint:''),...(text===full?{}:{file:{name:'question.md',text:full},needed:list.some(x=>x.intent)})}
+}
+
+// a: what approving would do, as the engine offers it.
+export function planCard(o,a){
+  if(a.objectives){
+    const at=new Map(a.objectives.map((x,i)=>[x.id,i+1])),after=x=>x.after?.length?` · after ${x.after.map(id=>at.get(id)??id).join(', ')}`:''
+    const team=t=>`**${t.name}**${t.fresh?' (new)':''}: ${t.roles.map(r=>`${r.count>1?r.count+' × ':''}${r.role} (${model(r.selection)}${r.scope==='full access'?', '+rights(r):''})`).join(', ')}`
+    const used=a.teams.filter(t=>t.fresh||a.objectives.some(x=>x.team===t.name)),short=`${o.note||'The plan is ready.'}\n\n`+a.objectives.map((x,i)=>`**${i+1}.** ${line(x.goal,140)}\n-# ${x.team}${after(x)}`).join('\n')+'\n\n**Teams**\n'+used.map(team).join('\n')
+    const text='# Plan\n\n'+a.objectives.map((x,i)=>`## ${i+1}. ${line(x.goal,200)}\nTeam: ${x.team}${after(x)}\n\n${x.goal.trim()}`).join('\n\n')+'\n\n# Teams\n\n'+used.map(t=>`## ${t.name}${t.fresh?' (new)':''}\n${t.about?t.about+'\n':''}`+t.roles.map(r=>`\n- ${r.role}${r.count>1?' × '+r.count:''} · ${model(r.selection)} · ${rights(r)}\n  ${String(r.mandate??'').replace(/\n/g,'\n  ')}`).join('')).join('\n\n')
+    return {text:cut(short,3500),file:{name:'plan.md',text},needed:short.length>3500||used.some(t=>t.fresh||t.roles.some(r=>r.scope==='full access'))}
+  }
+  const steps=a.items,short=`${a.team||o.note||'The team is ready.'}\n\n`+steps.map((x,i)=>`**${i+1}. ${x.role}** · ${model(x.selection)} · ${rights(x)}\n${cut(x.task,200)}`).join('\n\n')
+  const text=steps.map((x,i)=>`# ${i+1}. ${x.role}\n${model(x.selection)} · ${rights(x)}\n\nResponsibilities: ${x.mandate??''}\n\n${x.task??''}`).join('\n\n')
+  return {text:cut(short,3500),file:{name:'plan.md',text},needed:short.length>3500||steps.some(x=>x.scope==='full access')}
+}
+
+const endless=s=>s.trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,'').trim()
+export function reportCard(r){
+  if(!r?.reply)return {text:''}
+  const x=evidence(r.reply),all=endless(prose(r.reply)),count=k=>x.tests.filter(t=>t.result===k).length
+  const checks=x?.tests.length?[count('pass')&&`✅ ${count('pass')} passed`,count('fail')&&`❌ ${count('fail')} failed`,count('skipped')&&`⏭️ ${count('skipped')} skipped`].filter(Boolean).join(' · '):''
+  const found=(x?.findings||[]).slice().sort((a,b)=>'msi'.indexOf(a.severity[0])-'msi'.indexOf(b.severity[0])),dot={must:'🔴',should:'🟠',idea:'💡'}
+  const text=[all&&`**Report of ${r.role}**\n${cut(all,1100)}`,checks&&`**Checks**\n${checks}`,found.length&&`**Findings**\n${found.slice(0,6).map(f=>`${dot[f.severity]} ${cut(f.title,160)}`).join('\n')}${found.length>6?`\n…and ${found.length-6} more`:''}`].filter(Boolean).join('\n\n')
+  return {text,...(all.length>1100||found.length?{file:{name:'report.md',text:r.reply}}:{})}
+}
+export function resultCard(p,o){
+  const list=p.objectives.filter(x=>x.parent===o.id),r=o.milestone?undefined:o.runs.findLast(r=>r.reply&&(r.passed||r.overruled)),card=reportCard(r)
+  const done=o.milestone?list.map(x=>`✅ **${x.key}** ${line(x.goal,110)}`).join('\n'):''
+  return {...card,text:cut([o.note||'All assignments are finished.',done,card.text].filter(Boolean).join('\n\n'),3600)}
+}

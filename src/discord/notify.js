@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync,renameSync} from 'node:fs'
 import {randomUUID as uid,createHash} from 'node:crypto'
-import {reply,hint,questionText,buttons,form} from './replies.js'
+import {reply,hint,questionHint,answers,buttons,form,decisive,mayNot} from './replies.js'
+import {permissionCard,questionCard,planCard,reportCard,resultCard} from './cards.js'
 import {gateway} from './gateway.js'
 
 // The owner's own Discord bot. It posts, and it reads only replies to its messages and messages that mention it.
@@ -9,18 +10,26 @@ const api='https://discord.com/api/v10',red=0xED4245,orange=0xE67E22,green=0x57F
 const short=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s}
 const title=o=>short(o.goal.trim().split('\n')[0],180)
 
-// What the owner has to act on now, or should know: work that stopped because the quota ran out. Things the owner did (pause, stop) are left out. q: the open question, if any.
-export function needs(o,q){
-  const at=o.history?.length||0
-  if(o.live&&q)return {key:`${o.id}:input:${o.live.sid}:${q.id}`,input:true,q:q.id,head:'Needs your answer',text:`${o.live.role} asks:\n${questionText(q.questions)}`,color:orange}
+// What the owner has to act on now, or should know: work that stopped because the quota ran out. Things the owner did (pause, stop) are left out.
+// q: the open request of its session, if any. a: what the owner can approve, and p its project, when somebody may decide in Discord.
+// The message then holds what the decision is about: the plan, the command or the last report. Its key changes with it.
+export function needs(o,q,a,p,may){
+  const at=o.history?.length||0,mark=x=>':'+createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0,12)
+  if(o.live&&q)return {key:`${o.id}:input:${o.live.sid}:${q.id}`,input:true,q:q.id,color:orange,...(q.permission?{head:'Asks for permission',...permissionCard(q)}:{head:'Needs your answer',...questionCard(o.live.role,q.questions)})}
   if(o.live&&o.input)return {key:`${o.id}:input:${o.live.sid}`,input:true,head:'Needs your decision',text:`${o.live.role} is waiting for you. Answer it in Workstreams.`,color:orange}
   if(o.open?.length&&!(o.state==='blocked'&&o.asks)){const x=o.open[0];return {key:`${o.id}:asks:${x.sid}`,head:'Question for you',text:`${x.role} asks:\n${x.question}`,color:orange}}
   if(o.live&&o.dry&&o.state==='running'){
     const back=Date.parse(o.dry.back)
     return {key:`${o.id}:quota:${o.dry.at}`,patient:!o.dry.low,head:'Waiting for quota',text:`${o.live.role} was cut off: ${o.live.selection.model} ran out of quota.${back?` It resets <t:${Math.floor(back/1000)}:f>.`:''}\nNothing to do. The same session goes on by itself when there is quota again, and other work can use its place meanwhile.`,color:orange}
   }
+  if(o.state==='staffing'&&a)return {key:`${o.id}:plan:${at}${mark(a)}`,head:'Plan ready to approve',color:orange,...planCard(o,a)}
   if(o.state==='staffing')return {key:`${o.id}:plan:${at}`,head:'Plan ready to approve',text:o.note,color:orange}
+  if(o.state==='verification'&&may)return {key:`${o.id}:ready:${at}${mark(o.tree?.head??'')}`,head:'Ready to accept',color:orange,...resultCard(p,o)}
   if(o.state==='verification')return {key:`${o.id}:ready:${at}`,head:'Ready to accept',text:o.note||'All assignments are finished.',color:orange}
+  if(o.state==='blocked'&&may&&o.asks){
+    const x=o.asks,r=o.runs.findLast(r=>r.sid===x.sid),team=a?planCard(o,{...a,team:'**Suggested team**'}):null,said=x.question?`**${x.role} asks**\n${x.question}`:reportCard(r).text||o.note
+    return {key:`${o.id}:blocked:${at}${a?mark(a):''}`,head:x.changes?'Changes asked for':team?'Another team suggested':'Needs your decision',color:orange,...(team??(r?.reply?{file:{name:'report.md',text:r.reply}}:{})),text:short([x.changes&&o.note,said,x.misfit&&`It also suggests a different team, but ${x.misfit}. Choose the team in Workstreams.`,team?.text].filter(Boolean).join('\n\n'),3600)}
+  }
   if(o.state==='blocked'&&o.asks?.question)return {key:`${o.id}:blocked:${at}`,head:'Needs your decision',text:`${o.asks.role} asks:\n${o.asks.question}${o.asks.team?`\nSuggested team: ${o.asks.team.join(', ')}`:o.asks.misfit?`\nIt also suggests a different team, but ${o.asks.misfit}. Choose the team in Workstreams.`:''}`,color:orange}
   if(o.state==='blocked'&&!/^Stopped\./.test(o.note||''))return {key:`${o.id}:blocked:${at}`,head:'Blocked',text:o.note||'Open it in Workstreams.',color:red}
   if(o.state==='paused'&&/^(Recovered|Monitoring|Prompt receipt)/.test(o.note||''))return {key:`${o.id}:paused:${at}`,head:'Paused, needs a check',text:o.note,color:orange}
@@ -37,15 +46,18 @@ function finished(p,o){
 }
 
 // hold: how long something must need the owner before it is posted, so a quick answer posts nothing.
-// asked: open requests of the sessions, see engine/asks.js. Plan reviews and permission requests are guarded: they stay in DSH and Workstreams.
+// asked: open requests of the sessions, see engine/asks.js. Plan reviews and permission requests are guarded: only people who may decide can answer them.
+// offer: what the owner can approve for an objective, see engine/core.js.
 // run and action change the board; replies older than stale are not carried out.
-export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),action:change,fetch=globalThis.fetch,connect=gateway,hold=20000,patience=900000,stale=600000,now=Date.now}){
+export function notifier({file,asked=new Map(),offer=()=>undefined,board,credentials,run=fn=>fn(),action:change,fetch=globalThis.fetch,connect=gateway,hold=20000,patience=900000,stale=600000,now=Date.now}){
   const blank=()=>({projects:{},seen:[],people:[],posts:{},cursors:{}})
   let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',line,lineAt=0,lineProblem=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   cfg={...blank(),...cfg}
   const first=new Map(),told=new Set()
-  const open=o=>o.live&&cfg.people.some(x=>x.reply)&&[...asked.values()].find(q=>q.sid===o.live.sid&&!q.guarded),need=o=>needs(o,open(o))
+  const may=()=>cfg.people.some(x=>x.reply&&x.decide),answered=new Map() // answered: per request, the answers given so far
+  const open=o=>o.live&&cfg.people.some(x=>x.reply)&&[...asked.values()].find(q=>q.sid===o.live.sid&&(!q.guarded||may()))
+  const need=o=>may()?needs(o,open(o),offer(o),board().projects.find(p=>p.objectives.includes(o)),true):needs(o,open(o))
   const channels=()=>[...new Set([cfg.attention,cfg.progress,...Object.values(cfg.projects)].filter(Boolean))]
   const hangUp=()=>{line?.close();line=undefined;lineProblem=''}
   const reset=()=>{sendProblem=readProblem='';nextAt=fails=readAt=readFails=0}
@@ -55,26 +67,49 @@ export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),ac
   }
   const store=()=>{const c=credentials();if(!c)throw new RangeError('DSH credential storage is not available');return c}
   const secret=async()=>(await credentials()?.resolve(ref).catch(()=>undefined))?.value?.trim()
-  async function call(path,{token,body,method=body?'POST':'GET'}={}){
+  async function call(path,{token,body,file:extra,method=body?'POST':'GET'}={}){
     token??=await secret();if(!token)throw new RangeError('Add the bot token first')
-    let res
-    try{res=await fetch(api+path,{method,signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{}),
-      headers:{authorization:'Bot '+token,'user-agent':'DiscordBot (https://localhost/dsh-workstreams, 1.0)',...(body?{'content-type':'application/json'}:{})}})}
+    let res,data=body&&JSON.stringify(body)
+    if(extra){data=new FormData();data.append('payload_json',JSON.stringify(body));data.append('files[0]',new Blob([extra.text],{type:'text/plain; charset=utf-8'}),extra.name)}
+    try{res=await fetch(api+path,{method,signal:AbortSignal.timeout(extra?30000:10000),...(body?{body:data}:{}),
+      headers:{authorization:'Bot '+token,'user-agent':'DiscordBot (https://localhost/dsh-workstreams, 1.0)',...(body&&!extra?{'content-type':'application/json'}:{})}})}
     catch{throw new RangeError('Discord could not be reached')}
     if(res.ok)return res.status===204?undefined:res.json()
     const wait=Number(res.headers?.get?.('retry-after'))
     throw Object.assign(new RangeError({401:'Discord rejected the bot token. Paste a new one.',403:`The bot may not ${body?'post in':'read'} this channel. Give it View Channel, Send Messages, Embed Links and Read Message History there.`,404:'This channel no longer exists, or the bot cannot see it.',429:'Discord asked for a pause. Trying again later.'}[res.status]||`Discord answered with error ${res.status}`),{status:res.status,wait})
   }
+  // The message itself. Its buttons are there only while presses can arrive.
+  function compose(p,o,e,tag,whole=true){
+    const q=e.q&&asked.get(e.q),done=answered.get(e.q)||[],a=may()&&o?offer(o):undefined,reads=tag&&o&&cfg.people.some(x=>x.reply)
+    const keys=reads&&line?.ready?buttons(o,e,q,{done,may:may(),a,whole}):[],text=done.length?questionCard(q.role,q.questions,done).text:e.text
+    const tip=!whole?'⚠️ This is not all of it, because the bot may not attach files here. Give it Attach Files, or decide in Workstreams.':!reads||keys.length?keys.length&&o.state==='staffing'&&!a&&(o.milestone||o.items[o.index]?.plan)?'_Approve it in Workstreams._':'':q?.permission?'_Reply `allow` to allow this once, or `refuse`._':q?questionHint(q.questions):e.input?'':hint(o,may(),a)
+    return {keys,embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:short([o&&`**${title(o)}**`,text].filter(Boolean).join('\n\n'),3900-tip.length)+(tip?'\n\n'+tip:''),color:e.color,footer:{text:p?.name?`Workstreams · ${p.name}`:'Workstreams'}}]}
+  }
   const nonce=s=>createHash('sha256').update(s).digest('hex').slice(0,24)
   // Discord drops a repeated nonce, so a retry after a lost answer does not post twice. Only an attention message tags anyone.
   async function send(channel,p,o,e,tag){
-    const users=tag?cfg.people.filter(x=>x.tag).map(x=>x.id):[],tip=tag&&o&&!e.input&&cfg.people.some(x=>x.reply)?hint(o):''
-    // Buttons only while presses can arrive.
-    const keys=tag&&o&&line?.ready&&cfg.people.some(x=>x.reply)?buttons(o,e,asked.get(e.q)?.questions):[]
-    const m=await call(`/channels/${channel}/messages`,{body:{...(keys.length?{components:keys}:{}),...(users.length?{content:users.map(id=>`<@${id}>`).join(' ')}:{}),
-      embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:short([o&&`**${title(o)}**`,e.text].filter(Boolean).join('\n'),e.q?3900:1500)+(tip&&!keys.length?'\n\n'+tip:keys.length&&o.milestone&&o.state==='staffing'?'\n\n_Approve it in Workstreams._':''),color:e.color,footer:{text:p?.name?`Workstreams · ${p.name}`:'Workstreams'}}],
-      allowed_mentions:{parse:[],users},nonce:nonce(channel+e.key),enforce_nonce:true}})
-    if(o){cfg.posts[m.id]={key:e.key,o:o.id,...(e.input?{input:true,q:e.q}:{})};const ids=Object.keys(cfg.posts);if(ids.length>200)delete cfg.posts[ids.sort((a,b)=>BigInt(a)<BigInt(b)?-1:1)[0]]}
+    const users=tag?cfg.people.filter(x=>x.tag).map(x=>x.id):[],put=(whole,file,plain)=>{
+      const {keys,embeds}=plain?{keys:[],embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:'Open it in Workstreams.',color:e.color}]}:compose(p,o,e,tag,whole)
+      return call(`/channels/${channel}/messages`,{file,body:{...(keys.length?{components:keys}:{}),...(users.length?{content:users.map(id=>`<@${id}>`).join(' ')}:{}),
+      embeds,
+        allowed_mentions:{parse:[],users},nonce:nonce(channel+e.key+(plain?':plain':whole?'':':cut')),enforce_nonce:true}}).then(m=>({m,keys}))
+    }
+    // Without the right to attach files the message goes out alone, and then does not offer to approve what it cannot show.
+    let whole=true,out
+    try{out=await put(true,e.file)}catch(x){
+      // One message that Discord does not take must not hold up all others.
+      if(x.status===400&&o){whole=false;out=await put(false,undefined,true)}
+      else{if(!e.file||x.status!==403)throw x;whole=!e.needed;out=await put(whole)}
+    }
+    const {m,keys}=out
+    if(o){cfg.posts[m.id]={key:e.key,o:o.id,...(whole&&!e.blind?{whole}:{}),...(keys.length?{at:channel}:{}),...(e.input?{input:true,q:e.q}:{})};const ids=Object.keys(cfg.posts);if(ids.length>200)delete cfg.posts[ids.sort((a,b)=>BigInt(a)<BigInt(b)?-1:1)[0]]}
+  }
+  // Takes the buttons off messages about something that is settled by now, here or elsewhere.
+  async function tidy(current){
+    for(const [id,x] of Object.entries(cfg.posts).filter(([,x])=>x.at&&!current.has(x.key)).slice(0,5)){
+      const at=x.at;delete x.at;save();await call(`/channels/${at}/messages/${id}`,{method:'PATCH',body:{components:[]}}).catch(()=>{})
+    }
+    for(const id of answered.keys())if(!asked.has(id))answered.delete(id)
   }
   async function status(){
     const base={token:!!await secret(),attention:cfg.attention||'',progress:cfg.progress||'',projects:cfg.projects,people:cfg.people,problem:sendProblem||readProblem||lineProblem,channels:[]}
@@ -82,8 +117,8 @@ export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),ac
     try{
       const app=await call('/applications/@me');base.bot=app.name
       if(app.owner&&!app.team)base.owner={id:app.owner.id,name:app.owner.global_name||app.owner.username}
-      // View Channel + Send Messages + Embed Links + Read Message History.
-      base.invite=`https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(app.id)}&scope=bot&permissions=84992`
+      // View Channel + Send Messages + Embed Links + Attach Files + Read Message History.
+      base.invite=`https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(app.id)}&scope=bot&permissions=117760`
       for(const g of (await call('/users/@me/guilds')).slice(0,10))
         for(const c of (await call(`/guilds/${g.id}/channels`)).filter(c=>[0,5].includes(c.type)).sort((a,b)=>a.position-b.position))base.channels.push({id:c.id,name:`#${c.name} · ${g.name}`})
     }catch(e){base.problem=e instanceof RangeError?e.message:'Discord could not be read'}
@@ -123,10 +158,10 @@ export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),ac
       if(!/^\d{5,25}$/.test(a.id))throw new RangeError('Choose a person from the list')
       const old=cfg.people.find(x=>x.id===a.id)
       if(a.remove)cfg.people=cfg.people.filter(x=>x!==old)
-      else if(old){if(typeof a.tag==='boolean')old.tag=a.tag;if(typeof a.reply==='boolean')old.reply=a.reply}
+      else if(old){if(typeof a.tag==='boolean')old.tag=a.tag;if(typeof a.reply==='boolean')old.reply=a.reply;if(typeof a.decide==='boolean')old.decide=a.decide;if(!old.reply)delete old.decide}
       else{
         if(cfg.people.length>=10)throw new RangeError('Up to 10 people')
-        // Replying can steer agents, so that is a separate choice.
+        // Replying can steer agents, and deciding can run commands and change the project, so those are separate choices.
         cfg.people.push({id:a.id,name:short(a.name,80)||a.id,tag:true,reply:false})
       }
       // Start from now again when someone is allowed to reply later.
@@ -166,8 +201,9 @@ export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),ac
       for(const k of first.keys())if(!current.has(k))first.delete(k)
       // Forget what is over, so a second question from the same session is posted again.
       const kept=cfg.seen.filter(k=>current.has(k));if(kept.length!==cfg.seen.length){cfg.seen=kept;save()}
-      if(!due.length)return
       if(!await secret())return
+      await tidy(current)
+      if(!due.length)return
       for(const [c,p,o,e,tag] of due){
         if(closed)return
         if(broken.has(c))continue
@@ -182,6 +218,7 @@ export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),ac
       nextAt=failed(e,fails++)
     }
   }
+  const decides=id=>cfg.people.some(x=>x.id===id&&x.reply&&x.decide)
   async function handle(c,m){
     if(m.author?.bot||m.webhook_id||![0,19].includes(m.type))return
     const to=m.message_reference&&!m.message_reference.type?m.message_reference.message_id:null
@@ -195,7 +232,7 @@ export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),ac
     const text=String(m.content??'').replace(new RegExp(`<@!?${cfg.me}>`,'g'),'').trim()
     if(!text)return say('I got no text. When you reply, keep the ping (@ ON) turned on, or mention me. Discord hides the text from bots otherwise.')
     let out
-    try{out=await reply({text,post:to&&cfg.posts[to],board,asked,needs:need,run,action:change})}
+    try{out=await reply({text,post:to&&cfg.posts[to],board,asked,needs:need,run,action:change,offer,may:decides(m.author.id)})}
     catch(e){out=e instanceof RangeError?e.message:'That did not work. Check it in Workstreams.'}
     return say(out)
   }
@@ -203,19 +240,30 @@ export function notifier({file,asked=new Map(),board,credentials,run=fn=>fn(),ac
   // answer comes later. The first press wins: afterwards the message is no longer about the current state.
   async function press(d){
     if(closed||![3,5].includes(d.type)||!/^ws:/.test(d.data?.custom_id||''))return
-    const user=d.member?.user??d.user,post=cfg.posts[d.message?.id],[,word,pick]=d.data.custom_id.split(':'),none={parse:[]}
+    const user=d.member?.user??d.user,post=cfg.posts[d.message?.id],[,word,step,pick]=d.data.custom_id.split(':'),none={parse:[]}
     const back=body=>call(`/interactions/${d.id}/${d.token}/callback`,{body}),whisper=content=>back({type:4,data:{content,flags:64,allowed_mentions:none}})
     if(!cfg.people.some(x=>x.reply&&x.id===user?.id))return whisper('Only people allowed under Workstreams → Settings can use these buttons.')
     if(!post)return whisper('This message is too old. Open it in Workstreams.')
     const o=board().projects.flatMap(p=>p.objectives).find(x=>x.id===post.o),q=post.q&&asked.get(post.q)
-    const strip=()=>call(`/channels/${d.channel_id??d.message.channel_id}/messages/${d.message.id}`,{method:'PATCH',body:{components:[]}}).catch(()=>{})
+    const strip=()=>{delete post.at;save();return call(`/channels/${d.channel_id??d.message.channel_id}/messages/${d.message.id}`,{method:'PATCH',body:{components:[]}}).catch(()=>{})}
     if(!o||post.input&&!q||!post.input&&need(o)?.key!==post.key){await whisper('This is already settled or has changed. Nothing was done.');return strip()}
-    if(d.type===3&&['answer','feedback','more'].includes(word))return back({type:9,data:form(word,o,q?.questions)})
-    const typed=(d.data.components||[]).flatMap(x=>x.components??[x.component]).map(x=>String(x?.value??'').trim())
-    const text=d.type===5?(q?typed.map(x=>x.replace(/\s*\n\s*/g,' ')).join('\n'):word+' '+typed[0]):word==='pick'?pick:word
+    if((decisive(word)||q?.guarded)&&!decides(user.id))return whisper(mayNot)
+    const done=answered.get(post.q)||[],list=q?.questions,k=Number(step),x=list?.[k]
+    // A second press on a question that was just answered must not answer the next one.
+    if(list&&(!x||k!==done.length))return whisper('This question was just answered.')
+    if(d.type===3&&['answer','feedback','more'].includes(word))return back({type:9,data:form(word,o,x,k)})
+    const typed=(d.data.components||[]).flatMap(x=>x.components??[x.component]).map(x=>String(x?.value??'').trim())[0]
+    let text=d.type===5?word+' '+typed:word
+    if(list){
+      let mine;try{[mine]=answers([x],d.type===5?typed:pick??(d.data.values||[]).join(','))}catch(e){if(!(e instanceof RangeError))throw e;return whisper(e.message)}
+      const all=[...done,mine]
+      if(all.length<list.length){answered.set(post.q,all);const p=board().projects.find(p=>p.objectives.includes(o)),{embeds,keys}=compose(p,o,need(o),true);return back({type:7,data:{embeds,components:keys}})}
+      text=all
+    }
     await back({type:5})
-    let out;try{out=await reply({text,post,board,asked,needs:need,run,action:change})}
+    let out;try{out=await reply({text,post,board,asked,needs:need,run,action:change,offer,may:decides(user.id)})}
     catch(e){out=e instanceof RangeError?e.message:'That did not work. Check it in Workstreams.'}
+    if(list&&!asked.has(post.q))answered.delete(post.q)
     const who=cfg.people.find(x=>x.id===user.id)?.name
     await call(`/webhooks/${d.application_id}/${d.token}/messages/@original`,{method:'PATCH',body:{content:short(`**${who}:** ${out}`,1900),allowed_mentions:none}})
     if(post.input?!asked.has(post.q):need(o)?.key!==post.key)await strip()

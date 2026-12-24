@@ -1,10 +1,12 @@
-// What people may do by replying in Discord. Approving plans, accepting, merging, overruling and deleting are left out on purpose.
-const cut=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s}
+// What people may do in Discord, with buttons or by replying. Deciding (approve, accept, merge, allow, continue anyway) needs a right
+// of its own. Deleting, choosing another team and merging changed hook scripts stay in Workstreams.
+import {cut} from './cards.js'
+export const decisive=w=>['approve','accept','merge','allow','refuse','next'].includes(w)
 const many=q=>q.length>1
 
-export function questionText(q){
-  return cut(q.map((x,i)=>`${many(q)?`**${i+1}.** `:''}${cut(x.question,900)}${(x.options||[]).map((o,j)=>`\n\`${j+1}\` ${cut(o.label,150)}${o.description?' · '+cut(o.description,200):''}`).join('')}`).join('\n\n'),3300)+
-    '\n\n_Reply to this message with '+(many(q)?`${q.length} lines, one answer per question in this order.`:'your answer.')+' Use an option\'s number or your own words, or `skip`._'
+// How to answer without buttons.
+export function questionHint(q){
+  return '_Reply to this message with '+(many(q)?`${q.length} lines, one answer per question in this order.`:'your answer.')+' Use an option\'s number or your own words, or `skip`._'
 }
 // Returns the answers in the form DSH expects, or throws a RangeError that says what to change.
 export function answers(q,text){
@@ -12,7 +14,7 @@ export function answers(q,text){
   if(lines.length!==q.length)throw new RangeError(`There are ${q.length} questions. Reply with ${q.length} lines, one answer per question.`)
   return q.map((x,i)=>{
     const s=lines[i],labels=(x.options||[]).map(o=>o.label)
-    if(/^skip$/i.test(s))return {id:x.id,selected:[]}
+    if(/^skip$/i.test(s)&&!x.intent)return {id:x.id,selected:[]}
     if(labels.length&&/^\d+([\s,]+\d+)*$/.test(s)){
       const n=[...new Set(s.split(/[\s,]+/).map(Number))]
       if(n.some(k=>k<1||k>labels.length))throw new RangeError(`Choose a number from 1 to ${labels.length}${many(q)?` for question ${i+1}`:''}.`)
@@ -20,16 +22,22 @@ export function answers(q,text){
       return {id:x.id,selected:n.map(k=>labels[k-1])}
     }
     const same=labels.find(l=>l.toLowerCase()===s.toLowerCase())
+    if(!same&&x.intent?.kind==='approval')throw new RangeError('Choose one of the options.')
     return same?{id:x.id,selected:[same]}:{id:x.id,selected:[],custom:s}
   })
 }
 const replans=o=>o.state==='staffing'&&!!o.items[o.index]?.plan
+// Stopped without saying what it needs.
+const silent=x=>x&&!x.question&&!x.team&&!x.misfit&&!x.changes&&!x.research
+// Going on although this role is not satisfied, or not done.
+const passes=o=>['paused','blocked'].includes(o.state)&&!o.live&&o.asks&&!o.asks.research&&(o.review||o.asks.next)?o.asks.changes?'Continue anyway':o.asks.next?(o.review?'Go on to ':'Skip to ')+o.asks.next:'Go on without another review':undefined
 // The same step as the main button in Workstreams, with the model already chosen for it.
 export function nextStep(o){
   if(!['paused','blocked'].includes(o.state)||o.live)return
   const item=o.items[o.index]
   if(o.milestone&&o.index>=0&&!item)return o.state==='paused'?{op:'continue'}:undefined
   if(o.asks?.research)return {op:'decide',then:'next'}
+  if(silent(o.asks))return {op:'decide',then:'retry'}
   if(o.review)return o.review.fixer?{op:'again'}:undefined
   if(o.state==='blocked'&&(o.preflight||o.unsaved||o.unlanded))return {op:'recheck'}
   if(o.index<0)return {op:'resume',selection:o.planner}
@@ -40,8 +48,11 @@ export function statusText(board,needs){
   const off=board.projects.filter(p=>p.sync?.problem&&p.autosync!==false).map(p=>`**${p.name}** · Not in sync with ${p.sync.remote} · ${cut(p.sync.problem,200)}`)
   return [...off,!list.length?off.length?'Nothing is running.':'Nothing is running and nothing needs you.':shown.map(o=>`**${o.key}** · ${needs(o)?.head||(o.live?`${o.live.role} is working`:o.state)} · ${cut(o.goal.trim().split('\n')[0],70)}`).join('\n')+(list.length>20?`\n…and ${list.length-20} more`:'')].join('\n')
 }
-export function hint(o){
-  const step=nextStep(o)
+// may: somebody here has the right to decide. a: what can be approved, see offer() in the engine.
+export function hint(o,may,a){
+  const step=nextStep(o),skip=may&&passes(o),also=skip?' Reply `next` to go on without that: '+skip.toLowerCase()+'.':''
+  if(may&&a)return a.op==='decide'?`_Reply \`approve\` to use this team, or \`answer\` and your decision to keep the current one.${also}_`:`_Reply \`approve\` to start${o.milestone||replans(o)?', or `feedback` and what should change':''}._`
+  if(may&&o.state==='verification')return `_Reply ${o.tree?.head?'`merge` to accept it and merge it into the project, `accept` to accept it without merging':'`accept` to accept it'}${o.parent?'':', or `feedback` and what should change'}._`
   if(o.open?.length&&!o.asks)return '_Reply `answer` and your decision. Every step that starts after that gets it._'
   if(o.milestone&&o.state==='staffing')return '_Reply `feedback` and what should change to have the plan revised. Approve it in Workstreams._'
   if(o.state==='verification')return '_Reply `feedback` and what should change to get a plan for that. Accept the result in Workstreams._'
@@ -49,56 +60,79 @@ export function hint(o){
   if(o.asks?.research)return `_Reply \`answer\` and your decision to go on${o.asks.next?' to '+o.asks.next:''}, or \`more\` and what is missing to send it back to ${o.asks.role}._`
   if(o.asks?.team)return '_Approve the team in Workstreams. To keep the current one, reply `answer` and your decision._'
   if(o.asks?.misfit)return '_Choose the team in Workstreams. To keep the current one, reply `answer` and your decision._'
-  if(o.asks&&!o.asks.changes)return '_Reply `answer` and your decision. '+o.asks.role+' then tries again with it._'
-  if(step)return `_Reply \`continue\` ${step.op==='again'?'to have it fixed and reviewed again':step.op==='recheck'?'to try this step again':step.op==='continue'?'to go on':'to start a new attempt'}._`
+  if(o.asks&&!o.asks.changes)return '_Reply `answer` and your decision. '+o.asks.role+' then tries again with it.'+also+'_'
+  if(step)return `_Reply \`continue\` ${step.op==='again'?'to have it fixed and reviewed again':step.op==='recheck'?'to try this step again':step.op==='continue'?'to go on':step.then==='retry'?'to let '+o.asks.role+' try again':'to start a new attempt'}.${also}_`
   return ''
 }
-// The same steps as buttons, for a message about something that needs the owner. q: the open question, if any.
-export function buttons(o,e,q){
-  const b=(id,label,style=2)=>({type:2,style,label:cut(label,80),custom_id:'ws:'+id}),list=[]
+// The same steps as buttons, for a message about something that needs the owner. q: the open request of the session, if any.
+// done: the answers so far, because several questions are answered one after another. whole: the message holds all there is to read.
+export function buttons(o,e,q,{done=[],may=false,a,whole=true}={}){
+  const b=(id,label,style=2)=>({type:2,style,label:cut(label,80),custom_id:'ws:'+id}),list=[],first=[],inform=!whole
   if(e.input){
-    // A form holds five fields. Permission requests stay in DSH.
-    if(!q||q.length>5)return []
-    const options=q.length===1&&!q[0].multiSelect?(q[0].options||[]).slice(0,20):[]
-    options.forEach((x,i)=>list.push(b('pick:'+(i+1),x.label,1)))
-    list.push(b('answer',options.length?'Other answer…':'Answer…',options.length?2:1));if(q.length===1)list.push(b('pick:skip','Skip'))
+    if(!q||q.guarded&&!may)return []
+    if(q.permission){if(!inform&&!e.blind)list.push(b('allow','Allow once',3));list.push(b('refuse','Do not allow',4))}
+    else{
+      const k=done.length,x=q.questions[k],options=x.options||[],own=x.intent?.kind!=='approval';if(inform&&x.intent)return []
+      const menu=options.length>10||x.multiSelect&&options.length>0
+      if(menu)first.push({type:1,components:[{type:3,custom_id:'ws:pick:'+k,placeholder:x.multiSelect?'Choose one or more':'Choose one',min_values:1,max_values:x.multiSelect?Math.min(25,options.length):1,options:options.slice(0,25).map((y,i)=>({label:cut(y.label,100),value:String(i+1),...(y.description?{description:cut(y.description,100)}:{})}))}]})
+      else options.forEach((y,i)=>list.push(b(`pick:${k}:${i+1}`,y.label,1)))
+      if(own)list.push(b('answer:'+k,options.length?'Other answer…':'Answer…',options.length?2:1))
+      if(!x.intent)list.push(b(`pick:${k}:skip`,'Skip'))
+    }
   }else{
-    const step=nextStep(o)
+    const step=nextStep(o),skip=may&&passes(o)
+    if(may&&a&&!inform)list.push(b('approve',a.op==='decide'?'Use this team':replans(o)?'Approve the steps':'Approve and start',3))
+    if(may&&o.state==='verification'&&!inform){if(o.tree?.head)list.push(b('merge','Accept and merge',3));list.push(b('accept',o.tree?.head?'Accept without merging':'Accept',o.tree?.head?2:3))}
     if(o.open?.length&&!o.asks)list.push(b('answer','Answer…',1))
     if(o.milestone&&o.state==='staffing'||replans(o))list.push(b('feedback','Revise plan…'))
-    if(o.state==='verification')list.push(b('feedback','Request changes…'))
-    if(o.asks&&!o.asks.changes)list.push(b('answer',o.asks.research?'Answer and go on…':'Answer…',1))
+    if(o.state==='verification'&&!o.parent)list.push(b('feedback','Request changes…'))
+    if(o.asks&&!o.asks.changes&&!silent(o.asks))list.push(b('answer',o.asks.research?'Answer and go on…':o.asks.team?'Keep the team and answer…':'Answer…',o.asks.team?2:1))
     if(o.asks?.research)list.push(b('more','Send back…'))
-    if(step)list.push(b('continue',step.op==='again'?'Fix and review again':step.op==='recheck'?'Try this step again':step.op==='continue'?'Continue':step.op==='decide'?'Go on':'New attempt',list.length?2:1))
+    if(step)list.push(b('continue',step.op==='again'?'Fix and review again':step.op==='recheck'?'Try this step again':step.op==='continue'?'Continue':step.then==='retry'?'Try again':step.op==='decide'?'Go on':'New attempt',list.length?2:1))
+    if(skip)list.push(b('next',skip))
   }
-  const rows=[];while(list.length)rows.push({type:1,components:list.splice(0,5)})
+  const rows=first;while(list.length)rows.push({type:1,components:list.splice(0,5)})
   return rows
 }
-// The form behind Answer…, Revise plan… and Request changes….
-export function form(word,o,q){
+// The form behind Answer…, Revise plan… and Request changes…. x: the question it answers, if any, and k its number.
+export function form(word,o,x,k){
   const field=(i,label,max=4000)=>({type:1,components:[{type:4,custom_id:'t'+i,label:cut(label,45),style:2,required:true,max_length:max}]})
-  return {custom_id:'ws:'+word,title:cut(word==='feedback'?(o.state==='verification'?'Request changes to ':'Revise plan ')+o.key:'Answer '+o.key,45),
-    components:q?q.map((x,i)=>field(i,x.question,1000)):[field(0,word==='feedback'?(o.state==='verification'?'What should change?':'What should be different?'):word==='more'?'What is missing?':'Your decision')]}
+  return {custom_id:'ws:'+word+(x?':'+k:''),title:cut(word==='feedback'?(o.state==='verification'?'Request changes to ':'Revise plan ')+o.key:'Answer '+o.key,45),
+    components:x?[field(0,x.question)]:[field(0,word==='feedback'?(o.state==='verification'?'What should change?':'What should be different?'):word==='more'?'What is missing?':'Your decision')]}
 }
-const help='I understand `status`, `pause`, `continue`, `answer`, `more` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it.'
-const refuse=/^(approve|approved|accept|merge|delete|overrule|yes|ok|okay|lgtm)\b/i
+const help='I understand `status`, `pause`, `continue`, `answer`, `more` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it. With the right to approve, also `approve`, `accept`, `merge`, `next`, `allow` and `refuse`, always as a reply to the message about it.'
+const vague=/^(approved|delete|overrule|yes|no|ok|okay|lgtm)\b/i
+export const mayNot='You may reply here, but not approve. That is a separate choice under Workstreams → Settings.'
 
 // post: the bot message this replies to, if known. run: does one thing at a time with the board.
-export async function reply({text,post,board,asked,needs,run,action}){
+// may: this person has the right to decide. text: what was written, or the answers when they were given with buttons.
+export async function reply({text,post,board,asked,needs,run,action,may=false,offer=()=>undefined}){
   if(post?.input){
     const q=post.q&&asked.get(post.q)
-    if(!post.q)return 'This is a permission request. Decide it in the session in DSH.'
-    if(!q)return 'This question is no longer open.'
-    const list=answers(q.questions,text)
-    if(!q.answer({answers:list}))return 'This question is no longer open.'
+    if(!post.q)return 'I cannot answer this one from here. Open it in Workstreams.'
+    if(!q)return 'This was already answered, or the session no longer waits for it.'
+    if(q.guarded&&!may)return mayNot
+    if(q.permission){
+      const word=text.trim().toLowerCase();if(!['allow','refuse'].includes(word))return 'Reply `allow` to allow this once, or `refuse`.'
+      if(word==='allow'&&!post.whole)return 'The request is not shown here in full. Decide it in Workstreams.'
+      if(!q.answer(word==='allow'?'allowed-once':'rejected'))return 'This was already answered.'
+      return word==='allow'?`Allowed once. ${q.role} goes on.`:`Not allowed. ${q.role} was told.`
+    }
+    if(q.guarded&&!post.whole)return 'The question is not shown here in full. Answer it in Workstreams.'
+    const list=Array.isArray(text)?text:answers(q.questions,text)
+    if(!q.answer({answers:list}))return 'This was already answered.'
     return `Sent to ${q.role}: `+list.map(x=>x.selected.length?x.selected.map(s=>cut(s,150)).join(', '):x.custom?'your text':'skipped').join(' · ')
   }
-  const m=text.match(/^(status|pause|continue|retry|feedback|answer|more)(?=$|[\s:])[\s:]*([\s\S]*)$/i)
-  if(!m)return refuse.test(text)?'Plans are approved and work is accepted in Workstreams, not here. '+help:help
+  const m=text.match(/^(status|pause|continue|retry|feedback|answer|more|approve|accept|merge|next|allow|refuse)(?=$|[\s:])[\s:]*([\s\S]*)$/i)
+  if(!m)return vague.test(text)?'I need the exact word, so nothing was done. '+help:help
   const word=m[1].toLowerCase();let rest=m[2].trim(),key
   if(!post){const id=rest.match(/^([a-z][a-z0-9]{1,5}-\d+)(?=$|[\s:])[\s:]*([\s\S]*)$/i);if(id){key=id[1].toUpperCase();rest=id[2].trim()}}
   if(word==='status'&&!rest&&!key)return statusText(board(),needs)
   if(word==='status')return 'Send just `status`.'
+  if(decisive(word)){
+    if(!may)return mayNot
+    if(!post)return `Send \`${word}\` as a reply to the message about it, so that it is clear what you decide.`
+  }
   if(!post&&!key)return `Which one? Reply to a message about it, or write for example \`${word} SG-5\`.`
   if(!['feedback','answer','more'].includes(word)&&rest)return `\`${word}\` takes no extra text, so nothing was done. Send it on its own.`
   return run(async()=>{
@@ -106,6 +140,16 @@ export async function reply({text,post,board,asked,needs,run,action}){
     if(!o)return post?'This has been deleted.':`I don't know ${key}.`
     if(post&&word!=='pause'&&needs(o)?.key!==post.key)return `This has changed since that message. ${o.key} is now: ${o.state}. Nothing was done.`
     const go=a=>action({...a,project:p.id,id:o.id,orev:o.rev||0})
+    if(decisive(word)){
+      const a=offer(o),cannot=`${o.key} is not waiting for that. It is: ${o.state}.`
+      if(['allow','refuse'].includes(word))return cannot
+      if(word!=='next'&&!post.whole)return 'What you would decide on is not shown here in full. Decide it in Workstreams.'
+      if(word==='approve'){if(!a)return cannot;await go(a);return a.op==='decide'?`${o.key} goes on with the suggested team.`:`The plan of ${o.key} is approved. Work starts as soon as there is a free session.`}
+      if(word==='next'){if(!passes(o))return cannot;const said=passes(o);await go({op:'decide',then:'next'});return `${o.key}: ${said.toLowerCase()}. Done.`}
+      if(o.state!=='verification')return cannot
+      if(word==='merge'&&!o.tree?.head)return 'There are no changes to merge. Reply `accept` instead.'
+      await go({op:'accept',...(word==='merge'?{merge:true}:{})});return word==='merge'?`${o.key} is accepted and merged.`:`${o.key} is accepted.`
+    }
     if(word==='pause'){
       if(!['queued','running'].includes(o.state))return `${o.key} is not running. It is: ${o.state}.`
       await go({op:'pause'});return `${o.key} is paused. ${o.live||o.milestone?'A session that is already running may still finish.':'Nothing new starts.'}`

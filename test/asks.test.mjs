@@ -24,7 +24,9 @@ q=ask('permission',{toolName:'pwsh',callId:'c1',reason:'escalate'});let p=a.list
 assert.throws(()=>a.settle({prompt:q.id}),RangeError);assert.throws(()=>a.settle({prompt:q.id,allow:'yes'}),RangeError);a.settle({prompt:q.id,allow:true});assert.equal(await q.got,'allowed-once');assert.equal(q.card.signal.aborted,true)
 q=ask('permission',{toolName:'pwsh',callId:'c1'});a.settle({prompt:q.id,allow:false});assert.equal(await q.got,'rejected')
 q=ask('permission',{toolName:'pwsh',callId:'c2'});assert.ok(!a.list()[0].permission.command,'unknown, and the page says so');q.card.answer('rejected');await q.got
-const big=action('Write',{file_path:'a',content:'x'.repeat(30000)});assert.equal(big.details.cut,true);assert.equal(big.details.text.length,20000)
+// A long one comes in two steps: the start with the board, and all of it when the page asks
+a.saw({agent,callId:'c3',name:'pwsh',arguments:{command:'x'.repeat(300000)}});q=ask('permission',{toolName:'pwsh',callId:'c3'});p=a.list()[0].permission;assert.equal(p.command.cut,true);assert.equal(p.command.text.length,20000);assert.equal(a.text(q.id).command.length,300000);a.settle({prompt:q.id,allow:false});await q.got;assert.throws(()=>a.text(q.id),/already answered/)
+assert.equal(action('Write',{file_path:'a',content:'b'}).details,'file_path: a\ncontent: b')
 // It survives a reload of the plugin
 const one=asks({live:()=>({role:'QA'})}),r={agent,questions:[questions[2]]},got=one.question(r,()=>new Promise((_,no)=>r.signal.addEventListener('abort',()=>no(Error('closed')))));const two=asks({live:()=>({role:'QA'})});assert.equal(two.list().length,1);two.settle({prompt:two.list()[0].id,answers:[{id:'c',custom:'yes'}]});assert.equal((await got).answers[0].custom,'yes');await later();assert.equal(two.list().length,0)
 console.log('PASS permission requests, and a reload in between')
