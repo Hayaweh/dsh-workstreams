@@ -829,16 +829,16 @@ const Waits=({p,ids,set,skip=new Set()})=>{
               row(btn(c.o.milestone?'Go to milestone':'Go to objective',()=>visit(c.p,c.o)))))))
       }),!shown.length&&empty(rows.length?'Nothing here matches.':'No activity yet.'),shown.length>days&&btn('Show earlier days',()=>more(shown.slice(0,days).reduce((n,x)=>n+x[1].length,60)),'later')))
   }
-  // The five numbers. Each opens the list behind it, and a line there leads to the page of that item.
+  // The five numbers, in the order in which work passes them. Each opens the list behind it, and a line there leads to the page of that item.
   function Counters({projects,all,visit,db,run,busy}){
     const [open,setOpen]=K('counter open',''),[most,more]=S(10),[held,hold]=S(''),[aimed,aim]=S(''),since=o=>o.history.at(-1).at,ago=at=>lasted(Math.max(1000,Date.now()-at))
     const doneAt=o=>o.acceptedAt||since(o),of=f=>all.filter(x=>f(x.o))
     const line=inLine(db.projects),next=line.find(({p,o})=>!snag(p,o)),before=line.length?overtake(db.projects,line[0].o):0,mine=line.filter(x=>projects.includes(x.p))
     const move=({p,o},to)=>run('queue',{project:p.id,id:o.id,...to}),beside=(x,up)=>x&&{[up?'before':'after']:x.o.id}
-    const signs=[0,1,4,2,3],lists=[
+    const signs=[0,4,1,2,3],lists=[
       ['Projects',projects.map(p=>{const n=f=>p.objectives.filter(f).length,live=n(getsOn),you=n(attention);return {p,name:p.name,said:[p.objectives.length?n(o=>o.state==='accepted')+' of '+p.objectives.length+' accepted':'No objectives yet',you&&you+' need'+(you===1?'s':'')+' you'],mark:live?plural(live,'live session'):'',tone:live?'now':'none'}})],
-      ['Live sessions',of(getsOn).sort((a,b)=>a.o.live.at-b.o.live.at).map(({p,o})=>({p,o,said:[o.live.role,withEffort(o.live.selection)],mark:status(o),tone:'now',time:o.live.at?ago(o.live.at):''}))],
       ['Queued',mine.map(x=>{const {p,o}=x,item=o.items[o.index],why=snag(p,o);return {p,o,nth:line.indexOf(x)+1,said:[item?.role??(o.milestone?'Plans the milestone':'Plans the work'),withEffort(item?.selection??o.planner)],mark:x===next?'Next':why,tone:x===next?'now':why?'back':'none',time:ago(since(o))}})],
+      ['Live sessions',of(getsOn).sort((a,b)=>a.o.live.at-b.o.live.at).map(({p,o})=>({p,o,said:[o.live.role,withEffort(o.live.selection)],mark:status(o),tone:'now',time:o.live.at?ago(o.live.at):''}))],
       // Questions come first, then what waits longest.
       ['Need attention',of(attention).sort((a,b)=>asksYou(b.o)-asksYou(a.o)||since(a.o)-since(b.o)).map(({p,o})=>({p,o,said:[o.input?asksNow(o):gist(o)],mark:status(o),tone:!asksYou(o)&&['blocked','paused'].includes(o.state)?'bad':'back',time:ago(since(o))}))],
       ['Accepted',of(o=>o.state==='accepted').sort((a,b)=>doneAt(b.o)-doneAt(a.o)).map(({p,o})=>({p,o,said:[(o.note||'').match(/^Merged into [^.]+/)?.[0]],mark:dayName(dayOf(doneAt(o))),tone:'good',time:clock(doneAt(o))}))]]
