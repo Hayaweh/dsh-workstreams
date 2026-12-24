@@ -123,7 +123,7 @@ try{
 
   // --- Quota kept for reviews
   await assert.rejects(app.action({op:'settings',reserve:{key:'openai',keep:95}}),/0–90/);await app.action({op:'settings',reserve:{key:'openai',keep:30}});left.openai=25
-  await act('plan',null,{goal:'Two',selection:gpt});const b=by('Two').id;await ticks();assert.equal(get(b).state,'queued');assert.match(get(b).note,/25% left, and 30% is kept for reviews/)
+  await act('plan',null,{goal:'Two',selection:gpt});const b=by('Two').id;await ticks();assert.equal(get(b).state,'queued');assert.match(get(b).note,/25% left, and a new session needs more than 30%\. Of that, 30% is kept for reviews/)
   const c=await team('Three');writeFileSync(join(get(c).tree.cwd,'b.txt'),'b\n');await turn(c,'Built\nWORK_DONE');assert.equal(get(c).live.role,'Reviewer','a review may use what is kept');await turn(c,'ok\nWORK_DONE')
   await app.action({op:'settings',reserve:{key:'openai/astra',keep:20}});await app.action({op:'settings',reserve:{key:'openai',keep:0}});assert.deepEqual(app.db.reserves,{'openai/astra':20});await ticks();assert.ok(get(b).live,'the lower limit for one model applies')
   await turn(b,'{}');await act('hold',b).catch(()=>{});await act('delete',b).catch(()=>{});await act('preview',b);await act('delete',b)
@@ -137,7 +137,7 @@ try{
   const [o1,o2,o3]=['Oldest','Middle','Newest'].map(x=>by(x).id);assert.ok(get(o1).live);assert.equal(get(o2).state,'backlog','one at a time')
   const plan=JSON.stringify({team:'Feature team',tasks:['do','check']});await turn(o1,plan);assert.equal(get(o1).live.role,'Engineer')
   left.openai=3;writeFileSync(join(get(o1).tree.cwd,'c.txt'),'1\n');await turn(o1,'Built\nWORK_DONE')
-  assert.equal(get(o1).state,'queued');assert.match(get(o1).note,/astra has 5% quota/);assert.ok(get(o2).live,'the next item starts while the review waits for its model');assert.equal(get(o3).state,'backlog','an unmet prerequisite still holds')
+  assert.equal(get(o1).state,'queued');assert.match(get(o1).note,/\d% left, and a new session needs more than/);assert.ok(get(o2).live,'the next item starts while the review waits for its model');assert.equal(get(o3).state,'backlog','an unmet prerequisite still holds')
   await turn(o2,plan);assert.equal(get(o2).live.role,'Engineer');left.openai=80;await ticks();assert.equal(get(o1).live.role,'Reviewer','the review goes on once there is quota')
   // Nothing can start: say which model is missing
   left.anthropic=left.openai=3;await turn(o1,'ok\nWORK_DONE');writeFileSync(join(get(o2).tree.cwd,'d.txt'),'1\n');await turn(o2,'Built\nWORK_DONE');await act('hold',o3,{on:false}).catch(()=>{});await act('after',o3,{after:[]});await ticks()

@@ -66,7 +66,7 @@ try{
   await says(/Write your decision/,'answer',{to:about(7).id});await says(/not waiting for an answer/,'<@900000> answer SX-1 blue',{mention:true});await says(/Reviewer tries again/,'answer: Blue, as you say',{to:about(7).id})
   assert.deepEqual([get(7).state,get(7).index,get(7).decisions[0].text],['queued',1,'Blue, as you say']);await says(/has changed since/,'answer red',{to:about(7).id})
   await says(/no milestone plan/,'feedback smaller',{to:about(5).id});await says(/can't be continued/,'continue',{to:about(4).id})
-  plans.providers[0].windows[0].leftPct=1;await app.action({op:'pause',project:'p',id:'o1',orev:get(1).rev});await says(/quota above 5%/,'<@900000> continue SX-1',{mention:true});assert.equal(get(1).state,'paused')
+  plans.providers[0].windows[0].leftPct=1;await app.action({op:'pause',project:'p',id:'o1',orev:get(1).rev});await says(/eligible model/,'<@900000> continue SX-1',{mention:true});assert.equal(get(1).state,'paused')
   // A question: the card and Discord both offer it, the first answer wins
   const q=[{id:'a',question:'Which one?',options:[{label:'Red',description:'warm'},{label:'Blue'}]},{id:'b',question:'Which sizes?',options:[{label:'S'},{label:'M'},{label:'L'}],multiSelect:true},{id:'c',question:'Why?'}]
   Object.assign(get(1),{state:'running',live:{sid:'sess',role:'Engineer'}});const agent={id:'sess'}

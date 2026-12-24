@@ -80,13 +80,13 @@ This also works for money. For a monthly budget, return the share that is left a
 What decides whether a session may start now:
 
 1. The provider is ticked under **Settings → Models**.
-2. More than 5% is left, plus 1% for each session already running on the same subscription.
-3. Planning and building also leave alone what is **kept for reviews** (Usage). It can be set for a subscription and for a single model. The higher one counts.
+2. More is left than what is **always kept free** (Usage, 5% unless changed), plus 1% for each session already running on the same subscription. Both can be changed, down to 0.
+3. Planning and building also leave alone what is **kept for reviews** (Usage), if that is more than what is always kept free. It can be set for a subscription and for a single model. The higher one counts.
 4. With **pacing** on for the project, the forecast at the reset is above the target.
 
 If not, the objective waits and says why. It takes no place meanwhile: with automatic starts, the next backlog item whose first session can start goes ahead. At most five items per project wait like this before new starts stop.
 
-A running session may use the last 5% too. If its model then runs out, the objective stays in progress as **Waiting for quota** and its place goes to other work. The same session goes on by itself once more than 5% is left again and a place is free, before anything new starts. If the reading still shows quota although the provider refused, it tries again after 1, 5 and 20 minutes, then every 30. Discord gets one message per wait: at once when the reading confirms it, otherwise after 15 minutes.
+A running session may use what is kept free too. If its model then runs out, the objective stays in progress as **Waiting for quota** and its place goes to other work. The same session goes on by itself once more than 5% is left again, or less if you keep less free, and a place is free, before anything new starts. If the reading still shows quota although the provider refused, it tries again after 1, 5 and 20 minutes, then every 30. Discord gets one message per wait: at once when the reading confirms it, otherwise after 15 minutes.
 
 If you name a model for some of the work in a goal, the plan uses it for those roles. If it is not available, the plan waits for you, also with automatic approval.
 

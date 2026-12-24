@@ -144,6 +144,11 @@ fresh();click('usage');assert.match(JSON.stringify(render()),/Reading your sessi
 {
   const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),was=state[1],all=()=>words(render().find(x=>x.props?.className==='usage')),soon=new Date(Date.now()+2*864e5).toISOString(),row=(left,pace,more)=>({...selection,left,account:'local',plan:'My plan',efforts:[],...(pace?{pace:{window:'7d',used:100-left,resetsAt:soon,left:pace}}:{}),...more})
   state[1]=[row(60,20),row(60,20,{model:'second'}),row(9,undefined,{model:'third'})];assert.match(all(),/My plan60% left/);assert.match(all(),/On course for 20% left at the reset/);assert.match(all(),/sample, second/);assert.match(all(),/third: 9% left/);assert.ok(!/Runs out/.test(all()))
+  // What is always kept free, and what that means right now
+  {
+    const o=db.projects[0].objectives[0],was={...o},set=()=>render().find(x=>x.props?.['aria-label']==='Always kept free: My plan').props;Object.assign(o,{live:{role:'R',sid:'f',at:1,selection:{provider:'local',model:'m'}}});delete o.dry
+    assert.equal(Number(set().value),5);assert.match(all(),/running now: a new session starts above \d+%/);db.floors={local:0};db.each=0;assert.match(all(),/a new session starts above 0%/);db.reserves={local:20};assert.match(all(),/planning and building start above 20%, reviews above 0%/);delete db.floors;delete db.each;delete db.reserves;for(const k in o)delete o[k];Object.assign(o,was)
+  }
   state[1]=[row(60,-12)];assert.match(all(),/Runs out before the reset, around/);assert.match(all(),/back above 5% around/);state[1]=[row(60)];assert.match(all(),/No forecast yet/)
   db.metered=true;const run=db.projects[0].objectives.find(o=>o.runs.length).runs[0],at=run.at,from=run.selection;Object.assign(run,{at:Date.now(),selection:{provider:'codex-runtime',model:'x'}});assert.match(all(),/ChatGPT5% or less left, or no fresh reading/);Object.assign(run,{at,selection:from});delete db.metered;state[1]=was
   window.dshWorkstreams.set('usage',{since:'2026-08-16',total:[30,30,30,30],projects:[{id:'a',name:'Alpha',cost:[20,20,20,20],guessed:0}],other:{cost:[10,10,10,10],folders:[]},providers:[],unpriced:[],skipped:0,days:[{day:'2026-12-22',own:{},other:0},{day:'2026-12-23',own:{a:20},other:10}]})

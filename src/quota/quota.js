@@ -16,7 +16,7 @@ function limits(plans,provider,model){
   return windows
 }
 // When a model that is nearly empty has quota again: the last reset among its empty windows.
-const refilled=(plans,provider,model)=>(limits(plans,provider,model)||[]).filter(w=>!(w.leftPct>5)).map(w=>w.resetsAt).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]
+const refilled=(plans,provider,model,floor)=>(limits(plans,provider,model)||[]).filter(w=>!(w.leftPct>floor)).map(w=>w.resetsAt).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]
 export function quota(plans,provider,model){const w=limits(plans,provider,model);return w&&Math.min(...w.map(x=>x.leftPct))}
 // What is left at the reset if use goes on as it has so far. Windows of a few hours are not paced: they refill soon enough.
 export function forecast(plans,provider,model){
@@ -36,17 +36,18 @@ async function read(ctx){
 }
 // allowed: the only providers to use, or undefined for all of them. unmetered: whether to offer models without a reading;
 // those have left:null.
+// floor: how much of an account has to be left before anything starts on it.
 // empty: also list models of an active plan that cannot start now, with empty:true and back, the time of their reset if known. Work for them can be planned.
-export async function catalog(ctx,{allowed,unmetered=false,empty=false}={}){
+export async function catalog(ctx,{allowed,unmetered=false,empty=false,floor=()=>5}={}){
   const plans=await read(ctx),rows=[]
   for(const {id:provider} of ctx.llm.listProviders()){
     if(allowed&&!allowed.includes(provider))continue
     const p=planOf(plans,provider);if(!p&&!unmetered)continue
     for(const {id:model} of await ctx.llm.listModels(provider).catch(()=>[])){
       const left=p?quota(plans,provider,model):null
-      const out=!!p&&!(left>5);if(out&&!(empty&&p.active!==false))continue
+      const least=floor(account(provider)),out=!!p&&!(left>least);if(out&&!(empty&&p.active!==false))continue
       try{
-        const info=await ctx.llm.resolveModelInfo(provider,model),back=out&&refilled(plans,provider,model),pace=p&&forecast(plans,provider,model)
+        const info=await ctx.llm.resolveModelInfo(provider,model),back=out&&refilled(plans,provider,model,least),pace=p&&forecast(plans,provider,model)
         rows.push({provider,model,left,...(out?{empty:true}:{}),...(back?{back}:{}),account:account(provider),plan:p?.label??known[account(provider)]??provider,...(pace?{pace}:{}),efforts:info.reasoning?.efforts.map(e=>e.id)??[]})
       }catch{ /* Unresolved routes are not eligible. */ }
     }

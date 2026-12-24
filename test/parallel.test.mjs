@@ -86,7 +86,15 @@ try{
   // Quota: each running session on the same subscription raises the bar; other providers are unaffected.
   await app.action({op:'settings',limit:4});await app.tick();assert.ok(get(c).live)
   plans[0].windows[0].leftPct=6;await act('resume',a,{selection:claude});await app.tick();assert.ok(get(a).live) // first on Claude needs over 5
-  const d=await add('Delta');await app.tick();assert.equal(get(d).state,'queued');assert.match(get(d).note,/6% left, needs more than 6%/)
+  const d=await add('Delta');await app.tick();assert.equal(get(d).state,'queued');assert.match(get(d).note,/has 6% left, and a new session needs more than 6%\. Of that, 5% is always kept free, and 1% is for the session already running on it\./)
+  // The owner's own limits: what is always kept free, and the share for each running session
+  {
+    await assert.rejects(app.action({op:'settings',free:{key:'anthropic',keep:91}}),/0–90/);await assert.rejects(app.action({op:'settings',free:{key:'a/b',keep:1}}),/subscription/);await assert.rejects(app.action({op:'settings',each:21}),/0–20/)
+    await app.action({op:'settings',free:{key:'anthropic',keep:6},each:0});await app.tick();assert.equal(get(d).state,'queued');assert.match(get(d).note,/has 6% left, and a new session needs more than 6%\. Of that, 6% is always kept free\. It starts/)
+    await app.action({op:'settings',free:{key:'anthropic',keep:40}});assert.ok(!(await app.route()).some(x=>x.provider==='anthropic'));assert.deepEqual(app.db.floors,{anthropic:40})
+    plans[0].windows[0].leftPct=0;await app.action({op:'settings',free:{key:'anthropic',keep:0}});await app.tick();assert.match(get(d).note,/has 0% left, and a new session needs more than 0%\. It starts/)
+    plans[0].windows[0].leftPct=6;await app.action({op:'settings',each:1,free:{key:'anthropic',keep:5}});assert.deepEqual(app.db.floors,{});await app.tick();assert.equal(get(d).state,'queued')
+  }
   const e=await add('Epsilon',gpt);await app.tick();assert.ok(get(e).live) // not held up by Delta
   plans[0].windows[0].leftPct=11;await app.action({op:'settings',limit:4});await app.tick();assert.ok(get(d).live)
   {const waited=P().objectives.flatMap(o=>o.history).filter(e=>e.quota);assert.ok(waited.length>0&&waited.every(e=>e.state==='queued'&&e.quota>=e.at),'the start of a quota wait is kept')}

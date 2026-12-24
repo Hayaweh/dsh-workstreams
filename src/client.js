@@ -330,7 +330,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
        h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>swap?act('crew',{items,team:from}):send?send(items):submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},swap?'Save team':send?o.asks?.misfit?'Use this team':'Use the changed team':submit?'Save preset':more?'Approve these steps':revise?'Approve remaining sessions & resume':'Approve & start'),
        !submit&&!revise&&!swap&&!more&&h('button',{disabled:!total||total>limit,onClick:()=>act('approve',{items,preset:name,later:true})},'Approve, start later'))
   }
-  let openSession
+  let openSession,openLimits
   const sessionButton=r=>btn(t('open'),()=>openSession(r.sid))
   const setting=(name,control,help,tour)=>h('div',{className:'setting','data-tour':tour},h('strong',null,name),control,h('aside',null,help))
   function Home({home,run,pick}){
@@ -360,7 +360,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const going=o=>o.live&&!o.dry
   const atOdds=o=>o.state!=='accepted'&&o.clash?.some(c=>c.conflict)
   // The step list shows what the step does, also while a question is open.
-  const status=(o,step)=>o.input?'Input required':!step&&o.open?.length&&(o.live||!['staffing','verification','blocked'].includes(o.state))?'Question for you':pausing(o)?o.testing==='command'?'Waiting for its command, then pauses':o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='command'?'Waiting for its command':o.testing==='running'?'Testing':'Waiting to test':o.state==='blocked'&&o.asks?o.asks.team||o.asks.misfit?'Approve another team':o.asks.changes?'Changes asked for':o.asks.question||o.asks.research?'Needs your answer':'Blocked':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
+  // Queued work whose subscription has too little left. The note says how much, and why.
+  const short1=o=>o.state==='queued'&&!o.live&&/^Waiting for quota:/.test(o.note||'')
+  const status=(o,step)=>o.input?'Input required':!step&&o.open?.length&&(o.live||!['staffing','verification','blocked'].includes(o.state))?'Question for you':short1(o)?'Waiting for quota':pausing(o)?o.testing==='command'?'Waiting for its command, then pauses':o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='command'?'Waiting for its command':o.testing==='running'?'Testing':'Waiting to test':o.state==='blocked'&&o.asks?o.asks.team||o.asks.misfit?'Approve another team':o.asks.changes?'Changes asked for':o.asks.question||o.asks.research?'Needs your answer':'Blocked':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
   // Why it is with the owner, in one line.
   const gist=o=>{const x=o.open?.[0],q=x?.question.replace(/\[([^\]]*)\]\((<[^>]*>|[^)]*)\)/g,'$1').replace(/\s+/g,' ').replace(/[*`]/g,'');return x&&!['staffing','verification','blocked'].includes(o.state)?`${x.role} asks: ${q.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q}`:o.note}
   const lane=o=>attention(o)?2:['backlog','waiting'].includes(o.state)?0:o.state==='accepted'?3:1
@@ -381,7 +383,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
       o.live&&h('span',null,o.live.role+' · '+o.live.selection.model),
       !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ Conflicts with other work'),
-      o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note),
+      o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note.split('. ')[0]),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
       h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
       attention(o)&&gist(o)&&h('span',null,gist(o)))
@@ -515,7 +517,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // One card per subscription: what is left now, and where it is heading.
   function Quota({db,models}){
-    const groups=new Map(),free=models.filter(m=>m.left===null),accountOf=x=>x==='codex-runtime'?'openai':x,recent=Date.now()-7*day
+    const groups=new Map(),free=models.filter(m=>m.left===null),recent=Date.now()-7*day
     for(const m of models)if(m.left!==null)groups.set(m.account,[...groups.get(m.account)||[],m])
     // Used lately, but not offered now.
     const gone=!models.length||!db.metered?[]:[...new Set(db.projects.flatMap(p=>p.objectives).flatMap(o=>o.runs).filter(r=>r.at>recent&&(!db.providers||db.providers.includes(r.selection?.provider))).map(r=>accountOf(r.selection?.provider)))].filter(x=>x&&!models.some(m=>m.account===x))
@@ -529,11 +531,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('div',{className:'tank',role:'img','aria-label':left+'% left'+(x?', '+after+'% expected at the reset':'')},h('i',{className:'soon',style:{width:left+'%'}}),h('i',{style:{width:after+'%'}}),keep>0&&h('b',{style:{left:keep+'%'},title:keep+'% kept for reviews'})),
         x?h('p',{className:low?'low':''},x.left<0?'Runs out before the reset, around '+when(out):`On course for ${x.left}% left at the reset`):h('p',null,'No forecast yet. It needs some use since the last reset.'),
         x&&h('small',null,'Resets '+when(Date.parse(x.resetsAt))+(low?' · back above '+target+'% around '+when(room)+' if nothing else uses it':'')),
-        keep>0&&h('small',null,keep+'% is kept for reviews (the line in the bar)'),
+        h('small',null,freeOf(db,id)+'% is always kept free'+(keep>0?', and '+keep+'% for reviews (the line in the bar)':'')),
         h('small',null,main.map(m=>m.model).join(', ')),...other.map(([n,l])=>h('small',{key:n},l.map(m=>m.model).join(', ')+': '+n+'% left')))
     }
     return h('div',null,h('h2',{className:'heading'},'Quota left'),
-      h('div',{className:'plans'},...[...groups].map(plan),...gone.map(x=>h('section',{key:x,className:'plan',style:{'--tone':hue.bad}},h('div',{className:'top'},h('h2',null,dab(brand(x)),plans[x]||x)),h('p',{className:'low'},'5% or less left, or no fresh reading'),h('small',null,'Nothing new starts on it until there is more.'))),
+      h('div',{className:'plans'},...[...groups].map(plan),...gone.map(x=>h('section',{key:x,className:'plan',style:{'--tone':hue.bad}},h('div',{className:'top'},h('h2',null,dab(brand(x)),plans[x]||x)),h('p',{className:'low'},freeOf(db,x)+'% or less left, or no fresh reading'),h('small',null,'Nothing new starts on it until there is more.'))),
         free.length>0&&h('section',{key:'free',className:'plan'},h('div',{className:'top'},h('h2',null,'No quota data')),h('small',null,free.map(m=>m.model).join(', ')))),
       !models.length&&empty('No eligible models right now.'),
       [...groups.values()].flat().some(m=>m.pace)&&h('div',{className:'under'},keysOf([['Expected to be left at the reset',hue.good],['Expected to be used until then','color-mix(in srgb,'+hue.good+' 38%,transparent)']])))
@@ -825,7 +827,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),board)),
       tab==='agents'&&h(Agents,{all,query,visit}),
       tab==='history'&&h(History,{rows,visit}),
-      tab==='usage'&&h('div',{className:'usage'},h(Quota,{db,models}),h(Spend,{visit,db}),h('h2',{className:'heading'},'Models at work'),h(Reviews,{db}),h(Starts,{db}),h('h2',{className:'heading'},'Limits'),h('div',{className:'spread'},h(Reserve,{db,models,run,busy}),h(Pacing,{db,run,busy}))))
+      tab==='usage'&&h('div',{className:'usage'},h(Quota,{db,models}),h(Spend,{visit,db}),h('h2',{className:'heading'},'Models at work'),h(Reviews,{db}),h(Starts,{db}),h('h2',{className:'heading','data-limits':true},'Limits'),h('div',{className:'spread'},h(KeepFree,{db,models,run,busy}),h(Reserve,{db,models,run,busy}),h(Pacing,{db,run,busy}))))
   }
   // First line of the goal as the title, then status, progress and the reason on separate lines.
   function headline(p,o,brief){
@@ -833,7 +835,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     return h('div',{className:'headline',style:{'--tone':shade(o)}},h('h2',null,title(o)),
       h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},status(o)),o.milestone&&h('small',null,'Milestone'),n>0&&h('small',null,`${done} of ${n} ${unit} done`),brief&&o.live&&h('small',null,'Now: '+o.live.role+' · '+withEffort(o.live.selection))),
       n>0&&h('progress',{value:done,max:n,'aria-label':'Finished '+unit}),
-      o.note&&o.note!==o.live?.role&&h('p',{className:'reason'},o.note,o.dry?.back&&!o.dry.ready&&' The quota resets '+new Date(o.dry.back).toLocaleString([],{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'})+'.'),!brief&&text&&(text.length>500?h('details',{open:['backlog','staffing'].includes(o.state)},h('summary',null,'Full description'),h('p',{className:'goal'},text)):h('p',{className:'goal'},text)))
+      o.note&&o.note!==o.live?.role&&h('p',{className:'reason'},o.note,o.dry?.back&&!o.dry.ready&&' The quota resets '+new Date(o.dry.back).toLocaleString([],{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'})+'.'),short1(o)&&openLimits&&row(btn('Change the limits',()=>openLimits())),!brief&&text&&(text.length>500?h('details',{open:['backlog','staffing'].includes(o.state)},h('summary',null,'Full description'),h('p',{className:'goal'},text)):h('p',{className:'goal'},text)))
   }
   // The proposed split of a milestone, for the owner to edit and approve once.
   // A milestone's own limit. What it may use at most is the limit for everything.
@@ -1192,6 +1194,17 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('aside',null,'Averages per review. Longer bars mean more, not better. Pale rows have fewer than five reviews. Findings and tests count only reviews in the fixed form. Overruled: you went on despite the findings. Quota includes other sessions that ran on the same subscription at the time, so compare it only roughly.'))
   }
   const plans={openai:'ChatGPT',anthropic:'Claude'}
+  const accountOf=x=>x==='codex-runtime'?'openai':x,freeOf=(db,id)=>db.floors?.[id]??5,onQuota=(db,id)=>db.projects.flatMap(p=>p.objectives).filter(o=>o.live&&!o.dry&&accountOf(o.live.selection.provider)===id).length
+  // What nothing new may use, and how much more has to be left while other sessions run. Subscriptions that are nearly empty are listed too.
+  function KeepFree({db,models,run,busy}){
+    const names=new Map(models.filter(m=>m.left!==null).map(m=>[m.account,m.plan])),each=db.each??1
+    if(db.metered)for(const o of db.projects.flatMap(p=>p.objectives))for(const s of [o.live?.selection,o.items[o.index]?.selection,o.planner])if(s&&(!db.providers||db.providers.includes(s.provider))){const id=accountOf(s.provider);if(!names.has(id))names.set(id,plans[id]||id)}
+    for(const k of Object.keys(db.floors||{}))if(!names.has(k))names.set(k,plans[k]||k)
+    const now=id=>{const n=onQuota(db,id),free=freeOf(db,id),kept=db.reserves?.[id]||0,most=Math.max(free,kept)+n*each,least=free+n*each;return (n?plural(n,'session')+' running now: ':'Nothing running now: ')+(most>least?`planning and building start above ${most}%, reviews above ${least}%`:`a new session starts above ${least}%`)}
+    return card('Always kept free',h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},...(names.size?[...names].map(([k,label])=>h('div',{key:k,className:'line'},h('div',null,h('strong',null,dab(brand(k+' '+label)),label),h('small',null,now(k))),h(NumberField,{key:k+freeOf(db,k),label:'Always kept free: '+label,value:freeOf(db,k),min:0,max:90,unit:'%',save:n=>run('settings',{free:{key:k,keep:n}})}))):[empty('No subscription with quota data.')]),
+        h('div',{key:'each',className:'line'},h('div',null,h('strong',null,'For each running session'),h('small',null,'Added while others run on the same subscription')),h(NumberField,{key:'each'+each,label:'For each running session',value:each,min:0,max:20,unit:'% more',save:n=>run('settings',{each:n})}))),
+      h('aside',null,'No new session of any kind starts below this. The normal values are 5% and 1%. They leave room for running sessions to finish, because quota readings lag a little. With 0, sessions are cut off more often. Their work is kept, and they go on after the reset.'))
+  }
   function Reserve({db,models,run,busy}){
     const kept=db.reserves||{},metered=models.filter(m=>m.left!==null),names=new Map(metered.map(m=>[m.account,m.plan])),own=Object.keys(kept).filter(k=>k.includes('/'))
     for(const k of Object.keys(kept))if(!k.includes('/')&&!names.has(k))names.set(k,plans[k]||k)
@@ -1199,7 +1212,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const more=metered.filter(m=>!own.includes(m.account+'/'+m.model)).filter((m,i,l)=>l.findIndex(x=>x.model===m.model&&x.account===m.account)===i)
     return card('Kept for reviews',h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},...(names.size?[...names].map(([k,label])=>keep(k,label,true)):[empty('No subscription with quota data.')]),...own.map(k=>keep(k,k.slice(k.indexOf('/')+1))),
         more.length>0&&select('Add a limit for one model',more.map(m=>[m.account+'/'+m.model,m.model]),'',key=>key&&run('settings',{reserve:{key,keep:20}}))),
-      h('aside',null,'Below this share, only reviews and QA start on that model. Planning and building wait, and backlog items that can start on another model go first. 0 keeps nothing. Sessions already running finish.'))
+      h('aside',null,'Below this share, only reviews and QA start on that model. Planning and building wait, and backlog items that can start on another model go first. It counts only when it is higher than what is always kept free. Sessions already running finish.'))
   }
   // The target, and which projects hold back for it. The forecasts are with the quota.
   function Pacing({db,run,busy}){
@@ -1215,7 +1228,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const all=[...new Set([...s.providers,...(db.providers||[])])],on=x=>!db.providers||db.providers.includes(x),set=(x,yes)=>{const next=all.filter(y=>y===x?yes:on(y));if(next.length)run('settings',{providers:next.length===all.length&&!db.providers?null:next})}
     return setting('Models',h('div',{className:'people',style:{margin:0}},h('div',{className:'row'},...all.map(x=>h('label',{key:x},h('input',{type:'checkbox',checked:on(x),onChange:e=>set(x,e.target.checked)}),x))),
         row(h('small',null,s.source==='none'?'No quota source found.':'Quota source found.'),btn(s.unmetered?'Hide models without quota data':'Offer models without quota data',()=>run('settings',{unmetered:!s.unmetered})))),
-      s.unmetered?'Workstreams may use the ticked providers. Models without quota data start without any limit, so tick only providers whose costs you accept.':'Workstreams may use the ticked providers, and only models with a fresh quota reading above 5%. That keeps work away from providers that bill per use.')
+      s.unmetered?'Workstreams may use the ticked providers. Models without quota data start without any limit, so tick only providers whose costs you accept.':'Workstreams may use the ticked providers, and only models with a fresh quota reading and enough left (Usage → Limits). That keeps work away from providers that bill per use.')
   }
   // A guided first round. It points at the real controls, and every step can be skipped.
   const word=(name,help)=>h('li',{key:name},h('strong',null,name),' '+help)
@@ -1349,6 +1362,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const visit=(project,o)=>{focus(project.id);point(o?.id||'');add(false);change('project')}
     // One line that leads to the list on the board. The board has that list already, and an open page shows its own question.
     const waiting=tab==='board'?[]:db.projects.flatMap(p=>p.objectives.filter(asksYou)).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0)
+    openLimits=()=>{change('usage');if(typeof document!=='undefined')setTimeout(()=>document.querySelector('.wsb [data-limits]')?.scrollIntoView({behavior:'smooth'}),150)}
     const showAsks=()=>{kept.delete('board filter');kept.delete('board query');kept.set('counter open',{v:'Need attention',base:'""'});again(turn+1);change('board')}
     const refresh=()=>post('models').then(store).catch(e=>fail(e.message))
     // Anything that is not a board would break the page, also the next time it is opened.
@@ -1371,11 +1385,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('nav',{className:'tabs'},...['board','timeline','agents','teams','usage','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>{change(k);if(k==='project')point('')}},t(k),navIcon(k==='teams'?'agents':k)))),
       ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
       waiting.length>0&&h('div',{key:'asks',className:'line attention',role:'status'},h('div',null,plural(waiting.length,'question')+' for you',h('small',null,waiting.slice(0,6).map(({o})=>o.key||title(o)).join(', ')+(waiting.length>6?` and ${waiting.length-6} more`:''))),btn('Show',showAsks)),
-      error&&h('div',{role:'alert'},error),!models.length&&h('aside',null,'No model can start work now. Either no fresh quota data has arrived yet, or nothing has more than 5% left. Settings → Models shows which providers are used.'),
+      error&&h('div',{role:'alert'},error),!models.length&&h('aside',null,'No model can start work now. Either no fresh quota data has arrived yet, or nothing has more left than you always keep free (Usage → Limits). Settings → Models shows which providers are used.'),
       db.denied&&h('div',{role:'alert',className:'denied'},h('strong',null,'No session can start in '+db.denied.path),h('p',null,'Windows does not give your account full control of this folder, and DSH needs that to protect your files while agents run commands. Run this line in PowerShell, or choose another folder in Settings. Work then goes on by itself.'),h('pre',null,db.denied.fix),btn('Check again',()=>run('settings',{recheck:true}))),
       !['project','teams','settings'].includes(tab)&&h(Dashboard,{key:'board'+turn,db,models,visit,tab,change,run,busy,create}),
       tab==='settings'&&card('Settings',h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
-        setting('Sessions at once',h(NumberField,{key:'limit'+(db.limit||2),label:'Sessions at once',value:db.limit||2,min:1,max:100,save:limit=>run('settings',{limit})}),'1 to 100, across all projects. Press Enter to save. The rest wait in the queue. A session that ran out of quota does not count while it waits. A milestone can have a lower limit of its own, on its page. Each running session also needs 1% more quota left on its subscription, above the 5% reserve. Many builds or tests at once can slow this computer down and upset timing tests. Lowering this never stops a running session.'),
+        setting('Sessions at once',h(NumberField,{key:'limit'+(db.limit||2),label:'Sessions at once',value:db.limit||2,min:1,max:100,save:limit=>run('settings',{limit})}),'1 to 100, across all projects. Press Enter to save. The rest wait in the queue. A session that ran out of quota does not count while it waits. A milestone can have a lower limit of its own, on its page. How much quota has to be left is set under Usage → Limits. Many builds or tests at once can slow this computer down and upset timing tests. Lowering this never stops a running session.'),
         setting('Conflicts',btn(db.autoresolve===false?'Resolve them for me':'Ask me each time',()=>run('settings',{autoresolve:db.autoresolve===false})),db.autoresolve===false?'Conflicts wait until you choose Resolve conflict.':'When finished work conflicts with other work, a session combines both and the reviews run again. The model that did the work does this. You are asked only when the two goals contradict each other. Merging into your project stays your decision.'),
         setting('Extra review rounds',h(NumberField,{key:'rounds'+(db.rounds??2),label:'Extra review rounds',value:db.rounds??2,min:0,max:100,save:rounds=>run('settings',{rounds})}),'0 to 100. Press Enter to save. When a reviewer asks for changes, the engineer fixes them and the review runs again. After this many extra rounds you decide. With 0 you are always asked.'),
         setting('Full test runs at once',h(NumberField,{key:'suites'+(db.suites??1),label:'Full test runs at once',value:db.suites??1,min:1,max:8,save:suites=>run('settings',{suites})}),'1 to 8, across all projects. Press Enter to save. More runs mean less waiting, but they share this computer: with more than one, tests that measure speed can fail although nothing is wrong. Lowering this never stops a run.'),
@@ -1391,6 +1405,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Icon({size}){return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7},h('path',{d:'M6 5h5v14h6M11 12h6'}),...[ [4,5],[19,12],[19,19] ].map(([cx,cy])=>h('circle',{key:cy,cx,cy,r:2})))}
   return {inject:['slots','locale','uiWorkspace'],apply(ctx){
+    openLimits=null
     openSession=async sid=>{try{await post('open',{sid})}catch{ /* It opens anyway, to read. */ }ctx.uiWorkspace.openSession(sid)}
     ctx.effect(()=>ctx.locale.register(id,'en',{timeline:'Timeline',teams:'Teams',panel:'Workstreams',browse:'Browse…',board:'Board',agents:'Agents',usage:'Usage',history:'History',project:'Projects',settings:'Settings',open:'Open session'}));ctx.effect(()=>ctx.locale.register(id,'sv',{timeline:'Tidslinje',teams:'Team',panel:'Arbetsflöden',browse:'Bläddra…',board:'Tavla',agents:'Agenter',usage:'Användning',history:'Historik',project:'Projekt',settings:'Inställningar',open:'Öppna session'}));t=ctx.locale.bind(id)
     ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Page))

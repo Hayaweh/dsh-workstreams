@@ -17,7 +17,7 @@ export function check(ok,msg){if(!ok) throw new RangeError(msg)}
 export function text(s,n=50000){check(typeof s==='string' && s.trim() && s.length<=n,`Enter 1–${n} characters`);return s.trim()}
 function selection(s,rows){
   const m=rows.find(x=>x.provider===s?.provider&&x.model===s.model)
-  check(m&&(!s.reasoningEffort||m.efforts.includes(s.reasoningEffort)),'Choose an eligible model and effort. Fresh quota above 5% required.')
+  check(m&&(!s.reasoningEffort||m.efforts.includes(s.reasoningEffort)),'Choose an eligible model and effort. It needs a fresh quota reading, and more left than is always kept free.')
   return {provider:m.provider,model:m.model,...(s.reasoningEffort?{reasoningEffort:s.reasoningEffort}:{})}
 }
 export function roster(items,models){
@@ -256,9 +256,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Once a quota source has been seen, models without a reading are left out, unless the owner chose otherwise.
   // Otherwise a source that starts late would let work begin on a provider that costs money.
   const unmetered=()=>db.unmetered??!db.metered
-  const route=async empty=>{
+  // How much of a subscription always stays free, and what each session that already runs on it adds. The owner sets both.
+  const keepFree=id=>db.floors?.[id]??5,perSession=()=>db.each??1
+  // going: for a session that has begun. It may use what is kept free, so that its work does not get stuck half done.
+  const route=async(empty,going)=>{
     if(!db.metered&&supplier(ctx)&&!closed){db.metered=true;commit()}
-    return catalog(ctx,{allowed:db.providers,unmetered:unmetered(),empty:empty===true}).catch(()=>[])
+    return catalog(ctx,{allowed:db.providers,unmetered:unmetered(),empty:empty===true,floor:id=>going===true?Math.min(5,keepFree(id)):keepFree(id)}).catch(()=>[])
   }
   // What the page needs to explain and change the choices above.
   const supply=()=>({source:supplier(ctx)?.kind??'none',unmetered:unmetered(),providers:ctx.llm.listProviders().map(x=>x.id)})
@@ -266,10 +269,13 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Quota readings lag, so every session already on the same subscription raises the bar. In 59 runs one session used 1% at most.
   function shortage(p,s,item,rows){
     const row=rows.find(x=>x.provider===s.provider&&x.model===s.model),id=account(s.provider),target=db.pace??5
-    if(!row)return `Waiting: ${s.model} has 5% quota or less, or no fresh reading.`
-    if(row.left===null)return ''
-    const kept=reads(item)&&!item.plan?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),need=Math.max(5,kept)+working().filter(x=>account(x.o.live.selection.provider)===id).length
-    if(!(row.left>need))return kept>5?`Waiting for quota: ${row.left}% left, and ${kept}% is kept for reviews.`:`Waiting for quota: ${row.left}% left, needs more than ${need}% while other sessions run.`
+    if(!row)return `Waiting: ${s.model} is not available now. Its provider is not ticked under Settings → Models, or gives no quota reading.`
+    if(row.left===null)return row.empty?`Waiting for a quota reading: ${row.plan} has none from the last 15 minutes. It starts by itself when there is one.`:''
+    const kept=reads(item)&&!item.plan?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),free=keepFree(id),base=Math.max(free,kept),n=working().filter(x=>account(x.o.live.selection.provider)===id).length,extra=n*perSession(),need=base+extra
+    if(!(row.left>need)){
+      const why=[base&&`${base}% is ${kept>free?'kept for reviews':'always kept free'}`,extra&&`${extra}% is for the ${n>1?n+' sessions':'session'} already running on it`].filter(Boolean).join(', and ')
+      return `Waiting for quota: ${row.plan} has ${row.left}% left, and a new session needs more than ${need}%. ${why?`Of that, ${why}. `:''}It starts by itself when there is enough, at the latest after the quota resets.`
+    }
     if(p?.pace&&row.pace?.left<target)return `Waiting for pacing: ${row.plan} is on course ${row.pace.left<0?'to run out before it resets':`for ${row.pace.left}% left at its reset`}. Target: ${target}% left.`
     return ''
   }
@@ -381,6 +387,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.cleanup===undefined||Number.isInteger(a.cleanup)&&a.cleanup>=0&&a.cleanup<=8760,'Choose 1–8760 hours, or 0 to keep worktrees')
       check(a.unmetered===undefined||typeof a.unmetered==='boolean','Choose what happens to models without quota data')
       check(a.providers===undefined||a.providers===null||Array.isArray(a.providers)&&a.providers.length&&a.providers.every(x=>ctx.llm.listProviders().some(y=>y.id===x)||db.providers?.includes(x)),'Choose at least one provider')
+      check(a.each===undefined||Number.isInteger(a.each)&&a.each>=0&&a.each<=20,'Choose 0–20% for each running session')
+      if(a.free!==undefined){
+        const {key,keep}=a.free??{};check(typeof key==='string'&&/^[\w.:-]{1,120}$/.test(key)&&Number.isInteger(keep)&&keep>=0&&keep<=90,'Choose a subscription and 0–90%')
+        const {[key]:_,...rest}=db.floors??{};db.floors=keep===5?rest:{...rest,[key]:keep}
+      }
+      if(a.each!==undefined)db.each=a.each
       if(a.reserve!==undefined){
         const {key,keep}=a.reserve??{};check(typeof key==='string'&&/^[\w.:-]+(\/[^\s]+)?$/.test(key)&&key.length<=300&&Number.isInteger(keep)&&keep>=0&&keep<=90,'Choose a model and 0–90%')
         const {[key]:_,...rest}=db.reserves??{};db.reserves=keep?{...rest,[key]:keep}:rest
@@ -900,7 +912,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
         if(!r.brokeAt){r.brokeAt=Date.now();commit()}
         if(Date.now()<r.brokeAt+[1,5,20][cuts]*60000)return wait(o,r.role+' was cut off by an error from the provider. It goes on by itself in a few minutes.')
       }
-      const row=(await route(true)).find(x=>x.provider===r.selection.provider&&x.model===r.selection.model),low=!!row&&row.left!==null&&!(row.left>5)
+      const row=(await route(true,true)).find(x=>x.provider===r.selection.provider&&x.model===r.selection.model),low=!!row&&row.left!==null&&!(row.left>Math.min(5,keepFree(account(r.selection.provider))))
       if(!o.dry&&(low||limited)){
         // Another refusal soon after going on belongs to the same wait. Readings lag, so the tries get further apart.
         const last=recent.at(-1),same=last?.why==='quota'&&Date.now()-last.at<1800000
@@ -1159,7 +1171,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   // suggest, accept and merge results. The backlog is only planned when the plans may also be approved and started.
   async function pilot(){
     // Read once per round, and only when it matters.
-    let rows;const quotas=async()=>rows??=await route()
+    let rows;const quotas=async()=>rows??=await route(true)
     // Work that cannot go on until a model has quota again. It takes no place from work that needs another model.
     const step=o=>({s:o.items[o.index]?.selection??o.planner,item:o.items[o.index]})
     const starved=async(p,o)=>!!o.dry||o.state==='queued'&&!o.live&&!held(p,o)&&!!shortage(p,step(o).s,step(o).item,await quotas())
@@ -1278,7 +1290,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(closed||!queue.length||working().length>=(db.limit||2)||Date.now()<retryAt)return
     // A session that has quota again goes before new ones.
     if(live().some(({p,o})=>o.dry?.ready&&o.state==='running'&&!held(p,o)&&!full(p,o)&&(later.get(o.live.sid)?.at||0)<=Date.now()))return
-    rows=await route()
+    rows=await route(true)
     for(const {p,o} of queue){
       if((later.get(o.id)?.at||0)>Date.now())continue
       const item=o.items[o.index],short=shortage(p,item?.selection??o.planner,item,rows)
