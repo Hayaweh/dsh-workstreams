@@ -10,6 +10,7 @@ import {userInfo} from 'node:os'
 
 export {quota,forecast,catalog} from '../quota/quota.js'
 
+const palette=['#528ff2','#e59641','#9a7ce8','#25ac99','#e0699f','#d4b43c','#3fb6d8','#e0675a']
 export function check(ok,msg){if(!ok) throw new RangeError(msg)}
 export function text(s,n=4000){check(typeof s==='string' && s.trim() && s.length<=n,`Enter 1–${n} characters`);return s.trim()}
 function selection(s,rows){
@@ -24,7 +25,7 @@ export function roster(items,models){
     const count=x.count??1
     check(Number.isInteger(count)&&count>0&&(total+=count)<=12,'Use 1–12 sessions in total')
     const scope=x.scope||'inherit'
-    check(['inherit','read only','workspace edits'].includes(scope),'Invalid role scope')
+    check(['inherit','read only','workspace edits','full access'].includes(scope),'Invalid role scope')
     const role={role:text(x.role,80),mandate:text(x.mandate,1000),scope,tools:x.tools?text(x.tools,400):'',count}
     if(models||x.selection){
       const s=x.selection
@@ -51,6 +52,10 @@ export function acronym(name,taken=()=>false){
   return free
 }
 const reads=x=>x?.scope==='read only'
+// No sandbox and no questions. Only the owner gives it to a role. A plan with such a role that has not run yet waits for him.
+const trusted=x=>x?.scope==='full access'
+const armed=o=>[...new Set((o.milestone?o.proposal?.teams.flatMap(t=>t.roles)??[]:o.items.slice(o.index+1)).filter(trusted).map(x=>x.role))]
+const risky=o=>{const a=armed(o);return a.length?` Full access to your PC: ${a.join(', ')}. Read what ${a.length>1?'they have':'it has'} to do before you approve.`:''}
 // The last role before the current one that can edit, or -1.
 function author(o){
   for(let i=o.index-1;i>=0;i--)if(!reads(o.items[i])&&!o.items[i].merge)return i
@@ -121,8 +126,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
   }
   // Unattended work was one setting with levels before.
   for(const p of db.projects)if(p.auto?.level){const {level,at}=p.auto;p.auto={start:true,plans:level>1,teams:false,results:level>2,at}}
+  // Every team has its own color: the owner's choice, or the first one that is used least. The page has the same list.
+  const tint=()=>{for(const x of db.presets)if(!x.color){const used=c=>db.presets.filter(y=>y.color===c).length;x.color=[...palette].sort((a,b)=>used(a)-used(b))[0]}}
+  tint()
   function commit(){
-    check(!closed,'Workstreams stopped');db.rev++
+    check(!closed,'Workstreams stopped');tint();db.rev++
     const tmp=file+'.'+uid()
     try{writeFileSync(tmp,JSON.stringify(db),{mode:0o600,flush:true});renameSync(tmp,file)}catch(e){closed=true;throw e}
   }
@@ -369,10 +377,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       const project=a.project||null,name=text(a.name,60)
       check(!project||db.projects.some(x=>x.id===project),'Unknown project')
       const key=x=>(x.project||null)===project&&x.name===name
-      const rest=db.presets.filter(x=>!key(x))
+      const rest=db.presets.filter(x=>!key(x)),color=a.color??db.presets.find(key)?.color
+      check(color===undefined||/^#[0-9a-f]{6}$/i.test(color),'Invalid color')
       check((rest.length!==db.presets.length)===!!a.replace,'Preset changed or name already in use')
       if(a.op==='removePreset'){check(a.replace,'Select a preset');db.presets=rest}
-      else db.presets=[{name,project,...(a.about?{about:text(a.about,300)}:{}),roles:roster(a.roles)},...rest]
+      else db.presets=[{name,project,...(a.about?{about:text(a.about,300)}:{}),...(color?{color:color.toLowerCase()}:{}),roles:roster(a.roles)},...rest]
       return commit()
     }
     if(a.op==='project'){
@@ -454,7 +463,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       if(a.op==='first'){o.first=Date.now();delete o.hold}else if(a.on===true){o.hold=true;delete o.first}else delete o.hold
       o.rev=(o.rev||0)+1;return commit()
     }
-    if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused','No new assignments; active session may finish')
+    if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused',o.live?'Pauses when this step is done. Until then its session keeps working, also through a test it waits for.':o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'Paused before its next step.')
     if(a.op==='cancel'&&o.live){
       return halt(o)
     }
@@ -780,7 +789,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     const continues=o.branch&&o.tree.head?`This continues earlier work from the branch ${o.branch.replace(/^refs\/(heads|remotes)\//,'')}. Its commits are already in this worktree: git log --oneline ${o.tree.base}..HEAD. Check what is there and build on it; do not redo it.${apart?' It still conflicts with the current project version. That is resolved before work starts, so read newer project notes with git show '+(await tipOf(p))+':<path>.':''}\n`:''
     const art=!item||item.merge||reads(item)?'':artist(item)?'You make the 3D art of this objective. Judge it from renders and in-engine views next to the references, not only from numbers, and name the images in your report. ':
       `Do not create or change ${art3d}: only the 3D Artist does that. Running existing import or build steps is fine. If your assignment needs new or changed 3D art, report BLOCKED, describe what is missing and suggest the team that can do it. `
-    const constraints=item?`${art}Owner scope: ${item.scope||'inherit'}. ${item.tools?'Tool restrictions: '+item.tools:''} Never exceed DSH permissions. If incompatible, report BLOCKED. Do not run git add, commit, fetch, pull or push, even if the project's instructions ask for it: Workstreams commits your changes when you finish and keeps the repository in sync. Earlier work: git diff ${m?m.tree.branch+'...HEAD':o.tree.base+' HEAD'}. ${moved?`The project changed after this was planned; check what is new: git log --stat ${moved}..${o.tree.base}. `:''}${item.instances>1?`Instance ${item.instance} of ${item.instances}; use prior reports to avoid duplicate work.`:''}\n`:''
+    const constraints=item?`${art}Owner scope: ${item.scope||'inherit'}. ${item.tools?'Tool restrictions: '+item.tools:''} ${trusted(item)?'The owner gave this role full access to his PC: no sandbox stops a mistake, and he is not asked first. Change the project only in this worktree, never in the project folder or another worktree. Outside the worktree, change only what the assignment needs, and copy a file before you change or delete it. Leave ~/.dsh alone unless the assignment is about it. Never print passwords, keys or tokens. List every change outside the worktree in your report, with its path and how to undo it. ':reads(item)&&o.runs.some(r=>r.access?.sandbox==='danger-full-access')?'An earlier role had full access to the PC. The diff does not show what it changed outside the worktree, so check what its report says about that. ':''}Never exceed DSH permissions. If incompatible, report BLOCKED. Do not run git add, commit, fetch, pull or push, even if the project's instructions ask for it: Workstreams commits your changes when you finish and keeps the repository in sync. Earlier work: git diff ${m?m.tree.branch+'...HEAD':o.tree.base+' HEAD'}. ${moved?`The project changed after this was planned; check what is new: git log --stat ${moved}..${o.tree.base}. `:''}${item.instances>1?`Instance ${item.instance} of ${item.instances}; use prior reports to avoid duplicate work.`:''}\n`:''
     const {sid,agent}=await open(p,o,item?.role??'Orchestrator',cwd)
     await agent.model.select({...s})
     const {cursor,access}=await preflight(ctx,sid,item?item.scope:'read only',cwd)
@@ -978,11 +987,11 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
           for(const x of plan.objectives){const {branch}=await source(p,x.branch).catch(()=>({}));if(branch)x.branch=branch;else delete x.branch}
           o.proposal=plan
         }catch(e){return mark(o,'blocked',`The plan could not be used${e instanceof RangeError?': '+e.message:''}. Ask for a new one.`)}
-        return mark(o,'staffing',(planning(o)?'Review the objectives for your changes before they start.':'Review the objectives, teams and models before anything starts.')+more)
+        return mark(o,'staffing',(planning(o)?'Review the objectives for your changes before they start.':'Review the objectives, teams and models before anything starts.')+more+risky(o))
       }
       delete o.from;delete o.feedback;o.items=o.items.slice(0,o.index+1)
       try{const s=staffing(r.reply,teams,pick);o.items=[...o.items,...s.items];more=say(s);if(s.from)o.from=s.from}catch{return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
-      return mark(o,'staffing',(planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more)
+      return mark(o,'staffing',(planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more+risky(o))
     }
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
     if(!/(^|\n)WORK_DONE$/.test(r.reply)||r.target&&demands(r)){
@@ -1043,7 +1052,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
         handled.set(o.id,version);try{await fn()}catch(e){if(closed)throw e;const note=(o.note||'').split(' Not done automatically')[0];wait(o,(note?note+' ':'')+'Not done automatically: '+(e instanceof RangeError?e.message:'something failed.'))}
       }
       // A role the owner has not seen yet needs his approval, with its responsibilities and model.
-      if(plans)for(const o of top.filter(x=>x.state==='staffing'&&!x.hold&&!x.mine&&!x.unmet&&!x.novel))await once(o,'plan'+(o.rev||0),async()=>{
+      if(plans)for(const o of top.filter(x=>x.state==='staffing'&&!x.hold&&!x.mine&&!x.unmet&&!x.novel&&!armed(x).length))await once(o,'plan'+(o.rev||0),async()=>{
         const full=x=>({...x,selection:x.selection??usual(x)??o.planner}),later=!start&&!planning(o),items=planning(o)?o.items.slice(o.index+1):o.items
         if(o.milestone)return action({op:'approveMilestone',auto:true,later,project:p.id,id:o.id,orev:o.rev||0,teams:o.proposal.teams.map(t=>({...t,roles:t.roles.map(full)})),objectives:o.proposal.objectives})
         check(items.length,'The plan has no usable team.')
@@ -1051,7 +1060,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       })
       // A question next to the suggestion, a new role or a missing model is for the owner.
       if(teams)for(const o of p.objectives.filter(x=>x.state==='blocked'&&!x.live&&!held(p,x))){
-        const r=stuck(o),v=r?.team;if(!v?.novel||v.novel.length||question(r.reply)||v.steps.some(x=>!x.selection))continue
+        const r=stuck(o),v=r?.team;if(!v?.novel||v.novel.length||question(r.reply)||v.steps.some(x=>!x.selection||trusted(x)&&x.was!=='kept'))continue
         await once(o,'team'+(o.rev||0),()=>action({op:'decide',then:'team',auto:true,project:p.id,id:o.id,orev:o.rev||0,items:v.steps}))
       }
       if(results)for(const o of top.filter(x=>x.state==='verification'&&!x.live&&!x.unchecked&&!x.clash?.some(c=>!c.id&&c.conflict)))await once(o,'merge'+(o.rev||0)+await tipOf(p).catch(()=>''),()=>action({op:'accept',merge:!!o.tree?.head,project:p.id,id:o.id,orev:o.rev||0}))

@@ -110,7 +110,8 @@ The tour covers these steps with the real controls:
 
 ## What you should know about safety
 
-- Worker sessions run in DSH's sandbox. **What they make does not once it is merged:** building or running your project runs their code with your rights.
+- You can give a role full access to your PC. This is off until you confirm a warning, and it is risky: nothing limits such a role, and reviewers do not see what it changes outside the project. Use it only where you must.
+- Otherwise, worker sessions run in DSH's sandbox. **What they make does not once it is merged:** building or running your project runs their code with your rights.
 - **Git hooks** in your project also run with your rights when Workstreams merges or pushes. If the work changes a hook, a script that a hook names or the setup of a hook tool such as Husky or Lefthook, the merge stops and you are asked first. This also counts for automatic merging.
 - Workstreams does not follow what those scripts load in turn. If a hook runs your whole test suite, for example `npm test`, it runs changed test code. Leave automatic merging off in such a project if you want to see the code first.
 - With syncing on, new commits from your Git remote are taken in as `git pull` would, without this check.

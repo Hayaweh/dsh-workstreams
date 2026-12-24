@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict'
+import {engine} from '../src/engine/core.js'
+import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {unchanged} from '../src/engine/isolation.js'
+
+// A role with full access to the PC: only the owner gives it, and what uses it waits for him.
+const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'astra'},F='```'
+const make=(role,scope,selection,more={})=>({role,mandate:'General '+role,scope,...(selection?{selection}:{}),...more})
+const feature=[make('Engineer','workspace edits',claude,{task:'build'}),make('Reviewer','read only',gpt,{task:'review'})],pair={name:'Pair',roles:feature.map(({task,...x})=>x)}
+const admin={name:'Admin',about:'Work outside the project',roles:[make('Installer','full access',claude),make('Reviewer','read only',gpt)]}
+const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-rights-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
+const left={anthropic:90,openai:90},soon=new Date(Date.now()+90*3600000).toISOString(),win=leftPct=>({window:'7d',leftPct,resetsAt:soon})
+const sessions=new Map(),started=[];let app,n=0
+const S=id=>sessions.get(id),log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
+const ctx={
+  tools:{get:k=>k==='plan_quota'?{execute:()=>JSON.stringify({providers:Object.entries(left).map(([provider,x])=>({provider,measuredMinutesAgo:1,windows:[win(x)]}))})}:undefined},
+  llm:{listProviders:()=>[{id:'anthropic'},{id:'openai'},{id:'paid'}],listModels:async p=>[{id:{anthropic:'opus',openai:'astra',paid:'pricey'}[p]}],resolveModelInfo:async()=>({})},get:()=>undefined,
+  workspaceRegistry:{create:async()=>({id:'w'}),archiveSession:async()=>{}},
+  workingDirectory:{get:s=>S(s.id).cwd,set:async(a,path)=>{S(a.session.id).cwd=path}},
+  agents:{get:id=>S(id)?{session:{id,header:{cwd}},model:{select(m){S(id).model=m}}}:undefined},
+  permissionPresets:{resolve:name=>({sandbox:name,approval:name==='danger-full-access'?'never':'ask'}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode});log(S(s.id),'approval/policy',{policy:mode==='danger-full-access'?'never':'ask'})}},
+  sessionController:{
+    create:async()=>{const sessionId='s'+n++,s={cwd,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
+    resolveAgent:async()=>({}),cancel:async()=>{},
+    state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:[]}),
+    prompt:async a=>{const s=S(a.sessionId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
+    events:async({address:{sessionId}})=>({cursor:S(sessionId).log.length-1,hasMore:false,records:S(sessionId).log.map(event=>({event}))}),
+    projections:async({sessionId})=>{const s=S(sessionId);return {kind:'sequenced',asOfSeq:s.log.length-1,values:{workingDirectory:s.cwd,permissions:{currentValue:s.mode}}}},
+    wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:{cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:[]},reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).map(event=>({event}))}}}
+  }}
+const now=Date.now;let ahead=0;Date.now=()=>now()+ahead
+try{
+  mkdirSync(cwd);const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
+  git(cwd,'init','-q','-b','main');for(const [k,x] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']])git(cwd,'config',k,x)
+  writeFileSync(join(cwd,'a.txt'),'a\n');git(cwd,'add','-A');git(cwd,'commit','-qm','a')
+  const open=()=>{app=engine(ctx,file,trees,{access:async()=>true})};open()
+  const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
+  const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
+  const ticks=async(k=5)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick()}}
+  const turn=async(o,text)=>{const s=S(get(o).live.sid);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false;await ticks()}
+  const last=()=>started.at(-1)[1],put=(o,f)=>writeFileSync(join(get(o).tree.cwd,f),f+'\n'),begin=async goal=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await turn(id,'{}');await act('approve',id,{items:feature,preset:''});await ticks();return id}
+  const roles=o=>get(o).items.map(x=>x.role+(x.round>1?x.round:'')),auto=x=>act('auto',null,{start:false,plans:false,teams:false,results:false,at:3,...x}),minute=async()=>{for(let i=0;i<3;i++){ahead+=31000;await app.tick()}},pass=async(o,f)=>{if(f)put(o,f);await turn(o,'Built\nWORK_DONE');await turn(o,'Good\nWORK_DONE')}
+  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:10,rounds:2});await app.action({op:'savePreset',...pair})
+
+  await assert.rejects(app.action({op:'savePreset',name:'Odd',roles:[make('X','everything',claude)]}),/Invalid role scope/);await app.action({op:'savePreset',...admin});assert.equal(app.db.presets.find(x=>x.name==='Admin').roles[0].scope,'full access')
+
+  // --- The session really gets it, is told what that means, and the reviewer after it does not
+  await act('plan',null,{goal:'Install a tool',selection:claude});const a=by('Install a tool').id;await ticks();assert.equal(get(a).live.access.sandbox,'read-only');assert.match(last(),/"full access" can change anything/)
+  await turn(a,JSON.stringify({team:'Admin',tasks:['install it','check it']}));assert.equal(get(a).items[0].scope,'full access');assert.match(get(a).note,/Full access to your PC: Installer\. Read what it has to do/)
+  await act('approve',a,{items:get(a).items,preset:''});await ticks();const s=S(get(a).live.sid);assert.deepEqual([get(a).live.role,get(a).live.access,s.mode],['Installer',{sandbox:'danger-full-access',approval:'never'},'danger-full-access']);assert.match(last(),/no sandbox stops a mistake/);assert.match(last(),/List every change outside the worktree/)
+  const r=get(a).live;unchanged(ctx,r);s.mode='workspace-write';assert.throws(()=>unchanged(ctx,r),/permissions of this session were changed/);s.mode='danger-full-access'
+  put(a,'tool.txt');await turn(a,'Installed\nWORK_DONE');assert.deepEqual([get(a).live.role,get(a).live.access],['Reviewer',{sandbox:'read-only',approval:'ask'}]);assert.match(last(),/An earlier role had full access/)
+  await turn(a,'Undo it\nCHANGES_NEEDED');assert.deepEqual([get(a).live.role,get(a).live.access.sandbox],['Installer','danger-full-access'],'a second round keeps what the owner gave');await turn(a,'Undone\nWORK_DONE');await turn(a,'Good\nWORK_DONE');assert.equal(get(a).state,'verification')
+  const plain=await begin('Plain work');assert.equal(get(plain).live.access.sandbox,'workspace-write');assert.ok(!/full access to his PC/.test(last()))
+  console.log('PASS a role with full access')
+
+  // --- Every team gets its own color; the owner's choice stays
+  const color=n=>app.db.presets.find(x=>x.name===n)?.color;for(const name of ['C1','C2','C3'])await app.action({op:'savePreset',name,roles:pair.roles});assert.equal(new Set(app.db.presets.map(x=>x.color)).size,app.db.presets.length)
+  await assert.rejects(app.action({op:'savePreset',name:'C4',color:'red;x',roles:pair.roles}),/Invalid color/);const c2=color('C2');await app.action({op:'savePreset',name:'C1',color:'#ABCDEF',replace:true,roles:pair.roles});assert.equal(color('C1'),'#abcdef');await app.action({op:'savePreset',name:'C1',replace:true,roles:pair.roles});assert.deepEqual([color('C1'),color('C2')],['#abcdef',c2])
+  for(const name of ['C1','C2','C3'])await app.action({op:'removePreset',name,replace:true})
+  // --- Pausing lets the running step finish
+  await act('pause',plain);assert.ok(get(plain).live);assert.match(get(plain).note,/^Pauses when this step is done/);put(plain,'p.txt');await turn(plain,'Done\nWORK_DONE');assert.deepEqual([get(plain).state,get(plain).live,get(plain).index],['paused',null,1])
+
+  // --- A planner or an agent cannot give it, and automatic approval leaves it to the owner
+  const plan=async(goal,reply)=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await turn(id,JSON.stringify(reply));return id}
+  const own=await plan('Own idea',{name:'Mine',useFor:'x',roles:[{role:'Fixer',mandate:'Fix',scope:'full access'},{role:'Reviewer'}],tasks:['a','b']});assert.ok(get(own).items.every(x=>x.scope!=='full access'));assert.ok(!/Full access/.test(get(own).note))
+  await auto({start:true,plans:true,teams:true});const w=await plan('Waits',{team:'Admin',tasks:['a','b']}),g=await plan('Goes',{team:'Pair',tasks:['a','b']});await minute();assert.deepEqual([get(w).state,get(w).index],['staffing',-1]);assert.equal(get(g).live?.role,'Engineer')
+  const split=await (async()=>{await act('plan',null,{goal:'Large',selection:claude,milestone:true});const {id}=by('Large');await ticks();await turn(id,JSON.stringify({objectives:[{id:'1',goal:'Part',after:[],team:'Admin',tasks:['a','b']}]}));return id})();await minute();assert.equal(get(split).state,'staffing');assert.match(get(split).note,/Full access to your PC: Installer/)
+  const ask=steps=>'Missing.\n'+F+'team\n'+JSON.stringify({why:'Needs more rights',steps})+'\n'+F+'\nBLOCKED'
+  await turn(g,ask([{role:'Installer',task:'install'},{role:'Engineer',scope:'full access',task:'build'},{role:'Reviewer'}]));await minute();assert.equal(get(g).state,'blocked');assert.deepEqual(get(g).runs.at(-1).team.steps.map(x=>x.scope),['full access','workspace edits','read only'])
+  await act('decide',g,{then:'team',items:get(g).runs.at(-1).team.steps});await ticks();assert.deepEqual([get(g).live.role,get(g).live.access.sandbox],['Installer','danger-full-access'])
+  await turn(g,ask([{role:'Installer'},{role:'Reviewer'}]));await minute();console.log('PASS only the owner gives full access')
+}finally{app?.close();Date.now=now;rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

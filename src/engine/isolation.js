@@ -230,8 +230,8 @@ export async function permissions(api,sid,scope,cwd,cursor){
   requireSafe(events.length===cursor+1&&events.every((e,i)=>e.seq===i&&e.type!=='turn/start'&&!e.type.endsWith('/message')),'Session changed. Authorize a fresh session instead.')
   const sandbox=events.findLast(e=>e.type==='sandbox/mode')?.data?.mode
   const approval=events.findLast(e=>e.type==='approval/policy')?.data?.policy
-  const modes=scope==='read only'?['read-only']:scope==='workspace edits'?['workspace-write']:['read-only','workspace-write']
-  requireSafe(modes.includes(sandbox)&&approval==='ask'&&v.permissions?.currentValue===sandbox,`Set this session to ${modes.join(' or ')} with Ask approval, then recheck. No prompt sent.`)
+  const modes=scope==='read only'?['read-only']:scope==='workspace edits'?['workspace-write']:scope==='full access'?['danger-full-access']:['read-only','workspace-write']
+  requireSafe(modes.includes(sandbox)&&(approval==='ask'||scope==='full access'&&approval==='never')&&v.permissions?.currentValue===sandbox,`Set this session to ${modes.join(' or ')} with Ask approval, then recheck. No prompt sent.`)
   return {sandbox,approval}
 }
 
@@ -254,6 +254,12 @@ export async function preflight(ctx,sid,scope,cwd){
       cursor=await idle()
     }
   }
+  // DSH's own preset: no sandbox and, as a rule, no questions.
+  if(scope==='full access'){
+    const wide='danger-full-access',session=ctx.agents.get(sid)?.session,presets=ctx.permissionPresets;let spec;try{spec=presets?.resolve(wide)}catch{}
+    requireSafe(session?.id===sid&&ctx.workingDirectory.get(session)===cwd&&spec?.sandbox===wide,'DSH does not offer full access here. Give this role other rights, or add that permission preset to DSH.')
+    if(presets.current(session)!==wide){await permissions(api,sid,'inherit',cwd,cursor);presets.set(session,wide);cursor=await idle()}
+  }
   return {cursor,access:await permissions(api,sid,scope,cwd,cursor)}
 }
 
@@ -261,7 +267,7 @@ export async function preflight(ctx,sid,scope,cwd){
 export function unchanged(ctx,r){
   const session=ctx.agents.get(r.sid)?.session,presets=ctx.permissionPresets
   requireSafe(session&&ctx.workingDirectory.get(session)===r.cwd,'This session no longer works in its worktree.')
-  requireSafe(presets.current(session)===r.access.sandbox&&presets.resolve(r.access.sandbox)?.approval==='ask','The permissions of this session were changed.')
+  requireSafe(presets.current(session)===r.access.sandbox&&presets.resolve(r.access.sandbox)?.approval===(r.access.approval??'ask'),'The permissions of this session were changed.')
 }
 /** Whether a worktree holds nothing that is not committed. */
 export const untouched=async(p,o)=>!await changes(await workspace(p,o))

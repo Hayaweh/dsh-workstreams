@@ -59,8 +59,8 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 Four switches per project, each by itself and off at first. One more turns all of them on or off.
 
 - **Auto-start approved plans:** backlog items whose plan is approved start when it is their turn.
-- **Auto-approve plans:** plans are approved as they are. Together with auto-start, backlog items without a plan are planned too. Without auto-start, an approved plan waits in the backlog. A plan with a new role, or without a model the owner asked for, always waits for him.
-- **Auto-approve team revisions:** a team that an agent suggests takes over at once. It still waits for the owner if it has a role that is neither in the library nor in the team, if a role has no model, or if the agent also asks a question.
+- **Auto-approve plans:** plans are approved as they are. Together with auto-start, backlog items without a plan are planned too. Without auto-start, an approved plan waits in the backlog. A plan with a new role, or without a model the owner asked for, always waits for him. So does one with a role that has [full access](#safety).
+- **Auto-approve team revisions:** a team that an agent suggests takes over at once. It still waits for the owner if it has a role that is neither in the library nor in the team, if a role has no model, if it adds a role with full access, or if the agent also asks a question.
 - **Auto-accept results:** finished work is merged. The owner cannot ask for changes first.
 
 Also:
@@ -74,12 +74,17 @@ Also:
 - An idle session is judged by how its last turn ended in DSH's log. If it was cut off, the same session goes on.
 - A session that ran out of quota keeps its context and worktree, but not its place. It is never a problem for the owner to solve, however long it takes. Other provider errors stop after three in six hours.
 - When the log does not make clear what happened, the objective pauses and says so.
+- Pausing never cuts a session off. It finishes its step, with any test it waits for, and the page says so until then.
 - Workstreams saves the time every 30 seconds. A gap of more than two minutes means that DSH was off or the PC slept. The timeline shows it as **DSH was off**, and it does not count as work or waiting. Turning only the plugin off does not count, because DSH's sessions go on.
 - Do not also turn on DSH's own "Session auto-resume". Both would tell the session to go on.
 
 ## Safety
 
 - Worker sessions keep DSH's sandbox and Ask approval. Workstreams checks both before each prompt.
+- **Full access** is the exception. The owner can give it to a role after a warning. Its sessions then run without a sandbox, and DSH does not ask before a command.
+  - A planner or agent can use such a role from the library, but cannot give these rights to a role.
+  - Plans and suggested teams with this role wait for the owner, also with automatic approval on.
+  - The role must work in its worktree and report every change outside it. That is an instruction, not a limit. Reviewers are told that the diff does not show those changes.
 - The worktree folder must be outside every repository.
 - When you delete something, you first see what would be lost.
 - Worktrees are cleaned up by themselves, 24 hours after the merge unless set otherwise. This only happens when all changes are committed and merged, no session is busy and no program uses the folder. Work that was accepted but not merged keeps its worktree. The branch always stays. Ignored files are deleted without asking.

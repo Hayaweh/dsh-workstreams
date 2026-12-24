@@ -35,6 +35,24 @@ fresh();click('history');assert.equal(render().filter(x=>x.props?.className==='e
 fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 1')).props.onClick()
 assert.match(JSON.stringify(render()),/Accept the prerequisite/)
 {const x=render().filter(x=>x.props?.['aria-label']==='Add another prerequisite').at(-1);assert.equal(x.props.value,'');const ids=JSON.stringify(x.children);assert.ok(ids.includes('Task 4'));assert.ok(!ids.includes('Task 3'),'finished already');assert.ok(!ids.includes('Task 1'),'not itself');assert.ok(!ids.includes('Task 0'),'chosen already');assert.ok(render().some(x=>x.props?.['aria-label']?.startsWith('Remove prerequisite')))}
+// Each team has its own color, and the owner can change it
+{
+  const kept=db.presets;db.presets=[{name:'A',color:'#528ff2',roles:[{role:'x',mandate:'y'}]},{name:'B',color:'#123456',roles:[{role:'x',mandate:'y'}]}];fresh();click('teams')
+  assert.deepEqual(render().filter(x=>x.props?.className==='preset').map(x=>x.props.style['--tone']),['#528ff2','#123456']);click('+ New preset')
+  const hue=n=>render().find(x=>x.type==='button'&&x.props['aria-label']===n);assert.ok(hue('Orange').props['aria-pressed'],'starts with a free color');hue('Pink').props.onClick();assert.ok(hue('Pink').props['aria-pressed']&&!hue('Orange').props['aria-pressed'])
+  render().find(x=>x.props?.type==='color').props.onChange({target:{value:'#abcdef'}});assert.equal(render().find(x=>x.props?.type==='color').props.value,'#abcdef');click('Cancel');db.presets=kept;fresh()
+}
+// Pausing lets the session finish its step, so it is not shown as paused yet
+{
+  const o=db.projects[0].objectives.find(x=>x.live),was={...o};Object.assign(o,{state:'paused',testing:'waiting',note:'Pauses when this step is done.'});delete o.input;delete o.dry;fresh();click('board');const all=()=>JSON.stringify(render())
+  assert.match(all(),/Waiting to test, then pauses/);o.testing='running';assert.match(all(),/Testing, then pauses/);delete o.testing;assert.match(all(),/Pauses after this step/);for(const k in o)delete o[k];Object.assign(o,was);fresh()
+}
+// Full access is given only after a warning
+{
+  fresh();click('teams');state.length=12;click('+ New preset');const rights=()=>render().find(x=>x.type==='select'&&JSON.stringify(x).includes('Full access')),alert=()=>render().find(x=>x.props?.className==='risk'),choose=v=>rights().props.onChange({target:{value:v}})
+  choose('full access');assert.match(JSON.stringify(alert()),/can read, change and delete any file/);click('Keep the current rights');assert.ok(!alert());assert.equal(rights().props.value,'','nothing changed')
+  choose('full access');click('Give full access');assert.ok(!alert());assert.equal(rights().props.value,'full access');assert.match(JSON.stringify(render()),/without asking you/);choose('read only');assert.equal(rights().props.value,'read only');assert.ok(!alert(),'less rights need no warning')
+}
 fresh();click('teams');state.length=12;click('+ New preset');click('+ Role')
 const tab=name=>render().find(x=>x.props?.role==='tab'&&x.children[0]===name).props.onClick()
 const control=label=>render().find(x=>x.props?.['aria-label']===label)
