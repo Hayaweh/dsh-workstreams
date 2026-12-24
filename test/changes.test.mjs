@@ -96,6 +96,7 @@ try{
   await auto({teams:true});await minute();assert.deepEqual([get(c).live?.role,roles(c)],['Reviewer',['Engineer','Reviewer','Engineer']]);assert.ok(get(c).history.some(x=>/suggested by Engineer approved automatically/.test(x.note)));assert.match(last(),/approved automatically, as the owner set it/)
   const d=await begin('Needs a painter');await turn(d,ask([{role:'Painter',mandate:'Paint',task:'p'},{role:'Reviewer'}]));await minute();assert.equal(get(d).state,'blocked');assert.deepEqual(get(d).runs.at(-1).team.novel,['Painter'])
   const e=await begin('Has a question');await turn(e,ask([{role:'Reviewer',task:'look'},{role:'Engineer',task:'b'}],'OWNER DECISION\nRed or blue?\n'));await minute();assert.equal(get(e).state,'blocked')
+  const g=await begin('Unreadable team');await turn(g,'Missing.\n'+F+'team\n{oops\n'+F+'\nBLOCKED');await minute();assert.deepEqual([get(g).state,!!get(g).asks.misfit,get(g).runs.at(-1).role],['blocked',true,'Engineer'],'only the owner can choose that team')
   console.log('PASS four separate switches')
 
   // --- A board from before the switches

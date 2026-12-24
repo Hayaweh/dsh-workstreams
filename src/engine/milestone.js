@@ -81,25 +81,28 @@ export const regroupPrompt=(o,teams)=>`If the rest of this objective needs a rol
 \`\`\`team
 {"why":"what is missing and why, in plain words, under 60 words","steps":[{"role":"role title","team":"library team it comes from","task":"assignment and acceptance criteria, under 1500 characters"}]}
 \`\`\`
-List every session still to come, in order, with independent review after changes. Leave yourself out if your own part is finished. Now planned from here on: ${o.items.slice(o.index).map(x=>x.role).join(', ')}. For these, leave out "team", and leave out "task" if it stays the same. Library: ${teams.map(t=>`${t.name} (${t.roles.map(r=>r.role).join(', ')})`).join('; ')||'empty'}. Only for a role found in neither, add "mandate" (general responsibilities) and "scope" ("read only" or "workspace edits"). The owner decides, so nothing changes before that. Leave out OWNER DECISION if this team is all there is to decide. Do not use this for work that belongs to another objective.`
-/** The suggested team with everything the owner needs to approve it, or undefined if it is unusable or changes nothing. usual: finds a model for a role without one. */
+It must be valid JSON in exactly this form, not YAML and not a bare list. Write a line break inside a text as \\n and a backslash as \\\\. List every session still to come, in order, with independent review after changes. Leave yourself out if your own part is finished. Now planned from here on: ${o.items.slice(o.index).map(x=>x.role).join(', ')}. For these, leave out "team", and leave out "task" if it stays the same. Library: ${teams.map(t=>`${t.name} (${t.roles.map(r=>r.role).join(', ')})`).join('; ')||'empty'}. Only for a role found in neither, add "mandate" (general responsibilities) and "scope" ("read only" or "workspace edits"). The owner decides, so nothing changes before that. Leave out OWNER DECISION if this team is all there is to decide. Do not use this for work that belongs to another objective.`
+/** The suggested team with everything the owner needs to approve it, {issue} if it cannot be used, or undefined if it changes nothing. usual: finds a model for a role without one. */
 export function regroup(v,o,teams,usual=()=>undefined){
-  if(!Array.isArray(v?.steps)||!v.steps.length)return
+  if(!v||v.issue)return v
+  if(!Array.isArray(v.steps)||!v.steps.length)return {issue:'it lists no sessions'}
   const left=o.items.slice(o.index).filter(x=>!x.merge),pool=[...left],str=(s,n)=>typeof s==='string'?s.trim().slice(0,n):''
-  try{
-    const steps=v.steps.map(x=>{
-      const is=y=>same(y.role,x.role),i=pool.findIndex(is),own=i>=0?pool.splice(i,1)[0]:undefined,task=str(x.task,4000)
-      // A role that is already part of this objective keeps its rights and model, whatever the agent wrote.
-      const from=own??o.items.find(y=>!y.merge&&is(y))??teams.find(t=>same(t.name,x.team))?.roles.find(is)??teams.flatMap(t=>t.roles).find(is)
-      const role={role:text(from?.role??x.role,80),mandate:from?.mandate??text(x.mandate,1000),scope:from?from.scope||'inherit':x.scope==='workspace edits'?x.scope:'read only',tools:from?.tools||'',count:1}
-      const s=from?.selection??usual(role)
-      return {...role,selection:s?{...s}:null,task:task||own?.task||`Do the ${role.role} part of this objective.`,was:!own?'new':task&&task!==own.task?'changed':'kept',...(from?{}:{novel:true})}
-    })
-    const done=sized(o.items.slice(0,o.index+1))
-    const plain=list=>list.map(x=>x.role).join('\n'),now=plain(steps)
-    if(done+steps.length>12||steps.every(x=>x.was==='kept')&&[left,left.slice(1)].some(x=>plain(x)===now))return
-    return {why:str(v.why,600),steps,novel:steps.filter(x=>x.novel).map(x=>x.role),dropped:pool.filter(x=>x!==o.items[o.index]).map(x=>x.role)}
-  }catch{ /* The report itself still reaches the owner. */ }
+  const nameless=v.steps.findIndex(x=>!str(x?.role,80));if(nameless>=0)return {issue:`session ${nameless+1} has no role`}
+  const done=sized(o.items.slice(0,o.index+1))
+  if(done+v.steps.length>12)return {issue:`it needs ${v.steps.length} more sessions, and an objective can have 12 in total`}
+  const steps=v.steps.map(x=>{
+    const is=y=>same(y.role,x.role),i=pool.findIndex(is),own=i>=0?pool.splice(i,1)[0]:undefined,task=str(x.task,4000)
+    // A role that is already part of this objective keeps its rights and model, whatever the agent wrote.
+    const from=own??o.items.find(y=>!y.merge&&is(y))??teams.find(t=>same(t.name,x.team))?.roles.find(is)??teams.flatMap(t=>t.roles).find(is)
+    // For a role that nobody knows, its assignment also has to say what it is for.
+    const role={role:from?.role??str(x.role,80),mandate:from?.mandate??(str(x.mandate,1000)||task.slice(0,1000)),scope:from?from.scope||'inherit':x.scope==='workspace edits'?x.scope:'read only',tools:from?.tools||'',count:1}
+    const s=from?.selection??usual(role)
+    return {...role,selection:s?{...s}:null,task:task||own?.task||`Do the ${role.role} part of this objective.`,was:!own?'new':task&&task!==own.task?'changed':'kept',...(from?{}:{novel:true})}
+  })
+  const vague=steps.find(x=>!x.mandate);if(vague)return {issue:`it does not say what ${vague.role} is for`}
+  const plain=list=>list.map(x=>x.role).join('\n'),now=plain(steps)
+  if(steps.every(x=>x.was==='kept')&&[left,left.slice(1)].some(x=>plain(x)===now))return
+  return {why:str(v.why,600),steps,novel:steps.filter(x=>x.novel).map(x=>x.role),dropped:pool.filter(x=>x!==o.items[o.index]).map(x=>x.role)}
 }
 /** Sorts objectives so that each comes after the ones it waits for. */
 export function order(list){

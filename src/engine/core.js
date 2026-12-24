@@ -92,7 +92,7 @@ function review(o){
   delete o.asks;delete o.review
   if(!r)return
   // next: the role that can take over when an editor has nothing to change.
-  o.asks={sid:r.sid,role:r.role,changes:reads(x)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:question(r.reply)||r.team?.why||undefined,...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
+  o.asks={sid:r.sid,role:r.role,changes:reads(x)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:question(r.reply)||r.team?.why||undefined,...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),...(r.misfit?{misfit:r.misfit}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
   if(reads(x)&&!research(o))o.review={sid:r.sid,role:r.role,fixer:o.items[author(o)]?.role??null}
 }
 // Each review once, in its latest version.
@@ -555,16 +555,16 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
       const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',said=a.text?.trim()?text(a.text):'',editor=!reads(o.items[o.index])
       check(['retry','fix','next','team'].includes(then),'Choose what happens next')
       if(then==='team'){
-        check(r.team,'No team was suggested')
+        check(r.team||r.misfit,'No team was suggested')
         const items=team(a.items,await route(true)),at=o.index,names=items.map(x=>x.role).join(', ')
         check(sized(o.items.slice(0,at+1))+items.length<=12,'Maximum 12 sessions including completed assignments')
         const told=text=>(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text,...(text===said?{}:{team:true})})
         if(said)told(said)
-        told(`${a.auto?'This team was approved automatically, as the owner set it,':'The owner approved this team'} from here on: ${names}. ${r.team.why?`Why ${r.role} asked for it: ${r.team.why} `:''}Where an assignment differs from the objective or its limits, the assignment counts.`)
+        told(`${a.auto?'This team was approved automatically, as the owner set it,':'The owner approved this team'} from here on: ${names}. ${r.team?.why?`Why ${r.role} asked for it: ${r.team.why} `:''}Where an assignment differs from the objective or its limits, the assignment counts.`)
         // Its work so far is committed under its own name, and its report goes to the new team.
         r.regrouped=true;o.items=[...o.items.slice(0,at),{...o.items[at],result:'regrouped'},...items];o.state='blocked';delete o.preflight
         await finish(p,o,r)
-        return o.index===at?commit():enqueue(o,a.auto?`Team suggested by ${r.role} approved automatically: ${names}`:`Owner approved the team ${r.role} suggested: ${names}`)
+        return o.index===at?commit():enqueue(o,a.auto?`Team suggested by ${r.role} approved automatically: ${names}`:`Owner approved ${r.team?`the team ${r.role} suggested`:'this team'}: ${names}`)
       }
       check(said||then!=='retry','Write your decision first')
       check(then!=='fix'||!editor,'Only a review can be sent back')
@@ -987,6 +987,8 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
     if(!/(^|\n)WORK_DONE$/.test(r.reply)||r.target&&demands(r)){
       const wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id),usual)
+      // The owner has to know that a team was asked for, also when it cannot be used as written.
+      if(wish?.issue){r.misfit=wish.issue;return mark(o,'blocked',`${r.role} suggests a different team, but ${wish.issue}. Choose the team yourself.`)}
       if(wish){r.team=wish;return mark(o,'blocked',`${r.role} suggests a different team: ${wish.steps.map(x=>x.role).join(', ')}.`)}
       if(!reads(o.items[o.index]))return mark(o,'blocked',r.role+' is blocked. Read its report.')
       if(author(o)<0||!wantsChanges(r))return mark(o,'blocked',r.role+(research(o)?' needs your decision. Read its report.':' could not pass this. Read its report.'))

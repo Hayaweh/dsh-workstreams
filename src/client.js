@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   const wideCSS=`
   .wsb article{max-width:2600px}.wsb :is(aside,.goal,.prose>p,.prose>ul){max-width:95ch}
   
-  .wsb .decide{border-color:color-mix(in srgb,#db982f 60%,transparent);background:color-mix(in srgb,#db982f 6%,transparent)}.wsb .decide .question{font-size:15px;line-height:1.6;margin:0 0 12px}.wsb .decide textarea{min-height:92px}.wsb .lineup{margin:0 0 12px;padding-left:22px;display:grid;gap:12px}.wsb .lineup .chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.wsb .lineup small{display:block}.wsb .lineup details{border:0;background:none;box-shadow:none;padding:0;margin:2px 0 0}.wsb .lineup summary{padding:2px 0;font-size:12px;font-weight:500;color:var(--quiet)}.wsb .lineup details p{white-space:pre-wrap;margin:4px 0 0}.wsb .decide .findings{max-height:340px;overflow:auto}
+  .wsb .decide{border-color:color-mix(in srgb,#db982f 60%,transparent);background:color-mix(in srgb,#db982f 6%,transparent)}.wsb .decide .question{font-size:15px;line-height:1.6;margin:0 0 12px}.wsb .decide textarea{min-height:92px}.wsb .lineup{margin:0 0 12px;padding-left:22px;display:grid;gap:12px}.wsb .lineup .chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.wsb .lineup small{display:block}.wsb .lineup details{border:0;background:none;box-shadow:none;padding:0;margin:2px 0 0}.wsb .lineup summary{padding:2px 0;font-size:12px;font-weight:500;color:var(--quiet)}.wsb .lineup details p{white-space:pre-wrap;margin:4px 0 0}.wsb .misfit pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.wsb .decide .findings{max-height:340px;overflow:auto}
   .wsb .prose{font-size:14px;line-height:1.6;overflow-wrap:anywhere}.wsb .prose :is(p,ul,pre,table){margin:0 0 10px}.wsb .prose ul{padding-left:20px}.wsb .prose p{white-space:pre-wrap}.wsb .prose h4{margin:14px 0 6px;font-size:14px}.wsb .prose code{font:12.5px ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 4px;border-radius:4px}.wsb .prose pre{white-space:pre-wrap;background:var(--soft);padding:10px;border-radius:8px;font-size:12.5px}.wsb .prose .scroll{overflow-x:auto}.wsb .prose table{border-collapse:collapse}.wsb .prose :is(td,th){text-align:left;vertical-align:top;padding:6px 12px 6px 0;border-bottom:1px solid var(--edge);font-size:13px}.wsb .prose .ref{border-bottom:1px dotted var(--quiet)}
   .wsb .panel>div>.heading:first-child{margin-top:0}.wsb .planItem>.teamBar:first-child{flex-wrap:nowrap}.wsb .planItem>.teamBar button{flex:none}
   @container(min-width:700px){.wsb .planGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:0 16px;align-items:start}}
@@ -286,7 +286,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
          input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),picker(models,x.selection,v=>update(i,{selection:v})),
          x.selection&&!models.some(m=>m.provider===x.selection.provider&&m.model===x.selection.model)&&h('small',null,x.selection.model+' cannot start now. This step waits until it has quota again.'))),
        btn('+ Role',()=>set([...items,blank()])),!submit&&!send&&!swap&&h('aside',null,name.trim()?'Saved to your team library when you approve, so later work can reuse it. Clear the name to skip that.':'Give the team a name to save it to your library.'),!submit&&!send&&!swap&&input('Save team as global preset (optional)',name,save),
-       h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>swap?act('crew',{items,team:from}):send?send(items):submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},swap?'Save team':send?'Use the changed team':submit?'Save preset':more?'Approve these steps':revise?'Approve remaining sessions & resume':'Approve & start'),
+       h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>swap?act('crew',{items,team:from}):send?send(items):submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},swap?'Save team':send?o.asks?.misfit?'Use this team':'Use the changed team':submit?'Save preset':more?'Approve these steps':revise?'Approve remaining sessions & resume':'Approve & start'),
        !submit&&!revise&&!swap&&!more&&h('button',{disabled:!total||total>limit,onClick:()=>act('approve',{items,preset:name,later:true})},'Approve, start later'))
   }
   let openSession
@@ -381,8 +381,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       v.tests.length>0&&h('details',{open:count('fail')>0},h('summary',null,'Tests',h('span',{className:'count'},v.tests.length)),h('div',{className:'scroll'},h('table',{className:'ran'},h('tbody',null,...v.tests.map((x,i)=>h('tr',{key:i},h('td',null,chip({pass:'Passed',fail:'Failed',skipped:'Skipped'}[x.result],tones[x.result])),h('td',null,x.name),h('td',null,x.detail))))))))
   }
   // A report without its evidence block and its closing line, which are shown separately.
-  function prose(text){
-    const lines=String(text).replace(/(^|\n)[ \t]*```+[ \t]*(?:review|team)[^\n]*\n[\s\S]*?\n[ \t]*```+[ \t]*(?=\n|$)/gi,'').trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,'').trim().split('\n'),out=[];let i=0
+  // A team block is left out only where the page shows that team, or the block itself, in another place.
+  const teamBlock=/(?:^|\n)[ \t]*```+[ \t]*team[^\n]*\n([\s\S]*?)(?:\n[ \t]*```+[ \t]*(?=\n|$)|$)/gi
+  function prose(text,team){
+    const lines=(team?String(text).replace(teamBlock,''):String(text)).replace(/(^|\n)[ \t]*```+[ \t]*review[^\n]*\n[\s\S]*?\n[ \t]*```+[ \t]*(?=\n|$)/gi,'').trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,'').trim().split('\n'),out=[];let i=0
     const take=test=>{const x=[];while(i<lines.length&&test(lines[i]))x.push(lines[i++]);return x},cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim())
     const special=l=>/^\s*(```|#{1,6} |[-*] |\d+\. |\|)/.test(l)||!l.trim()
     while(i<lines.length){
@@ -842,7 +844,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const done=Math.max(0,o.index),newest=o.runs.at(-1),plans=o.runs.filter(r=>r.index<0),extra=o.runs.filter(r=>r.index>=o.items.length)
     const report=r=>h('div',{key:r.sid,className:'report'},h('div',{className:'by'},h('small',null,(o.live?.sid===r.sid?'Working since ':'Report · ')+timing(r,o.live?.sid===r.sid)),o.live?.sid!==r.sid&&sessionButton(r)),
       r.art&&h('p',{role:'alert'},'This role changed 3D files, which only the 3D Artist should do: '+r.art.join(', ')),
-      r.reply?h('div',{className:'prose'},...(planned(o,r)?[h('pre',{key:0},r.reply)]:[proof(r),r.target&&!r.review&&h('small',{key:'plain'},'Plain report: this reviewer did not use the fixed form.'),...prose(r.reply)])):o.live?.sid!==r.sid&&h('small',null,'No report. Open the session to see what happened.'))
+      r.reply?h('div',{className:'prose'},...(planned(o,r)?[h('pre',{key:0},r.reply)]:[proof(r),r.target&&!r.review&&h('small',{key:'plain'},'Plain report: this reviewer did not use the fixed form.'),...prose(r.reply,r.team)])):o.live?.sid!==r.sid&&h('small',null,'No report. Open the session to see what happened.'))
     const line=(key,name,runs,x)=>{
       const last=runs.at(-1),must=last?.review?.findings.filter(y=>y.severity==='must').length,live=runs.some(r=>o.live?.sid===r.sid),time=runs.reduce((n,r)=>n+took(o,r),0)
       const open=live||!!newest?.reply&&!planned(o,newest)&&runs.includes(newest)&&!(asks&&!asks.question)
@@ -885,13 +887,16 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       team.dropped.length>0&&h('p',{role:'alert'},'No longer planned: '+team.dropped.join(', ')))
   }
   function Decide({o,up,act,report,models,presets}){
-    const x=o.asks,review=o.review,team=x.team&&report?.team,[text,say]=K(`answer ${o.id} ${o.runs.length}`,''),said=!!text.trim()
+    const x=o.asks,review=o.review,team=x.team&&report?.team,wrote=x.misfit&&[...(report?.reply||'').matchAll(teamBlock)].at(-1)?.[1].trim(),[text,say]=K(`answer ${o.id} ${o.runs.length}`,''),said=!!text.trim()
     const go=(then,more)=>act('decide',{then,text,...more}).then(ok=>ok&&say(''))
     const use=items=>act('decide',{then:'team',items,text}).then(ok=>ok&&say(''))
     const button=(label,then,needsText,main,more)=>h('button',{className:main?'primary':'',disabled:needsText&&!said||text.length>4000,onClick:()=>go(then,more)},label)
-    return h('section',{className:'decide',role:'alert'},h('h2',null,x.role+(team?' suggests a different team':x.changes?' asks for changes':' needs your decision')),
-      x.question?h('p',{className:'question'},...inline(x.question)):h('div',{className:'findings prose'},report&&proof(report),...prose(report?.reply||'')),
+    return h('section',{className:'decide',role:'alert'},h('h2',null,x.role+(team||x.misfit?' suggests a different team':x.changes?' asks for changes':' needs your decision')),
+      x.question?h('p',{className:'question'},...inline(x.question)):h('div',{className:'findings prose'},report&&proof(report),...prose(report?.reply||'',team||wrote)),
       team&&h(Lineup,{team,models,question:x.question}),
+      x.misfit&&h('div',{className:'misfit'},h('p',{role:'alert'},`The suggested team cannot be used as it is: ${x.misfit}. Choose the team yourself, or answer to keep the current one.`),
+        wrote&&h('details',null,h('summary',null,'What '+x.role+' wrote'),h('pre',null,wrote)),
+        h('details',null,h('summary',null,'Choose the team'),h(Staffing,{o,models,presets,initial:o.items.slice(o.index).filter(y=>!y.merge),send:use}))),
       input(team?'Extra instructions, or your decision if you keep the team':x.changes?'Your answer or extra instructions (optional)':x.research?'Your decision (optional if you just go on)':'Your decision',text,say,true),
       h('aside',null,'Every later role in this objective gets your answer, and it counts over the original description where they differ.'+(up?` Other objectives in ${up.key} are told too.`:'')),
       team?h('div',null,row(h('button',{className:'primary',disabled:team.steps.some(y=>!y.selection)||text.length>4000,onClick:()=>use(team.steps)},'Use this team'),button('Keep the team & answer','retry',true),x.next&&button((review?'Go on to ':'Skip to ')+x.next,'next')),

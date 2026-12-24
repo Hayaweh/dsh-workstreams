@@ -1,3 +1,5 @@
+import {loose} from './loose.js'
+
 // Evidence from reviewers in one fixed form: which commit, which tests, which findings. A report without it still counts.
 const fence='```'
 export const format=`Put your evidence just before that last line, as one block in exactly this form (valid JSON, empty lists are fine):
@@ -26,9 +28,20 @@ export const evidence=reply=>blocks(reply).at(-1)?.value
 /** The report without its evidence block. */
 export function prose(reply){const x=blocks(reply).at(-1);return x?reply.slice(0,x.at)+reply.slice(x.end):reply}
 // The team an agent asks for, see INTERFACES.md.
-const wish=/(?:^|\n)[ \t]*```+[ \t]*team[^\n]*\n([\s\S]*?)\n[ \t]*```+[ \t]*(?=\n|$)/gi
-/** The last team block of a report as it was written, or undefined. */
-export function suggestion(reply){try{return JSON.parse([...reply.matchAll(wish)].at(-1)?.[1])}catch{ /* Not usable. */ }}
-export const unteam=reply=>reply.replace(wish,'')
+const wish=/(?:^|\n)[ \t]*```+[ \t]*(team|json|ya?ml)\b[^\n]*\n([\s\S]*?)\n[ \t]*```+[ \t]*(?=\n|$)/gi
+// Its sessions may also be a bare list, or have the name of the block.
+function wished(kind,body){
+  let v;try{v=loose(body)}catch{return kind==='team'?{issue:'its team block could not be read'}:undefined}
+  const steps=Array.isArray(v)?v:[v?.steps,v?.team,v?.roles,v?.sessions].find(Array.isArray)
+  if(kind!=='team'&&(Array.isArray(v)||!steps?.length||!steps.every(x=>typeof x?.role==='string')))return
+  return {why:Array.isArray(v)?undefined:v?.why,steps:steps?.map(x=>typeof x==='string'?{role:x}:x)}
+}
+/** The last team a report asks for: {why,steps}, {issue} if that cannot be read, or undefined if it asks for none. */
+export function suggestion(reply){
+  const all=[...reply.matchAll(wish)].map(m=>[m[1].toLowerCase(),m[2]]),named=all.filter(x=>x[0]==='team')
+  if(!named.length&&/(^|\n)[ \t]*```+[ \t]*team\b/i.test(reply))return {issue:'its team block has no end'}
+  return (named.length?named:all).map(x=>wished(...x)).filter(Boolean).at(-1)
+}
+export const unteam=reply=>reply.replace(wish,(all,kind,body)=>wished(kind.toLowerCase(),body)?'':all)
 /** Whether the evidence says that something has to change. */
 export const demands=r=>!!r?.review?.findings.some(x=>x.severity==='must')

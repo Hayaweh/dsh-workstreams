@@ -144,6 +144,12 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   render().find(x=>x.type==='button'&&x.children[0]==='Remove').props.onClick();await find('Use the changed team').props.onClick();assert.deepEqual(sent.at(-1).items.map(x=>x.role),['Engineer']);assert.equal(sent.at(-1).then,'team')
   wish.steps[0].selection=null;assert.ok(find('Use this team').props.disabled,'a model is missing');delete fail.runs[0].team;delete fail.asks.team
   fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
+  // A suggestion that cannot be used is not hidden: why, what the agent wrote, and the team to choose
+  const plainReply=fail.runs[0].reply,asked=fail.asks.question;delete fail.asks.question;fail.runs[0].reply='Stuck\n```team\noops: [\n```\nBLOCKED';fail.runs[0].misfit=fail.asks.misfit='its team block could not be read'
+  fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
+  assert.match(text(decide()),/suggests a different team/);assert.match(seenIn('misfit'),/cannot be used as it is: its team block could not be read.*wrote.*oops: \[.*Choose the team/s);assert.equal(text(decide()).split('oops').length,2,'once')
+  await find('Use this team').props.onClick();assert.equal(sent.at(-1).then,'team');assert.ok(sent.at(-1).items.length>0);fail.runs[0].reply=plainReply;if(asked)fail.asks.question=asked;delete fail.runs[0].misfit;delete fail.asks.misfit
+  fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
   // Reports are shown as text and tables, and their markup is never turned into HTML
   const nodes=render(),report=nodes.slice(nodes.findIndex(x=>x.props?.className==='report')).find(x=>x.props?.className==='prose');assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title==='C:/x y.md'));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
   assert.ok(nodes.some(x=>x.props?.className==='steps'));assert.match(seenIn('steps'),/3 min/)

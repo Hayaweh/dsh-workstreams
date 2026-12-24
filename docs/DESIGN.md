@@ -37,6 +37,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 - An agent that finds that the rest of the objective needs a role its team does not have stops and [suggests the team from there on](INTERFACES.md#suggested-team).
 - Nothing changes until the owner approves it on the page, unless he switched on [auto-approve team revisions](#unattended-work). He can change the suggestion first, or keep the team and answer.
+- If the suggestion cannot be used as written, the card says so and he chooses the team there. This is never approved automatically.
 - After approval, the work so far is committed under the role that did it, and its report goes to the new team. The new assignments count over the objective where they differ.
 - A role that already exists keeps its rights and model, whatever the agent wrote. A new role is read only unless the suggestion says otherwise, and the card shows which roles may edit files and which are dropped.
 
