@@ -172,7 +172,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Steps that have not started. A session that runs keeps its model.
   const ahead=o=>o.index<0||['accepted','staffing','backlog'].includes(o.state)?[]:o.items.slice(o.index+(o.live?1:0))
   // Owner approval time decides the order; an objective keeps its place between assignments.
-  function enqueue(o,note){o.queuedAt=Date.now();delete o.scripts;mark(o,'queued',note)}
+  function enqueue(o,note){o.queuedAt=Date.now();delete o.scripts;delete o.raised;mark(o,'queued',note)}
   const all=()=>db.projects.flatMap(p=>p.objectives.map(o=>({p,o})))
   function width(m,n){check(n===null||Number.isInteger(n)&&n>=0&&n<=100,'Choose 1–100 sessions, or 0 for no own limit');if(!n)delete m.limit;else m.limit=n}
   // A milestone is an objective whose branch collects its parts. The parts point to it with o.parent.
@@ -522,6 +522,17 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(['first','hold'].includes(a.op)&&o.state==='backlog'){
       if(a.op==='first'){o.first=Date.now();delete o.hold}else if(a.on===true){o.hold=true;delete o.first}else delete o.hold
       o.rev=(o.rev||0)+1;return commit()
+    }
+    // Another place in the queue. Work that runs has a place too, for its next steps, so the top is before that as well.
+    // The approval times stay the same and are handed out again in the new order, so everyone else keeps theirs.
+    if(a.op==='queue'){
+      const waits=x=>x?.state==='queued'&&!x.live;check(waits(o),'This is no longer in the queue')
+      const line=all().map(x=>x.o).filter(x=>waits(x)||x.queuedAt&&!['accepted','backlog'].includes(x.state)).sort((x,y)=>(x.queuedAt||0)-(y.queuedAt||0)),times=line.map(x=>x.queuedAt||0),was=line.indexOf(o)
+      line.splice(was,1);const mark=line.find(x=>x.id===(a.before??a.after));check(a.top===true||waits(mark),'The queue changed while you were looking. Check it and try again.')
+      const to=a.top===true?0:line.indexOf(mark)+(a.before?0:1);line.splice(to,0,o)
+      let last=0;line.forEach((x,i)=>{x.queuedAt=last=Math.max(times[i],last+1)})
+      if(to<was)o.raised=true;else if(to>was)delete o.raised
+      o.rev=(o.rev||0)+1;retryAt=0;return commit()
     }
     if(a.op==='reply'){
       const r=o.runs.find(x=>x.sid===a.sid),q=o.open?.find(x=>x.sid===a.sid);check(r&&q,'This question is already settled')
@@ -1320,8 +1331,8 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if((later.get(o.id)?.at||0)>Date.now())continue
       const item=o.items[o.index],short=shortage(p,item?.selection??o.planner,item,rows)
       if(short){wait(o,short);continue}
-      // With few sessions, a milestone finishes the parts it began before it begins others.
-      if(parent(p,o)?.limit&&!begun(o)&&queue.some(x=>x.o.parent===o.parent&&begun(x.o)&&able(x.p,x.o)))continue
+      // With few sessions, a milestone finishes the parts it began before it begins others, unless the owner moved this one up.
+      if(parent(p,o)?.limit&&!begun(o)&&!o.raised&&queue.some(x=>x.o.parent===o.parent&&begun(x.o)&&able(x.p,x.o)))continue
       // A folder that cannot be made is reported by launch().
       const at=o.tree?o.tree.home??dirname(o.tree.cwd):db.home
       if(!o.tree&&!folders.has(at))await folder(at).catch(()=>{})

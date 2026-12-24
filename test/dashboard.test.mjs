@@ -415,6 +415,23 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   fresh();click('usage');type('Pacing target','15');leave('Pacing target');assert.equal(sent.at(-1).pace,15)
   control('Pace '+project.name).props.onChange({target:{checked:true}});assert.deepEqual([sent.at(-1).op,sent.at(-1).on,sent.at(-1).project],['pacing',true,project.id]);global.fetch=was
 }
+// The queue: the list behind its number, in the order of the engine, and three ways to change that order
+{
+  const was=[...db.projects],m=60000,obj=(id,n,more)=>({id,key:'Q-'+id,goal:'Goal '+id,items:[{role:'Engineer',task:'T',selection}],index:0,note:'Approved',runs:[],live:null,state:'queued',queuedAt:n,history:[{state:'queued',at:Date.now()-n*m}],...more})
+  const live={sid:'qq',role:'Engineer',index:0,selection,at:Date.now()-m},one=obj('1',30),two=obj('2',20,{note:'Waiting for quota: 3% left'}),three=obj('3',40,{milestone:true,items:[],index:-1,planner:selection}),part=obj('4',50,{parent:'5'}),mile=obj('5',5,{state:'paused',milestone:true,items:[]}),busy=obj('6',10,{state:'running',live,runs:[live]})
+  db.projects.splice(0,99,{id:'q',name:'Queue',objectives:[one,two,three]},{id:'r',name:'Other',objectives:[part,mile,busy]})
+  const was2=global.fetch,said=[];global.fetch=async(_,q)=>{const b=JSON.parse(q.body);if(b.op==='queue')said.push([b.project,b.id,b.before,b.after,b.top].filter(x=>x!==undefined).join(' '));return {ok:true,json:async()=>JSON.parse(JSON.stringify(db))}}
+  const counter=()=>render().find(y=>/^metric/.test(y.props?.className||'')&&y.children.includes('Queued')),list=()=>render().filter(x=>/^event queued/.test(x.props?.className||'')),of=(row,name)=>row.children.flatMap(x=>x.children||[]).find(x=>x.props?.title===name),after=async()=>{await new Promise(r=>setTimeout(r,5));state[0]=db}
+  fresh();state[0]=db;click('board');assert.equal(counter().children.at(-1).children[0],4);counter().props.onClick();const rows=list();assert.deepEqual(rows.map(x=>JSON.stringify(x).match(/Q-\d/)[0]),['Q-2','Q-1','Q-3','Q-4'])
+  const marks=rows.map(x=>JSON.stringify(x));assert.match(marks[0],/Waiting for quota/);assert.match(marks[1],/"Next"/);assert.match(marks[2],/Plans the milestone/);assert.match(marks[3],/Waits for Q-5/);assert.equal(marks.filter(x=>/"Next"/.test(x)).length,1);assert.match(JSON.stringify(render()),/1 running objective comes first/)
+  assert.ok(of(rows[0],'Move up').props.disabled&&of(rows[3],'Move down').props.disabled&&!of(rows[0],'To the top of the queue').props.disabled)
+  of(rows[1],'Move up').props.onClick();await after();of(list()[1],'Move down').props.onClick();await after();of(list()[3],'To the top of the queue').props.onClick();await after();assert.deepEqual(said.splice(0),['q 1 2','q 1 3','r 4 true'])
+  // Dragging: down puts it behind the row it is dropped on, up before it
+  const drag=async(a,b)=>{const e={preventDefault(){},dataTransfer:{setData(){}}};list()[a].props.onDragStart(e);list()[b].props.onDragOver(e);const c=list()[b].props.className;list()[b].props.onDrop(e);await after();return c}
+  assert.match(await drag(0,2),/below$/);assert.match(await drag(3,1),/above$/);assert.ok(!/above|below/.test(await drag(1,1)));assert.deepEqual(said.splice(0),['q 2 3','r 4 1']);list()[0].props.onDrop({preventDefault(){}});await after();assert.equal(said.length,0,'something else dropped here')
+  list()[1].children.find(x=>x.props?.className==='entry').props.onClick();assert.match(JSON.stringify(render()),/Number 2 of 4 in the queue/);render().find(x=>x.type==='button'&&x.children.includes('Move to the top of the queue')).props.onClick();await after();assert.deepEqual(said,['q 1 true'])
+  global.fetch=was2;db.projects.splice(0,99,...was);fresh();state[0]=db
+}
 // Timeline: which part of the time was work, and what the rest was spent on
 {
   const m=60000,at=n=>now-n*m,now=Date.now(),was=[...db.projects],sel=selection,names=['Engineer','Reviewer']

@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.44 - 2026-12-24
+
+### New
+
+- **Queued** at the top of the board lists what waits for a free session, next one first. Drag the rows to change the order.
+- **Move to the top of the queue** on the page of an objective or milestone gives it the next free session, also before the next steps of running objectives.
+
 ## 0.2.43 - 2026-12-24
 
 ### New

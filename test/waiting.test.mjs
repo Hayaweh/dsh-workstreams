@@ -101,6 +101,19 @@ try{
     assert.equal(get(o).items[0].result??(get(o).runs[1].passed&&'passed'),'passed');assert.deepEqual([get(o).state,get(o).index,get(o).live?.role],paused?['paused',1,undefined]:['running',1,'Reviewer'])
   }
   console.log('PASS a late result is picked up')
+
+  // The queue: the owner's order counts, and the top is also before the next steps of what runs
+  for(const x of P().objectives)if(x.live)await act('cancel',x.id);await ticks();for(const x of P().objectives)if(x.state==='queued')await act('pause',x.id)
+  const runs=await begin('Runs');assert.ok(get(runs).live);await app.action({op:'settings',limit:1});for(const goal of ['Plan A','Plan B','Plan C','Plan D']){ahead+=1000;await act('plan',null,{goal,selection:claude,...(goal==='Plan D'?{milestone:true}:{})})}
+  const [A,B,C,D]=['Plan A','Plan B','Plan C','Plan D'].map(x=>by(x).id),line=()=>P().objectives.filter(x=>x.state==='queued'&&!x.live).sort((a,b)=>a.queuedAt-b.queuedAt).map(x=>x.goal.at(-1)).join(''),move=(x,to)=>act('queue',x,to)
+  await ticks();assert.equal(line(),'ABCD');await move(D,{before:B});assert.equal(line(),'ADBC');await move(A,{after:C});assert.equal(line(),'DBCA');await move(A,{before:D});assert.equal(line(),'ADBC');await move(A,{after:D});assert.equal(line(),'DABC')
+  assert.ok(P().objectives.filter(x=>x.state==='queued').every(x=>x.queuedAt>get(runs).queuedAt),'behind what runs');assert.ok(!get(A).raised&&get(D).raised)
+  await assert.rejects(move(B,{before:runs}),/queue changed/);await assert.rejects(move(B,{before:B}),/queue changed/);await assert.rejects(move(B,{}),/queue changed/);await assert.rejects(move(runs,{top:true}),/no longer in the queue/);await assert.rejects(act('queue',B,{top:true,orev:-1}),/changed while/);assert.equal(line(),'DABC')
+  for(const x of [A,B,C,D])get(x).queuedAt=get(A).queuedAt;await move(C,{before:A});assert.equal(line().indexOf('A')-line().indexOf('C'),1,'also when they were approved in the same moment')
+  await move(B,{top:true});assert.equal(line()[0],'B');assert.ok(get(B).queuedAt<get(runs).queuedAt);const second=line()[1]
+  put(get(runs).tree.cwd,'runs.txt','r');await end(runs,'Built\nWORK_DONE');assert.ok(get(B).live,'before the review of what ran');assert.equal(get(runs).state,'queued')
+  await end(B,'{}');assert.ok(get(runs).live,'then the review');assert.equal(line()[0],second)
+  console.log('PASS the owner orders the queue')
 }finally{
   app?.close();Date.now=now
   assert.equal(dirname(realpathSync(temp)),root);assert.match(basename(temp),/^workstreams-waiting-/);rmSync(temp,{recursive:true,maxRetries:5,retryDelay:200})

@@ -53,6 +53,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - The number of sessions at once is a setting, 2 at first.
 - A milestone can have its own, lower limit, chosen when its plan is approved and changeable at any time. It then finishes the parts it has begun before it begins others. Lowering a limit never stops a session.
 - [Models and budget](INTERFACES.md#models-and-budget) describes when a session may start.
+- Work that waits for a session stands in one queue for all projects, in the order in which it was approved. An objective keeps its place for its later steps, so what runs is finished before something new begins. The owner can change the order. The top is before the next steps of running objectives too, otherwise it could wait for hours. An item that cannot start, for example without quota, keeps its place and lets the next one go.
 - Sessions of accepted work are archived. Opening one from the page brings it back, because DSH takes no message in an archived session. It is archived again an hour after its last use, unless it is pinned or still working.
 
 ## Unattended work
