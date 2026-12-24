@@ -357,7 +357,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const parts=(p,o)=>o.milestone?p.objectives.filter(x=>x.parent===o.id):[]
   const progress=(p,o)=>{const k=parts(p,o);return k.length?[k.filter(x=>x.state==='accepted').length,k.length,'objectives']:[Math.max(0,o.index),o.items.length,'assignments']}
   // Takes one of the places. A session that waits for quota does not.
-  const going=o=>o.live&&!o.dry
+  // going: takes a place. getsOn: also gets on by itself. One that asks the owner something stands still until the answer.
+  const going=o=>o.live&&!o.dry,getsOn=o=>going(o)&&!o.input
   const atOdds=o=>o.state!=='accepted'&&o.clash?.some(c=>c.conflict)
   // The step list shows what the step does, also while a question is open.
   // Queued work whose subscription has too little left. The note says how much, and why.
@@ -737,7 +738,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const runs=all.flatMap(({p,o})=>o.runs.map(r=>({p,o,r,end:result(o,r)}))).sort((a,b)=>b.r.at-a.r.at)
     // The middle of the last finished sessions with the same role in the same project.
     const usual=({p,r})=>{const same=runs.filter(x=>x.p===p&&x.r.role===r.role&&x.end[1]==='good'&&x.r.endedAt).slice(0,15);return same.length>2?middle(same.map(x=>took(x.o,x.r))):0}
-    const open=runs.filter(x=>x.end[1]==='now'&&match(x.p,x.o,x.r)).sort((a,b)=>a.r.at-b.r.at),now=open.filter(x=>!x.o.dry),dry=open.filter(x=>x.o.dry),wait=all.filter(({p,o})=>o.state==='queued'&&!o.live&&match(p,o,o.items[o.index])).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
+    const open=runs.filter(x=>x.end[1]==='now'&&match(x.p,x.o,x.r)).sort((a,b)=>a.r.at-b.r.at),askers=open.filter(x=>x.o.input),now=open.filter(x=>getsOn(x.o)),dry=open.filter(x=>x.o.dry&&!x.o.input),wait=all.filter(({p,o})=>o.state==='queued'&&!o.live&&match(p,o,o.items[o.index])).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
     const past=runs.filter(x=>x.end[1]!=='now'&&match(x.p,x.o,x.r)),of=k=>past.filter(x=>k==='all'||x.end[1]===k),shown=of(show)
     const line=({p,o,r,end},live)=>{
       const time=took(o,r),norm=live&&usual({p,r})
@@ -748,6 +749,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     }
     const judged=runs.filter(x=>!planned(x.o,x.r)&&x.end[1]!=='now'&&match(x.p,x.o,x.r))
     return h('div',{className:'journal'},
+      askers.length>0&&h('section',null,h('h2',null,'Waiting for your answer',h('span',{className:'count'},askers.length)),...askers.map(x=>line(x,true)),h('aside',null,'These sessions asked you something and stand still until you answer. They keep their place meanwhile.')),
       h('section',null,h('h2',null,'Working now',h('span',{className:'count'},now.length)),...now.map(x=>line(x,true)),!now.length&&empty(words?'Nobody who matches is working.':'Nobody is working right now.')),
       dry.length>0&&h('section',null,h('h2',null,'Waiting for quota',h('span',{className:'count'},dry.length)),...dry.map(x=>line(x,true)),h('aside',null,'Cut off when their model ran out. The same sessions go on by themselves, and take no place until then.')),
       wait.length>0&&h('section',null,h('h2',null,'Waiting to start',h('span',{className:'count'},wait.length)),...wait.slice(0,12).map(({p,o})=>h('div',{key:o.id,className:'entry',style:{'--tone':hue.none}},h('span',{className:'dot'}),tag(p,o.key),h('button',{className:'what',onClick:()=>visit(p,o)},h('strong',null,o.items[o.index]?.role||'Planning'),h('span',null,title(o))),
@@ -789,8 +791,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [open,setOpen]=K('counter open',''),[most,more]=S(10),since=o=>o.history.at(-1).at,ago=at=>lasted(Math.max(1000,Date.now()-at))
     const doneAt=o=>o.acceptedAt||since(o),of=f=>all.filter(x=>f(x.o))
     const lists=[
-      ['Projects',projects.map(p=>{const n=f=>p.objectives.filter(f).length,live=n(going),you=n(attention);return {p,name:p.name,said:[p.objectives.length?n(o=>o.state==='accepted')+' of '+p.objectives.length+' accepted':'No objectives yet',you&&you+' need'+(you===1?'s':'')+' you'],mark:live?plural(live,'live session'):'',tone:live?'now':'none'}})],
-      ['Live sessions',of(going).sort((a,b)=>a.o.live.at-b.o.live.at).map(({p,o})=>({p,o,said:[o.live.role,withEffort(o.live.selection)],mark:status(o),tone:o.input?'back':'now',time:o.live.at?ago(o.live.at):''}))],
+      ['Projects',projects.map(p=>{const n=f=>p.objectives.filter(f).length,live=n(getsOn),you=n(attention);return {p,name:p.name,said:[p.objectives.length?n(o=>o.state==='accepted')+' of '+p.objectives.length+' accepted':'No objectives yet',you&&you+' need'+(you===1?'s':'')+' you'],mark:live?plural(live,'live session'):'',tone:live?'now':'none'}})],
+      ['Live sessions',of(getsOn).sort((a,b)=>a.o.live.at-b.o.live.at).map(({p,o})=>({p,o,said:[o.live.role,withEffort(o.live.selection)],mark:status(o),tone:'now',time:o.live.at?ago(o.live.at):''}))],
       // Questions come first, then what waits longest.
       ['Need attention',of(attention).sort((a,b)=>asksYou(b.o)-asksYou(a.o)||since(a.o)-since(b.o)).map(({p,o})=>({p,o,said:[o.input?(o.live?.role||'A session')+' has a question':gist(o)],mark:status(o),tone:!asksYou(o)&&['blocked','paused'].includes(o.state)?'bad':'back',time:ago(since(o))}))],
       ['Accepted',of(o=>o.state==='accepted').sort((a,b)=>doneAt(b.o)-doneAt(a.o)).map(({p,o})=>({p,o,said:[(o.note||'').match(/^Merged into [^.]+/)?.[0]],mark:dayName(dayOf(doneAt(o))),tone:'good',time:clock(doneAt(o))}))]]
@@ -809,7 +811,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const portfolio=h('div',{className:'grid portfolio'},...projects.map(p=>{
       const done=p.objectives.filter(x=>x.state==='accepted').length
       const {tone}=identity(p.name)
-      const total=p.objectives.length,live=p.objectives.filter(x=>x.live)
+      const total=p.objectives.length,live=p.objectives.filter(getsOn)
       return h('button',{className:'tile projectCard',key:p.id,style:{'--tone':tone},onClick:()=>visit(p)},
         h('span',{className:'cover'},scene(identity(p.name)),h('strong',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd),total>0&&h('progress',{value:done,max:total,'aria-label':'Accepted objectives'})),
         h('span',{className:'foot'},h('small',null,live.length?'Running · '+live.map(x=>x.live.role).join(', '):total?`${done} of ${total} accepted`:`${p.memory?.sources.length||0} sources`),h('b',null,(pending(p)?'Review memory':total?'Open project':'Add objective')+' →')))
@@ -1135,7 +1137,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const lots=[2,1,0,3].map(i=>[i,top.filter(x=>place(p,x)===i)]).filter(([,list])=>list.length);lots.find(([i])=>i===0)?.[1].sort((a,b)=>(b.first||0)-(a.first||0)||start(a)-start(b))
     const inside=target==='settings'
     return page('project',h('div',{className:'hero'},h('div',{className:'cover'},scene(identity(p.name)),h('h2',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd)),
-        h('div',{className:'foot'},...[[top.filter(x=>x.milestone).length,'Milestones'],[p.objectives.filter(x=>!x.milestone).length,'Objectives'],[p.objectives.filter(going).length,'Live sessions']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)),creator(()=>create()))),
+        h('div',{className:'foot'},...[[top.filter(x=>x.milestone).length,'Milestones'],[p.objectives.filter(x=>!x.milestone).length,'Objectives'],[p.objectives.filter(getsOn).length,'Live sessions']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)),creator(()=>create()))),
       h('div',{className:'views',role:'tablist'},...[['','Work'],['settings','Project settings']].map(([k,name])=>h('button',{key:k,role:'tab','aria-selected':(k==='settings')===inside,className:(k==='settings')===inside?'on':'',onClick:()=>show(k)},name,k&&pending(p)&&h('span',{className:'count warn'},'1')))),
       inside?h('div',{key:'settings',className:'panel'},settings):h('div',{key:'work',className:'panel'},
         pending(p)&&h('div',{className:'line attention'},h('div',null,'Check what the planner may read',h('small',null,'Planning waits until you have decided.')),btn('Review excerpts',()=>show('settings'))),

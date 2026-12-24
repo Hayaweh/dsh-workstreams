@@ -91,7 +91,13 @@ control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert
 // The counters open the list behind them
 {
   fresh();const counter=x=>render().find(y=>/^metric/.test(y.props?.className||'')&&y.children.includes(x)),lines=()=>render().filter(x=>x.props?.className==='event'),text=x=>JSON.stringify(x.children)
-  assert.equal(lines().length,0);for(const [name,has] of [['Projects',project.name],['Live sessions','Task 0'],['Need attention','Task 0']]){const n=counter(name).children.at(-1).children[0];counter(name).props.onClick();assert.equal(lines().length,Math.min(10,n),name);assert.ok(lines().some(x=>text(x).includes(has)),name)}
+  assert.equal(lines().length,0);for(const [name,has] of [['Projects',project.name],['Need attention','Task 0']]){const n=counter(name).children.at(-1).children[0];counter(name).props.onClick();assert.equal(lines().length,Math.min(10,n),name);assert.ok(lines().some(x=>text(x).includes(has)),name)}
+  // One that asks you something is not counted as live, on the board or under Agents, until it goes on
+  {
+    const o=db.projects.flatMap(p=>p.objectives).find(o=>o.input&&o.live),n=()=>counter('Live sessions').children.at(-1).children[0],before=n(),dry=o.dry,state0=o.state,flat=x=>Array.isArray(x)?x.map(flat).join(' '):x&&typeof x==='object'?flat(x.children):String(x??''),part=name=>render().filter(x=>x.type==='section').map(flat).find(x=>x.trim().startsWith(name))
+    delete o.dry;o.state='running';const role=o.live.sid;if(!o.runs.some(r=>r.sid===role))throw Error('no run');o.input=false;assert.equal(n(),before+1);o.input=true;assert.equal(n(),before)
+    fresh();click('agents');assert.match(part('Waiting for your answer'),/Task 0/);assert.ok(!/Task 0/.test(part('Working now')));o.input=false;assert.ok(!part('Waiting for your answer'));assert.match(part('Working now'),/Task 0/);o.input=true;o.state=state0;if(dry)o.dry=dry;fresh();click('board');counter('Need attention').props.onClick()
+  }
   assert.equal(counter('Projects').props['aria-expanded'],false);assert.ok(lines().some(x=>text(x).includes('has a question')))
   lines().find(x=>text(x).includes('Task 0')).children[0].props.onClick();assert.ok(render().some(x=>x.props?.className==='headline'),'leads to the item');fresh();counter('Accepted').props.onClick();assert.ok(lines().length);counter('Accepted').props.onClick();assert.equal(lines().length,0);fresh()
 }
