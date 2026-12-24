@@ -44,7 +44,8 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 ## Conflicts
 
-- After each commit, the branch is merged with the project and with other unfinished objectives in memory. No files change.
+- After each commit, the branch is merged in memory with the place it goes to: the project, or the milestone for its parts. No files change. Other unfinished work is not compared. It can still change, and once it is merged it is part of the project.
+- When something is merged into the project, the other branches are compared again.
 - A conflict is resolved by a session that knows both goals, then the reviews run again. The owner is asked if the goals contradict each other.
 - A clean merge does not prove that the result works.
 

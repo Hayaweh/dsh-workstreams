@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.45 - 2026-12-25
+
+### Fixed
+
+- Conflicts are listed only with the project, or for part of a milestone with that milestone. Work that is still going on was listed too, although there was nothing to resolve yet.
+- The conflict warning appears only when something needs to be done, not while the work goes on.
+
 ## 0.2.44 - 2026-12-24
 
 ### New

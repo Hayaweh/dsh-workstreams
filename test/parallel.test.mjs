@@ -80,8 +80,8 @@ try{
    w.projectedLeftAtResetPct=-17;const off=await add('Switched off',gpt);await app.tick();assert.equal(get(off).state,'queued');await act('pacing',null,{on:false});assert.equal('pace' in P(),false);await app.tick();assert.ok(get(off).live);done(off,'nope');await app.tick()
    delete w.projectedLeftAtResetPct;await app.action({op:'settings',limit:1});console.log('PASS pacing per project, target, short windows and off switch')}
 
-  // Same file, clean merge: noted on both sides
-  assert.deepEqual(get(a).clash,[{id:b,conflict:false,files:['shared.txt']}]);assert.deepEqual(get(b).clash,[{id:a,conflict:false,files:['shared.txt']}])
+  // Same file in two objectives, not merged yet: nothing to report
+  assert.deepEqual([get(a).clash,get(b).clash],[[],[]])
 
   // Quota: each running session on the same subscription raises the bar; other providers are unaffected.
   await app.action({op:'settings',limit:4});await app.tick();assert.ok(get(c).live)
@@ -115,9 +115,9 @@ try{
   done(e);await app.tick();assert.equal(get(e).state,'verification')
   console.log('PASS isolated failures, stop, and restart without replay')
 
-  // Real conflict: reported on both sides, nothing merged yet
+  // They conflict with each other, but neither is in the project yet, so there is nothing to resolve
   done(a);put(get(a).tree.cwd,'shared.txt','ALPHA\n2\n3\n4\n5\n6\nALPHA\n');await app.tick();assert.equal(get(a).state,'verification')
-  assert.deepEqual(get(a).clash,[{id:b,conflict:true,files:['shared.txt']}]);assert.deepEqual(get(b).clash,[{id:a,conflict:true,files:['shared.txt']}])
+  assert.deepEqual([get(a).clash,get(b).clash],[[],[]]);await act('survey',a);assert.deepEqual(get(a).clash,[]);await assert.rejects(act('resolve',a,{other:b,selection:claude}),/counts once it is merged/)
   // Sessions belong to the project, work in the worktree, carry a name, and are archived on acceptance.
   {
     const r=get(a).runs.at(-1),s=sessions.get(r.sid),own={id:r.sid,header:{cwd}}
@@ -127,18 +127,21 @@ try{
     stuck=r.sid;await act('accept',a);assert.equal(get(a).state,'accepted');assert.deepEqual(get(a).unfiled,[r.sid]);assert.match(get(a).note,/still busy/)
     stuck='';app.close();app=engine(ctx,file,trees);await app.tick();assert.ok(archived.has(r.sid));assert.equal(get(a).unfiled,undefined)
   }
-  await act('accept',b);assert.equal(get(b).note,'Sessions archived');assert.ok(get(b).runs.every(r=>archived.has(r.sid)));const w=get(a).tree.cwd,before=git(w,'rev-parse','HEAD'),theirs=git(get(b).tree.cwd,'rev-parse','HEAD')
+  await act('accept',b);assert.equal(get(b).note,'Sessions archived');assert.ok(get(b).runs.every(r=>archived.has(r.sid)))
+  // Once one of them is merged, the other conflicts with the project
+  const its=git(get(b).tree.cwd,'rev-parse','HEAD');await act('merge',b);assert.deepEqual([get(a).clash,get(b).clash],[[{id:null,conflict:true,files:['shared.txt']}],[]])
+  const w=get(a).tree.cwd,before=git(w,'rev-parse','HEAD'),theirs=git(cwd,'rev-parse','HEAD')
   // Refused while the worktree is dirty; cancel restores the exact state
-  put(w,'stray','x');await assert.rejects(act('resolve',a,{other:b,selection:claude}),/not committed/);rmSync(join(w,'stray'));assert.equal(get(a).items.length,2)
-  await act('resolve',a,{other:b,selection:claude});assert.equal(get(a).items[2].role,'Integrator');assert.match(readFileSync(join(w,'shared.txt'),'utf8'),/<<<<<<<[\s\S]*\|\|\|\|\|\|\|/)
+  put(w,'stray','x');await assert.rejects(act('resolve',a,{other:null,selection:claude}),/not committed/);rmSync(join(w,'stray'));assert.equal(get(a).items.length,2)
+  await act('resolve',a,{other:null,selection:claude});assert.equal(get(a).items[2].role,'Integrator');assert.match(readFileSync(join(w,'shared.txt'),'utf8'),/<<<<<<<[\s\S]*\|\|\|\|\|\|\|/)
   await assert.rejects(act('unmerge',a),/No merge/);await act('pause',a);put(w,'junk','x');await act('unmerge',a)
   assert.equal(get(a).state,'verification');assert.equal(get(a).items.length,2);assert.equal(git(w,'status','--porcelain'),'');assert.equal(git(w,'rev-parse','HEAD'),before);assert.ok(get(a).clash[0].conflict)
   // Leftover markers are never committed; Retry commit works once they are gone
-  await act('resolve',a,{other:b,selection:claude});await app.tick();const [sid,prompt]=prompts.at(-1);assert.equal(sid,get(a).live.sid);assert.match(prompt,/These files conflict:\nshared\.txt/);assert.match(prompt,/Beta/)
+  await act('resolve',a,{other:null,selection:claude});await app.tick();const [sid,prompt]=prompts.at(-1);assert.equal(sid,get(a).live.sid);assert.match(prompt,/These files conflict:\nshared\.txt/);assert.match(prompt,/Merge the current project version/)
   done(a);await app.tick();assert.equal(get(a).state,'blocked');assert.match(get(a).note,/Conflict markers remain in shared\.txt/);assert.equal(git(w,'rev-parse','HEAD'),before)
   put(w,'shared.txt','ALPHA\n2\n3\n4\n5\n6\nBOTH\n');await act('recheck',a)
   assert.equal(get(a).state,'verification');assert.equal(git(w,'log','-1','--format=%P'),before+' '+theirs);assert.deepEqual([get(a).clash,get(b).clash],[[],[]])
-  assert.equal(git(cwd,'rev-parse','HEAD'),base);assert.equal(git(cwd,'status','--porcelain'),'');assert.equal(git(get(b).tree.cwd,'rev-parse','HEAD'),theirs)
+  assert.equal(git(cwd,'rev-parse','HEAD'),theirs);assert.equal(git(cwd,'status','--porcelain'),'');assert.equal(git(get(b).tree.cwd,'rev-parse','HEAD'),its)
   // Conflict with the project's own newer commits
   put(cwd,'shared.txt','OWNER\n2\n3\n4\n5\n6\n7\n');git(cwd,'commit','-qam','owner');const mine=git(cwd,'rev-parse','HEAD')
   await act('survey',a);assert.deepEqual(get(a).clash,[{id:null,conflict:true,files:['shared.txt']}])

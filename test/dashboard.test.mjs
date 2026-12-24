@@ -130,10 +130,16 @@ control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert
 }
 // Settings, conflicts and cost
 fresh();click('settings');state.length=11;assert.equal(control('Sessions at once').props.value,'2');assert.equal(control('Full test runs at once').props.value,'1');assert.match(JSON.stringify(render()),/tests that measure speed can fail/)
-project.objectives[5].clash=[{id:'6',conflict:true,files:['a.tscn']}];project.objectives[5].tree={head:'x',base:'0123456789ab',branch:'b',cwd:'W'}
-fresh();click('board');assert.match(JSON.stringify(render()),/Conflicts with other work/)
+project.objectives[5].clash=[{id:'6',conflict:true,files:['other.tscn']},{id:null,conflict:true,files:['a.tscn']}];project.objectives[5].tree={head:'x',base:'0123456789ab',branch:'b',cwd:'W'}
+fresh();click('board');assert.match(JSON.stringify(render()),/Conflicts with the project/)
 render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 5')).props.onClick()
-assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSON.stringify(render()),/a\.tscn/)
+assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSON.stringify(render()),/a\.tscn/);assert.deepEqual(render().filter(x=>x.type==='li'&&/tscn/.test(x.children[0])).map(x=>x.children[0]),['a.tscn'],'work that is not merged is no conflict')
+{
+  // While it still runs there is nothing to do, so nothing asks for attention
+  const o=project.objectives[5],was=[o.state,o.live];o.state='running';o.live={sid:'zz',role:'Engineer',index:0,selection,at:1};fresh();click('board');assert.ok(!/Conflicts with the project/.test(JSON.stringify(render())))
+  render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 5')).props.onClick();const tab=render().find(x=>x.props?.role==='tab'&&x.children[0]==='Conflicts');assert.ok(!tab.props['aria-selected']&&!tab.children[1]);tab.props.onClick();assert.match(JSON.stringify(render()),/Nothing to do now\. When this is finished, a session combines/);assert.ok(!render().some(x=>x.children[0]==='Resolve conflict'));[o.state,o.live]=was
+  if(!o.live)delete o.live
+}
 // A session that waits for quota is not counted as live, and has its own list under Agents
 {
   const o=db.projects.flatMap(p=>p.objectives).find(o=>o.live&&o.state==='running'),keep=[o.dry,o.live,o.runs,o.input],run=o.runs.find(r=>r.sid===o.live.sid)??o.live,seen=()=>JSON.stringify(render()),live=()=>JSON.stringify(render().find(x=>x.props?.key==='Live sessions'&&x.type==='button').children.at(-1))
@@ -370,7 +376,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   open({...base,index:-1,planner:A,items:[],runs:[run(A,-1,5)]});assert.equal(value('Continue with the planner'),0)
   for(const make of [true,false]){open(draft,make);assert.equal(value(plan),'')}
   db.projects[1].objectives=[{...base,id:'other',runs:[run(A,-1,1),run(B,-1,7),run(A,0,9)]}];for(const make of [true,false]){open(draft,make);assert.equal(value(plan),1,'another project')}
-  none();open({...base,clash:[{id:'q2',conflict:true,files:['x']}],tree:{cwd:'P',base:'0123456789',branch:'p',head:'h'},runs:[run(A,0,3),run(B,1,9,'read-only')]});assert.equal(value('Resolve conflict'),0,'last model that edited')
+  none();open({...base,clash:[{id:null,conflict:true,files:['x']}],tree:{cwd:'P',base:'0123456789',branch:'p',head:'h'},runs:[run(A,0,3),run(B,1,9,'read-only')]});assert.equal(value('Resolve conflict'),0,'last model that edited')
   state[1]=[{...A,left:50,efforts:[]}];open(base);assert.equal(value(retry),'','not offered any more')
   project.objectives=kept[0];db.projects[1].objectives=kept[1];state[1]=kept[2]
 }

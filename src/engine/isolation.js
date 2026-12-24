@@ -343,18 +343,12 @@ export async function deliver(p,o,approved){
   catch(e){if(existsSync(pending))await call(merge('--abort'),'The merge stopped halfway. Check the project folder.',120000);throw e}
   return into
 }
-// Compares an objective with the project's HEAD (id null) and every other unmerged objective. Part of a
-// milestone is compared with the milestone instead, because that is where it will be merged.
+// Compares an objective with the place where it will be merged: the project's HEAD (id null), or its milestone.
+// Other unfinished work is left out. It may still change, and what is merged first is part of that place afterwards.
 export async function clashes(p,o){
-  const cwd=p.cwd,up=o.parent&&p.objectives.find(x=>x.id===o.parent),head=await tip(cwd,up?branchOf(up):'HEAD'),mine=await tip(cwd,branchOf(o)),found=[]
-  if(!mine||await within(cwd,mine,head))return found
-  const add=async(id,other)=>{const r=await compare(cwd,mine,other);if(r.conflict||r.files.length)found.push({id,...r})}
-  await add(up?up.id:null,head)
-  for(const x of p.objectives)if(x!==o&&x!==up&&x.tree?.head&&x.parent!==o.id&&!(x.state==='accepted'&&(x.parent||x.merged))){
-    const other=await tip(cwd,branchOf(x))
-    if(other&&!await within(cwd,other,head)&&!await within(cwd,other,mine))await add(x.id,other)
-  }
-  return found
+  const cwd=p.cwd,up=o.parent&&p.objectives.find(x=>x.id===o.parent),head=await tip(cwd,up?branchOf(up):'HEAD'),mine=await tip(cwd,branchOf(o))
+  if(!mine||await within(cwd,mine,head))return []
+  const r=await compare(cwd,mine,head);return r.conflict||r.files.length?[{id:up?up.id:null,...r}]:[]
 }
 // Starts a real merge in the objective's own worktree and leaves the conflicts for a session to resolve.
 export async function beginMerge(p,o,other,commit){

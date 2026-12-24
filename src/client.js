@@ -360,7 +360,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // Takes one of the places. A session that waits for quota does not.
   // going: takes a place. getsOn: also gets on by itself. One that asks the owner something stands still until the answer.
   const going=o=>o.live&&!o.dry,getsOn=o=>going(o)&&!o.input
-  const atOdds=o=>o.state!=='accepted'&&o.clash?.some(c=>c.conflict)
+  // Only once it needs someone. While work goes on it can still change, and a session combines the versions at the end.
+  const atOdds=o=>!o.live&&['blocked','verification'].includes(o.state)&&o.clash?.some(c=>c.conflict),against=o=>o.parent?'Conflicts with its milestone':'Conflicts with the project'
   // The step list shows what the step does, also while a question is open.
   // Queued work whose subscription has too little left. The note says how much, and why.
   const short1=o=>o.state==='queued'&&!o.live&&/^Waiting for quota:/.test(o.note||'')
@@ -382,11 +383,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function tile({p,o},open,nested){
     const [done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
     return h('button',{key:o.id,className:'tile'+(thirsty(o)?' dry':''),style:{'--tone':shade(o)},onClick:open},
-      h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠')),h('strong',null,title(o)),
+      h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
       o.live&&h('span',null,o.live.role+' · '+o.live.selection.model),
-      !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ Conflicts with other work'),
+      !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ '+against(o)),
       o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note.split('. ')[0]),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
       h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
@@ -418,7 +419,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     return h('button',{key:x.id,className:'piece',style:{'--tone':shade(x,p)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
       h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone')),more&&h('small',null,more)),
       h('span',{className:'far'},total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),total>0&&h('small',null,`${done}/${total}`)),
-      h('span',{className:'mark'},atOdds(x)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠ '),status(x)))
+      h('span',{className:'mark'},atOdds(x)&&h('span',{className:'clashTag',title:against(x)},'⚠ '),status(x)))
   }
   // A link to a file or folder on this computer. Links also stand inside other buttons, so this is not a button itself.
   const onDisk=x=>/^(file:\/\/\/|\/?[a-z]:[\\/]|\/(?!\/))/i.test(x)
@@ -1072,15 +1073,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // DSH says that the session waits, but its request came before this copy of Workstreams could see it.
   const SessionWaits=({r})=>Date.now()-sentTo.get(r.sid)<20000?h('aside',null,`Sent. ${r.role} goes on by itself.`):h('section',{className:'decide ask',role:'alert'},h('h2',null,r.role+' waits for you in its session'),
     h('p',{className:'todo'},h('strong',null,'What to do: '),'open the session and answer it there. It is a question or a request for permission that cannot be shown here. The session then goes on by itself.'),row(toSession(r,true)))
-  function Objective({o,act,models,presets,p,projects,rounds,most,show,prompts=[]}){
+  function Objective({o,act,models,presets,p,projects,rounds,most,combine,show,prompts=[]}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
     const next=o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):o.index<0?o.planner:o.items[o.index]?.selection,at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false)
-    const clash=o.clash||[],merging=o.items[o.index]?.merge,find=c=>p.objectives.find(x=>x.id===c.id),rival=c=>c.id?find(c)?named(find(c)):'another objective':'the current project version'
+    const clash=(o.clash||[]).filter(c=>(c.id??null)===(o.parent??null)),merging=o.items[o.index]?.merge
     const done=Math.max(0,o.index),up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
-    const resolvable=c=>!up||c.id===up.id,asking=['verification','accepted'].includes(o.state)&&!o.merged&&o.tree?.head&&o.scripts
+    const rival=up?named(up):'the current project version',asking=['verification','accepted'].includes(o.state)&&!o.merged&&o.tree?.head&&o.scripts
     // Conflicts come first once the owner can do something about them. Hooks stay above every early return.
-    const canResolve=c=>resolvable(c)&&o.tree&&!o.tree.removed&&!o.live&&['paused','blocked','verification','accepted'].includes(o.state)
-    const hits=merging?[]:clash.filter(c=>c.conflict),shared=merging?[]:clash.filter(c=>!c.conflict),due=hits.some(canResolve),[view,look]=K('view '+o.id,due&&!asks?'conflicts':'work')
+    const canResolve=o.tree&&!o.tree.removed&&!o.live&&['paused','blocked','verification','accepted'].includes(o.state)
+    const hits=merging?[]:clash.filter(c=>c.conflict),shared=merging?[]:clash.filter(c=>!c.conflict),due=hits.length>0&&canResolve&&o.state!=='paused',[view,look]=K('view '+o.id,due&&!asks?'conflicts':'work')
     if(o.state==='backlog'){
       const deps=needs(p,o),waits=deps.some(x=>x.state!=='accepted'),plan=o.proposal?.objectives.map(x=>x.goal.trim().split('\n')[0])??o.items.map(x=>x.role+': '+x.task.split('\n')[0])
       const turn=p.auto?.start&&(p.auto.plans||o.ready)&&h('div',null,h('aside',null,o.hold?'On hold: it does not start by itself.':'Starts by itself when it is its turn.'),row(!o.hold&&btn('Do this next',()=>act('first')),btn(o.hold?'Release':'Hold',()=>act('hold',{on:!o.hold}))))
@@ -1122,12 +1123,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       o.unsaved&&o.state==='blocked'&&h('section',null,row(h('small',null,'Assignment finished, changes not committed'),btn('Retry commit',()=>act('recheck'),'primary'))),
       o.unlanded&&o.state==='blocked'&&h('section',null,row(h('small',null,'Finished, but not merged yet'),btn('Retry merge',()=>act('recheck'),'primary'))),
       !resting&&!o.unlanded&&!(up&&o.index===o.items.length)&&!o.live&&['paused','blocked'].includes(o.state)&&h(asks?'details':'section',null,asks?h('summary',null,'Other options'):h('p',{className:'todo'},h('strong',null,'What to do: '),`nothing goes on until you choose. The work so far is kept, and ${next} starts from there in a new session. You can pick another model for it first.`),row(picker(models,choice,choose),btn(asks?'Start again without an answer':'Continue with '+next,()=>act('resume',{selection:choice}).then(ok=>ok&&choose(undefined)))),o.index>=0&&!merging&&!o.milestone&&h('details',null,h('summary',null,'Revise remaining team'),h(Staffing,{o,models,presets,act}))))
-    const conflicts=h('div',null,hits.length>0&&h('aside',null,due?'Resolving merges the other work into this objective’s worktree. A session resolves the files, then Workstreams commits. Your project folder is not touched.':o.tree?.removed?'This worktree was removed. Resolve these from the other objective, or when you merge.':'Nothing to do now. You can resolve these when the objective is paused or finished.'),
-      ...hits.map(c=>h('details',{key:c.id||'head',className:'clash',open:canResolve(c)||c.files.length<4},h('summary',null,'Conflicts with '+rival(c),h('span',{className:'count'},many(c.files.length,'file'))),
+    const conflicts=h('div',null,hits.length>0&&h('aside',null,canResolve?`Resolving merges ${rival} into this objective’s worktree. A session resolves the files, then Workstreams commits. Your project folder is not touched.`:o.tree?.removed?'This worktree was removed. Resolve this in Git, on its branch.':combine?'Nothing to do now. When this is finished, a session combines both versions and the reviews run again.':'Nothing to do now. You can resolve this when the objective is paused or finished.'),
+      ...hits.map(c=>h('details',{key:c.id||'head',className:'clash',open:canResolve||c.files.length<4},h('summary',null,'Conflicts with '+rival,h('span',{className:'count'},many(c.files.length,'file'))),
         h('ul',{className:'files'},...c.files.slice(0,20).map(x=>h('li',{key:x},x)),c.files.length>20&&h('li',{key:'more'},`… and ${c.files.length-20} more`)),
-        !resolvable(c)?h('small',null,`Parts of ${up.key} are merged one at a time. If this still conflicts then, you can resolve it here.`):canResolve(c)&&row(picker(models,fixer,pickFixer),btn('Resolve conflict',()=>act('resolve',{other:c.id,selection:fixer}),'primary')))),
-      shared.length>0&&h('details',null,h('summary',null,'Same files, but merges cleanly',h('span',{className:'count'},shared.length)),...shared.map(c=>h('p',{key:'c'+(c.id||'head'),title:c.files.join('\n')},rival(c),h('small',null,' · '+many(c.files.length,'file'))))),
-      !clash.length&&!o.unchecked&&empty('No conflicts found.'),
+        canResolve&&row(picker(models,fixer,pickFixer),btn('Resolve conflict',()=>act('resolve',{other:c.id,selection:fixer}),'primary')))),
+      shared.length>0&&h('details',null,h('summary',null,'Changed on both sides, but merges cleanly',h('span',{className:'count'},many(shared[0].files.length,'file'))),h('ul',{className:'files'},...shared[0].files.slice(0,20).map(x=>h('li',{key:x},x)),shared[0].files.length>20&&h('li',{key:'more'},`… and ${shared[0].files.length-20} more`))),
+      !clash.length&&!o.unchecked&&empty('No conflicts with '+rival+'.'),
       o.tree?.head&&row(o.unchecked&&h('small',null,'Could not check for conflicts.'),btn('Check conflicts again',()=>act('survey'))))
     const merged=o.tree?h('section',null,row(h('strong',null,o.tree.removed?'Worktree removed, branch kept':o.tree.preparing?'Preparing worktree':'Worktree'),h('span',{className:'pill'},o.tree.base.slice(0,10))),
         h('div',null,o.tree.branch),o.branch&&h('div',null,h('small',null,'Continues '+branchName(o.branch))),!o.tree.removed&&h('small',null,o.tree.cwd),
@@ -1150,7 +1151,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const details=h('div',null,o.milestone&&!running&&!proposed&&o.state!=='accepted'&&h('section',null,h('h2',null,'Limit'),ownWidth()),merged,o.live?.access&&h('section',null,h('h2',null,'Rights of the running session'),h('small',null,`${o.live.access.sandbox} · ${o.live.access.approval}`)),
       h('details',null,h('summary',null,'History',h('span',{className:'count'},o.history.length)),h('ol',{className:'past'},...[...o.history,...cutOff(o).map(x=>({at:x.from,state:'off',note:wasOff(x)}))].sort((a,b)=>a.at-b.at).reverse().map((x,i)=>h('li',{key:i},h('small',null,stamp(x.at)),h('b',null,x.state),h('span',null,x.note))))),h(Delete,{p,o,act,show}))
     const tabs=[['work',o.milestone?proposed?'Plan':running?'Objectives':'Planning':proposed?'Team':'Steps',main||steps],[o,...parts(p,o)].some(x=>ahead(x).length)&&['team',o.milestone?'Teams':'Team',!o.milestone&&['waiting','queued'].includes(o.state)&&!begun(o)?h(Staffing,{key:'team'+o.history.length,o,models,presets,act,swap:true}):h(Models,{p,o,models,presets,act})],main&&o.runs.length>0&&['sessions','Sessions',steps,o.runs.length],['about','Description',about],
-      (o.tree?.head||clash.length>0)&&['conflicts','Conflicts',conflicts,hits.length,due],['details','Details',details]].filter(Boolean),current=tabs.some(x=>x[0]===view)?view:'work'
+      (o.tree?.head||clash.length>0)&&['conflicts','Conflicts',conflicts,due?hits.length:0,due],['details','Details',details]].filter(Boolean),current=tabs.some(x=>x[0]===view)?view:'work'
     return h('div',{className:'task'},now,h('div',{className:'views',role:'tablist'},...tabs.map(([k,name,,n,warn])=>h('button',{key:k,role:'tab','aria-selected':k===current,className:k===current?'on':'',onClick:()=>look(k)},name,n>0&&h('span',{className:'count'+(warn?' warn':'')},n)))),
       ...tabs.map(([k,,body])=>h('div',{key:k,role:'tabpanel','data-keep':o.id+' '+k,className:'panel',hidden:k!==current},body)))
   }
@@ -1204,7 +1205,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const page=(name,...body)=>h('div',{className:'desk solo',style:{'--tone':tone},'data-keep':name},h('div',{className:'task'},...body))
     if(o){
       const up=p.objectives.find(x=>x.id===o.parent)
-      return page(o.id,crumbs(...(up?[[named(up,80),up.id]]:[]),[o.key||title(o)]),h(Objective,{key:o.id,show,projects:db.projects,rounds:db.rounds??2,most:db.limit||2,o,p,act,models,presets:library,prompts:prompted.filter(x=>o.live&&x.sid===o.live.sid)}))
+      return page(o.id,crumbs(...(up?[[named(up,80),up.id]]:[]),[o.key||title(o)]),h(Objective,{key:o.id,show,projects:db.projects,rounds:db.rounds??2,most:db.limit||2,combine:db.autoresolve!==false,o,p,act,models,presets:library,prompts:prompted.filter(x=>o.live&&x.sid===o.live.sid)}))
     }
     // After a plan is requested the new item is opened, so its progress is in view.
     const made=v=>show(v.projects?.find(x=>x.id===p.id)?.objectives.find(x=>!x.parent&&!p.objectives.some(y=>y.id===x.id))?.id||'')
@@ -1521,7 +1522,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       !['project','teams','settings'].includes(tab)&&h(Dashboard,{key:'board'+turn,db,models,visit,tab,change,run,busy,create}),
       tab==='settings'&&card('Settings',h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
         setting('Sessions at once',h(NumberField,{key:'limit'+(db.limit||2),label:'Sessions at once',value:db.limit||2,min:1,max:100,save:limit=>run('settings',{limit})}),'1 to 100, across all projects. Press Enter to save. The rest wait in the queue. A session that ran out of quota does not count while it waits. A milestone can have a lower limit of its own, on its page. How much quota has to be left is set under Usage → Limits. Many builds or tests at once can slow this computer down and upset timing tests. Lowering this never stops a running session.'),
-        setting('Conflicts',btn(db.autoresolve===false?'Resolve them for me':'Ask me each time',()=>run('settings',{autoresolve:db.autoresolve===false})),db.autoresolve===false?'Conflicts wait until you choose Resolve conflict.':'When finished work conflicts with other work, a session combines both and the reviews run again. The model that did the work does this. You are asked only when the two goals contradict each other. Merging into your project stays your decision.'),
+        setting('Conflicts',btn(db.autoresolve===false?'Resolve them for me':'Ask me each time',()=>run('settings',{autoresolve:db.autoresolve===false})),db.autoresolve===false?'Conflicts wait until you choose Resolve conflict.':'When finished work conflicts with the project, a session combines both and the reviews run again. The model that did the work does this. You are asked only when the two goals contradict each other. Merging into your project stays your decision.'),
         setting('Extra review rounds',h(NumberField,{key:'rounds'+(db.rounds??2),label:'Extra review rounds',value:db.rounds??2,min:0,max:100,save:rounds=>run('settings',{rounds})}),'0 to 100. Press Enter to save. When a reviewer asks for changes, the engineer fixes them and the review runs again. After this many extra rounds you decide. With 0 you are always asked.'),
         setting('Full test runs at once',h(NumberField,{key:'suites'+(db.suites??1),label:'Full test runs at once',value:db.suites??1,min:1,max:8,save:suites=>run('settings',{suites})}),'1 to 8, across all projects. Press Enter to save. More runs mean less waiting, but they share this computer: with more than one, tests that measure speed can fail although nothing is wrong. Lowering this never stops a run.'),
         setting('Longest full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Longest full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'The next session starts as soon as a run has ended. A run that takes longer than this is stopped, but only when others wait.'),

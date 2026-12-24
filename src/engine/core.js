@@ -155,9 +155,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Every team has its own color: the owner's choice, or the first one that is used least. The page has the same list.
   const tint=()=>{for(const x of db.presets)if(!x.color){const used=c=>db.presets.filter(y=>y.color===c).length;x.color=[...palette].sort((a,b)=>used(a)-used(b))[0]}}
   tint()
-  // Merged work conflicts with nobody. What still differs from it conflicts with the project instead.
-  const unclash=(p,o)=>{o.clash=[];for(const x of p.objectives)if(x.clash)x.clash=x.clash.filter(c=>c.id!==o.id)}
-  for(const p of db.projects)for(const o of p.objectives)if(o.state==='accepted'&&(o.parent||o.merged))unclash(p,o)
+  // Merged work has no conflicts. Versions before 0.2.45 also listed those with other unfinished work.
+  for(const p of db.projects)for(const o of p.objectives)if(o.clash)o.clash=o.state==='accepted'&&(o.parent||o.merged)?[]:o.clash.filter(c=>(c.id??null)===(o.parent??null))
   function commit(){
     check(!closed,'Workstreams stopped');tint();db.rev++
     for(const p of db.projects)for(const o of p.objectives){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open}
@@ -599,7 +598,6 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       p.gone=[...(p.gone||[]),...list.filter(x=>x.tree).map(x=>({cwd:x.tree.cwd,home:x.tree.home,sids:x.runs.map(r=>r.sid)}))]
       for(const x of p.objectives.filter(waits)){const left=[].concat(x.after).filter(id=>!gone.has(id));x.after=left.length||x.parent?left:null;x.rev=(x.rev||0)+1}
       desk.drop(holds(list));p.objectives=p.objectives.filter(x=>!gone.has(x.id))
-      for(const x of p.objectives)if(x.clash)x.clash=x.clash.filter(c=>!gone.has(c.id))
       return commit()
     }
     // o.ready: the plan is approved, but its work has not started. The plan itself stays in o.proposal or o.items.
@@ -709,7 +707,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(['paused','blocked','verification','accepted'].includes(o.state)&&o.index>=0&&o.tree&&!o.tree.removed&&!merging,'Pause this objective before resolving a conflict')
       const other=a.other?p.objectives.find(x=>x.id===a.other):null
       check(!a.other||other,'Unknown objective')
-      check(!o.parent||other?.id===o.parent,'Parts of a milestone are merged one at a time. Resolve this when it is merged.')
+      check((other?.id??null)===(o.parent??null),o.parent?'Parts of a milestone are merged one at a time. Resolve this when it is merged.':'Only a conflict with the project can be resolved. Other work counts once it is merged.')
       check(!other||!other.live&&other.state!=='queued','The other objective is still working. Pause it or wait, then resolve.')
       const s=selection(a.selection,await route())
       await survey(p,o);commit()
@@ -734,7 +732,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         catch(e){if(e.files){o.scripts={files:e.files.slice(0,50),more:Math.max(0,e.files.length-50),at:e.target};commit()}throw e}
         delete o.scripts
         if(!into){await survey(p,o);commit();check(false,'This conflicts with the current project version. Resolve the conflict first.')}
-        o.merged={into,at:Date.now()};unclash(p,o);await publish(p,o)
+        o.merged={into,at:Date.now()};o.clash=[];await publish(p,o)
         for(const x of p.objectives)if(!x.parent&&!x.merged)await survey(p,x)
       }
       o.acceptedAt??=Date.now();await refresh(p)
@@ -975,17 +973,10 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(o.state==='paused'||o.items[o.index]?.merge||!await untouched(p,o))return abandon(o,r,o.state==='paused'?'paused':'blocked','Its session no longer exists. Its changes are kept in the worktree. Look at them before continuing.')
     abandon(o,r,'queued','Its session was lost before it did anything. A new one starts.')
   }
-  // Records which other work this objective conflicts with, on both sides.
+  // Records whether this objective still merges with the project, or a part with its milestone.
   async function survey(p,o){
     if(!o.tree?.head)return
-    try{
-      o.clash=await clashes(p,o);delete o.unchecked
-      // A part's conflict with its milestone is shown on the part only.
-      for(const x of p.objectives)if(x!==o&&x.id!==o.parent&&x.parent!==o.id){
-        const mine=o.clash.find(c=>c.id===x.id),rest=(x.clash||[]).filter(c=>c.id!==o.id)
-        x.clash=mine?[...rest,{...mine,id:o.id}]:rest
-      }
-    }catch{o.unchecked=true}
+    try{o.clash=await clashes(p,o);delete o.unchecked}catch{o.unchecked=true}
   }
   // Whether a step that has not started yet could still use an answer to this objective's question.
   const later1=(p,o)=>!!parent(p,o)&&parts(p,parent(p,o)).some(x=>x!==o&&x.state!=='accepted'&&x.items.length>x.index+(x.live?1:0)&&!(x.state==='blocked'&&x.items.length===x.index+1))
@@ -1025,7 +1016,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
         if(closed)throw e
         o.unlanded=true;mark(o,'blocked',(e instanceof RangeError?e.message:`Could not merge into ${m.key}.`)+' The finished work is safe on its branch.');continue
       }
-      o.acceptedAt=Date.now();unclash(p,o)
+      o.acceptedAt=Date.now();o.clash=[]
       await tidy(o);mark(o,'accepted','Merged into '+m.key);await survey(p,m)
     }
     for(const o of list)if(o.state==='waiting'&&o.after.every(id=>list.find(x=>x.id===id)?.state==='accepted'))enqueue(o,o.after.length?'Everything it waited for is merged':'Ready to start')
