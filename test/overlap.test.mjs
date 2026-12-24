@@ -33,6 +33,8 @@ try{
   const put=(at,name,text)=>writeFileSync(join(at,name),text),read=(at,name)=>readFileSync(join(at,name),'utf8')
   const save=(at,name,text)=>{put(at,name,text);git(at,'add','-A');git(at,'commit','-qm',name);return git(at,'rev-parse','HEAD')}
   save(cwd,'car.txt','body\n')
+  // A project with a code graph and a symbol index, both ignored by Git
+  writeFileSync(join(cwd,'.git','info','exclude'),'graphify-out/\n.codegraph/\n');for(const [dir,name] of [['game/graphify-out','graph.json'],['.codegraph','codegraph.db']]){mkdirSync(join(cwd,dir),{recursive:true});put(join(cwd,dir),name,'x')}
   app=engine(ctx,file,trees)
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
@@ -53,15 +55,17 @@ try{
   const minute=async()=>{ahead+=61000;await ticks(8)}
   const [one,,a,b]=await start('Alpha',[['Alpha paint'],['Alpha doors']]),[two,asked,x,y]=await start('Beta',[['Beta lamps'],['Beta check','0']])
   assert.match(asked,/Other work under way in this project[^\n]*RAC-1 Alpha \(workstreams\/RAC-1: Alpha paint; Alpha doors\)/)
+  assert.match(asked,/Before you plan work that touches existing code, ask the graphify tool/);assert.match(prompt(get(a)),/Role: Engineer/);assert.match(prompt(get(a)),/Before you rename or remove a method[^\n]*codegraph tool/)
   assert.ok(get(a).live&&get(b).live&&get(x).live,'both milestones work at the same time');assert.equal(get(y).state,'waiting')
 
   // Two parts of one milestone change the same line: resolved and reviewed again without a click
   await pass(a,at=>put(at,'car.txt','body\npaint\n'));assert.equal(get(a).state,'accepted')
   await pass(b,at=>put(at,'car.txt','body\ndoors\n'));assert.equal(get(b).live?.role,'Integrator',get(b).note);assert.deepEqual(get(b).live.selection,claude)
+  assert.doesNotMatch(prompt(get(b)),/codegraph|graphify/,'resolving a merge is a different job')
   assert.match(prompt(get(b)),/These files conflict:\ncar\.txt/);assert.match(prompt(get(b)),/HEAD\.\.MERGE_HEAD/);assert.match(read(get(b).tree.cwd,'car.txt'),/<<<<<<</)
   // Left-over markers are never accepted
   await turn(b,'Merged\nWORK_DONE');assert.equal(get(b).state,'blocked');assert.match(get(b).note,/marker/i);put(get(b).tree.cwd,'car.txt','body\npaint\ndoors\n');await act('recheck',b);await ticks()
-  assert.equal(get(b).live.role,'Reviewer');await turn(b,'Doors are gone\nCHANGES_NEEDED');assert.equal(get(b).live.role,'Engineer');await pass(b,at=>put(at,'door.txt','d\n'))
+  assert.equal(get(b).live.role,'Reviewer');await turn(b,'Doors are gone\nCHANGES_NEEDED');assert.equal(get(b).live.role,'Engineer');await turn(b,'Built\nWORK_DONE',at=>put(at,'door.txt','d\n'));assert.match(prompt(get(b)),/Role: Reviewer/);assert.match(prompt(get(b)),/check that no caller was missed/);await turn(b,'Good\nWORK_DONE')
   assert.equal(get(b).state,'accepted');assert.equal(get(one).state,'verification')
 
   // The first milestone reaches the project while the second still works, and both changed the same line

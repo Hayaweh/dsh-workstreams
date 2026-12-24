@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.43 - 2026-12-24
+
+### New
+
+- In projects with a Graphify graph, planners first ask it which parts and documents a request touches.
+- Engineers and reviewers check what depends on shared code that changes, with CodeGraph or Graphify, so fewer callers are missed. Projects without these tools see no difference.
+
 ## 0.2.42 - 2026-12-24
 
 ### Fixed
