@@ -442,19 +442,22 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   label('Reviewer · 5 min').props.onClick();let stopped=0;chart().props.onKeyDown({key:'Escape',preventDefault(){stopped++}});assert.ok(!shown());chart().props.onKeyDown({key:'Escape',preventDefault(){stopped++}});assert.equal(stopped,1)
   // Collapsing a milestone hides its parts, counts them and shows when they worked
   const lanes=()=>render().filter(x=>/^tlRow( part)?( alt)?$/.test(x.props?.className||'')).map(x=>x.props.className.replace('tlRow','')+JSON.stringify(x).match(/T-\d/)[0]),busy=()=>render().filter(x=>x.props?.className==='bar busy').length
-  part.runs=[run(0,80,70,{passed:true})];assert.deepEqual(lanes(),['T-1',' altT-3',' partT-4',' altT-2','T-5']);assert.equal(busy(),0)
+  const news=()=>{state[0]={...db}} // a new board from the plugin
+  part.runs=[run(0,80,70,{passed:true})];news();assert.deepEqual(lanes(),['T-1',' altT-3',' partT-4',' altT-2','T-5']);assert.equal(busy(),0)
   label('Engineer · 10 min').props.onClick();assert.ok(shown());label('Hide the objectives of T-3').props.onClick();assert.ok(!shown(),'hidden steps are not left selected')
   assert.deepEqual(lanes(),['T-1',' altT-3','T-2',' altT-5']);assert.equal(busy(),1);assert.match(JSON.stringify(line('T-3')).replaceAll('\u00a0',' '),/1 objective · Work 15 min · waited 5 min/)
   state.length=2;assert.deepEqual(lanes().length,4,'stays collapsed after leaving the page')
   render().find(x=>x.type==='button'&&JSON.stringify(x).includes('T-4 · Engineer')).props.onClick();assert.ok(lanes().some(x=>/part.*T-4/.test(x)),'a hidden step chosen from the list is shown');assert.ok(shown());click('All')
-  label('Hide the objectives of T-3').props.onClick();label('Show the objectives of T-3').props.onClick();assert.equal(lanes().length,5);part.runs=[]
+  label('Hide the objectives of T-3').props.onClick();label('Show the objectives of T-3').props.onClick();assert.equal(lanes().length,5);part.runs=[];news()
   // Milestones start collapsed; opening one by hand lasts
-  mile.state='accepted';assert.equal(lanes().length,5,'opened by hand before it finished');fresh();click('timeline');assert.deepEqual(lanes().filter(x=>/part/.test(x)),[]);assert.equal(lanes().length,4)
+  mile.state='accepted';news();assert.equal(lanes().length,5,'opened by hand before it finished');state[0]=db;fresh();click('timeline');assert.deepEqual(lanes().filter(x=>/part/.test(x)),[]);assert.equal(lanes().length,4)
   label('Show the objectives of T-3').props.onClick();state.length=2;assert.equal(lanes().length,5);mile.state='running';fresh();click('timeline');assert.equal(lanes().length,4,'unfinished ones start collapsed too')
   render().find(x=>x.props?.['aria-label']==='Find objective or role').props.onChange({target:{value:'time'}});assert.equal(lanes().length,5,'a search shows the parts it found');fresh();click('timeline');label('Show the objectives of T-3').props.onClick()
-  one.state='accepted';one.live=null;one.acceptedAt=at(25);assert.deepEqual(bars('T-2'),['Waiting for T-1 · 5 min','Waiting for a free session · 25 min'])
+  one.state='accepted';one.live=null;one.acceptedAt=at(25);news();assert.deepEqual(bars('T-2'),['Waiting for T-1 · 5 min','Waiting for a free session · 25 min'])
   const find=label=>render().find(x=>x.props?.['aria-label']===label);find('Reviewer · 5 min').props.onClick();assert.match(JSON.stringify(render()),/Reviewing · Asked for changes/)
   const range=()=>JSON.stringify(render().find(x=>x.props?.className==='tlBar')),first=range();click('1 hour');assert.notEqual(range(),first);assert.ok(!find('Engineer · 40 min'),'outside the shown hour');find('Earlier').props.onClick();find('Earlier').props.onClick();find('Earlier').props.onClick();find('Earlier').props.onClick();assert.ok(find('Engineer · 40 min'));click('Now');assert.ok(!find('Engineer · 40 min'))
+  // Moving the view does not work everything out again, and a new board does
+  const strip=()=>render().find(x=>x.props?.className==='strip'),drawn=strip();click('1 hour');find('Earlier').props.onClick();assert.equal(strip(),drawn);news();assert.notEqual(strip(),drawn);state[0]=db
   // While DSH was off nothing worked or waited, also when a step began before and ended after it
   {
     const {live:_,...rest}=one,cut=obj('9',{state:'running',index:1,live:{sid:'t140',role:'Reviewer',selection:sel},runs:[run(0,600,50,{passed:true,waits:[{at:at(590),end:at(570)},{at:at(560),end:at(90),why:'quota'}]}),run(1,40)],history:[{state:'running',at:at(600)},{state:'queued',at:at(50)},{state:'running',at:at(40)}]})

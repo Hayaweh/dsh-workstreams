@@ -75,7 +75,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   @container(min-width:1850px){.wsb .overview{grid-template-columns:350px minmax(0,1fr)}}`
   const timeCSS=`
   .wsb .tlBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:14px 0 10px}.wsb .tlBar strong{margin-right:auto;font-size:14px;font-variant-numeric:tabular-nums}.wsb .tlBar button{margin:0;padding:6px 11px;font-size:13px}.wsb .tlBar button.on{border-color:#568ee9}
-  .wsb .mini{position:relative;height:30px;margin:0 0 12px;border-radius:8px;background:var(--soft);overflow:hidden;cursor:pointer;touch-action:none}.wsb .mini i{position:absolute;top:9px;height:12px;min-width:1px;background:var(--tone);opacity:.75}.wsb .mini i.wait{top:23px;height:4px}.wsb .mini span{position:absolute;top:0;bottom:0;min-width:10px;box-sizing:border-box;border:2px solid #568ee9;border-radius:7px;background:color-mix(in srgb,#568ee9 14%,transparent)}
+  .wsb .mini{position:relative;height:30px;margin:0 0 12px;border-radius:8px;background:var(--soft);overflow:hidden;cursor:pointer;touch-action:none}.wsb .mini .strip{position:absolute;inset:0;contain:strict}.wsb .mini i{position:absolute;top:9px;height:12px;min-width:1px;background:var(--tone);opacity:.75}.wsb .mini i.wait{top:23px;height:4px}.wsb .mini span{position:absolute;top:0;bottom:0;min-width:10px;box-sizing:border-box;border:2px solid #568ee9;border-radius:7px;background:color-mix(in srgb,#568ee9 14%,transparent)}
   .wsb .tl{position:relative;user-select:none;touch-action:pan-y;border:1px solid var(--edge);border-radius:12px;overflow:clip;outline-offset:3px}.wsb .tlRow{display:grid;grid-template-columns:clamp(190px,24%,340px) minmax(0,1fr);align-items:stretch;position:relative}
   .wsb .tlRow>.who{min-width:0;margin:0;border:0;border-radius:0;background:none;text-align:left;padding:6px 12px 6px 30px;display:grid;gap:1px;align-content:center;font-size:13px}.wsb .who>span{display:flex;gap:7px;align-items:center;min-width:0}.wsb .who b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsb .who small{color:var(--quiet);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsb .tlRow.part>.who{padding-left:48px}
   .wsb .tlRow.alt{background:color-mix(in srgb,currentColor 5%,transparent)}.wsb .tlRow:not(.axis):not(.tlGrid):not(.group):hover{background:color-mix(in srgb,#568ee9 13%,transparent)}
@@ -611,6 +611,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     return [...all.map(x=>({...x,time:x.to-x.from-downFor(x.from,x.to)})),...off.map(x=>({...x,time:x.to-x.from}))].map(x=>({...x,id:[o.id,x.kind,x.from].join()}))
   }
   // Round local times, also across a change to or from summer time.
+  // Making a formatter is slow, so each kind is made once. The timeline writes dozens of times for every step of the mouse.
+  const timeForms={},written=(at,form)=>(timeForms[JSON.stringify(form)]??=new Intl.DateTimeFormat([],form)).format(at)
   function ticks(from,end,most){
     const step=[1,2,5,10,15,30,60,120,180,360,720].find(m=>(end-from)/(m*minute)<=most),out=[],d=new Date(from)
     const days=step?0:[1,2,7,14,28,56,112].find(n=>(end-from)/(n*day)<=most)??365
@@ -619,7 +621,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       if(at>end)break
       if(at<from||at===out.at(-1)?.at)continue
       const midnight=!x.getHours()&&!x.getMinutes()
-      out.push({at,day:midnight,label:midnight?x.toLocaleDateString([],{weekday:days%7?'short':undefined,day:'numeric',month:'short'}):x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})})
+      out.push({at,day:midnight,label:written(x,midnight?{...(days%7?{weekday:'short'}:{}),day:'numeric',month:'short'}:{hour:'2-digit',minute:'2-digit'})})
     }
     return out
   }
@@ -630,7 +632,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     // Milestones start collapsed, except during a search, which must not hide what it found. What the owner opened or closed by hand stays that way.
     const closed=o=>folded[o.id]??!searching
     E(()=>{let live=true,timer;const read=()=>post('testing').then(v=>{if(live&&v.sessions){kept.set('testing',v);learn(v)}return v.scanning&&!v.ready?3000:30000},()=>30000).then(ms=>{if(live)timer=setTimeout(read,ms)});read();return()=>{live=false;clearTimeout(timer)}},[])
-    const now=Date.now(),list=rows.map(({p,o})=>({p,o,bars:segments(p,o,now,tests?.sessions).map(b=>({...b,p,o}))})).filter(x=>x.bars.length)
+    // Moving through time draws the chart for every step of the mouse. What does not depend on the view is worked out once, and again after a while for what still runs.
+    let past=me.past;if(!past||past.db!==db||past.tests!==tests||Date.now()-past.now>4000||past.rows.length!==rows.length||rows.some((x,i)=>x.o!==past.rows[i].o)){
+      const now=Date.now(),list=rows.map(({p,o})=>({p,o,bars:segments(p,o,now,tests?.sessions).map(b=>({...b,p,o}))})).filter(x=>x.bars.length),bars=list.flatMap(x=>x.bars)
+      let first=now,last=0;for(const b of bars){first=Math.min(first,b.from);last=Math.max(last,b.to)}
+      past=me.past={db,tests,rows,now,list,bars,first,last}
+    }
+    const {now,list,bars,first,last}=past
     // One listener set for as long as the chart is on the page. React cannot stop the page from zooming on Ctrl + wheel.
     me.ref??=el=>{
       me.off?.();me.off=undefined;if(!el)return
@@ -652,28 +660,29 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       me.off=()=>{seen.disconnect();el.removeEventListener('wheel',wheel);el.removeEventListener('pointerdown',down)}
     }
     if(!list.length)return empty('Nothing to show yet. Steps appear here once an objective is planned.')
-    const bars=list.flatMap(x=>x.bars)
-    let first=now,last=0;for(const b of bars){first=Math.min(first,b.from);last=Math.max(last,b.to)}
     const total=Math.max(now-first,hour),fit=s=>clamp(s,2*minute,total*1.06),edge=s=>now+s*.03
     const place=(s,e)=>({span:s,end:Math.min(edge(s),Math.max(e??edge(s),first+s*.97))})
-    const span=fit(view.span||(total<=2*day?total*1.06:day)),{end}=me.view=place(span,view.end??(!view.span&&last<now-span?last+span*.03:null)),from=end-span
-    me.show=(s,e)=>{s=fit(s);me.view=place(s,e);setView({span:s,end:me.view.end>=edge(s)-s*.002?null:me.view.end})}
+    const at=me.next??view,span=fit(at.span||(total<=2*day?total*1.06:day)),{end}=me.view=place(span,at.end??(!at.span&&last<now-span?last+span*.03:null)),from=end-span
+    me.show=(s,e)=>{s=fit(s);const v=me.view;me.view=place(s,e);if(v.span===me.view.span&&v.end===me.view.end)return
+      // A mouse can move several times per picture on the screen, and only the last one needs drawing.
+      me.next={span:s,end:me.view.end>=edge(s)-s*.002?null:me.view.end};const draw=()=>{const v=me.next;me.next=me.frame=undefined;if(v)setView(v)}
+      if(typeof requestAnimationFrame==='undefined')draw();else me.frame??=requestAnimationFrame(draw)}
     me.zoom=(f,x=.5)=>{const v=me.view,at=v.end-v.span*(1-x),s=fit(v.span*f);me.show(s,at+s*(1-x))}
     me.pan=x=>me.show(me.view.span,me.view.end+me.view.span*x)
     const inside=b=>Math.max(0,Math.min(b.to,end)-Math.max(b.from,from)),seen=b=>b.to>from&&b.from<end
     const spent=(list,ks)=>list.reduce((n,b)=>n+(ks.includes(b.kind)?inside(b):0)-(b.inside&&ks.includes(b.under)?inside(b):0),0)
     const x=at=>(at-from)/span*100,marks=ticks(from,end,Math.max(3,wide/85))
-    const when=(a,b)=>{const A=new Date(a),B=new Date(b),d=x=>x.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'}),t=x=>x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});return d(A)+' '+t(A)+' – '+(d(A)===d(B)?'':d(B)+' ')+t(B)}
+    const when=(a,b)=>{const A=new Date(a),B=new Date(b),d=x=>written(x,{weekday:'short',day:'numeric',month:'short'}),t=x=>written(x,{hour:'2-digit',minute:'2-digit'});return d(A)+' '+t(A)+' – '+(d(A)===d(B)?'':d(B)+' ')+t(B)}
     const waits=k=>!works.includes(k)&&k!=='span'
     // Hundreds of short commands would only be specks. They count in the sums, and show when there is room.
     const fits=b=>!['test','cmd','line'].includes(b.kind)||(b.to-b.from)/span*wide>=1.5
     const spot=b=>{const a=Math.max(b.from,from-span*.01);return {left:x(a)+'%',width:(Math.min(b.to,end+span*.01)-a)/span*100+'%','--tone':kinds[b.kind][1]}}
     // Bars stop where DSH was off and go on after it. One faint column through the chart shows that time.
     const pieces=b=>b.kind==='off'?[]:apart(b.from,b.to).map(([from,to],i)=>({...b,from,to,i})),band=downs.filter(seen),broad=d=>(Math.min(d.to,end)-Math.max(d.from,from))/span*wide
-    function bar(b){
+    function bar(b,own){
       const style=spot(b),width=parseFloat(style.width),text=b.label+' · '+lasted(b.time),slim=width*wide/100<44
       // The label moves up when something is drawn inside the bar.
-      const filled=!slim&&roles1.includes(b.kind)&&bars.some(y=>y.inside&&y.kind!=='off'&&y.o===b.o&&y.from<b.to&&y.to>b.from&&fits(y))
+      const filled=!slim&&roles1.includes(b.kind)&&own.some(y=>y.inside&&y.kind!=='off'&&y.from<b.to&&y.to>b.from&&fits(y))
       return h('button',{key:b.id+b.i,className:['bar',b.kind==='span'?'span':waits(b.kind)&&'wait',b.inside&&'inside',roles1.includes(b.kind)||waits(b.kind)||b.kind==='span'?'':'part1',filled&&'filled',b.bad&&'bad',b.live&&'live',slim&&'slim',picked===b.id&&'on'].filter(Boolean).join(' '),style,title:text+(b.result?' · '+b.result:''),'aria-label':b.i?undefined:text,'aria-hidden':b.i?true:undefined,tabIndex:b.kind==='span'||b.i?-1:undefined,onClick:()=>{if(!me.moved)pick(picked===b.id?'':b.id)}},!slim&&roles1.includes(b.kind)&&b.label)
     }
     const start=x=>x.o.runs[0]?.at??x.o.history[0].at,order=a=>a.sort((a,b)=>start(a)-start(b))
@@ -686,7 +695,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const toggle=()=>{if(!shut&&chosen?.o.parent===x.o.id)pick('');fold({...folded,[x.o.id]:!shut})}
       return h('div',{key:x.o.id,className:'tlRow'+(part?' part':'')+(lane++%2?' alt':'')},
         parts.length>0&&h('button',{className:'fold','aria-expanded':!shut,'aria-label':(shut?'Show':'Hide')+' the objectives of '+(x.o.key||title(x.o)),title:shut?'Show objectives':'Hide objectives',onClick:toggle},h('svg',{width:12,height:12,viewBox:'0 0 12 12',fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round'},h('path',{d:'M4 2l4 4-4 4'}))),
-        h('button',{className:'who',title:title(x.o),onClick:()=>visit(x.p,x.o)},h('span',null,tag(x.p,x.o.key),h('b',null,title(x.o))),h('small',null,[shut&&parts.length+(parts.length>1?' objectives':' objective'),work&&'Work '+lasted(work)+(test>=minute?' ('+lasted(test)+' testing)':''),wait&&'waited '+lasted(wait)].filter(Boolean).map(s=>s.replaceAll(' ','\u00a0')).join(' · ')||status(x.o))),h('div',{className:'track'},own.flatMap(pieces).filter(b=>seen(b)&&fits(b)).map(bar),inner.filter(b=>(works.includes(b.kind)||b.inside&&b.kind!=='off')&&fits(b)).flatMap(pieces).filter(seen).map(b=>h('i',{key:b.id+b.i,'aria-hidden':true,className:'bar busy'+(waits(b.kind)?' halt':''),style:spot(b)}))))
+        h('button',{className:'who',title:title(x.o),onClick:()=>visit(x.p,x.o)},h('span',null,tag(x.p,x.o.key),h('b',null,title(x.o))),h('small',null,[shut&&parts.length+(parts.length>1?' objectives':' objective'),work&&'Work '+lasted(work)+(test>=minute?' ('+lasted(test)+' testing)':''),wait&&'waited '+lasted(wait)].filter(Boolean).map(s=>s.replaceAll(' ','\u00a0')).join(' · ')||status(x.o))),h('div',{className:'track'},own.filter(fits).flatMap(pieces).filter(b=>seen(b)&&fits(b)).map(b=>bar(b,own)),inner.filter(b=>(works.includes(b.kind)||b.inside&&b.kind!=='off')&&fits(b)).flatMap(pieces).filter(seen).map(b=>h('i',{key:b.id+b.i,'aria-hidden':true,className:'bar busy'+(waits(b.kind)?' halt':''),style:spot(b)}))))
     }
     let named1=false
     const groups=db.projects.map(p=>{
@@ -706,11 +715,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     }
     const small=at=>clamp((at-first)/Math.max(1,now-first)*100,0,100)
     const keys=e=>{const f={ArrowLeft:()=>me.pan(-.2),ArrowRight:()=>me.pan(.2),'+':()=>me.zoom(.67),'=':()=>me.zoom(.67),'-':()=>me.zoom(1.5),Home:()=>me.show(span,first),End:()=>me.show(span),Escape:picked&&(()=>pick(''))}[e.key];if(f&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();f()}}
-    const preset=(name,s)=>h('button',{key:name,className:Math.abs(span-fit(s))<1000?'on':'',onClick:()=>me.show(s,view.end)},name)
+    const preset=(name,s)=>h('button',{key:name,className:Math.abs(span-fit(s))<1000?'on':'',onClick:()=>me.show(s,me.next?me.next.end:view.end)},name)
     return h('div',null,
       h('div',{className:'tlBar'},h('strong',null,when(from,Math.min(end,now))),h('button',{'aria-label':'Earlier',onClick:()=>me.pan(-.5)},'←'),h('button',{'aria-label':'Later',onClick:()=>me.pan(.5)},'→'),h('button',{'aria-label':'Zoom out',onClick:()=>me.zoom(1.5)},'−'),h('button',{'aria-label':'Zoom in',onClick:()=>me.zoom(.67)},'+'),
         ...[['1 hour',hour],['6 hours',6*hour],['1 day',day],['1 week',7*day]].filter(([,s])=>s<total).map(x=>preset(...x)),preset('All',total*1.06),h('button',{disabled:end>=edge(span)-span*.002,onClick:()=>me.show(span)},'Now')),
-      h('div',{className:'mini',title:'All work so far. Drag to move through time.',onPointerDown:jump},...bars.filter(b=>b.kind!=='span'&&b.kind!=='other'&&(!['test','cmd','line'].includes(b.kind)||b.to-b.from>(now-first)/500)).flatMap(pieces).map(b=>h('i',{key:b.id+b.i,className:waits(b.kind)?'wait':'',style:{left:small(b.from)+'%',width:small(b.to)-small(b.from)+'%','--tone':kinds[b.kind][1]}})),h('span',{style:{left:Math.min(small(from),99)+'%',width:small(end)-small(from)+'%'}})),
+      h('div',{className:'mini',title:'All work so far. Drag to move through time.',onPointerDown:jump},past.mini??=h('div',{className:'strip'},...bars.filter(b=>b.kind!=='span'&&b.kind!=='other'&&(!['test','cmd','line'].includes(b.kind)||b.to-b.from>(now-first)/500)).flatMap(pieces).map(b=>h('i',{key:b.id+b.i,className:waits(b.kind)?'wait':'',style:{left:small(b.from)+'%',width:small(b.to)-small(b.from)+'%','--tone':kinds[b.kind][1]}}))),h('span',{style:{left:Math.min(small(from),99)+'%',width:small(end)-small(from)+'%'}})),
       h('div',{className:'tl',ref:me.ref,tabIndex:0,role:'group','aria-label':'Timeline. Arrow keys move, plus and minus zoom.',onKeyDown:keys,onClick:e=>{if(picked&&!me.moved&&!e.target.closest('button'))pick('')}},
         h('div',{className:'tlRow axis'},h('span'),h('div',{className:'track'},marks.map(m=>h('span',{key:m.at,className:m.day?'day':'',style:{left:x(m.at)+'%'}},m.label)))),
         h('div',{className:'tlRow tlGrid','aria-hidden':true},h('span'),h('div',null,band.map(d=>h('b',{key:'off'+d.from,style:{left:x(Math.max(d.from,from))+'%',width:broad(d)/wide*100+'%'}})),marks.map(m=>h('i',{key:m.at,className:m.day?'day':'',style:{left:x(m.at)+'%'}})),h('i',{key:'now',className:'now',style:{left:x(now)+'%'}}))),

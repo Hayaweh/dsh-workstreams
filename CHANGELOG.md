@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.42 - 2026-12-24
+
+### Fixed
+
+- Dragging and zooming the timeline is smooth again. Showing the test times had made it slow.
+
 ## 0.2.41 - 2026-12-24
 
 ### New
