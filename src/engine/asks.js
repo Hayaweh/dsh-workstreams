@@ -17,8 +17,8 @@ export function action(tool,args={}){
   return {tool,...(text?{command:text}:{}),...(lines?{details:lines}:{}),...(typeof description==='string'&&description?{about:description.slice(0,300)}:{}),...(typeof justification==='string'?{why:justification.slice(0,2000)}:{}),...(typeof rights==='string'?{rights}:{})}
 }
 
-// live: the running step of a worker session, or nothing for any other session.
-export function asks({live,open=shared(),now=Date.now}){
+// live: the running step of a worker session, or nothing for any other session. hand: keeps files for it and says where they are.
+export function asks({live,hand=()=>[],open=shared(),now=Date.now}){
   const calls=new Map()
   function saw(exec){
     const sid=String(exec.agent?.id??'');if(!exec.callId||!live(sid))return
@@ -35,8 +35,17 @@ export function asks({live,open=shared(),now=Date.now}){
       inDsh.finally(()=>open.delete(id)).then(resolve,reject)
     })
   }
+  // An answer can only be text, so files go along as paths that the session opens itself.
+  function give(q,list){
+    if(!open.has(q.id))return false
+    return q.answer({answers:list.map(({files,...a},i)=>{
+      if(!files?.length)return a
+      const many=q.questions[i].multiSelect,said=a.custom||!many&&a.selected[0]||(many&&a.selected.length?'':'See the attached files.')
+      return {...a,selected:many?a.selected:[],custom:[said,'Files from the owner with this answer, on this computer. Open them with your tools and leave them where they are:\n'+hand(q.sid,files).map(x=>`- ${x.path} (${x.size})`).join('\n')].filter(Boolean).join('\n\n')}
+    })})
+  }
   return {
-    open,saw,
+    open,saw,give,
     question:(request,next)=>hold(request,next,()=>({questions:request.questions,...(request.questions.some(q=>q.intent)?{guarded:true}:{})})),
     permission:(request,next)=>hold(request,next,()=>{const c=calls.get(request.callId);return {guarded:true,permission:{reason:String(request.reason??'').slice(0,2000),...action(request.toolName,c?.name===request.toolName?c.args:undefined)}}}),
     // For the page. answer stays here.
@@ -48,14 +57,14 @@ export function asks({live,open=shared(),now=Date.now}){
       if(q.permission){check(typeof allow==='boolean','Choose whether to allow this');q.answer(allow?'allowed-once':'rejected');return}
       check(Array.isArray(answers),'Answer every question')
       const list=q.questions.map(x=>{
-        const a=answers.find(y=>y?.id===x.id),labels=(x.options||[]).map(o=>o.label),custom=typeof a?.custom==='string'?a.custom.trim():''
+        const a=answers.find(y=>y?.id===x.id),labels=(x.options||[]).map(o=>o.label),custom=typeof a?.custom==='string'?a.custom.trim():'',files=Array.isArray(a?.files)?a.files:[]
         let selected=[...new Set(Array.isArray(a?.selected)?a.selected:[])];if(custom&&!x.multiSelect)selected=[]
         check(selected.every(s=>labels.includes(s))&&(x.multiSelect||selected.length<2),'Choose one of the options')
-        check(!custom||x.intent?.kind!=='approval','Choose one of the options');check(custom.length<=20000,'Keep the answer under 20,000 characters')
-        check(selected.length||custom,'Answer every question')
-        return {id:x.id,selected,...(custom?{custom}:{})}
+        check(!custom||x.intent?.kind!=='approval','Choose one of the options');check(!files.length||x.intent?.kind!=='approval','This question takes no files');check(custom.length<=20000,'Keep the answer under 20,000 characters')
+        check(selected.length||custom||files.length,'Answer every question')
+        return {id:x.id,selected,...(custom?{custom}:{}),...(files.length?{files}:{})}
       })
-      q.answer({answers:list})
+      give(q,list)
     }
   }
 }

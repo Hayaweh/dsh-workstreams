@@ -18,7 +18,7 @@ export function permissionCard({role,permission:x}){
 export function questionCard(role,list,done=[],hint=''){
   const many=list.length>1,part=(x,i,n)=>{
     const a=done[i],head=many||x.header?`**${[many&&`${i+1} of ${list.length}`,x.header&&line(x.header,60)].filter(Boolean).join(' · ')}**\n`:''
-    if(a)return `${head}${cut(x.question,300)}\n✅ ${a.selected.length?a.selected.map(s=>cut(s,150)).join(', '):a.custom?cut(a.custom,200):'Skipped'}`
+    if(a)return `${head}${cut(x.question,300)}\n✅ ${a.selected.length?a.selected.map(s=>cut(s,150)).join(', '):a.custom?cut(a.custom,200):'Skipped'}${a.files?.length?`\n📎 ${a.files.map(f=>cut(f.name,60)).join(', ')}`:''}`
     return `${head}${cut(x.question,n)}${x.detail?'\n\n'+cut(x.detail,n):''}${(x.options||[]).map((o,j)=>`\n\`${j+1}\` **${cut(o.label,150)}**${o.description?' · '+cut(o.description,n>500?400:120):''}`).join('')}`
   }
   const write=n=>`**${role}** ${many?`has ${list.length} questions`:'asks'}:\n\n`+list.map((x,i)=>part(x,i,n)).join('\n\n')

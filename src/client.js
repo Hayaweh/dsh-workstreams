@@ -871,7 +871,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       used.some(t=>!t.name.trim()||t.name.trim().length>60)||new Set(names).size<names.length?'Give each new team its own name of 1–60 characters.':used.some(t=>t.roles.some(r=>!r.selection))?'Choose a model for every role.':own===undefined?'Check the number of sessions at once.':''
     const empty=used.flatMap(t=>t.roles).filter(r=>!r.selection).length
     return h('div',null,
-      h('details',{className:'revise'},h('summary',null,'Revise plan'),h('aside',null,'Say what should be different and the planner makes a new version. It replaces this proposal, including your edits below.'),input('What should be different? (optional)',wish,say,true),row(picker(models,planner,choose),btn('Request revised plan',()=>act('replan',{selection:planner,feedback:wish})))),
+      h('details',{className:'revise'},h('summary',null,'Revise plan'),h('aside',null,'Say what should be different and the planner makes a new version. It replaces this proposal, including your edits below.'),h(Files,{list:o.files||[],set:files=>act('files',{files}),box:input('What should be different? (optional)',wish,say,true)}),row(picker(models,planner,choose),btn('Request revised plan',()=>act('replan',{selection:planner,feedback:wish})))),
       h('h2',{className:'heading'},'Proposed objectives',h('span',{className:'count'},list.length)),
       h('aside',null,'Objectives without a prerequisite start together, within your session limit. The others start once the ones they wait for have passed review and are merged.'),
       h('div',{className:'planGrid'},...list.map((x,i)=>{const t=teams.find(y=>y.name===x.team);return h('section',{key:x.id,className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},h('h2',null,label(x,160)),list.length>1&&btn('Remove',()=>set({...plan,objectives:list.filter(y=>y!==x).map(y=>({...y,after:y.after.filter(a=>a!==x.id)}))}))),
@@ -945,11 +945,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('details',null,h('summary',null,'Assignment'),h('p',null,x.task))))),
       team.dropped.length>0&&h('p',{role:'alert'},'No longer planned: '+team.dropped.join(', ')))
   }
+  const withAnswer='Or drop or paste them here. They go with your answer.'
   // Says what is wanted from the owner, and what each choice does.
   function Decide({o,up,act,report,models,presets}){
-    const x=o.asks,mute=!x.question&&!x.team&&!x.misfit&&!x.changes&&!x.research,review=o.review,team=x.team&&report?.team,wrote=x.misfit&&[...(report?.reply||'').matchAll(teamBlock)].at(-1)?.[1].trim(),[text,say]=K(`answer ${o.id} ${o.runs.length}`,''),said=!!text.trim()
-    const go=(then,more)=>act('decide',{then,text,...more}).then(ok=>ok&&say(''))
-    const use=items=>act('decide',{then:'team',items,text}).then(ok=>ok&&say(''))
+    const x=o.asks,mute=!x.question&&!x.team&&!x.misfit&&!x.changes&&!x.research,review=o.review,team=x.team&&report?.team,wrote=x.misfit&&[...(report?.reply||'').matchAll(teamBlock)].at(-1)?.[1].trim(),[text,say]=K(`answer ${o.id} ${o.runs.length}`,''),[files,give]=K(`answer files ${o.id} ${o.runs.length}`,[]),said=!!text.trim()||files.length>0,clear=ok=>{if(ok){say('');give([])}}
+    const go=(then,more)=>act('decide',{then,text,files,...more}).then(clear)
+    const use=items=>act('decide',{then:'team',items,text,files}).then(clear)
     const button=(label,then,needsText,main,more)=>h('button',{className:main?'primary':'',disabled:needsText&&!said||text.length>textLimit,onClick:()=>go(then,more)},label)
     const choice=(key,button,says)=>h('div',{key,className:'choice'},button,h('small',null,says)),option=(label,then,says,needsText,main,more)=>choice(label,button(label,then,needsText,main,more),(needsText&&!said?'Write your answer above first. ':'')+says)
     return h('section',{className:'decide',role:'alert'},h('h2',null,x.role+(team||x.misfit?' suggests a different team':x.changes?' asks for changes':mute?' stopped, and did not say what it needs':' needs your decision')),
@@ -959,7 +960,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       x.misfit&&h('div',{className:'misfit'},h('p',{role:'alert'},`The suggested team cannot be used as it is: ${x.misfit}. Choose the team yourself, or answer to keep the current one.`),
         wrote&&h('details',null,h('summary',null,'What '+x.role+' wrote'),h('pre',null,wrote)),
         h('details',null,h('summary',null,'Choose the team'),h(Staffing,{o,models,presets,initial:o.items.slice(o.index).filter(y=>!y.merge),send:use}))),
-      input(team?'Extra instructions, or your decision if you keep the team':x.changes?'Your answer or extra instructions (optional)':x.research?'Your decision (optional if you just go on)':mute?'What it should know or do differently (optional)':'Your decision',text,say,true),
+      h(Files,{list:files,set:give,hint:withAnswer,box:input(team?'Extra instructions, or your decision if you keep the team':x.changes?'Your answer or extra instructions (optional)':x.research?'Your decision (optional if you just go on)':mute?'What it should know or do differently (optional)':'Your decision',text,say,true)}),
       h('aside',null,'Every later role in this objective gets your answer, and it counts over the original description where they differ.'+(up?` Other objectives in ${up.key} are told too.`:'')),
       h('div',{className:'choices'},
         team&&choice('use',h('button',{className:'primary',disabled:team.steps.some(y=>!y.selection)||text.length>textLimit,onClick:()=>use(team.steps)},'Use this team'),`What ${x.role} did so far is kept, and its report goes to the new team.`),
@@ -983,19 +984,19 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // A question in a report that did not stop the work.
   function AskOwner({o,x,act}){
-    const report=o.runs.find(r=>r.sid===x.sid),[text,say]=K(`reply ${x.sid}`,''),said=!!text.trim(),advice=/recommend/i.test(x.question),send=text=>act('reply',{sid:x.sid,text}).then(ok=>ok&&say(''))
+    const report=o.runs.find(r=>r.sid===x.sid),[text,say]=K(`reply ${x.sid}`,''),[files,give]=K(`reply files ${x.sid}`,[]),said=!!text.trim(),advice=/recommend/i.test(x.question),send=text=>act('reply',{sid:x.sid,text,files}).then(ok=>{if(ok){say('');give([])}})
     const choice=(button,says)=>h('div',{className:'choice'},button,h('small',null,says))
     return h('section',{className:'decide',role:'alert'},h('h2',null,x.role+' has a question for you'),
       h('p',{className:'todo'},h('strong',null,'What to do: '),advice?'agree with the recommendation, or write what you want instead. ':'answer the question. ',o.state==='accepted'?'This part is finished, and your answer goes to the other parts of its milestone.':o.state==='verification'?'All steps are finished. If your answer means more work, use “Request changes” below instead.':o.live||o.state==='queued'?'The work goes on meanwhile. Every step that starts after your answer gets it.':'Every step that starts after your answer gets it.'),
       h('p',{className:'question'},...inline(x.question)),report&&h('details',null,h('summary',null,'Read the whole report'),h('div',{className:'findings prose'},proof(report),...prose(report.reply))),
-      input('Your answer',text,say,true),h('div',{className:'choices'},advice&&choice(h('button',{className:said?'':'primary',onClick:()=>send('')},'Agree with the recommendation'),`Tells the team to do what ${x.role} recommends.`),
-        choice(h('button',{className:said||!advice?'primary':'',disabled:!said||text.length>textLimit,onClick:()=>send(text)},'Send answer'),said?'It counts over the original description where they differ.':'Write your answer above first.')))
+      h(Files,{list:files,set:give,hint:withAnswer,box:input('Your answer',text,say,true)}),h('div',{className:'choices'},advice&&choice(h('button',{className:said?'':'primary',onClick:()=>send('')},'Agree with the recommendation'),`Tells the team to do what ${x.role} recommends.`),
+        choice(h('button',{className:said||!advice?'primary':'',disabled:!said&&!files.length||text.length>textLimit,onClick:()=>send(said?text:'See the attached files.')},'Send answer'),said||files.length?'It counts over the original description where they differ.':'Write your answer above first.')))
   }
   // A session that waits for the owner, answered here instead of in the session.
   const sentTo=new Map(),toSession=(r,main)=>btn('Open session',()=>openSession(r.sid),main?'primary':''),answerOf=v=>v&&(v.custom?.trim()||v.selected?.length)
   const wider={'danger-full-access':'outside the sandbox, with your full rights','workspace-write':'with the right to change files in its folder'}
   function SessionAsk({x,act}){
-    const [v,fill]=K('prompt '+x.id,{}),[whole,load]=S(null),permit=x.permission,long=!!(permit?.command?.cut||permit?.details?.cut),send=data=>act('prompt',{prompt:x.id,...data}).then(ok=>{if(ok){sentTo.set(x.sid,Date.now());fill({})}}),set=(q,y)=>fill({...v,[q.id]:{...v[q.id],...y}})
+    const [v,fill]=K('prompt '+x.id,{}),[given,give]=K('prompt files '+x.id,{}),[whole,load]=S(null),permit=x.permission,long=!!(permit?.command?.cut||permit?.details?.cut),send=data=>act('prompt',{prompt:x.id,...data}).then(ok=>{if(ok){sentTo.set(x.sid,Date.now());fill({});give({})}}),set=(q,y)=>fill({...v,[q.id]:{...v[q.id],...y}})
     E(()=>{if(long)post('promptText',{prompt:x.id}).then(load).catch(()=>load({failed:true}))},[x.id])
     const parts=permit?(whole&&!whole.failed?[whole.command,whole.details]:[permit.command?.text,permit.details?.text]).filter(Boolean):[],waiting=long&&(!whole||whole.failed)
     if(permit)return h('section',{className:'decide ask',role:'alert'},h('h2',null,x.role+' asks for permission'),
@@ -1011,9 +1012,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         const a=v[q.id]||{},on=a.selected||[],pick=l=>set(q,q.multiSelect?{selected:on.includes(l)?on.filter(y=>y!==l):[...on,l]}:{selected:[l],custom:''})
         return h('div',{key:q.id,className:'asked'},(many||q.header)&&h('small',null,[many&&`${i+1} of ${x.questions.length}`,q.header].filter(Boolean).join(' · ')),h('div',{className:'prose'},...prose(q.question)),q.detail&&h('div',{className:'findings prose'},...prose(q.detail)),
           q.options?.length>0&&h('div',{className:'options',role:'group','aria-label':q.multiSelect?'Choose one or more':'Choose one'},q.multiSelect&&h('small',null,'You can choose more than one.'),...q.options.map(o=>h('button',{key:o.label,className:'option'+(on.includes(o.label)?' on':''),'aria-pressed':on.includes(o.label),onClick:()=>pick(o.label)},h('strong',null,o.label),o.description&&h('small',null,o.description)))),
-          q.intent?.kind!=='approval'&&input(q.options?.length?q.multiSelect?'Add something of your own':'Or write your own answer':'Your answer',a.custom||'',custom=>set(q,q.multiSelect?{custom}:{custom,...(custom.trim()?{selected:[]}:{})}),true))
+          q.intent?.kind!=='approval'&&h(Files,{list:given[q.id]||[],set:list=>give({...given,[q.id]:list}),hint:withAnswer,box:input(q.options?.length?q.multiSelect?'Add something of your own':'Or write your own answer':'Your answer',a.custom||'',custom=>set(q,q.multiSelect?{custom}:{custom,...(custom.trim()?{selected:[]}:{})}),true)}))
       }),
-      row(h('button',{className:'primary',disabled:!x.questions.every(q=>answerOf(v[q.id])),onClick:()=>send({answers:x.questions.map(q=>({id:q.id,selected:v[q.id].selected||[],custom:v[q.id].custom||''}))})},many?'Send answers':'Send answer')))
+      row(h('button',{className:'primary',disabled:!x.questions.every(q=>answerOf(v[q.id])||given[q.id]?.length),onClick:()=>send({answers:x.questions.map(q=>({id:q.id,selected:v[q.id]?.selected||[],custom:v[q.id]?.custom||'',...(given[q.id]?.length?{files:given[q.id]}:{})}))})},many?'Send answers':'Send answer')))
   }
   // DSH says that the session waits, but its request came before this copy of Workstreams could see it.
   const SessionWaits=({r})=>Date.now()-sentTo.get(r.sid)<20000?h('aside',null,`Sent. ${r.role} goes on by itself.`):h('section',{className:'decide ask',role:'alert'},h('h2',null,r.role+' waits for you in its session'),
@@ -1089,7 +1090,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       o.state==='accepted'?o.files?.length>0&&h('section',null,h('h2',null,'Files'),...o.files.map(x=>h('p',{key:x.id},x.name,' ',h('small',null,bytes(x.size))))):h('section',null,h('h2',null,'Files'),h(Files,{list:o.files||[],set:files=>act('files',{files}),hint:o.index<0?undefined:o.milestone?'Only the planner opens these, when you ask for changes. To give a file to one objective, open that objective.':'Every step that starts from now on gets what you add here.'})),
       up&&o.state!=='accepted'&&goods(up).length>0&&h('section',null,h('h2',null,'Files of '+up.key),h(PassOn,{list:goods(up),on:o.given,set:files=>act('given',{files})})),
       before.length>0&&h('section',null,h('h2',null,'Starts after'),...before.map(x=>h('button',{key:x.id,className:'piece slim',style:{'--tone':shade(x)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),h('span',{className:'what'},title(x)),h('span',{className:'mark'},status(x))))),
-      decisions.length>0&&h('section',null,h('h2',null,'Your decisions',h('span',{className:'count'},decisions.length)),...decisions.map((x,i)=>h('div',{key:i,className:'said'},h('small',null,`${stamp(x.at)} · to ${x.role}`),x.about&&h('details',null,h('summary',null,'The question'),h('p',null,...inline(x.about))),h('p',null,x.text)))))
+      decisions.length>0&&h('section',null,h('h2',null,'Your decisions',h('span',{className:'count'},decisions.length)),...decisions.map((x,i)=>h('div',{key:i,className:'said'},h('small',null,`${stamp(x.at)} · to ${x.role}`),x.about&&h('details',null,h('summary',null,'The question'),h('p',null,...inline(x.about))),h('p',null,x.text),x.files?.length>0&&h('small',null,'With: '+x.files.map(y=>y.name).join(', '))))))
     const details=h('div',null,o.milestone&&!running&&!proposed&&o.state!=='accepted'&&h('section',null,h('h2',null,'Limit'),ownWidth()),merged,o.live?.access&&h('section',null,h('h2',null,'Rights of the running session'),h('small',null,`${o.live.access.sandbox} · ${o.live.access.approval}`)),
       h('details',null,h('summary',null,'History',h('span',{className:'count'},o.history.length)),h('ol',{className:'past'},...[...o.history,...cutOff(o).map(x=>({at:x.from,state:'off',note:wasOff(x)}))].sort((a,b)=>a.at-b.at).reverse().map((x,i)=>h('li',{key:i},h('small',null,stamp(x.at)),h('b',null,x.state),h('span',null,x.note))))),h(Delete,{p,o,act,show}))
     const tabs=[['work',o.milestone?proposed?'Plan':running?'Objectives':'Planning':proposed?'Team':'Steps',main||steps],[o,...parts(p,o)].some(x=>ahead(x).length)&&['team',o.milestone?'Teams':'Team',!o.milestone&&['waiting','queued'].includes(o.state)&&!begun(o)?h(Staffing,{key:'team'+o.history.length,o,models,presets,act,swap:true}):h(Models,{p,o,models,presets,act})],main&&o.runs.length>0&&['sessions','Sessions',steps,o.runs.length],['about','Description',about],

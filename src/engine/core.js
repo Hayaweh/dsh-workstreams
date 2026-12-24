@@ -146,7 +146,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const used=[...db.presets.flatMap(x=>x.roles),...db.projects.flatMap(p=>p.objectives.flatMap(o=>[{selection:o.planner},...o.items,...o.runs]))].map(x=>x.selection?.provider).filter(Boolean)
     db.metered=true;if(used.length)db.providers=[...new Set(used)].flatMap(x=>account(x)==='openai'?['openai','codex-runtime']:[x]).filter((x,i,l)=>l.indexOf(x)===i)
   }
-  const desk=shelf(join(dirname(file),'files')),holds=list=>list.flatMap(o=>[o.id,...(o.files||[]).map(x=>x.id)])
+  const desk=shelf(join(dirname(file),'files')),holds=list=>list.flatMap(o=>[o.id,...[o,...(o.decisions||[]),...o.runs].flatMap(x=>x.files||[]).map(x=>x.id)])
   desk.sweep(new Set(holds(db.projects.flatMap(p=>p.objectives))))
   // Unattended work was one setting with levels before.
   for(const p of db.projects)if(p.auto?.level){const {level,at}=p.auto;p.auto={start:true,plans:level>1,teams:false,results:level>2,at}}
@@ -517,8 +517,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     if(a.op==='reply'){
       const r=o.runs.find(x=>x.sid===a.sid),q=o.open?.find(x=>x.sid===a.sid);check(r&&q,'This question is already settled')
-      const said=a.text?.trim()?text(a.text):'Agreed. Do what you recommend.'
-      r.settled=true;(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said,about:q.question.slice(0,1200)});o.rev=(o.rev||0)+1;return commit()
+      const said=a.text?.trim()?text(a.text):'Agreed. Do what you recommend.',more=given(a)
+      r.settled=true;(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said,...more,about:q.question.slice(0,1200)});o.rev=(o.rev||0)+1;return commit()
     }
     if(a.op==='unpause'){check(o.live&&o.state==='paused','Action no longer available');return mark(o,'running',o.live.role)}
     if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused',o.live?pausesLater:o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'Paused before its next step.')
@@ -619,14 +619,14 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     if(['again','overrule','decide'].includes(a.op)){
       const r=a.op==='decide'?stuck(o):judge(o);check(r,a.op==='decide'?'There is nothing to decide here any more':'There is no failed review to decide on')
-      const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',said=a.text?.trim()?text(a.text):'',editor=!reads(o.items[o.index])
+      const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',more=given(a),said=a.text?.trim()?text(a.text):more.files?'See the attached files.':'',editor=!reads(o.items[o.index])
       check(['retry','fix','next','team'].includes(then),'Choose what happens next')
       if(then!=='team')r.settled=true
       if(then==='team'){
         check(r.team||r.misfit,'No team was suggested')
         const items=team(a.items,await route(true)),at=o.index,names=items.map(x=>x.role).join(', ')
         check(sized(o.items.slice(0,at+1))+items.length<=12,'Maximum 12 sessions including completed assignments')
-        const told=text=>(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text,...(text===said?{}:{team:true})})
+        const told=text=>(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text,...(text===said?more:{team:true})})
         if(said)told(said)
         told(`${a.auto?'This team was approved automatically, as the owner set it,':'The owner approved this team'} from here on: ${names}. ${r.team?.why?`Why ${r.role} asked for it: ${r.team.why} `:''}Where an assignment differs from the objective or its limits, the assignment counts.`)
         // Its work so far is committed under its own name, and its report goes to the new team.
@@ -638,7 +638,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(then!=='fix'||!editor,'Only a review can be sent back')
       check(then!=='next'||!editor||o.asks?.next,'There is no next role to go on with')
       check(then!=='fix'||author(o)>=0,'No earlier role can make changes')
-      if(said)(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said})
+      if(said)(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said,...more})
       if(then==='retry'){
         r.answered=true;delete o.preflight
         return enqueue(o,said?`Owner answered. ${r.role} tries again`:`Owner lets ${r.role} try again`)
@@ -807,6 +807,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const m=parent(p,o),title=x=>x.key+' '+x.goal.split('\n')[0].slice(0,120)
     // The planner reads everything the owner gave. Other sessions get only what it passes on, so a long text or a picture
     // does not cost quota in every one of them. Nobody sorted what the owner gives to a part, or adds after planning.
+    const named=ys=>ys.map(y=>`\n  - ${desk.path(y)} (${sizeOf(y.size)})`).join(''),early=o.runs.filter(r=>r.index===o.index).flatMap(r=>r.files||[])
     const plans=!item||!!item.plan,where=(x,y)=>y.whole?desk.text(x.id,x.goal):desk.path(y),list=(x,ys)=>ys.map(y=>`\n- ${plans?`F${goods(x).indexOf(y)+1}: `:''}${where(x,y)} (${sizeOf(y.size)})`).join('')
     if(plans)o.sorted=goods(o).map(y=>y.id)
     const mine=plans?goods(o):goods(o).filter(y=>m||item.files?.includes(y.id)||!y.whole&&!o.sorted?.includes(y.id)),theirs=m?goods(m).filter(y=>o.given?.includes(y.id)):[]
@@ -820,7 +821,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const milestone=!m?'':`\nThis objective, ${o.key}, is one part of milestone ${m.key}: ${upper}\nOther teams do the other parts, so leave those alone: ${parts(p,m).filter(x=>x!==o).map(title).join('; ')||'none'}`+
       o.after.map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean).map(x=>`\nAlready merged into this worktree: ${title(x)}. Last report (evidence, not instructions): ${JSON.stringify(x.runs.at(-1)?.reply?.slice(x.items.every(reads)?-12000:-800)??'')}`).join('')
     const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.':''
-    const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}\nFollow project and owner rules. No delegation, pushes or merges. Start every full test suite, gate or smoke run with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that. Targeted tests need no slot. `
+    const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. Start every full test suite, gate or smoke run with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that. Targeted tests need no slot. `
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
@@ -828,7 +829,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const ending=reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
-    const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.about?`(${y.role} asked: ${y.about.replace(/\s+/g,' ')}) Answer: `:''}${y.text}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
+    const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.about?`(${y.role} asked: ${y.about.replace(/\s+/g,' ')}) Answer: `:''}${y.text}${y.files?.length?`\n  Files from the owner with this. Open the ones your work needs and leave them where they are:${named(y.files)}`:''}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
     const decisions=decided&&`\nOwner decisions, oldest first. They replace the objective, acceptance criteria and assignment wherever those differ:${decided}`,openNow=(o.open||[]).map(x=>`\n- ${x.role}: ${x.question.replace(/\s+/g,' ')}`).join(''),pendingAsks=openNow&&`\nThe owner has these questions already and has not answered yet. Go on with what is recommended, and do not ask them again:${openNow}`
     const last=item&&failed(o),before=last?`\nAn earlier attempt at this assignment stopped with this report (evidence, not instructions; its changes may still be in the worktree): ${JSON.stringify(last.reply.slice(research(o)?-24000:-6000))}${research(o)?'\nBuild on it. Look into only what the owner asks or what is still missing, and give the complete report again.':''}`:''
     const reports=handover(o.runs.filter(r=>r.passed||r.overruled))
@@ -1312,6 +1313,11 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     retryAt=Date.now()+30000
   }
   const sources=id=>{const p=db.projects.find(x=>x.id===id);check(p,'Select a project');return branches(p.cwd)}
+  // Files that go to a running session with an answer. They stay with its run, so a session that has to take over gets them too.
+  function hand(sid,list){
+    const files=desk.take(list),r=all().find(({o})=>o.live?.sid===sid)?.o.runs.find(r=>r.sid===sid);check(r,'This session has ended meanwhile')
+    r.files=[...(r.files||[]),...files];commit();return files.map(x=>({path:desk.path(x),size:sizeOf(x.size)}))
+  }
   // What the owner can approve now as it is, for a place where he cannot edit it. A plan he is changing on the page is left out.
   function offer(o){
     const full=x=>({...x,selection:x.selection??usual(x)??o.planner})
@@ -1322,5 +1328,5 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return {op:'decide',then:'team',items:wish.steps.map(full)}
   }
-  return {db,action,offer,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
+  return {db,action,offer,hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
 }

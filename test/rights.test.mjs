@@ -78,6 +78,15 @@ try{
     assert.match(last(),/pic\.png/);assert.ok(!/description\.txt/.test(last()));assert.match(last(),/put what you need into your assignment/);const add=app.attach('late.txt',Buffer.from('l'));await act('files',id,{files:[pic,add]});await turn(id,'Built\nWORK_DONE')
     assert.match(last(),/description\.txt\nRead it before/);assert.match(last(),/late\.txt/);assert.ok(!/pic\.png/.test(last()));await turn(id,'Good\nWORK_DONE');assert.equal(get(id).state,'verification')
   }
+  // What the owner attaches to an answer goes to that session, and stays with the answer
+  {
+    await act('plan',null,{goal:'Answer me',selection:claude});const {id}=by('Answer me'),file=(n,s='x')=>app.attach(n,Buffer.from(s)),read=p=>readFileSync(p,'utf8');await ticks();await turn(id,JSON.stringify({team:'Pair',tasks:['x','y']}));await act('approve',id,{items:get(id).items,preset:''});await ticks()
+    const live=file('live.txt','now'),[way]=app.hand(get(id).live.sid,[live]);assert.equal(read(way.path),'now');assert.deepEqual(get(id).runs.at(-1).files,[live]);assert.throws(()=>app.hand('nobody',[live]),/has ended/);assert.throws(()=>app.hand(get(id).live.sid,[{id:'gone'}]),/Attach it again/)
+    await turn(id,'Stuck\nOWNER DECISION\nWhich logo? I recommend A.\nBLOCKED');assert.equal(get(id).state,'blocked');await assert.rejects(act('decide',id,{then:'retry',text:''}),/Write your decision/)
+    const logo=file('logo.png','pic');await act('decide',id,{then:'retry',text:'',files:[logo]});await ticks();assert.deepEqual(get(id).decisions.at(-1).files,[logo]);assert.match(last(),/See the attached files\.\n  Files from the owner with this[^\n]*:\n  - .*logo\.png \(3 bytes\)/);assert.match(last(),/an earlier session for this same assignment[^\n]*\n  - .*live\.txt/)
+    await turn(id,'Built\nOWNER DECISION\nBig or small? I recommend big.\nWORK_DONE');const extra=file('size.txt');await act('reply',id,{sid:get(id).open[0].sid,text:'Small',files:[extra]});assert.deepEqual(get(id).decisions.at(-1).files,[extra]);assert.ok(!/live\.txt/.test(last()),'the next role does not get it')
+    const at=read(last().match(/  - (.*logo\.png)/)[1]);assert.equal(at,'pic');await turn(id,'Good\nWORK_DONE');await act('preview',id);await act('delete',id,{keep:false});assert.throws(()=>read(way.path));assert.throws(()=>read(join(dirname(dirname(way.path)),logo.id,'logo.png')))
+  }
   // --- Every team gets its own color; the owner's choice stays
   const color=n=>app.db.presets.find(x=>x.name===n)?.color;for(const name of ['C1','C2','C3'])await app.action({op:'savePreset',name,roles:pair.roles});assert.equal(new Set(app.db.presets.map(x=>x.color)).size,app.db.presets.length)
   await assert.rejects(app.action({op:'savePreset',name:'C4',color:'red;x',roles:pair.roles}),/Invalid color/);const c2=color('C2');await app.action({op:'savePreset',name:'C1',color:'#ABCDEF',replace:true,roles:pair.roles});assert.equal(color('C1'),'#abcdef');await app.action({op:'savePreset',name:'C1',replace:true,roles:pair.roles});assert.deepEqual([color('C1'),color('C2')],['#abcdef',c2])

@@ -16,6 +16,15 @@ q=ask('question',{questions});q.card.answer('there');assert.equal(await q.got,'t
 const passed={};assert.equal(a.question({agent:{id:'other'},questions},()=>passed),passed);assert.equal(a.permission({toolName:'x'},()=>passed),passed);assert.equal(open.size,0)
 // Asked with an intent: only its own options count
 q=ask('question',{questions:[{id:'p',question:'Use it?',detail:'All of it',intent:{kind:'approval'},options:[{label:'Yes'},{label:'No'}]}]});assert.equal(a.list()[0].guarded,true);assert.throws(()=>a.settle({prompt:q.id,answers:[{id:'p',custom:'sure'}]}),RangeError);a.settle({prompt:q.id,answers:[{id:'p',selected:['No']}]});assert.deepEqual((await q.got).answers[0].selected,['No'])
+// Files go along as paths, because an answer can only be text
+{
+  const handed=[],b=asks({open,live:()=>({role:'QA'}),hand:(sid,list)=>{if(list[0].id==='gone')throw new RangeError('Attach it again');handed.push([sid,...list.map(x=>x.id)]);return list.map(x=>({path:'D:/f/'+x.id+'/a.png',size:'4 KB'}))}}),f=id=>[{id}]
+  let own=new AbortController(),got=b.question({agent,signal:own.signal,questions},()=>new Promise(()=>{})),id=[...open.keys()].at(-1)
+  assert.throws(()=>b.settle({prompt:id,answers:[{id:'a',selected:['Red'],files:f('gone')},{id:'b',selected:['S']},{id:'c',custom:'x'}]}),/Attach it again/);assert.equal(open.size,1,'a missing file does not answer it')
+  b.settle({prompt:id,answers:[{id:'a',selected:['Red'],files:f('1')},{id:'b',selected:['S','M'],files:f('2')},{id:'c',files:f('3')}]});const {answers}=await got
+  assert.deepEqual(answers.map(x=>Object.keys(x).join()),Array(3).fill('id,selected,custom'));assert.match(answers[0].custom,/^Red\n\nFiles from the owner[^]*\n- D:\/f\/1\/a\.png \(4 KB\)$/);assert.deepEqual(answers[0].selected,[]);assert.deepEqual(answers[1].selected,['S','M']);assert.match(answers[1].custom,/^Files from the owner/);assert.match(answers[2].custom,/^See the attached files\./);assert.deepEqual(handed,[['s1','1'],['s1','2'],['s1','3']])
+  got=b.question({agent,signal:own.signal,questions:[{id:'p',question:'Go?',intent:{kind:'approval'},options:[{label:'Yes'}]}]},()=>new Promise(()=>{}));id=[...open.keys()].at(-1);assert.throws(()=>b.settle({prompt:id,answers:[{id:'p',selected:['Yes'],files:f('1')}]}),/takes no files/);b.settle({prompt:id,answers:[{id:'p',selected:['Yes']}]});await got
+}
 console.log('PASS questions of a session')
 
 // --- Permission for one action, shown in full

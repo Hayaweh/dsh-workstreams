@@ -47,9 +47,10 @@ function finished(p,o){
 
 // hold: how long something must need the owner before it is posted, so a quick answer posts nothing.
 // asked: open requests of the sessions, see engine/asks.js. Plan reviews and permission requests are guarded: only people who may decide can answer them.
-// offer: what the owner can approve for an objective, see engine/core.js.
+// offer: what the owner can approve for an objective, see engine/core.js. give: answers a question, with files if there are any.
+// attach: puts a file next to the board.
 // run and action change the board; replies older than stale are not carried out.
-export function notifier({file,asked=new Map(),offer=()=>undefined,board,credentials,run=fn=>fn(),action:change,fetch=globalThis.fetch,connect=gateway,hold=20000,patience=900000,stale=600000,now=Date.now}){
+export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,board,credentials,run=fn=>fn(),action:change,fetch=globalThis.fetch,connect=gateway,hold=20000,patience=900000,stale=600000,now=Date.now}){
   const blank=()=>({projects:{},seen:[],people:[],posts:{},cursors:{}})
   let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',line,lineAt=0,lineProblem=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
@@ -218,6 +219,20 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,board,credent
       nextAt=failed(e,fails++)
     }
   }
+  // Files somebody sent. Only from Discord's own file servers, and without the bot token.
+  async function bring(list){
+    const out=[]
+    for(const x of list.slice(0,10)){
+      const name=short(String(x.filename??'file'),80),bad=why=>{throw new RangeError(`${name} ${why}, so nothing was sent.`)}
+      if(x.size>25e6)bad('is larger than 25 MB')
+      let u;try{u=new URL(x.url)}catch{bad('could not be loaded')}
+      if(u.protocol!=='https:'||!['cdn.discordapp.com','media.discordapp.net'].includes(u.hostname))bad('could not be loaded')
+      let data;try{const res=await fetch(u.href,{redirect:'error',signal:AbortSignal.timeout(30000)});if(res.ok)data=Buffer.from(await res.arrayBuffer())}catch{}
+      if(!data)bad('could not be loaded');if(!data.length)bad('is empty');if(data.length>25e6)bad('is larger than 25 MB')
+      out.push(attach(String(x.filename??'file'),data))
+    }
+    return out
+  }
   const decides=id=>cfg.people.some(x=>x.id===id&&x.reply&&x.decide)
   async function handle(c,m){
     if(m.author?.bot||m.webhook_id||![0,19].includes(m.type))return
@@ -230,9 +245,10 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,board,credent
     }
     if(!(now()-Date.parse(m.timestamp)<=stale))return say('Workstreams was not reading when you sent this, so nothing was done. Send it again if it still applies.')
     const text=String(m.content??'').replace(new RegExp(`<@!?${cfg.me}>`,'g'),'').trim()
-    if(!text)return say('I got no text. When you reply, keep the ping (@ ON) turned on, or mention me. Discord hides the text from bots otherwise.')
+    const files=m.attachments||[]
+    if(!text&&!(files.length&&cfg.posts[to]?.q))return say(files.length?'Write `answer` or `feedback` and a few words with your files, so that it is clear what they are for. Nothing was done.':'I got no text. When you reply, keep the ping (@ ON) turned on, or mention me. Discord hides the text from bots otherwise.')
     let out
-    try{out=await reply({text,post:to&&cfg.posts[to],board,asked,needs:need,run,action:change,offer,may:decides(m.author.id)})}
+    try{out=await reply({text,post:to&&cfg.posts[to],board,asked,needs:need,run,action:change,offer,may:decides(m.author.id),files,bring,...(give?{give}:{})})}
     catch(e){out=e instanceof RangeError?e.message:'That did not work. Check it in Workstreams.'}
     return say(out)
   }
@@ -252,20 +268,29 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,board,credent
     // A second press on a question that was just answered must not answer the next one.
     if(list&&(!x||k!==done.length))return whisper('This question was just answered.')
     if(d.type===3&&['answer','feedback','more'].includes(word))return back({type:9,data:form(word,o,x,k)})
-    const typed=(d.data.components||[]).flatMap(x=>x.components??[x.component]).map(x=>String(x?.value??'').trim())[0]
+    const fields=(d.data.components||[]).flatMap(x=>x.components??[x.component]).filter(Boolean),typed=String(fields.find(x=>x.value!==undefined)?.value??'').trim()
+    const files=fields.flatMap(x=>x.type===19?x.values||[]:[]).map(id=>d.data.resolved?.attachments?.[id]).filter(Boolean),hook=`/webhooks/${d.application_id}/${d.token}`
     let text=d.type===5?word+' '+typed:word
     if(list){
       let mine;try{[mine]=answers([x],d.type===5?typed:pick??(d.data.values||[]).join(','))}catch(e){if(!(e instanceof RangeError))throw e;return whisper(e.message)}
       const all=[...done,mine]
-      if(all.length<list.length){answered.set(post.q,all);const p=board().projects.find(p=>p.objectives.includes(o)),{embeds,keys}=compose(p,o,need(o),true);return back({type:7,data:{embeds,components:keys}})}
+      if(all.length<list.length){
+        if(files.length){
+          await back({type:6})
+          try{mine.files=await bring(files)}catch(e){return call(hook,{body:{content:e instanceof RangeError?e.message:'The files could not be loaded.',flags:64,allowed_mentions:none}})}
+          if(!asked.has(post.q)||(answered.get(post.q)||[]).length!==k)return
+        }
+        answered.set(post.q,all);const p=board().projects.find(p=>p.objectives.includes(o)),{embeds,keys}=compose(p,o,need(o),true)
+        return files.length?call(hook+'/messages/@original',{method:'PATCH',body:{embeds,components:keys}}):back({type:7,data:{embeds,components:keys}})
+      }
       text=all
     }
     await back({type:5})
-    let out;try{out=await reply({text,post,board,asked,needs:need,run,action:change,offer,may:decides(user.id)})}
+    let out;try{out=await reply({text,post,board,asked,needs:need,run,action:change,offer,may:decides(user.id),files,bring,...(give?{give}:{})})}
     catch(e){out=e instanceof RangeError?e.message:'That did not work. Check it in Workstreams.'}
     if(list&&!asked.has(post.q))answered.delete(post.q)
     const who=cfg.people.find(x=>x.id===user.id)?.name
-    await call(`/webhooks/${d.application_id}/${d.token}/messages/@original`,{method:'PATCH',body:{content:short(`**${who}:** ${out}`,1900),allowed_mentions:none}})
+    await call(hook+'/messages/@original',{method:'PATCH',body:{content:short(`**${who}:** ${out}`,1900),allowed_mentions:none}})
     if(post.input?!asked.has(post.q):need(o)?.key!==post.key)await strip()
   }
   // Connected only while somebody may use the buttons.

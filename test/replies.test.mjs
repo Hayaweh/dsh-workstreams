@@ -13,6 +13,7 @@ const dir=mkdtempSync(join(tmpdir(),'workstreams-replies-')),token='t'.repeat(60
 let time=Date.parse('2026-12-22T15:00:00Z'),id=1000n,rooms={11111:[],22222:[]},sent=[],reads=0;const calls=[]
 const answer=(body,status=200)=>({ok:status<300,status,headers:new Headers(),json:async()=>body})
 async function fetch(url,init){
+  if(url.includes('cdn.discordapp.com')){assert.ok(!init.headers,'no token goes to the file server');return {ok:!url.includes('lost'),status:200,arrayBuffer:async()=>Buffer.from('data')}}
   const u=new URL(url),path=u.pathname.replace('/api/v10','')
   if(/^\/(interactions|webhooks)\//.test(path)||init.method==='PATCH'){calls.push([init.method,path,JSON.parse(init.body)]);return {ok:true,status:204,headers:new Headers(),json:async()=>{throw Error('empty')}}}
   if(path==='/users/@me')return answer({id:'900000'})
@@ -36,8 +37,8 @@ const file=join(dir,'board.json');writeFileSync(file,JSON.stringify({rev:1,proje
 const plans={providers:[{provider:'openai',measuredMinutesAgo:0,windows:[{window:'w',leftPct:80,resetsAt:new Date(Date.now()+9e6).toISOString()}]}]}
 const ctx={get:()=>undefined,agents:{get:()=>undefined},sessionController:{},workspaceRegistry:{archiveSession:async()=>{}},tools:{get:()=>({execute:async()=>JSON.stringify(plans)})},llm:{listProviders:()=>[{id:'openai'}],listModels:async()=>[{id:'m'}],resolveModelInfo:async()=>({})}}
 const app=engine(ctx,file,dir),get=n=>app.db.projects[0].objectives.find(o=>o.key==='SX-'+n),vault={}
-const held=asks({open:new Map(),live:sid=>app.db.projects.flatMap(p=>p.objectives).find(o=>o.live?.sid===sid)?.live})
-const cfg=join(dir,'discord.json'),make=()=>notifier({asked:held.open,offer:o=>app.offer(o),file:cfg,board:()=>app.db,credentials:()=>({resolve:async r=>vault[r]&&{value:vault[r]},set:async(r,v)=>{vault[r]=v},unset:async r=>{delete vault[r]}}),action:a=>app.action(a),fetch,connect:o=>{if(buttonsOn===null)o.problem('No connection');return {ready:buttonsOn,close(){}}},hold:0,now:()=>time})
+const held=asks({hand:(sid,list)=>app.hand(sid,list),open:new Map(),live:sid=>app.db.projects.flatMap(p=>p.objectives).find(o=>o.live?.sid===sid)?.live})
+const cfg=join(dir,'discord.json'),make=()=>notifier({asked:held.open,give:held.give,attach:app.attach,offer:o=>app.offer(o),file:cfg,board:()=>app.db,credentials:()=>({resolve:async r=>vault[r]&&{value:vault[r]},set:async(r,v)=>{vault[r]=v},unset:async r=>{delete vault[r]}}),action:a=>app.action(a),fetch,connect:o=>{if(buttonsOn===null)o.problem('No connection');return {ready:buttonsOn,close(){}}},hold:0,now:()=>time})
 let buttonsOn=null,noFiles=false,refuseAll=false,n
 // null: the live connection failed. false: it is not up yet.
 n=make();const last=()=>sent.at(-1).content,says=async(re,...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k+1,'one answer to '+a[0]);assert.match(last(),re)},quiet=async(...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k,'no answer to '+a[0])}
@@ -100,7 +101,7 @@ try{
   assert.deepEqual(await press(one,'other:continue'),[]);assert.match((await press({id:'1'},'ws:continue'))[0][2].data.content,/too old/)
   out=await press(one,'ws:continue');assert.equal(get(1).state,'queued');assert.deepEqual(out.map(x=>[x[0],x[1].split('/')[1],x[2].type]),[['POST','interactions',5],['PATCH','webhooks',undefined],['PATCH','channels',undefined]]);assert.match(out[1][2].content,/^\*\*Robin:\*\* SX-1 continues/);assert.deepEqual(out[2][2],{components:[]})
   out=await press(one,'ws:continue');assert.match(out[0][2].data.content,/already settled/);assert.equal(out.length,2,'a second press changes nothing')
-  out=await press(two,'ws:feedback');assert.equal(out[0][2].type,9);assert.equal(out[0][2].data.components.length,1);assert.equal(get(2).state,'staffing');await press(two,'ws:feedback',{type:5,values:['Smaller\nparts']});assert.deepEqual([get(2).state,get(2).feedback],['queued','Smaller\nparts'])
+  out=await press(two,'ws:feedback');assert.equal(out[0][2].type,9);assert.deepEqual(out[0][2].data.components.map(x=>[x.type,x.component.type,x.component.required]),[[18,4,true],[18,19,false]]);assert.equal(get(2).state,'staffing');await press(two,'ws:feedback',{type:5,values:['Smaller\nparts']});assert.deepEqual([get(2).state,get(2).feedback],['queued','Smaller\nparts'])
   // Research: an answer goes on, sending back is a separate step
   {
     const study=()=>reset(1,{state:'blocked',index:0,items:[item('Researcher',{scope:'read only'}),item('Engineer')],asks:{sid:'s',role:'Researcher',changes:false,research:true,next:'Engineer',question:'Go on?'},review:undefined})
@@ -144,6 +145,21 @@ try{
     // The real thing, from the button to the board
     reset(1,{state:'staffing',index:0,items:[item('Engineer'),item('Reviewer',{scope:'read only'})],asks:undefined,review:undefined,tree:undefined,open:undefined,history:[{at:1},{at:5}]});get(1).live=null;await n.tick();post=about(1);assert.match(post.embeds[0].title,/Plan ready/);assert.match(desc(post),/\*\*1\. Engineer\*\* · m · changes files/);assert.match(post.file,/# 2\. Reviewer/);assert.deepEqual(labels(post),['Approve and start'])
     get(1).items[0].task='Another task';out=await press(post,'ws:approve');assert.match(out[0][2].data.content,/has changed/);assert.equal(get(1).state,'staffing','what was approved is what was shown');await n.tick();out=await press(about(1),'ws:approve');assert.match(out[1][2].content,/is approved/);assert.equal(get(1).state,'queued')
+  }
+  // Files, in the form of a button and with a reply
+  {
+    const file=(filename,more={})=>({id:'9',filename,size:4,url:'https://cdn.discordapp.com/attachments/1/'+filename,...more}),sendForm=async(m,id,text,files)=>{const from=calls.length;await n.press({id:'78',token:'tk',application_id:'900000',type:5,channel_id:'11111',member:{user:{id:'100001'}},message:{id:m.id,channel_id:'11111'},data:{custom_id:id,resolved:{attachments:Object.fromEntries(files.map((x,i)=>['f'+i,x]))},components:[{type:18,component:{type:4,custom_id:'t0',value:text}},{type:18,component:{type:19,custom_id:'files',values:files.map((x,i)=>'f'+i)}}]}});return calls.slice(from)}
+    const plain=(k)=>({id:'q'+k,question:'Look '+k+'?'}),run=()=>{const r=[{sid:'sess',index:0,role:'Engineer'}];return r}
+    reset(1,{state:'running',live:{sid:'sess',role:'Engineer'},runs:run(),decisions:[],asks:undefined});got=ask([plain(1),plain(2)]);await n.tick();post=about(1)
+    out=await sendForm(post,'ws:answer:0','Like this',[file('lost.png')]);assert.match(out.at(-1)[2].content,/lost\.png could not be loaded, so nothing was sent/);out=await sendForm(post,'ws:answer:0','Like this',[file('x.png',{url:'https://evil.example/x.png'})]);assert.match(out.at(-1)[2].content,/could not be loaded/)
+    out=await sendForm(post,'ws:answer:0','Like this',[file('a.png')]);assert.equal(out[0][2].type,6);assert.match(out.at(-1)[2].embeds[0].description,/✅ Like this\n📎 a\.png[^]*2 of 2/);out=await sendForm(post,'ws:answer:1','And this',[file('b.png')]);assert.match(out[1][2].content,/with files/)
+    let said=(await got).answers.map(x=>x.custom);assert.match(said[0],/^Like this\n\nFiles from the owner[^]*a\.png \(4 bytes\)$/);assert.match(said[1],/^And this[^]*b\.png/);assert.equal(readFileSync(said[1].match(/- (.*b\.png)/)[1],'utf8'),'data');assert.deepEqual(get(1).runs[0].files.map(x=>x.name),['a.png','b.png'])
+    got=ask([plain(1)]);await n.tick();await says(/with files/,'',{to:about(1).id,attachments:[file('c.png')]});assert.match((await got).answers[0].custom,/^See the attached files\.[^]*c\.png/)
+    reset(1,{state:'blocked',index:0,items:[item('Engineer')],runs:[{sid:'x9',index:0,role:'Engineer',reply:'Hm\nOWNER DECISION\nWhich logo?\nBLOCKED'}],note:'Engineer is blocked.',history:[{at:1},{at:77}],asks:{sid:'x9',role:'Engineer',changes:false,question:'Which logo?'}});await n.tick();post=about(1)
+    await says(/Write .answer. or/,'',{to:post.id,attachments:[file('d.png')]});await says(/so nothing was done/,'pause',{to:post.id,attachments:[file('d.png')]});assert.equal(get(1).state,'blocked')
+    out=await sendForm(post,'ws:answer','This one',[file('d.png')]);assert.match(out[1][2].content,/tries again with your answer/);assert.deepEqual([get(1).state,get(1).decisions.at(-1).text,get(1).decisions.at(-1).files.map(x=>x.name)],['queued','This one',['d.png']])
+    // With requested changes they join the files of the objective, which its planner opens
+    reset(4,{state:'verification',index:1,items:[item('Engineer',{result:'done'})],files:undefined,history:[{at:1},{at:78}]});await n.tick();out=await sendForm(about(4),'ws:feedback','Smaller',[file('e.png')]);assert.match(out[1][2].content,/gets a plan/);assert.deepEqual([get(4).state,get(4).files.map(x=>x.name)],['queued',['e.png']])
   }
   // Every message stays within what Discord takes
   {

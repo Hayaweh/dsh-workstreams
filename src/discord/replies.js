@@ -96,9 +96,10 @@ export function buttons(o,e,q,{done=[],may=false,a,whole=true}={}){
 }
 // The form behind Answer…, Revise plan… and Request changes…. x: the question it answers, if any, and k its number.
 export function form(word,o,x,k){
-  const field=(i,label,max=4000)=>({type:1,components:[{type:4,custom_id:'t'+i,label:cut(label,45),style:2,required:true,max_length:max}]})
+  const field=(i,label,max=4000)=>({type:18,label:cut(label,45),component:{type:4,custom_id:'t'+i,style:2,required:true,max_length:max}})
+  const files={type:18,label:'Files (optional)',description:'They go with what you write. Up to 10.',component:{type:19,custom_id:'files',min_values:0,max_values:10,required:false}}
   return {custom_id:'ws:'+word+(x?':'+k:''),title:cut(word==='feedback'?(o.state==='verification'?'Request changes to ':'Revise plan ')+o.key:'Answer '+o.key,45),
-    components:x?[field(0,x.question)]:[field(0,word==='feedback'?(o.state==='verification'?'What should change?':'What should be different?'):word==='more'?'What is missing?':'Your decision')]}
+    components:x?[field(0,x.question),files]:[field(0,word==='feedback'?(o.state==='verification'?'What should change?':'What should be different?'):word==='more'?'What is missing?':'Your decision'),files]}
 }
 const help='I understand `status`, `pause`, `continue`, `answer`, `more` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it. With the right to approve, also `approve`, `accept`, `merge`, `next`, `allow` and `refuse`, always as a reply to the message about it.'
 const vague=/^(approved|delete|overrule|yes|no|ok|okay|lgtm)\b/i
@@ -106,22 +107,29 @@ export const mayNot='You may reply here, but not approve. That is a separate cho
 
 // post: the bot message this replies to, if known. run: does one thing at a time with the board.
 // may: this person has the right to decide. text: what was written, or the answers when they were given with buttons.
-export async function reply({text,post,board,asked,needs,run,action,may=false,offer=()=>undefined}){
+export async function reply({text,post,board,asked,needs,run,action,may=false,offer=()=>undefined,files=[],bring=async()=>[],give=(q,list)=>q.answer({answers:list})}){
+  // files: what came along in Discord. Loaded only once it is clear that they are wanted.
+  const extra=files.length>0,none='Files go with an answer, `feedback` or `more`, so nothing was done.'
   if(post?.input){
     const q=post.q&&asked.get(post.q)
     if(!post.q)return 'I cannot answer this one from here. Open it in Workstreams.'
     if(!q)return 'This was already answered, or the session no longer waits for it.'
     if(q.guarded&&!may)return mayNot
     if(q.permission){
+      if(extra)return 'A permission request takes no files. '+'Reply `allow` or `refuse`.'
       const word=text.trim().toLowerCase();if(!['allow','refuse'].includes(word))return 'Reply `allow` to allow this once, or `refuse`.'
       if(word==='allow'&&!post.whole)return 'The request is not shown here in full. Decide it in Workstreams.'
       if(!q.answer(word==='allow'?'allowed-once':'rejected'))return 'This was already answered.'
       return word==='allow'?`Allowed once. ${q.role} goes on.`:`Not allowed. ${q.role} was told.`
     }
     if(q.guarded&&!post.whole)return 'The question is not shown here in full. Answer it in Workstreams.'
-    const list=Array.isArray(text)?text:answers(q.questions,text)
-    if(!q.answer({answers:list}))return 'This was already answered.'
-    return `Sent to ${q.role}: `+list.map(x=>x.selected.length?x.selected.map(s=>cut(s,150)).join(', '):x.custom?'your text':'skipped').join(' · ')
+    const list=Array.isArray(text)?text:answers(q.questions,text.trim()||!extra||many(q.questions)?text:'See the attached files.')
+    if(extra){
+      const to=list.at(-1);if(q.questions.at(-1).intent?.kind==='approval')return 'This question takes no files.'
+      to.files=await bring(files)
+    }
+    if(!give(q,list))return 'This was already answered.'
+    return `Sent to ${q.role}: `+list.map(x=>x.selected.length?x.selected.map(s=>cut(s,150)).join(', '):x.custom?'your text':'skipped').join(' · ')+(list.some(x=>x.files)?' · with files':'')
   }
   const m=text.match(/^(status|pause|continue|retry|feedback|answer|more|approve|accept|merge|next|allow|refuse)(?=$|[\s:])[\s:]*([\s\S]*)$/i)
   if(!m)return vague.test(text)?'I need the exact word, so nothing was done. '+help:help
@@ -135,6 +143,8 @@ export async function reply({text,post,board,asked,needs,run,action,may=false,of
   }
   if(!post&&!key)return `Which one? Reply to a message about it, or write for example \`${word} SG-5\`.`
   if(!['feedback','answer','more'].includes(word)&&rest)return `\`${word}\` takes no extra text, so nothing was done. Send it on its own.`
+  if(extra&&!['feedback','answer','more'].includes(word))return none
+  const got=extra?await bring(files):[],with1=got.length?{files:got}:{}
   return run(async()=>{
     const [p,o]=board().projects.flatMap(p=>p.objectives.map(o=>[p,o])).find(([,o])=>post?o.id===post.o:o.key===key)||[]
     if(!o)return post?'This has been deleted.':`I don't know ${key}.`
@@ -157,19 +167,20 @@ export async function reply({text,post,board,asked,needs,run,action,may=false,of
     if(word==='feedback'){
       if(!rest)return 'Write what should change after `feedback`.'
       if(rest.length>4000)return 'Keep the feedback under 4,000 characters.'
-      if(o.state==='verification'&&!o.parent){await go({op:'revise',text:rest});return `${o.key} gets a plan for these changes. What is done stays. I'll post when the plan is ready.`}
+      if(o.state==='verification'&&!o.parent){if(extra)await go({op:'files',files:[...(o.files||[]),...got]});await go({op:'revise',text:rest});return `${o.key} gets a plan for these changes. What is done stays. I'll post when the plan is ready.`}
       if(o.state!=='staffing'||!o.milestone&&!replans(o))return `${o.key} has no milestone plan or finished result waiting. The team of a single objective is changed in Workstreams.`
+      if(extra)await go({op:'files',files:[...(o.files||[]),...got]})
       await go({op:'replan',selection:o.planner,feedback:rest});return `${o.key} gets a revised plan with your feedback. I'll post when it is ready.`
     }
     if(word==='more'&&!o.asks?.research)return `${o.key} has no research to send back. It is: ${o.state}.`
     if(['answer','more'].includes(word)){
       if(!rest)return word==='more'?'Write what is missing after `more`.':'Write your decision after `answer`.'
       if(rest.length>4000)return 'Keep the answer under 4,000 characters.'
-      if(o.open?.length&&!o.asks&&word==='answer'){const x=o.open[0];await go({op:'reply',sid:x.sid,text:rest});return `Sent. Every step of ${o.key} that starts from now on gets your answer to ${x.role}.`}
+      if(o.open?.length&&!o.asks&&word==='answer'){const x=o.open[0];await go({op:'reply',sid:x.sid,text:rest,...with1});return `Sent. Every step of ${o.key} that starts from now on gets your answer to ${x.role}.`}
       if(!o.asks||o.asks.changes)return `${o.key} is not waiting for an answer. It is: ${o.state}.`
       const {role,next,research}=o.asks
-      if(research&&word==='answer'){await go({op:'decide',then:'next',text:rest});return next?`Sent. ${next} goes on with the report and your answer.`:'Sent. The research is finished.'}
-      await go({op:'decide',then:'retry',text:rest});return `Sent. ${role} tries again with your answer.`
+      if(research&&word==='answer'){await go({op:'decide',then:'next',text:rest,...with1});return next?`Sent. ${next} goes on with the report and your answer.`:'Sent. The research is finished.'}
+      await go({op:'decide',then:'retry',text:rest,...with1});return `Sent. ${role} tries again with your answer.`
     }
     const step=nextStep(o)
     if(!step)return `${o.key} can't be continued from here. Open it in Workstreams.`
