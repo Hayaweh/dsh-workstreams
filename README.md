@@ -95,7 +95,13 @@ Sessions use your model subscriptions or paid keys. **Without a quota source, Wo
 2. In DSH, ask: "Install the local plugin bundle in `<that folder>`". DSH links the folder, so it must not be moved afterwards.
 3. Open **Workstreams** in the sidebar. The first time, a tour starts by itself. Later you find it under **Tour**.
 
-To update, pull the repository, then turn the plugin off and on in DSH. Running sessions continue. When you update from 0.2.2 or older, restart DSH once instead: the files have moved, and DSH remembers the old place until it restarts.
+### Updates
+
+When there is a new version, an **Update** button appears at the top right of every Workstreams page. Press it, and the new version is installed and started within seconds. Running sessions continue. If the new version does not start, the one before comes back and you see why.
+
+Under **Settings → Updates** you can follow another branch or a fork, or turn this off. This needs Git and a clone, as above. Files you changed or commits you made in that folder are never overwritten: the update stops and tells you.
+
+Versions before 0.2.33 do not have the button yet. Update those once by hand: pull the repository, then turn the plugin off and on in DSH. From 0.2.2 or older, restart DSH instead.
 
 ## First steps
 
@@ -121,7 +127,7 @@ The tour covers these steps with the real controls:
 - The board, usage totals and Discord settings are in `~/.dsh/workstreams`. They never go into this repository.
 - The Discord bot token is kept in DSH's credential store.
 - Workstreams sends short excerpts of project notes to the models you choose. You approve the excerpts first.
-- Outside your model providers it contacts only Discord, if you connect it; your Git remotes, if syncing is on; and `openrouter.ai` for public model prices, for the cost estimates on the Usage page.
+- Outside your model providers it contacts only Discord, if you connect it; your Git remotes, if syncing is on; the repository it gets its updates from, every two minutes unless you turn that off; and `openrouter.ai` for public model prices, for the cost estimates on the Usage page.
 
 ## Documentation
 
@@ -136,6 +142,7 @@ Plain JavaScript modules, without a build step or dependencies.
 |---|---|
 | `src/index.js` | Start of the plugin in DSH |
 | `src/client.js` | The page |
+| `src/update.js` | Finds and installs new versions |
 | `src/engine` | Board, milestones, reviews, Git worktrees, project notes, import and the test slot |
 | `src/quota` | Quota, budget and usage totals |
 | `src/discord` | Messages, replies and buttons |

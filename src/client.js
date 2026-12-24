@@ -1232,6 +1232,25 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         row(h('small',null,s.source==='none'?'No quota source found.':'Quota source found.'),btn(s.unmetered?'Hide models without quota data':'Offer models without quota data',()=>run('settings',{unmetered:!s.unmetered})))),
       s.unmetered?'Workstreams may use the ticked providers. Models without quota data start without any limit, so tick only providers whose costs you accept.':'Workstreams may use the ticked providers, and only models with a fresh quota reading and enough left (Usage → Limits). That keeps work away from providers that bill per use.')
   }
+  const arrowUp=()=>h('svg',{width:15,height:15,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2.4,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'M12 20V5M5.5 11.5 12 5l6.5 6.5'}))
+  const news=(list,count)=>h('ul',{className:'news'},...list.map((x,i)=>h('li',{key:i},x)),count>list.length&&h('li',{key:'more'},`and ${count-list.length} more`))
+  // Where new versions come from. now: installs what was found.
+  function Updates({found,now,installing}){
+    const [s,load]=S(kept.get('updates')??null),[url,type]=S(null),[working,lock]=S(false),[wrong,fail]=S(''),version=found?.version
+    const ask=async(op,data)=>{lock(true);fail('');try{const v=await post(op,data);kept.set('updates',v);load(v);return true}catch(e){fail(e.message)}finally{lock(false)}}
+    E(()=>{ask('updates')},[version,found?.next?.sha])
+    if(!s)return setting('Updates',h('small',null,wrong||'Looking for a new version…'),'')
+    const typed=url!==null&&url.trim()!==(s.url||'')
+    return setting('Updates',h('div',{className:'updates'},
+        h('div',{className:'row'},h('strong',null,'Version '+s.version),h('small',null,[s.head&&s.head.slice(0,7),s.off?'not looking for updates':s.at&&'checked '+clock(s.at)].filter(Boolean).join(' · ')),!s.off&&h('button',{disabled:working,onClick:()=>ask('updateCheck')},working?'Checking…':'Check now'),h('button',{disabled:working,onClick:()=>ask('updateSource',{on:s.off})},s.off?'Look for updates':'Turn off')),
+        !s.off&&h('div',{className:'path'},input('Repository address',url??s.url??'',type),h('button',{disabled:working||!typed||!url.trim(),onClick:async()=>{if(await ask('updateSource',{url}))type(null)}},'Save address'),s.own&&h('button',{disabled:working,onClick:async()=>{if(await ask('updateSource',{url:''}))type(null)}},'Use the original')),
+        !s.off&&!typed&&s.heads?.length>0&&h('label',{className:'row'},'Branch',h('select',{'aria-label':'Branch to follow',disabled:working,value:s.heads.includes(s.branch)?s.branch:'',onChange:e=>e.target.value&&ask('updateSource',{branch:e.target.value})},!s.heads.includes(s.branch)&&h('option',{value:''},'Choose a branch'),...s.heads.map(b=>h('option',{key:b,value:b},b)))),
+        typed&&h('small',null,'Save the address first. Its branches are listed then.'),
+        (wrong||s.problem)&&h('div',{role:'alert'},wrong||s.problem),
+        !s.off&&!s.problem&&s.next&&h('div',{className:'found'},h('strong',null,s.next.back?`Version ${s.next.version} is what this branch holds now`:`Version ${s.next.version} is ready to install`),news(s.next.titles.slice(0,8),s.next.count),h('button',{className:'updateNow',disabled:installing||working,onClick:now},arrowUp(),installing?'Updating…':'Update')),
+        !s.off&&!s.problem&&!s.next&&s.at>0&&h('small',null,'You have the newest version of this branch.')),
+      'Workstreams looks for new commits every two minutes, and installs them only when you press Update. Running sessions go on meanwhile. If a new version does not start, the one before comes back. For a fork, enter its address, for example name/repository. Choose only a repository you trust: its code runs with your full rights.')
+  }
   // A guided first round. It points at the real controls, and every step can be skipped.
   const word=(name,help)=>h('li',{key:name},h('strong',null,name),' '+help)
   const since=(db,base)=>db.projects.flatMap(p=>p.objectives.filter(o=>o.history[0].at>=base.at&&!o.parent))
@@ -1343,10 +1362,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb [data-spot]{scroll-margin-top:24px;outline:3px solid #528ff2;outline-offset:4px;border-radius:12px;animation:wsSpot 1.6s ease-in-out 3}@keyframes wsSpot{50%{outline-color:color-mix(in srgb,#528ff2 25%,transparent)}}@media(prefers-reduced-motion:reduce){.wsb [data-spot]{animation:none}}
   .wsb .tour{position:fixed;right:24px;bottom:24px;z-index:30;width:min(390px,calc(100vw - 32px));max-height:min(620px,calc(100vh - 48px));overflow:auto;margin:0;padding:16px 18px;border:1px solid var(--edge);border-radius:16px;background-color:Canvas;background-image:linear-gradient(var(--surface),var(--surface));box-shadow:0 14px 44px #0005}.wsb:has(.tour)>article{padding-bottom:min(640px,80vh)}.wsb .tour h2{margin:10px 0 6px;font-size:18px}.wsb .tour p{margin:8px 0}.wsb .tour ul{display:grid;gap:5px;margin:8px 0;padding-left:18px}.wsb .tour progress{width:100%;margin-top:8px}.wsb .tour pre{white-space:pre-wrap}
   .wsb .tourTop{display:flex;align-items:center;justify-content:space-between;gap:8px}.wsb .tourTop button{margin:0 0 0 6px}.wsb .tour .todo{padding:9px 12px;border-radius:10px;font-weight:600;background:color-mix(in srgb,#528ff2 13%,transparent)}.wsb .tour .todo.ok{background:color-mix(in srgb,#24ae8b 17%,transparent)}
+  .wsb button.updateNow{display:inline-flex;align-items:center;gap:7px;border-color:transparent;background:#2d6fe8;color:#fff;font-weight:600}.wsb button.updateNow:not(:disabled):hover{background:#3b7cf2}.wsb .updates{display:grid;gap:10px;justify-items:start}.wsb .updates .row,.wsb .updates .path{margin:0}.wsb .updates .path{width:100%}.wsb .updates .found{display:grid;gap:8px;justify-items:start;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid color-mix(in srgb,#528ff2 45%,transparent);border-radius:12px;background:color-mix(in srgb,#528ff2 8%,transparent)}.wsb .news{display:grid;gap:3px;margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--quiet)}.wsb .updated.done{border-left-color:#24ae8b}.wsb .updated.failed{border-left-color:#e0544d}
   .wsb .tourPill{position:fixed;right:24px;bottom:24px;z-index:30;margin:0;border-radius:99px;box-shadow:0 8px 24px #0004}.wsb .denied pre{user-select:all;white-space:pre-wrap;margin:8px 0}`
   function Page(){
     // The last known board is shown at once; rev -1 lets any answer replace it.
-    const [db,board]=S(()=>kept.get('board')?.projects?{...kept.get('board'),rev:-1}:{projects:[],presets:[]}),[models,offer]=S(()=>kept.get('models')??[]),[error,fail]=S(''),[busy,lock]=S(false),[pid,focus]=K('project',''),[name,setName]=K('new name',''),[cwd,path]=K('new folder','')
+    const [db,board]=S(()=>kept.get('board')?.projects?{...kept.get('board'),rev:-1,update:undefined}:{projects:[],presets:[]}),[models,offer]=S(()=>kept.get('models')??[]),[error,fail]=S(''),[busy,lock]=S(false),[pid,focus]=K('project',''),[name,setName]=K('new name',''),[cwd,path]=K('new folder','')
     const store=v=>{kept.set('models',v);offer(v)}
     const p=db.projects.find(x=>x.id===pid)??db.projects[0]
     const [tab,change]=K('tab','board'),[target,point]=K('objective','')
@@ -1366,10 +1386,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const waiting=tab==='board'?[]:db.projects.flatMap(p=>p.objectives.filter(asksYou)).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0)
     openLimits=()=>{change('usage');if(typeof document!=='undefined')setTimeout(()=>document.querySelector('.wsb [data-limits]')?.scrollIntoView({behavior:'smooth'}),150)}
     const showAsks=()=>{kept.delete('board filter');kept.delete('board query');kept.set('counter open',{v:'Need attention',base:'""'});again(turn+1);change('board')}
+    // An update turns this page off and on again. It is opened again by itself, see apply.
+    const found=db.update,[installing,setInstalling]=S(false),upgrade=async()=>{setInstalling(true);fail('');kept.set('reopen',Date.now());try{await post('updateInstall')}catch(e){kept.delete('reopen');setInstalling(false);fail(e.message)}}
+    E(()=>{if(installing&&found?.last&&found.last.state!=='installing'){setInstalling(false);kept.delete('reopen')}},[found?.last?.at,found?.last?.state])
     const refresh=()=>post('models').then(store).catch(e=>fail(e.message))
     // Anything that is not a board would break the page, also the next time it is opened.
     const update=v=>{if(!v?.projects)throw Error('Unexpected answer. Nothing on this page was changed.');board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now})}
-    E(()=>{let live=true;let quiet=0;const load=first=>post('state',first?{}:{seen:kept.get('board')?.tag}).then(v=>{if(!live)return;if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>fail(e.message));load(true);refresh();const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])
+    E(()=>{let live=true;let quiet=0;const load=first=>post('state',first?{}:{seen:kept.get('board')?.tag}).then(v=>{if(!live)return;if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>{if(!(Date.now()-kept.get('reopen')<60000))fail(e.message)});load(true);refresh();const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])
     async function run(op,data){
       lock(true);fail('');const p=db.projects.find(x=>x.id===data?.project),o=p?.objectives.find(x=>x.id===data.id)
       try{const v=await post(op,{...data,prev:p?.rev||0,orev:o?.rev||0});update(v);return v}catch(e){fail(e.message);await post('state').then(update).catch(()=>{});return false}finally{lock(false)}
@@ -1383,8 +1406,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       path(folder)
       if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
     }
-    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)))),
+    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
       h('nav',{className:'tabs'},...['board','timeline','agents','teams','usage','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>{change(k);if(k==='project')point('')}},t(k),navIcon(k==='teams'?'agents':k)))),
+      found?.last&&found.last.state!=='installing'&&h('div',{className:'line attention updated '+found.last.state,role:'status'},h('div',null,found.last.state==='done'?`Workstreams was updated to ${found.last.to}`:found.last.state==='restart'?`Restart DSH to finish the update to ${found.last.to}`:`The update to ${found.last.to} was not installed. Version ${found.version} still runs.`,found.last.state==='failed'?h('small',null,found.last.problem):found.last.titles?.length>0&&news(found.last.titles.slice(0,5),found.last.count)),btn('OK',()=>post('updateSeen').then(()=>post('state')).then(update).catch(e=>fail(e.message)))),
       ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
       waiting.length>0&&h('div',{key:'asks',className:'line attention',role:'status'},h('div',null,plural(waiting.length,'question')+' for you',h('small',null,waiting.slice(0,6).map(({o})=>o.key||title(o)).join(', ')+(waiting.length>6?` and ${waiting.length-6} more`:''))),btn('Show',showAsks)),
       error&&h('div',{role:'alert'},error),!models.length&&h('aside',null,'No model can start work now. Either no fresh quota data has arrived yet, or nothing has more left than you always keep free (Usage → Limits). Settings → Models shows which providers are used.'),
@@ -1398,7 +1422,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         setting('Longest full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Longest full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'The next session starts as soon as a run has ended. A run that takes longer than this is stopped, but only when others wait.'),
         h(Sources,{db,run}),h(Home,{home:db.home||'',run,pick}),
         setting('Clean up worktrees',row((db.cleanup??24)>0&&h(NumberField,{key:'cleanup'+(db.cleanup??24),label:'Hours until a merged worktree is removed',value:db.cleanup??24,min:1,max:8760,unit:'hours after the merge',save:cleanup=>run('settings',{cleanup})}),btn((db.cleanup??24)>0?'Turn off':'Turn on',()=>run('settings',{cleanup:(db.cleanup??24)>0?0:24}))),
-          (db.cleanup??24)>0?'Removes the folder of finished work this long after it was merged into its milestone or your project. Its branch, commits and reports stay. Files that Git ignores, such as build output and logs, are deleted with it. A folder with changes that are not committed, or that a program is using, is kept.':'Worktrees stay until you remove them on the page of the objective.'),h(Discord,{db}))),
+          (db.cleanup??24)>0?'Removes the folder of finished work this long after it was merged into its milestone or your project. Its branch, commits and reports stay. Files that Git ignores, such as build output and logs, are deleted with it. A folder with changes that are not committed, or that a program is using, is kept.':'Worktrees stay until you remove them on the page of the objective.'),h(Discord,{db}),h(Updates,{found,now:upgrade,installing}))),
       h('div',{hidden:tab!=='teams'},h(Teams,{db,models,run,busy})),
       h('div',{hidden:tab!=='project','data-keep':p?.id},h('fieldset',{disabled:busy,className:'projects',style:{border:0,minWidth:0,padding:0}},
       (!deep||adding)&&h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name)),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),
@@ -1411,6 +1435,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     openSession=async sid=>{try{await post('open',{sid})}catch{ /* It opens anyway, to read. */ }ctx.uiWorkspace.openSession(sid)}
     ctx.effect(()=>ctx.locale.register(id,'en',{timeline:'Timeline',teams:'Teams',panel:'Workstreams',browse:'Browse…',board:'Board',agents:'Agents',usage:'Usage',history:'History',project:'Projects',settings:'Settings',open:'Open session'}));ctx.effect(()=>ctx.locale.register(id,'sv',{timeline:'Tidslinje',teams:'Team',panel:'Arbetsflöden',browse:'Bläddra…',board:'Tavla',agents:'Agenter',usage:'Användning',history:'Historik',project:'Projekt',settings:'Inställningar',open:'Öppna session'}));t=ctx.locale.bind(id)
     ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Page))
+    // Back to this page after an update, if that is where the owner pressed the button.
+    if(Date.now()-kept.get('reopen')<60000){
+      kept.delete('reopen');let n=0;ctx.effect(()=>{const timer=setInterval(()=>{try{ctx.get('layout').selectPanel(id);clearInterval(timer)}catch{if(++n>30)clearInterval(timer)}},100);return ()=>clearInterval(timer)})
+    }
     ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,order:41,label:()=>t('panel')},Icon))
   }}
 }})

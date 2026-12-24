@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {address,updater} from '../src/update.js'
+
+// Real Git repositories, and a stand-in for DSH's plugin manager.
+const base=mkdtempSync(join(tmpdir(),'ws-update-')),site=join(base,'site'),dir=join(base,'plugin'),file=join(base,'update.json'),board=join(base,'board.json')
+writeFileSync(board,'the board')
+const git=(cwd,...a)=>execFileSync('git',['-C',cwd,'-c','user.name=T','-c','user.email=t@t',...a],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()
+const release=(version,title,more={})=>{writeFileSync(join(site,'package.json'),JSON.stringify({name:'@local/dsh-workstreams',version,...more}));writeFileSync(join(site,'code.js'),version);git(site,'add','-A');git(site,'commit','-qm',title);return git(site,'rev-parse','HEAD')}
+mkdirSync(site);git(site,'init','-q','-b','main');release('1.0.0','First');git(base,'clone','-q',site,dir)
+let on=true,calls=[],refuse=()=>{},row={entryId:'include:x',moduleName:'@local/dsh-workstreams'}
+const now=()=>readFileSync(join(dir,'code.js'),'utf8'),saved=()=>JSON.parse(readFileSync(file,'utf8'))
+let app;const start=()=>{app?.close();return app=updater({file,board,root:dir,manager:()=>pm,protocols:'file',valid:x=>{if(!existsSync(x))throw new RangeError('bad address');return x}})}
+const pm={listPlugins:async()=>[row],setPluginEnabled:async(id,yes)=>{assert.equal(id,'include:x');const no=refuse(yes);calls.push(yes?`on ${now()}`:'off');if(no)return no;on=yes;if(yes){start();await app.arrived()}else app.close();return {application:'applied'}}}
+const install=async()=>{calls=[];const old=app;await (await old.prepare())();return old}
+try{
+  // --- Addresses: nothing that lets Git run a program, and no passwords
+  assert.equal(address('me/fork'),'https://github.com/me/fork');assert.equal(address('git@github.com:me/fork.git'),'git@github.com:me/fork.git')
+  for(const bad of ['ext::sh -c x','file:///c:/x','--upload-pack=x/y','https://u:p@x.y/a','C:/x/y','','https://x.y'])assert.throws(()=>address(bad),RangeError,bad)
+
+  // --- Nothing new, then a new commit
+  start();await app.peek();assert.equal(app.state.version,'1.0.0');assert.ok(!app.state.next);await assert.rejects(app.prepare(),/up to date/)
+  const sha=release('1.1.0','Second');await app.peek();assert.deepEqual([app.state.next.version,app.state.next.count,app.state.next.titles],['1.1.0',1,['Second']]);assert.equal(now(),'1.0.0','only looked')
+  assert.equal(git(dir,'status','--porcelain'),'')
+
+  // --- Things that say no before anything changes
+  writeFileSync(join(dir,'code.js'),'mine');await assert.rejects(app.prepare(),/changed by hand: code\.js/);git(dir,'checkout','-q','code.js');writeFileSync(join(dir,'notes.md'),'private')
+  row={...row,readOnlyReason:'unaddressable'};await assert.rejects(app.prepare(),/does not let/);delete row.readOnlyReason;assert.deepEqual(calls,[])
+
+  // --- The update itself: off, new files, on. The newest commit is taken, also when it came after the last look.
+  release('1.2.0','Third');const old=await install();assert.deepEqual(calls,['off','on 1.2.0']);assert.equal(on,true);assert.ok(old!==app);assert.equal(app.state.version,'1.2.0');assert.equal(old.state.busy,false)
+  assert.deepEqual([app.state.last.state,app.state.last.from,app.state.last.to,app.state.last.titles],['done','1.0.0','1.2.0',['Third','Second']]);assert.equal(git(dir,'branch','--show-current'),'main');assert.equal(readFileSync(join(dir,'notes.md'),'utf8'),'private')
+  assert.equal(readFileSync(join(base,'board.before-update.json'),'utf8'),'the board')
+  await app.action({op:'updateSeen'});assert.ok(!app.state.last);await app.peek();assert.ok(!app.state.next)
+  console.log('PASS a new version is found and installed')
+
+  // --- A version that does not start: the one before comes back, and the reason is shown
+  release('1.3.0','Broken');refuse=yes=>yes&&now()==='1.3.0'&&{application:'failed',error:{code:'x',diagnostic:'boom'}}
+  await install();assert.deepEqual(calls,['off','on 1.3.0','off','on 1.2.0']);assert.equal(on,true);assert.deepEqual([app.state.version,app.state.last.state,app.state.last.problem],['1.2.0','failed','boom']);assert.equal(git(dir,'status','--porcelain'),'?? notes.md')
+  await app.peek();assert.equal(app.state.next.version,'1.3.0','it can be tried again');release('1.3.1','Fixed');await install();assert.equal(app.state.last.state,'done');assert.equal(now(),'1.3.1')
+  // DSH refuses to turn it off, or wants a restart
+  release('1.4.0','Fourth');refuse=yes=>!yes&&{application:'failed',error:{diagnostic:'HMR transactions cannot be nested'}};await install();assert.deepEqual(calls,['off']);assert.equal(now(),'1.3.1');assert.match(app.state.last.problem,/nested/);assert.equal(app.state.busy,false)
+  refuse=yes=>yes&&{application:'restart-required',restartReason:'moved'};await install();assert.equal(saved().last.state,'restart');assert.equal(now(),'1.4.0');refuse=()=>{};start()
+  // Cut off halfway
+  writeFileSync(file,JSON.stringify({last:{state:'installing',sha:'x',to:'9'}}));start();await app.arrived();assert.match(app.state.last.problem,/interrupted/)
+  // A new file that is in the way of one of the owner's: Git refuses, nothing is lost
+  writeFileSync(join(site,'notes.md'),'theirs');release('1.5.0','Fifth');await install();assert.equal(app.state.last.state,'failed');assert.equal(readFileSync(join(dir,'notes.md'),'utf8'),'private');assert.equal(on,true);assert.equal(now(),'1.4.0');rmSync(join(dir,'notes.md'));await install();assert.equal(now(),'1.5.0')
+  console.log('PASS updates that fail leave the version from before')
+
+  // --- Another branch, and back
+  git(site,'checkout','-qb','try/new');release('2.0.0','Experiment');git(site,'checkout','-q','main');await app.peek();assert.ok(!app.state.next)
+  const info=await app.action({op:'updates'});assert.deepEqual(info.heads.sort(),['main','try/new']);assert.equal(info.branch,'main');await assert.rejects(app.action({op:'updateSource',branch:'no'}),/from the list/)
+  await app.action({op:'updateSource',branch:'try/new'});assert.equal(app.state.next.version,'2.0.0');await install();assert.equal(now(),'2.0.0')
+  await app.action({op:'updateSource',branch:'main'});assert.deepEqual([app.state.next.version,app.state.next.back],['1.5.0',true]);await install();assert.equal(now(),'1.5.0');assert.equal(app.state.last.state,'done')
+  // A fork, with a history of its own, then the first address again
+  const fork=join(base,'fork');git(base,'clone','-q','-b','main',site,fork);writeFileSync(join(fork,'code.js'),'fork');git(fork,'commit','-qam','Mine');writeFileSync(join(site,'x.txt'),'x');release('1.6.0','Sixth')
+  await assert.rejects(app.action({op:'updateSource',url:join(base,'nowhere')}),/bad address/);const f=await app.action({op:'updateSource',url:fork});assert.equal(f.own,true);assert.deepEqual(app.state.next.titles,['Mine']);await install();assert.equal(now(),'fork')
+  const back=await app.action({op:'updateSource',url:''});assert.equal(back.own,false);assert.equal(app.state.next.version,'1.6.0');await install();assert.equal(now(),'1.6.0')
+  // Work of the owner's own is never thrown away
+  writeFileSync(join(dir,'code.js'),'own');git(dir,'commit','-qam','Own');await app.peek();assert.ok(!app.state.next,'ahead is not behind');release('1.7.0','Seventh');await assert.rejects(app.prepare(),/1 commit of its own/);git(dir,'reset','-q','--hard','HEAD~1')
+  // Something else at the address, no answer, and turned off
+  git(site,'checkout','-qb','other');writeFileSync(join(site,'package.json'),'{"name":"other"}');git(site,'commit','-qam','Other');git(site,'checkout','-q','main');await app.action({op:'updates'});await app.peek()
+  const o=await app.action({op:'updateSource',branch:'other'});assert.match(o.problem,/does not hold Workstreams/);assert.ok(!app.state.next);await app.action({op:'updateSource',branch:''});assert.equal(app.state.next.version,'1.7.0')
+  const quiet=await app.action({op:'updateSource',on:false});assert.ok(quiet.off&&!quiet.next&&!app.state.next);await app.action({op:'updateSource',on:true});assert.ok(app.state.next)
+  rmSync(fork,{recursive:true,force:true});rmSync(join(dir,'.git'),{recursive:true,force:true});await app.peek();assert.match((await app.action({op:'updates'})).problem,/not a Git clone/)
+  console.log('PASS other branches, forks, own work and copies without Git')
+}finally{app?.close();rmSync(base,{recursive:true,force:true})}

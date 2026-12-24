@@ -7,6 +7,7 @@ import {slot,slotTool,jobsOf} from './engine/slot.js'
 import {take} from './engine/import.js'
 import {largest} from './engine/files.js'
 import {pulse} from './engine/pulse.js'
+import {updater} from './update.js'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {mkdirSync,readFileSync} from 'node:fs'
@@ -51,7 +52,9 @@ export function apply(ctx){
     const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid)}})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
     const discord=notifier({file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a)})
-    const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off}),heart=setInterval(alive.beat,30000)
+    const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off,update:fresh.state}),heart=setInterval(alive.beat,30000)
+    // DSH hands out services in the name of the plugin that asks. This plugin ends in the middle of an update, so the service itself is used.
+    const fresh=updater({file:join(dir,'update.json'),board:join(dir,'board.json'),manager:()=>{const pm=ctx.get('pluginManager');return pm?.[Symbol.for('cordis.original')]??pm},log:x=>console.info(x)})
     let tail=Promise.resolve(),pending=false,picking=false
     function serial(fn){const next=tail.then(fn);tail=next.catch(()=>{});return next}
     serial(app.onboard).catch(()=>ctx.logger.warn('Project onboarding unavailable'))
@@ -90,6 +93,11 @@ export function apply(ctx){
         if(a.op==='open')return reply(await app.peek(a.sid))
         if(a.op==='branches')return reply(await app.sources(a.project))
         if(a.op==='usage')return reply(spend.read())
+        if(a.op==='updateInstall'){
+          // Started from a click, never from a timer of this plugin: DSH counts those as part of the reload that made them, and refuses another.
+          const go=await fresh.prepare();reply(board());return void setImmediate(go)
+        }
+        if(/^update/.test(a.op))return reply(await fresh.action(a))
         if(/^discord/.test(a.op))return reply(await discord.action(a))
         await serial(async()=>{
           if(a.op!=='state'){await app.action(a);return reply(board())}
@@ -106,6 +114,6 @@ export function apply(ctx){
     const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
     // Hourly, so usage survives sessions and worktrees that are deleted later.
     const meter=setInterval(spend.scan,3600000)
-    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();app.close();slots.close();untool?.();unslot();unguard();unstay();unask();off()}
+    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();unask();off()}
   },'Workstreams board')
 }

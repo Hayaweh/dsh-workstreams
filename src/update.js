@@ -1,0 +1,133 @@
+import {execFile} from 'node:child_process'
+import {copyFileSync,existsSync,readFileSync,realpathSync,renameSync,writeFileSync} from 'node:fs'
+import {join,resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {promisify} from 'node:util'
+import {check} from './engine/core.js'
+
+// Updates Workstreams from its Git repository. The plugin folder is a clone that DSH links, so an update is: fetch, turn the
+// plugin off, move the clone, turn it on. Nothing is installed before the owner asks for it.
+const exec=promisify(execFile),every=120000,seen='refs/workstreams/update',placed='refs/workstreams/installed'
+const nul=process.platform==='win32'?'NUL':'/dev/null'
+// Git can run programs through some kinds of address, so only these two are taken. Never one with a password in it.
+const https=/^https:\/\/[\w.-]+(:\d+)?(\/[\w.~-]+)+\/?$/,ssh=/^(ssh:\/\/)?git@[\w.-]+[:/][\w./~-]+$/
+export const address=text=>{
+  const s=String(text??'').trim(),url=/^[\w-][\w.-]*\/[\w-][\w.-]*$/.test(s)?'https://github.com/'+s:s
+  check(url.length<=300&&(https.test(url)||ssh.test(url)),'Use an address such as https://github.com/name/repository, without a password in it')
+  return url
+}
+const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b
+const short=e=>String(e?.stderr||e?.message||e).trim().split('\n').filter(x=>x.trim()).at(-1)?.replace(/\/\/[^/@\s]*@/g,'//').slice(0,300)??''
+
+// manager: DSH's own plugin manager. It is asked for when needed, and must not belong to this plugin's own context, which ends halfway.
+export function updater({file,manager,board='',root=fileURLToPath(new URL('..',import.meta.url)),protocols='https:ssh',valid=address,log=()=>{}}){
+  root=resolve(root)
+  const pack=()=>JSON.parse(readFileSync(join(root,'package.json'),'utf8')),{name,version,repository}=pack()
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k))),GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GIT_ALLOW_PROTOCOL:protocols,GIT_SSH_COMMAND:'ssh -oBatchMode=yes'}
+  const git=async(...args)=>(await exec('git',['-C',root,'-c','core.hooksPath='+nul,'-c','core.fsmonitor=false',...args],{env,windowsHide:true,timeout:60000,maxBuffer:16*1024*1024})).stdout.trim()
+  const asked=(...args)=>git(...args).then(()=>true,()=>false)
+  const load=()=>{try{const v=JSON.parse(readFileSync(file,'utf8'));return v&&typeof v==='object'?v:{}}catch{return {}}}
+  const save=patch=>{const v={...load(),...patch};for(const k in v)if(v[k]===undefined)delete v[k];writeFileSync(file+'.tmp',JSON.stringify(v),{mode:0o600});renameSync(file+'.tmp',file)}
+  let next=null,problem='',at=0,busy=false,closed=false,heads=[],head='',place={},running=null
+
+  async function clone(){
+    const top=await git('rev-parse','--show-toplevel').catch(e=>{check(e.code!=='ENOENT','Git was not found on this computer. Install it, then restart DSH.');return ''})
+    check(top&&same(realpathSync(resolve(top)),realpathSync(root)),'This copy of Workstreams is not a Git clone, so it cannot update itself. Install it from a clone, as the README says.')
+  }
+  // Commits in the plugin folder that no repository is known to have.
+  const local=async()=>Number(await git('rev-list','--count','HEAD','--not','--remotes','--glob=refs/workstreams/*'))
+  // The address and branch from the settings, else where the clone came from.
+  async function source(){
+    const own=load();let url=own.url
+    if(!url)for(const x of [(await git('remote','get-url','origin').catch(()=>'')).replace(/^(https:\/\/)[^/@]*@/,'$1'),(repository?.url??'').replace(/^git\+/,'')])if(!url)try{url=valid(x)}catch{}
+    check(url,'Enter the address of the repository')
+    const lines=(await git('ls-remote','--symref','--',url,'HEAD','refs/heads/*').catch(e=>{throw new RangeError('The repository did not answer: '+short(e))})).split('\n')
+    const list=new Map(lines.map(l=>l.match(/^([0-9a-f]{40,64})\trefs\/heads\/(.+)$/)).filter(Boolean).map(m=>[m[2],m[1]])),main=lines.map(l=>l.match(/^ref: refs\/heads\/(.+)\tHEAD$/)?.[1]).find(Boolean)
+    const here=await git('symbolic-ref','--short','-q','HEAD').catch(()=>''),branch=own.branch||[here,main,...list.keys()].find(x=>list.has(x))
+    heads=[...list.keys()];place={url,branch}
+    check(branch&&list.has(branch),own.branch?`There is no branch ${own.branch} at this address any more. Choose another one.`:'This repository has no branches')
+    return {url,branch,sha:list.get(branch)}
+  }
+  async function look(){
+    await clone();const to=await source();head=await git('rev-parse','HEAD')
+    if(to.sha===head){next=null;return}
+    if(next?.sha===to.sha&&next.from===head)return
+    await git('fetch','--no-tags','--no-recurse-submodules','--',to.url,`+refs/heads/${to.branch}:${seen}`).catch(e=>{throw new RangeError('The new version could not be fetched: '+short(e))})
+    const sha=await git('rev-parse',seen),back=await asked('merge-base','--is-ancestor',sha,head)
+    // This copy is ahead. Work of its own stays; otherwise the branch was changed or taken back, and that is followed.
+    if(sha===head||back&&await local()){next=null;return}
+    let theirs;try{theirs=JSON.parse(await git('show',sha+':package.json'))}catch{}
+    check(theirs?.name===name,'This branch does not hold Workstreams, so nothing can be installed from it.')
+    const titles=(await git('log','--format=%s','-n','30',`${head}..${sha}`)).split('\n').filter(Boolean)
+    next={sha,from:head,version:String(theirs.version).slice(0,40),branch:to.branch,count:Number(await git('rev-list','--count',`${head}..${sha}`)),...(back?{back:true}:{}),titles:titles.map(x=>x.slice(0,200))}
+  }
+  // One look at a time. A failed one keeps what was found before, and says why.
+  function peek(){return running??=look().then(()=>{problem=''},e=>{problem=e instanceof RangeError?e.message:'Could not look for updates: '+short(e)}).finally(()=>{at=Date.now();running=null})}
+
+  // Everything that can say no comes before anything changes.
+  async function prepare(){
+    check(!busy,'An update is already being installed');busy=true
+    try{
+      await running;await peek();check(!problem,problem);check(next,'Workstreams is up to date')
+      const pm=manager();check(pm,'This DSH version offers no way to reload a plugin. Pull the repository, then turn Workstreams off and on under Plugins.')
+      const changed=(await git('status','--porcelain','--untracked-files=no')).split('\n').filter(Boolean).map(x=>x.replace(/^\s*\S+\s+/,''))
+      check(!changed.length,`Files in the Workstreams folder were changed by hand: ${changed.slice(0,5).join(', ')}${changed.length>5?` and ${changed.length-5} more`:''}. Commit or undo that first, so that nothing is lost.`)
+      const own=await local()
+      check(!own||await asked('merge-base','--is-ancestor','HEAD',next.sha),`The Workstreams folder has ${own} commit${own>1?'s':''} of its own that are not in the new version. Merge them by hand.`)
+      const row=(await pm.listPlugins()).find(x=>x.moduleName===name)
+      check(row&&!row.readOnlyReason,'DSH does not let Workstreams reload itself here. Pull the repository, then turn it off and on under Plugins.')
+      const to=next;return ()=>install(pm,row.entryId,to).catch(e=>log('Workstreams update stopped: '+short(e)))
+    }catch(e){busy=false;throw e}
+  }
+  // Runs on after this plugin was turned off, so it uses nothing of its context. The new copy reads the result from the file.
+  async function install(pm,id,to){
+    const old=await git('rev-parse','HEAD'),branch=await git('symbolic-ref','--short','-q','HEAD').catch(()=>'')
+    const last={from:version,to:to.version,sha:to.sha,titles:to.titles,count:to.count,at:Date.now(),state:'installing'}
+    const say=(state,why)=>{log(`Workstreams update to ${to.version}: ${state}${why?', '+why:''}`);save({last:{...last,state,...(why?{problem:why}:{})}})}
+    const turn=async on=>{try{const r=await pm.setPluginEnabled(id,on);return r.application==='applied'?{ok:true}:{again:r.application==='restart-required',why:r.restartReason??r.error?.diagnostic??r.error?.code??r.application}}catch(e){return {why:short(e)}}}
+    try{
+      save({last})
+      const off=await turn(false)
+      if(!off.ok&&!off.again)return say('failed',String(off.why))
+      let why=''
+      try{
+        // The new version may write the board in a way the old one cannot read.
+        if(board&&existsSync(board))copyFileSync(board,board.replace(/\.json$/,'.before-update.json'))
+        if(await asked('merge-base','--is-ancestor',old,to.sha))await git('merge','--ff-only','-q',to.sha)
+        // Another branch, or a history that was rewritten. The own branch stays as it is.
+        else await git('checkout','-q','--detach',to.sha)
+        await git('update-ref',placed,to.sha)
+      }catch(e){why=short(e)||'Git could not write the new files'}
+      if(!why){const on=await turn(true);if(on.ok){if(load().last?.state!=='done')say('done');return}if(on.again)return say('restart',String(on.why));why=String(on.why)}
+      // Back to what worked.
+      await turn(false);try{if(branch)await git('checkout','-q',branch);else await git('checkout','-q','--detach',old);await git('reset','-q','--hard',old)}catch(e){why+='. '+short(e)}
+      say('failed',why);const on=await turn(true);if(!on.ok)say('failed',`${why}. Turn Workstreams on again under Plugins.`)
+    }finally{busy=false}
+  }
+
+  // An update that this copy was started by.
+  async function arrived(){
+    const {last}=load();if(last?.state!=='installing')return
+    const sha=await git('rev-parse','HEAD').catch(()=>'')
+    if(load().last?.state==='installing')save({last:{...last,...(sha===last.sha?{state:'done'}:{state:'failed',problem:'It was interrupted'})}})
+  }
+  async function tick(){if(!closed&&!busy&&!load().off)await peek()}
+  const first=setTimeout(()=>{arrived().catch(()=>{}).then(tick)},3000),timer=setInterval(tick,every);first.unref?.();timer.unref?.()
+  return {
+    // What every page needs.
+    get state(){const {last,off}=load();return {version,busy,...(next&&!off?{next}:{}),...(last&&last.state!=='seen'?{last}:{})}},
+    async action(a){
+      if(a.op==='updates'){if(!at&&!load().off)await peek()}
+      else if(a.op==='updateCheck')await peek()
+      else if(a.op==='updateSource'){
+        const own=load(),url=a.url===undefined?own.url:a.url.trim()?valid(a.url):undefined
+        if(a.branch&&!heads.includes(a.branch))await peek()
+        check(a.branch===undefined||typeof a.branch==='string'&&(!a.branch||heads.includes(a.branch)),'Choose a branch from the list')
+        save({url,branch:a.url!==undefined?undefined:a.branch===undefined?own.branch:a.branch||undefined,off:a.on===undefined?own.off:a.on?undefined:true})
+        next=null;await running;if(!load().off)await peek()
+      }else if(a.op==='updateSeen'){const {last}=load();if(last&&last.state!=='installing')save({last:{...last,state:'seen'}})}
+      const own=load();return {version,head,...place,heads,at,problem:own.off?'':problem,off:!!own.off,own:!!own.url,...(next&&!own.off?{next}:{})}
+    },
+    prepare,peek,arrived,close(){closed=true;clearTimeout(first);clearInterval(timer)}
+  }
+}

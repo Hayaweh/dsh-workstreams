@@ -81,6 +81,15 @@ Also:
 - Workstreams saves the time every 30 seconds. A gap of more than two minutes means that DSH was off or the PC slept. The timeline shows it as **DSH was off**, and it does not count as work or waiting. Turning only the plugin off does not count, because DSH's sessions go on.
 - Do not also turn on DSH's own "Session auto-resume". Both would tell the session to go on.
 
+## Updates
+
+- Workstreams looks for new commits every two minutes with `git ls-remote`. It fetches them, but installs nothing until the owner presses **Update**.
+- The address and the branch come from the clone, unless others are set. Only `https` and `ssh` addresses are taken, because Git can run programs through some other kinds.
+- An update turns the plugin off, moves the clone to the new commit and turns the plugin on, through DSH's own plugin manager. Its last steps run after the old copy has ended, so they use nothing that ends with it.
+- It is started by a click, never by a timer. DSH counts timers of a plugin as part of the reload that started it, and refuses a reload inside a reload.
+- Everything that can refuse the update is checked first. Changed files and own commits in the plugin folder are never overwritten.
+- If the new version does not start, the clone goes back to the old commit and the old version starts again. The board is copied to `board.before-update.json` first.
+
 ## Safety
 
 - Worker sessions keep DSH's sandbox and Ask approval. Workstreams checks both before each prompt.
@@ -88,6 +97,7 @@ Also:
   - A planner or agent can use such a role from the library, but cannot give these rights to a role.
   - Plans and suggested teams with this role wait for the owner, also with automatic approval on.
   - The role must work in its worktree and report every change outside it. That is an instruction, not a limit. Reviewers are told that the diff does not show those changes.
+- An update runs the code of the chosen repository with the owner's full rights. The settings say so.
 - The worktree folder must be outside every repository.
 - When you delete something, you first see what would be lost.
 - Worktrees are cleaned up by themselves, 24 hours after the merge unless set otherwise. This only happens when all changes are committed and merged, no session is busy and no program uses the folder. Work that was accepted but not merged keeps its worktree. The branch always stays. Ignored files are deleted without asking.

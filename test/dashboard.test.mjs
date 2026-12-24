@@ -145,6 +145,14 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
   // An answer that is no board leaves the page as it was, and is not remembered
   const was=global.fetch,shown=state[0],kept=window.dshWorkstreams;let calls=0;global.fetch=async()=>{calls++;return {ok:true,json:async()=>[{model:'x'}]}};fresh();click('settings');{const f=()=>render().find(x=>x.props?.['aria-label']==='Sessions at once').props,n=calls;f().onChange({target:{value:'7'}});await f().onBlur();assert.ok(calls>n,'it was sent')};global.fetch=was;assert.equal(state[0],shown);assert.ok(!Array.isArray(kept.get('board')))
 }
+// A new version: a button on every page, and what became of the last update
+{
+  const button=()=>render().find(x=>x.type==='button'&&x.props.className==='updateNow'),all=()=>JSON.stringify(render());fresh();click('board');assert.ok(!button())
+  db.update={version:'1.0.0',busy:false,next:{sha:'a',version:'1.1.0',count:1,titles:['Better']}};for(const tab of ['board','teams','history']){fresh();click(tab);assert.ok(button(),tab)};assert.ok(button().children.includes('Update'));assert.match(button().props.title,/1\.1\.0: Better/)
+  db.update={version:'1.0.0',busy:true};assert.ok(button().props.disabled)
+  db.update={version:'1.1.0',last:{state:'done',to:'1.1.0',titles:['Better'],count:7}};assert.ok(!button());assert.match(all(),/Workstreams was updated to 1\.1\.0/);assert.match(all(),/and 6 more/)
+  db.update={version:'1.0.0',last:{state:'failed',to:'1.1.0',problem:'boom',titles:[]}};assert.match(all(),/was not installed\. Version 1\.0\.0 still runs/);assert.match(all(),/boom/);db.update.last.state='restart';assert.match(all(),/Restart DSH to finish/);delete db.update
+}
 fresh();click('usage');assert.match(JSON.stringify(render()),/Reading your session history/)
 // Quota per subscription with its forecast, and the cost of each day
 {
