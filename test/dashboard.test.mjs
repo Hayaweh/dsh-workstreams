@@ -48,7 +48,8 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
 }
 // Pausing lets the session finish its step, so it is not shown as paused yet
 {
-  const o=db.projects[0].objectives.find(x=>x.live),was={...o};Object.assign(o,{state:'paused',testing:'waiting',note:'Pauses when this step is done.'});delete o.input;delete o.dry;fresh();click('board');const all=()=>JSON.stringify(render())
+  const o=db.projects[0].objectives.find(x=>x.live),was={...o};{const before={...o};Object.assign(o,{state:'running',testing:'command',job:{label:'npm test',at:1}});delete o.input;delete o.dry;fresh();click('board');assert.match(JSON.stringify(render()),/Waiting for its command/);for(const k in o)delete o[k];Object.assign(o,before)}
+  Object.assign(o,{state:'paused',testing:'waiting',note:'Pauses when this step is done.'});delete o.input;delete o.dry;fresh();click('board');const all=()=>JSON.stringify(render())
   assert.match(all(),/Waiting to test, then pauses/);o.testing='running';assert.match(all(),/Testing, then pauses/);delete o.testing;assert.match(all(),/Pauses after this step/);for(const k in o)delete o[k];Object.assign(o,was);fresh()
 }
 // Full access is given only after a warning
@@ -154,6 +155,8 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   assert.equal(seenIn('question'),'Red or blue?');assert.ok(find('Answer & continue').props.disabled);assert.ok(!find('Skip to QA').props.disabled);assert.ok(!find('Run one more round'))
   box().props.onChange({target:{value:'x'.repeat(50001)}});assert.ok(find('Answer & continue').props.disabled);box().props.onChange({target:{value:'Blue'}});await find('Answer & continue').props.onClick()
   const a=sent.find(x=>x.op==='decide');assert.deepEqual([a.then,a.text,a.id],['retry','Blue',fail.id]);assert.equal(box().props.value,'','the box is empty after sending')
+  // Without a question the page says so, and trying again needs no text
+  const asking=fail.asks.question;delete fail.asks.question;assert.match(text(render().find(x=>x.props?.className==='decide')),/did not say what it needs.*What to do:.*Try again/s);assert.ok(!find('Try again').props.disabled);fail.asks.question=asking
   // Research: going on is the main choice and needs no text
   fail.asks={...fail.asks,role:'Researcher',research:true};const main=()=>render().find(x=>x.type==='button'&&x.props.className==='primary'&&/^(Go on|Finish)/.test(x.children[0]));assert.equal(main().children[0],'Go on to QA');assert.ok(!main().props.disabled);assert.ok(find('Send back to Researcher').props.disabled)
   await main().props.onClick();assert.equal(sent.filter(x=>x.op==='decide').at(-1).then,'next');delete fail.asks.next;assert.equal(main().children[0],'Finish with this report');fail.asks={sid:'r',role:'Engineer',changes:false,question:'Red or blue?',next:'QA'}
@@ -247,7 +250,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   click('project');assert.equal(pieces().filter(x=>/Runtime|Interior|Foveation/.test(JSON.stringify(x.children[2].children[0]))).length,0);assert.match(JSON.stringify(pieces().find(x=>JSON.stringify(x).includes('VR support'))),/AL-22 Blocked/);item('VR support')
   item('Interior')
   assert.equal(render().find(x=>x.props?.role==='tab'&&x.props['aria-selected']).children[0],'Conflicts','a conflict the owner can resolve comes first')
-  assert.equal(render().filter(x=>x.children[0]==='Resolve conflict').length,1);assert.ok(!render().some(x=>x.children[0]==='Authorize next session'));assert.ok(render().some(x=>String(x.children[0]).startsWith('AL-20 · ')&&x.type==='button'))
+  assert.equal(render().filter(x=>x.children[0]==='Resolve conflict').length,1);assert.ok(!render().some(x=>x.type==='button'&&/^Continue with /.test(x.children[0])));assert.ok(render().some(x=>String(x.children[0]).startsWith('AL-20 · ')&&x.type==='button'))
   // Finished work that is not right yet: ask for changes, look at the steps for them, or take it back
   {
     const old=project.objectives,step=(role,x={})=>({role,task:'Do '+role,mandate:'M',scope:role==='Engineer'?'workspace edits':'read only',selection,...x}),run=(i,role,x={})=>({sid:'c'+i,index:i,role,selection,at:1,endedAt:2,reply:'Report\nWORK_DONE',passed:true,access:{sandbox:role==='Engineer'?'workspace-write':'read-only'},...x})
@@ -290,12 +293,12 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     const back=name=>all.slice(0,at).findLast(x=>x.props?.['aria-label']===name);return {model:back('Select model'),effort:back('Default effort')}}
   const value=(label,last)=>near(label,last).model.props.value,none=()=>db.projects[1].objectives=[]
   const base={id:'q',key:'AL-50',goal:'Remember',state:'blocked',index:0,items:[{role:'Engineer',task:'t',mandate:'m',selection:{...B,reasoningEffort:'high'}}],history:[{state:'blocked',at:1}],runs:[run(A,-1,5),run(B,0,9)],live:null}
-  const open=(o,make)=>{project.objectives=[o];fresh();click('project');make?compose():item('Remember')},retry='Authorize next session',plan='Request plan'
+  const open=(o,make)=>{project.objectives=[o];fresh();click('project');make?compose():item('Remember')},retry='Continue with Engineer',plan='Request plan'
   const draft={...base,state:'backlog',index:-1,items:[],runs:[]}
   none();state[1]=[{...A,left:50,efforts:['high']},{...B,left:60,efforts:['high']}]
   open(base);assert.equal(value(retry),1);assert.equal(near(retry).effort.props.value,'high');open(base,true);assert.equal(value(plan),0);open(base)
   near(retry).model.props.onChange({target:{value:'0'}});assert.equal(value(retry),0);near(retry).model.props.onChange({target:{value:''}});assert.equal(value(retry),'','clearing stays cleared')
-  open({...base,index:-1,planner:A,items:[],runs:[run(A,-1,5)]});assert.equal(value(retry),0)
+  open({...base,index:-1,planner:A,items:[],runs:[run(A,-1,5)]});assert.equal(value('Continue with the planner'),0)
   for(const make of [true,false]){open(draft,make);assert.equal(value(plan),'')}
   db.projects[1].objectives=[{...base,id:'other',runs:[run(A,-1,1),run(B,-1,7),run(A,0,9)]}];for(const make of [true,false]){open(draft,make);assert.equal(value(plan),1,'another project')}
   none();open({...base,clash:[{id:'q2',conflict:true,files:['x']}],tree:{cwd:'P',base:'0123456789',branch:'p',head:'h'},runs:[run(A,0,3),run(B,1,9,'read-only')]});assert.equal(value('Resolve conflict'),0,'last model that edited')

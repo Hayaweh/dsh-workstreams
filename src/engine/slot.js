@@ -105,6 +105,8 @@ export function jobsOf(ctx){
   const jobs=()=>ctx.get('jobs'),tool=process.platform==='win32'?'pwsh':'bash',active=x=>['running','stopping'].includes(x.status)
   const alive=(sid,id)=>{try{return active(jobs().get(id,sid))}catch{return false}}
   return {
+    // The background command that a session started last, if one still runs.
+    of(sid){try{const x=jobs().list(sid).filter(x=>x.owner===sid&&active(x)).sort((a,b)=>b.startedAt-a.startedAt)[0];return x&&{label:x.label,at:x.startedAt}}catch{}},
     alive,busy:sid=>{try{return jobs().list(sid).some(x=>x.owner===sid&&active(x))}catch{return true}},
     kill(sid,id,why){try{jobs().kill(id,sid,why)}catch{ /* It has just ended. */ }},
     async start(sid,{command,description,workdir}){

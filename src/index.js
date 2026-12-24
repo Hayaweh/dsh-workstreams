@@ -48,7 +48,7 @@ export function apply(ctx){
   mkdirSync(dir,{recursive:true,mode:0o700})
   const own=machine(ctx,dir)
   ctx.effect(()=>{
-    const app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,tests:{of:sid=>slots.testing(sid),stop:sid=>slots.drop(sid)}})
+    const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid)}})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
     const discord=notifier({file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a)})
     const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off}),heart=setInterval(alive.beat,30000)
@@ -60,7 +60,7 @@ export function apply(ctx){
       return reason?{kind:'deny',reason}:next()
     })
     const unstay=ctx.on('working-directory/access',async({agent,path},next)=>{stay(app.find,agent.session,path);return next()})
-    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1,jobs:jobsOf(ctx)}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
+    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1,jobs:commands}),name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
     const untool=ctx.tools?.register(slotTool(slots,name)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
     const watch=setInterval(()=>slots.look(),3000)
     // Prepended, so it sees a question before DSH's own card does.

@@ -90,10 +90,17 @@ function stuck(o){
   if(r&&!r.answered&&['paused','blocked'].includes(o.state)&&!o.live&&!o.unsaved)return r
 }
 const judge=o=>reads(o.items[o.index])?stuck(o):undefined
+// How a report has to end. Sessions sometimes put the word in bold.
+const signed=/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,done1=/(^|\n)[^\w\n]*WORK_DONE\W*$/
 // A review that passes work and also lists something that must change contradicts itself. The finding counts.
-const wantsChanges=r=>/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply)||/(^|\n)WORK_DONE$/.test(r.reply)&&demands(r)
+const wantsChanges=r=>/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply)||done1.test(r.reply)&&demands(r)
 // What the agent asks the owner, when it wrote it down as asked.
 const question=reply=>prose(unteam(reply)).trimEnd().replace(/(^|\n)[^\w\n]*(BLOCKED|CHANGES_NEEDED)\W*$/,'').split(/(?:^|\n)[^\w\n]*OWNER DECISION\b[^\w\n]*/).slice(1).at(-1)?.trim().slice(0,1200)
+// Why work stopped, in one line that says what the owner is needed for.
+function stopNote(r){
+  const q=question(r.reply)?.replace(/\s+/g,' ').replace(/[*`]/g,''),first=q?.match(/^.{20,150}?[.?!](?=\s|$)/)?.[0]??(q?.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q)
+  return q?`${r.role} needs your decision: ${first}`:signed.test(r.reply)?`${r.role} could not go on and did not say what it needs from you.`:`${r.role} stopped without a clear result.`
+}
 function review(o){
   const r=stuck(o),x=o.items[o.index]
   delete o.asks;delete o.review
@@ -116,9 +123,9 @@ function sendBack(o,r){
 // home: where new worktrees go until the owner chooses another folder.
 // settle: how long after a start nothing new begins, so that DSH and its providers are ready.
 // access: tells whether DSH can work in a worktree folder.
-export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={of(){},stop(){}}}={}){
+export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,tests={of(){},stop(){}}}={}){
   const api=ctx.sessionController
-  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),calm=Date.now()+pause
+  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),calm=Date.now()+pause
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   db.home??=home
   // A board from before these settings keeps to the providers it used, and never to one without quota data.
@@ -588,14 +595,14 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
         await finish(p,o,r)
         return o.index===at?commit():enqueue(o,a.auto?`Team suggested by ${r.role} approved automatically: ${names}`:`Owner approved ${r.team?`the team ${r.role} suggested`:'this team'}: ${names}`)
       }
-      check(said||then!=='retry','Write your decision first')
+      check(said||then!=='retry'||!o.asks?.question&&!o.asks?.changes&&!o.asks?.research&&!r.team&&!r.misfit,'Write your decision first')
       check(then!=='fix'||!editor,'Only a review can be sent back')
       check(then!=='next'||!editor||o.asks?.next,'There is no next role to go on with')
       check(then!=='fix'||author(o)>=0,'No earlier role can make changes')
       if(said)(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said})
       if(then==='retry'){
         r.answered=true;delete o.preflight
-        return enqueue(o,`Owner answered. ${r.role} tries again`)
+        return enqueue(o,said?`Owner answered. ${r.role} tries again`:`Owner lets ${r.role} try again`)
       }
       // The owner is satisfied with the research: the next role gets the report and the answer.
       if(then==='next'&&research(o)){
@@ -769,7 +776,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
-    const asking='If you end with BLOCKED because the owner must decide something, put this just before that last line, after any evidence block: a line OWNER DECISION, then the question, the options and the one you recommend, in plain words and under 120 words.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id)):'')
+    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id)):'')
     const ending=reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
@@ -835,10 +842,10 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   const cutOff=kind=>['open','interrupted','error','quota'].includes(kind)
   // Nothing runs in a session that waits for quota, and DSH may not have it open.
   async function halt(o){
-    if(o.dry)return abandon(o,o.live,'blocked','Stopped. Inspect partial changes.')
+    if(o.dry)return abandon(o,o.live,'blocked','Stopped. What it changed so far is kept in the worktree.')
     mark(o,'stopping');tests.stop(o.live.sid);await api.cancel({sessionId:o.live.sid})
   }
-  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();o.live=null;delete o.testing;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
+  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();o.live=null;delete o.testing;delete o.job;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
   // Lets a session go on that stopped before its report: DSH went down or the provider failed. The same session
   // continues, because it knows what it already did. unsent: its assignment never arrived, so that is sent again.
   // Without quota it waits in o.dry: at, low (the reading says so), back (the reset), next (no try before this) and
@@ -891,7 +898,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   }
   // DSH does not know the session any more. Without a trace of work, a new one can do the assignment.
   async function gone(p,o,r){
-    if(o.state==='stopping')return abandon(o,r,'blocked','Stopped. Inspect partial changes.')
+    if(o.state==='stopping')return abandon(o,r,'blocked','Stopped. What it changed so far is kept in the worktree.')
     if(o.state==='paused'||o.items[o.index]?.merge||!await untouched(p,o))return abandon(o,r,o.state==='paused'?'paused':'blocked','Its session no longer exists. Its changes are kept in the worktree. Look at them before continuing.')
     abandon(o,r,'queued','Its session was lost before it did anything. A new one starts.')
   }
@@ -952,6 +959,62 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     const old=db.projects.flatMap(p=>p.gone||[]).find(x=>x.sids.includes(session.id))
     if(old)return {tree:old.cwd,worker:true}
   }
+  // The newest message of a session since its assignment. Nothing at all: it wrote something new meanwhile.
+  async function lastSaid(r,cursor,wait){
+    for(let end=cursor;end>r.cursor&&end>cursor-128;end-=8){
+      const page=await wait(Math.max(r.cursor,end-8));if(page.state.cursor!==cursor)return
+      // Native wait can return newest first, unlike chronological event logs.
+      const last=page.output.records.map(x=>x.event).filter(e=>e.type==='assistant/message'&&e.seq>r.cursor&&e.seq<=end).sort((a,b)=>b.seq-a.seq)[0]
+      if(last?.data?.message)return {msg:last.data.message,at:last.seq}
+    }
+    return {at:0}
+  }
+  // A session may also end its turn while a background command of its own runs. DSH wakes it when that ends.
+  async function waitsForJob(o,r,cursor){
+    const job=tests.job?.(r.sid)
+    // Just over: DSH is about to wake it.
+    if(!job)return Date.now()-(busyAt.get(r.sid)??0)<60000
+    busyAt.set(r.sid,Date.now())
+    if(r.parked!==cursor||o.testing!=='command'){r.parked=cursor;o.testing='command';o.job={label:String(job.label??'').replace(/\s+/g,' ').slice(0,200),at:job.at};commit()}
+    // A server that was left running never ends, so the session is asked now and then.
+    const asked=(r.nudges||[]).filter(x=>x.why==='hour'),since=Math.max(r.at,job.at||0,asked.at(-1)?.at||0)
+    if(Date.now()-since>3600000&&asked.length<6)await nudge(o,r,'',cursor,'hour')
+    return true
+  }
+  // Asks the session itself before the owner has to guess: it stopped without a result, or is blocked without a question.
+  async function nudge(o,r,reply,cursor,why){
+    if(!chase||why!=='hour'&&(r.nudges||[]).filter(x=>x.why!=='hour').length>=2)return false
+    const q=asleep.get(r.sid);if(q?.cursor!==cursor){asleep.set(r.sid,{cursor,at:Date.now()});return true}
+    if(Date.now()-q.at<(why==='line'?30000:5000))return true
+    try{
+      await api.resolveAgent(r.sid);const agent=ctx.agents.get(r.sid);if(!agent)return false
+      unchanged(ctx,r);await agent.model.select({...r.selection})
+      const now=await api.state({sessionId:r.sid},AbortSignal.timeout(5000))
+      if(now.running||now.pendingInput.length||now.queue?.some(x=>x.placement!=='context'))return true
+      // Its report counts, so it does not have to write it again.
+      if(reply)r.said=[r.said,reply.replace(/(^|\n)[^\w\n]*BLOCKED\W*$/,'').trim()].filter(Boolean).join('\n\n').slice(-24000)
+      const item=o.items[o.index],judges=reads(item)&&author(o)>=0,help='a line OWNER DECISION, then what you need from the owner (the question, the options and the one you recommend, in plain words and under 120 words), then a last line BLOCKED'
+      const text=why==='hour'?'A background command of yours has been running for over an hour, and this objective waits for it. If you still need it, say so in one line. If it hangs, or is a program that never ends by itself, stop it and go on.':
+        why==='question'?'You ended with BLOCKED, but did not write what the owner has to do. He cannot know. If you can go on without him, go on now. If another role has to do the work, suggest that team as your assignment describes. Otherwise reply with '+help+'. Your report counts already, so do not repeat it.':
+        'Your turn ended without the last line that your assignment asks for, so nobody can tell whether you are finished. If something is left to do, do it now. If you are finished, add what is missing from your report and end with a separate line WORK_DONE'+(judges?' if the work passes, or CHANGES_NEEDED if it must change':'')+'. If you cannot go on, reply with '+help+'. Your last message counts already, so do not repeat it.'
+      ;(r.nudges??=[]).push({at:Date.now(),why});r.cursor=now.cursor;r.ask={id:uid(),text};delete r.parked;asleep.delete(r.sid)
+      if(o.state==='running')o.note=r.role+(why==='hour'?' has waited for a command for over an hour, and was asked about it.':why==='question'?' is blocked without saying what it needs, and was asked.':' stopped without a clear result, and was asked about it.')
+      commit();await tell(r);return true
+    }catch(e){if(closed)throw e;return false}
+  }
+  // A session that went on after its work was given up as blocked: DSH woke it, or the owner wrote to it. Its result counts.
+  async function catchUp(o){
+    const r=failed(o);if(!r||r.answered||r.team||r.misfit||signed.test(r.reply))return
+    const wait=afterSeq=>api.wait({sessionId:r.sid,afterSeq,timeoutMs:1,maxMessages:8},AbortSignal.timeout(5000)),{state}=await wait(r.cursor)
+    if(!state.running){
+      const said=(await lastSaid(r,state.cursor,wait))?.msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim()
+      if(!said||r.reply.endsWith(said.slice(0,32000)))return
+    }
+    if(o.state!=='blocked'||o.live)return
+    const before=o.history.findLast(x=>x.state!=='blocked')?.state==='paused'
+    delete r.endedAt;delete r.reply;delete r.review;o.live=r;later.delete(r.sid)
+    mark(o,before?'paused':'running',before?'Pauses when this step is done. '+r.role+' went on by itself.':r.role+' went on by itself.')
+  }
   async function observe(p,o){
     const r=o.runs.at(-1),wait=afterSeq=>api.wait({sessionId:r.sid,afterSeq,timeoutMs:1,maxMessages:8},AbortSignal.timeout(5000))
     const {state,reason}=await wait(r.cursor)
@@ -966,32 +1029,37 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(state.running&&r.ask&&Date.now()-Math.max(r.at,r.cuts?.at(-1)?.at||0)>60000){delete r.ask;commit()}
     // A session may end its turn while its test run waits or goes on. DSH wakes it with the result.
     const testing=tests.of(r.sid),shown=testing==='over'?undefined:testing
-    if(o.testing!==shown){if(shown)o.testing=shown;else delete o.testing;commit()}
-    if(input||reason!=='idle'||state.running||state.queue?.length)return
+    const idle=!input&&reason==='idle'&&!state.running&&!state.queue?.length
+    if(o.testing!==shown&&!(idle&&!shown&&o.testing==='command')){if(shown)o.testing=shown;else delete o.testing;delete o.job;commit()}
+    if(!idle)return
     if(testing&&o.state!=='stopping'){if(r.parked!==state.cursor){r.parked=state.cursor;commit()}return}
-    let msg,at=0
-    for(let end=state.cursor;end>r.cursor&&!msg&&end>state.cursor-128;end-=8){
-      const page=await wait(Math.max(r.cursor,end-8));if(page.state.cursor!==state.cursor)return
-      // Native wait can return newest first, unlike chronological event logs.
-      const last=page.output.records.map(x=>x.event).filter(e=>e.type==='assistant/message'&&e.seq>r.cursor&&e.seq<=end).sort((a,b)=>b.seq-a.seq)[0];msg=last?.data?.message;at=last?.seq??0
-    }
-    const reply=msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,32000)??'',whole=!!reply&&!msg.content.some(x=>x.type==='tool-call')
+    const last=await lastSaid(r,state.cursor,wait);if(!last)return
+    const {msg,at}=last
+    let reply=msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,32000)??'',whole=!!reply&&!msg.content.some(x=>x.type==='tool-call')
     if(o.state!=='stopping'){
       const kind=await turnOf(r,state.cursor);if(!kind)return
       // It waited for a test run and nobody woke it: DSH was restarted.
-      if(r.parked!==undefined){if(at<=r.parked)return revive(p,o,r,cutOff(kind)?kind:'interrupted');delete r.parked}
+      const ended=whole&&signed.test(reply),step=o.index>=0&&!planning(o)
+      if(step&&!ended&&kind!=='stopped'&&await waitsForJob(o,r,state.cursor))return
+      if(r.parked!==undefined){if(at<=r.parked&&!busyAt.has(r.sid))return revive(p,o,r,cutOff(kind)?kind:'interrupted');delete r.parked}
       if(kind==='none'&&!whole&&r.ask)return revive(p,o,r,kind,true)
-      if(cutOff(kind)&&!(whole&&/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/.test(reply)))return revive(p,o,r,kind)
+      if(cutOff(kind)&&!ended)return revive(p,o,r,kind)
+      if(step&&kind==='completed'){
+        const why=!ended?'line':/BLOCKED\W*$/.test(reply)&&!question(reply)&&!suggestion(reply)?'question':''
+        if(why&&await nudge(o,r,whole?reply:'',state.cursor,why))return
+      }
     }
+    if(r.said){reply=(r.said+'\n\n'+reply).trim();delete r.said}
+    delete o.testing;delete o.job;busyAt.delete(r.sid);asleep.delete(r.sid)
     r.endedAt=Date.now();delete r.ask;later.delete(r.sid)
     // Evidence for the 5-point step per extra session.
     const after=await route().catch(()=>[]);if(r.quota)r.quota[1]=after.find(x=>x.provider===r.selection.provider&&x.model===r.selection.model)?.left
     r.reply=reply
     refill(o);o.live=null
-    if(o.state==='stopping'){r.void=true;return mark(o,'blocked','Stopped. Inspect partial changes.')}
-    if(!whole){r.void=true;return mark(o,'blocked','No final answer. Inspect session.')}
+    if(o.state==='stopping'){r.void=true;return mark(o,'blocked','Stopped. What it changed so far is kept in the worktree.')}
+    if(!whole){r.void=true;return mark(o,'blocked',r.role+' ended without a final answer. What it changed so far is kept in the worktree.')}
     r.actual={provider:msg.source?.provider,model:msg.source?.model}
-    if(r.actual.model!==r.selection.model||r.actual.provider!==r.selection.provider){r.void=true;return mark(o,'blocked','Reported model differs from staffing')}
+    if(r.actual.model!==r.selection.model||r.actual.provider!==r.selection.provider){r.void=true;return mark(o,'blocked',`${r.role} ran on ${r.actual.model??'another model'} instead of ${r.selection.model}, so its result does not count.`)}
     if(o.index<0||planning(o)){
       const teams=library(db.presets,p.id),pick=wanted(await route(true)),say=({asked,unmet,novel})=>{if(unmet?.length)o.unmet=unmet;if(novel?.length)o.novel=novel;return (asked?.length?` Uses the models you named: ${asked.join(', ')}.`:'')+(unmet?.length?` You asked for ${unmet.join(', ')}, which is not possible here. Choose a model.`:'')+(novel?.length?` New role${novel.length>1?'s':''}: ${novel.join(', ')}. Check the responsibilities and the model before you approve.`:'')}
       delete o.unmet;delete o.novel;let more=''
@@ -1009,13 +1077,13 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       return mark(o,'staffing',(planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more+risky(o))
     }
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
-    if(!/(^|\n)WORK_DONE$/.test(r.reply)||r.target&&demands(r)){
+    if(!done1.test(r.reply)||r.target&&demands(r)){
       const wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id),usual)
       // The owner has to know that a team was asked for, also when it cannot be used as written.
       if(wish?.issue){r.misfit=wish.issue;return mark(o,'blocked',`${r.role} suggests a different team, but ${wish.issue}. Choose the team yourself.`)}
       if(wish){r.team=wish;return mark(o,'blocked',`${r.role} suggests a different team: ${wish.steps.map(x=>x.role).join(', ')}.`)}
-      if(!reads(o.items[o.index]))return mark(o,'blocked',r.role+' is blocked. Read its report.')
-      if(author(o)<0||!wantsChanges(r))return mark(o,'blocked',r.role+(research(o)?' needs your decision. Read its report.':' could not pass this. Read its report.'))
+      if(!reads(o.items[o.index]))return mark(o,'blocked',stopNote(r))
+      if(author(o)<0||!wantsChanges(r))return mark(o,'blocked',research(o)&&!question(r.reply)?r.role+' needs your decision on its report.':stopNote(r))
       // Repeating is pointless when the last round changed no files.
       const from=o.findings?o.runs.findIndex(x=>x.sid===o.findings.sid):-1,idle=from>=0&&!o.runs.slice(from+1).some(x=>x.commit),used=extra(o)
       if(!idle&&(o.unlimited||used<(db.rounds??2)))return mark(o,o.state==='paused'?'paused':'queued',`${r.role} asked for changes. Round ${sendBack(o,r)} starts with ${o.items[o.index].role}.`)
@@ -1146,6 +1214,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     })))
     if(Date.now()>=fileAt){
       fileAt=Date.now()+60000
+      for(const {o} of all())if(o.state==='blocked'&&!o.live)await catchUp(o).catch(e=>{if(closed)throw e})
       for(const {o} of all())if(o.unfiled&&o.state==='accepted'){await tidy(o,o.unfiled);commit()}
       for(const p of db.projects)if(p.unfiled){await tidy(p,p.unfiled);commit()}
       await refile();if(closed)return
