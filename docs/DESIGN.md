@@ -94,6 +94,7 @@ Also:
 - It is started by a click, never by a timer. DSH counts timers of a plugin as part of the reload that started it, and refuses a reload inside a reload.
 - Everything that can refuse the update is checked first. Changed files and own commits in the plugin folder are never overwritten.
 - If the new version does not start, the clone goes back to the old commit and the old version starts again. The board is copied to `board.before-update.json` first.
+- After an update, the page shows the points of `CHANGELOG.md` for every version since the last one you read about, also when you updated by hand. `update.json` keeps that version as `known`. A first installation shows nothing.
 
 ## Safety
 

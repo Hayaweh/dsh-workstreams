@@ -177,7 +177,16 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
   db.update={version:'1.0.0',busy:false,next:{sha:'a',version:'1.1.0',count:1,titles:['Better']}};for(const tab of ['board','teams','history']){fresh();click(tab);assert.ok(button(),tab)};assert.ok(button().children.includes('Update'));assert.match(button().props.title,/1\.1\.0: Better/)
   db.update={version:'1.0.0',busy:true};assert.ok(button().props.disabled)
   db.update={version:'1.1.0',last:{state:'done',to:'1.1.0',titles:['Better'],count:7}};assert.ok(!button());assert.match(all(),/Workstreams was updated to 1\.1\.0/);assert.match(all(),/and 6 more/)
-  db.update={version:'1.0.0',last:{state:'failed',to:'1.1.0',problem:'boom',titles:[]}};assert.match(all(),/was not installed\. Version 1\.0\.0 still runs/);assert.match(all(),/boom/);db.update.last.state='restart';assert.match(all(),/Restart DSH to finish/);delete db.update
+  db.update={version:'1.0.0',last:{state:'failed',to:'1.1.0',problem:'boom',titles:[]}};assert.match(all(),/was not installed\. Version 1\.0\.0 still runs/);assert.match(all(),/boom/);db.update.last.state='restart';assert.match(all(),/Restart DSH to finish/)
+  // What is new, once, instead of the short message
+  db.update={version:'1.1.0',last:{state:'done',to:'1.1.0',titles:['Better'],count:1},changes:[{version:'1.1.0',date:'2026-01-02',groups:[{name:'New',points:['A **bold** thing']},{name:'Fixed',points:['A bug']}]},{version:'1.0.5',groups:[{name:'Better',points:['Faster']}]}]}
+  {
+    const was=global.fetch,ops=[],box=()=>render().find(x=>x.type==='dialog');global.fetch=async(_,q)=>{ops.push(JSON.parse(q.body).op);return {ok:true,json:async()=>({same:true})}}
+    fresh();const seen=JSON.stringify(box());for(const x of [/2 versions, up to 1\.1\.0/,/"New"/,/"bold"/,/A bug/,/1\.0\.5/,/Faster/])assert.match(seen,x);assert.ok(!/was updated to/.test(all()))
+    let opened=0;box().props.ref({open:false,showModal(){opened++}});box().props.ref({open:true,showModal(){opened++}});box().props.ref(null);assert.equal(opened,1)
+    const at={};box().props.onClick({target:{},currentTarget:at});assert.ok(box(),'a click inside keeps it open');box().props.onClick({target:at,currentTarget:at});assert.ok(!box());await new Promise(r=>setTimeout(r,20));assert.ok(ops.includes('updateSeen'));global.fetch=was
+  }
+  fresh();delete db.update
 }
 fresh();click('usage');assert.match(JSON.stringify(render()),/Reading your session history/)
 // Quota per subscription with its forecast, and the cost of each day

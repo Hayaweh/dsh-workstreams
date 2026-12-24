@@ -98,7 +98,7 @@ Sessions use your model subscriptions or paid keys. **Without a quota source, Wo
 
 ### Updates
 
-When there is a new version, an **Update** button appears at the top right of every Workstreams page. Press it, and the new version is installed and started within seconds. Running sessions continue. If the new version does not start, the one before comes back and you see why.
+When there is a new version, an **Update** button appears at the top right of every Workstreams page. Press it, and the new version is installed and started within seconds. Running sessions continue. A window then lists what is new, better and fixed since the version you had. If the new version does not start, the one before comes back and you see why.
 
 Under **Settings → Updates** you can follow another branch or a fork, or turn this off. This needs Git and a clone, as above. Files you changed or commits you made in that folder are never overwritten: the update stops and tells you.
 

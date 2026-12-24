@@ -35,6 +35,16 @@ try{
   assert.deepEqual([app.state.last.state,app.state.last.from,app.state.last.to,app.state.last.titles],['done','1.0.0','1.2.0',['Third','Second']]);assert.equal(git(dir,'branch','--show-current'),'main');assert.equal(readFileSync(join(dir,'notes.md'),'utf8'),'private')
   assert.equal(readFileSync(join(base,'board.before-update.json'),'utf8'),'the board')
   await app.action({op:'updateSeen'});assert.ok(!app.state.last);await app.peek();assert.ok(!app.state.next)
+  {
+    // What changed: every version since the one the owner read about, however the update came. Seen once, it stays away.
+    const own=join(base,'notes'),mine=join(base,'notes.json'),was=()=>JSON.parse(readFileSync(mine,'utf8')),at=(version,used=true)=>{writeFileSync(join(own,'package.json'),JSON.stringify({name:'n',version}));const a=updater({file:mine,manager:()=>pm,root:own,used:()=>used});a.close();return a},names=a=>(a.state.changes??[]).map(x=>x.version)
+    mkdirSync(own);writeFileSync(join(own,'CHANGELOG.md'),['1.4.0','1.3.0','1.2.0','1.1.0'].map(v=>'## '+v+'\n### New\n- In '+v+'\n').join('\n'))
+    assert.deepEqual(names(at('1.3.0',false)),[]);assert.equal(was().known,'1.3.0','a first installation has nothing to catch up on')
+    rmSync(mine);const a=at('1.3.0');assert.deepEqual(names(a),['1.3.0'],'without a memory, only the newest');await a.action({op:'updateSeen'});assert.deepEqual(names(a),[]);assert.deepEqual(names(at('1.3.0')),[]);assert.deepEqual(names(at('1.4.0')),['1.4.0'],'updated by hand')
+    writeFileSync(mine,JSON.stringify({last:{state:'done',from:'1.1.0',to:'1.4.0'}}));const b=at('1.4.0');assert.deepEqual(names(b),['1.4.0','1.3.0','1.2.0']);assert.deepEqual(names(at('1.1.0')),[],'an older version has no news');await at('1.4.0').action({op:'updateSeen'});assert.deepEqual([was().known,was().last.state],['1.4.0','seen'])
+    writeFileSync(mine,JSON.stringify({known:'1.2.0',last:{state:'installing',from:'1.2.0'}}));assert.deepEqual(names(at('1.4.0')),[],'not before it is installed')
+    rmSync(join(own,'CHANGELOG.md'));assert.deepEqual(names(at('1.4.0')),[]);assert.deepEqual(names(at('fork')),[])
+  }
   console.log('PASS a new version is found and installed')
 
   // --- A version that does not start: the one before comes back, and the reason is shown

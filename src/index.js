@@ -57,7 +57,7 @@ export function apply(ctx){
     const discord=notifier({asked:prompts.open,give:prompts.give,attach:app.attach,offer:o=>app.offer(o),file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a)})
     const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off,update:fresh.state,prompts:prompts.list()}),heart=setInterval(alive.beat,30000)
     // DSH hands out services in the name of the plugin that asks. This plugin ends in the middle of an update, so the service itself is used.
-    const fresh=updater({file:join(dir,'update.json'),board:join(dir,'board.json'),manager:()=>{const pm=ctx.get('pluginManager');return pm?.[Symbol.for('cordis.original')]??pm},log:x=>console.info(x)})
+    const fresh=updater({file:join(dir,'update.json'),board:join(dir,'board.json'),manager:()=>{const pm=ctx.get('pluginManager');return pm?.[Symbol.for('cordis.original')]??pm},used:()=>app.db.projects.length>0,log:x=>console.info(x)})
     let tail=Promise.resolve(),pending=false,picking=false
     function serial(fn){const next=tail.then(fn);tail=next.catch(()=>{});return next}
     serial(app.onboard).catch(()=>ctx.logger.warn('Project onboarding unavailable'))

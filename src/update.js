@@ -4,6 +4,7 @@ import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {check} from './engine/core.js'
+import {changelog,between,compare} from './changelog.js'
 
 // Updates Workstreams from its Git repository. The plugin folder is a clone that DSH links, so an update is: fetch, turn the
 // plugin off, move the clone, turn it on. Nothing is installed before the owner asks for it.
@@ -20,7 +21,7 @@ const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a
 const short=e=>String(e?.stderr||e?.message||e).trim().split('\n').filter(x=>x.trim()).at(-1)?.replace(/\/\/[^/@\s]*@/g,'//').slice(0,300)??''
 
 // manager: DSH's own plugin manager. It is asked for when needed, and must not belong to this plugin's own context, which ends halfway.
-export function updater({file,manager,board='',root=fileURLToPath(new URL('..',import.meta.url)),protocols='https:ssh',valid=address,log=()=>{}}){
+export function updater({file,manager,board='',root=fileURLToPath(new URL('..',import.meta.url)),protocols='https:ssh',valid=address,used=()=>true,log=()=>{}}){
   root=resolve(root)
   const pack=()=>JSON.parse(readFileSync(join(root,'package.json'),'utf8')),{name,version,repository}=pack()
   const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k))),GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GIT_ALLOW_PROTOCOL:protocols,GIT_SSH_COMMAND:'ssh -oBatchMode=yes'}
@@ -28,6 +29,10 @@ export function updater({file,manager,board='',root=fileURLToPath(new URL('..',i
   const asked=(...args)=>git(...args).then(()=>true,()=>false)
   const load=()=>{try{const v=JSON.parse(readFileSync(file,'utf8'));return v&&typeof v==='object'?v:{}}catch{return {}}}
   const save=patch=>{const v={...load(),...patch};for(const k in v)if(v[k]===undefined)delete v[k];writeFileSync(file+'.tmp',JSON.stringify(v),{mode:0o600});renameSync(file+'.tmp',file)}
+  // What changed since the version the owner last read about. Someone who installs Workstreams for the first time has nothing to catch up on.
+  let notes=[];try{notes=changelog(readFileSync(join(root,'CHANGELOG.md'),'utf8')).filter(x=>compare(x.version,version)<=0)}catch{ /* A fork without one. */ }
+  {const {known,last}=load();if(!known&&!last&&!used())save({known:version})}
+  const unread=({known,last})=>last?.state==='installing'?[]:between(notes,known??last?.from??notes.find(x=>compare(x.version,version)<0)?.version??'0',version)
   let next=null,problem='',at=0,busy=false,closed=false,heads=[],head='',place={},running=null
 
   async function clone(){
@@ -115,7 +120,7 @@ export function updater({file,manager,board='',root=fileURLToPath(new URL('..',i
   const first=setTimeout(()=>{arrived().catch(()=>{}).then(tick)},3000),timer=setInterval(tick,every);first.unref?.();timer.unref?.()
   return {
     // What every page needs.
-    get state(){const {last,off}=load();return {version,busy,...(next&&!off?{next}:{}),...(last&&last.state!=='seen'?{last}:{})}},
+    get state(){const own=load(),{last,off}=own,changes=unread(own);return {version,busy,...(changes.length?{changes}:{}),...(next&&!off?{next}:{}),...(last&&last.state!=='seen'?{last}:{})}},
     async action(a){
       if(a.op==='updates'){if(!at&&!load().off)await peek()}
       else if(a.op==='updateCheck')await peek()
@@ -125,8 +130,8 @@ export function updater({file,manager,board='',root=fileURLToPath(new URL('..',i
         check(a.branch===undefined||typeof a.branch==='string'&&(!a.branch||heads.includes(a.branch)),'Choose a branch from the list')
         save({url,branch:a.url!==undefined?undefined:a.branch===undefined?own.branch:a.branch||undefined,off:a.on===undefined?own.off:a.on?undefined:true})
         next=null;await running;if(!load().off)await peek()
-      }else if(a.op==='updateSeen'){const {last}=load();if(last&&last.state!=='installing')save({last:{...last,state:'seen'}})}
-      const own=load();return {version,head,...place,heads,at,problem:own.off?'':problem,off:!!own.off,own:!!own.url,...(next&&!own.off?{next}:{})}
+      }else if(a.op==='updateSeen'){const {last}=load();if(last?.state!=='installing')save({known:version,...(last?{last:{...last,state:'seen'}}:{})})}
+      const own=load();return {version,notes,head,...place,heads,at,problem:own.off?'':problem,off:!!own.off,own:!!own.url,...(next&&!own.off?{next}:{})}
     },
     prepare,peek,arrived,close(){closed=true;clearTimeout(first);clearInterval(timer)}
   }

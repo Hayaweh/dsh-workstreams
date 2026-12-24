@@ -1,0 +1,95 @@
+# Changelog
+
+What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
+
+## 0.2.41 - 2026-12-24
+
+### New
+
+- After an update, a window lists what is new, better and fixed since the version you had. **Settings → Updates → What's new** opens it again.
+
+## 0.2.40 - 2026-12-24
+
+### New
+
+- The timeline shows how long tests and other long commands ran inside each step, and how long a session waited for its turn to test. This also covers older sessions.
+- The timeline lists the longest tests and commands.
+- Links to files and folders in questions and reports open on your computer. Folders and pictures open directly, other files are shown in their folder.
+
+### Fixed
+
+- Disabled buttons no longer show the loading cursor.
+
+## 0.2.39 - 2026-12-24
+
+### Better
+
+- The forms for changing a plan or asking for changes list only the files you add now, not the earlier ones.
+- An objective can have up to 100 files.
+
+### Fixed
+
+- A milestone could become ready to accept while its last step still had a question for you. It now waits for your answer.
+
+## 0.2.38 - 2026-12-24
+
+### New
+
+- Attach files to an answer, a decision or a request for changes, on the page and from Discord.
+
+## 0.2.37 - 2026-12-24
+
+### Better
+
+- The Update button is easier to notice.
+
+## 0.2.36 - 2026-12-24
+
+### New
+
+- Decide everything from Discord: commands, plans, suggested teams and results. Each person needs the new right **May approve** for this.
+
+### Better
+
+- Long commands are shown in full before you allow them.
+
+## 0.2.35 - 2026-12-24
+
+### New
+
+- Questions and permission requests of a running session appear on the page of its objective, and you answer them there.
+
+## 0.2.34 - 2026-12-24
+
+### Fixed
+
+- The messages at the top of the page have some space below them again.
+
+## 0.2.33 - 2026-12-24
+
+### New
+
+- Workstreams updates itself: an **Update** button appears when there is a new version. If the new version does not start, the one before comes back.
+- Follow another branch or a fork under **Settings → Updates**.
+
+## 0.2.32 - 2026-12-24
+
+### Fixed
+
+- A session that waits for your answer is no longer listed as live.
+
+## 0.2.31 - 2026-12-24
+
+### New
+
+- Set how much of each subscription is always kept free, under **Usage → Limits**.
+
+### Better
+
+- Work that waits for quota says how much it needs and why.
+
+## 0.2.30 - 2026-12-24
+
+### Better
+
+- One line at the top tells you how many questions wait for you, and leads to them on the board.
