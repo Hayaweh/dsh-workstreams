@@ -333,6 +333,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const progress=(p,o)=>{const k=parts(p,o);return k.length?[k.filter(x=>x.state==='accepted').length,k.length,'objectives']:[Math.max(0,o.index),o.items.length,'assignments']}
   // Takes one of the places. A session that waits for quota does not.
   const going=o=>o.live&&!o.dry
+  const atOdds=o=>o.state!=='accepted'&&o.clash?.some(c=>c.conflict)
   const status=o=>o.input?'Input required':pausing(o)?o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='running'?'Testing':'Waiting to test':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
   const lane=o=>attention(o)?2:['backlog','waiting'].includes(o.state)?0:o.state==='accepted'?3:1
   const colors=['#8796b7','#528ff2','#db982f','#24ae8b']
@@ -345,11 +346,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function tile({p,o},open,nested){
     const [done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
     return h('button',{key:o.id,className:'tile'+(thirsty(o)?' dry':''),style:{'--tone':shade(o)},onClick:open},
-      h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&o.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠')),h('strong',null,title(o)),
+      h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠')),h('strong',null,title(o)),
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
       o.live&&h('span',null,o.live.role+' · '+o.live.selection.model),
-      !nested&&o.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag'},'⚠ Conflicts with other work'),
+      !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ Conflicts with other work'),
       o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
       h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
@@ -375,7 +376,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     return h('button',{key:x.id,className:'piece',style:{'--tone':shade(x,p)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
       h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone')),more&&h('small',null,more)),
       h('span',{className:'far'},total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),total>0&&h('small',null,`${done}/${total}`)),
-      h('span',{className:'mark'},x.clash?.some(c=>c.conflict)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠ '),status(x)))
+      h('span',{className:'mark'},atOdds(x)&&h('span',{className:'clashTag',title:'Conflicts with other work'},'⚠ '),status(x)))
   }
   function inline(s){
     const out=[],find=/\[([^\]\n]+)\]\((?:<([^>\n]+)>|([^)\s]+))\)|`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]+)*)\*\*/g;let at=0

@@ -350,7 +350,7 @@ export async function clashes(p,o){
   if(!mine||await within(cwd,mine,head))return found
   const add=async(id,other)=>{const r=await compare(cwd,mine,other);if(r.conflict||r.files.length)found.push({id,...r})}
   await add(up?up.id:null,head)
-  for(const x of p.objectives)if(x!==o&&x!==up&&x.tree?.head&&x.parent!==o.id&&!(x.parent&&x.state==='accepted')){
+  for(const x of p.objectives)if(x!==o&&x!==up&&x.tree?.head&&x.parent!==o.id&&!(x.state==='accepted'&&(x.parent||x.merged))){
     const other=await tip(cwd,branchOf(x))
     if(other&&!await within(cwd,other,head)&&!await within(cwd,other,mine))await add(x.id,other)
   }

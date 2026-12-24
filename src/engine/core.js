@@ -129,6 +129,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
   // Every team has its own color: the owner's choice, or the first one that is used least. The page has the same list.
   const tint=()=>{for(const x of db.presets)if(!x.color){const used=c=>db.presets.filter(y=>y.color===c).length;x.color=[...palette].sort((a,b)=>used(a)-used(b))[0]}}
   tint()
+  // Merged work conflicts with nobody. What still differs from it conflicts with the project instead.
+  const unclash=(p,o)=>{o.clash=[];for(const x of p.objectives)if(x.clash)x.clash=x.clash.filter(c=>c.id!==o.id)}
+  for(const p of db.projects)for(const o of p.objectives)if(o.state==='accepted'&&(o.parent||o.merged))unclash(p,o)
   function commit(){
     check(!closed,'Workstreams stopped');tint();db.rev++
     const tmp=file+'.'+uid()
@@ -653,7 +656,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,tests={
         catch(e){if(e.files){o.scripts={files:e.files.slice(0,50),more:Math.max(0,e.files.length-50),at:e.target};commit()}throw e}
         delete o.scripts
         if(!into){await survey(p,o);commit();check(false,'This conflicts with the current project version. Resolve the conflict first.')}
-        o.merged={into,at:Date.now()};await publish(p,o)
+        o.merged={into,at:Date.now()};unclash(p,o);await publish(p,o)
         for(const x of p.objectives)if(!x.parent&&!x.merged)await survey(p,x)
       }
       o.acceptedAt??=Date.now();await refresh(p)
@@ -921,8 +924,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
         if(closed)throw e
         o.unlanded=true;mark(o,'blocked',(e instanceof RangeError?e.message:`Could not merge into ${m.key}.`)+' The finished work is safe on its branch.');continue
       }
-      o.acceptedAt=Date.now();o.clash=[]
-      for(const x of p.objectives)if(x.clash)x.clash=x.clash.filter(c=>c.id!==o.id)
+      o.acceptedAt=Date.now();unclash(p,o)
       await tidy(o);mark(o,'accepted','Merged into '+m.key);await survey(p,m)
     }
     for(const o of list)if(o.state==='waiting'&&o.after.every(id=>list.find(x=>x.id===id)?.state==='accepted'))enqueue(o,o.after.length?'Everything it waited for is merged':'Ready to start')

@@ -67,7 +67,10 @@ try{
   // The first milestone reaches the project while the second still works, and both changed the same line
   await pass(x,at=>put(at,'car.txt','body\nlamps\n'));assert.equal(get(x).state,'accepted');assert.ok(get(y).live)
   await act('accept',one,{merge:true});assert.equal(read(cwd,'car.txt'),'body\npaint\ndoors\n');const main=git(cwd,'rev-parse','HEAD')
-  await pass(y);assert.equal(get(y).state,'accepted');assert.equal(get(two).live?.role,'Integrator',get(two).note)
+  // What is merged conflicts with nobody any more, also not with a part whose milestone does not have it yet
+  const free=()=>{assert.deepEqual(get(one).clash,[]);assert.ok(!P().objectives.some(o=>o.clash?.some(c=>c.id===one)))}
+  free();await turn(y,'Built\nWORK_DONE',at=>put(at,'check.txt','c\n'));free()
+  await turn(y,'Good\nWORK_DONE');assert.equal(get(y).state,'accepted');assert.equal(get(two).live?.role,'Integrator',get(two).note)
   await turn(two,'Merged\nWORK_DONE',at=>put(at,'car.txt','body\npaint\ndoors\nlamps\n'));assert.equal(get(two).live.role,'Reviewer');assert.match(prompt(get(two)),/Check the merge of the current project version/)
   await turn(two,'Both kept\nWORK_DONE');assert.equal(get(two).state,'verification');assert.equal(git(cwd,'rev-parse','HEAD'),main,'the project itself waits for the owner')
 
