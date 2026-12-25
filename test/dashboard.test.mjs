@@ -63,6 +63,12 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
   two.note='Waiting for a free session.';assert.ok(!card('W-1').props.className.includes('dry')&&/Running/.test(words(card('W-1'))),'one that can go on is enough')
   // A part whose milestone takes in the project first says so, also on its own page
   up.items=[{role:'Integrator',merge:{},mandate:'m',task:'t',selection}];two.note='Everything it waited for is merged';assert.match(words(card('W-3')),/Waits for W-1.*takes in the current project version first/);assert.ok(!card('W-3').props.className.includes('dry'))
+  // Its own session is told apart from the work of its objectives
+  const dot=k=>card(k).children[0].children.some(x=>x?.props?.className==='dot'),own={sid:'w',role:'Integrator',index:0,selection,at:1};assert.ok(!dot('W-1')&&/Running/.test(words(card('W-1'))))
+  up.live=own;up.runs=[own];assert.ok(dot('W-1'));assert.match(words(card('W-1')),/Resolving a conflict/);assert.doesNotMatch(words(card('W-1')),/Running/)
+  const merge=up.items;for(const [items,said] of [[[{...step[0],recheck:true}],/Checking the merge/],[step,/Integrator at work/],[[],/Planning/]]){up.items=items;assert.match(words(card('W-1')),said)}
+  up.items=merge;up.testing='running';assert.match(words(card('W-1')),/Testing/);delete up.testing
+  card('W-1').props.onClick();assert.equal(words(render().find(x=>x.props?.className==='pill')),'Resolving a conflict');fresh();click('board')
   card('W-3').props.onClick();assert.match(words(render()),/It cannot start before that, also when places are free/);project.objectives=kept;fresh()
 }
 // The role library: each role once, with its teams and what differs between them. Saving sends only what was changed

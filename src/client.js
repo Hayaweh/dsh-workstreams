@@ -442,7 +442,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // The milestone this one waits for: it takes in the current project version, and its objectives start from the result.
   const joining=(p,o)=>{const m=o.parent&&o.state==='queued'&&!o.live&&p.objectives.find(x=>x.id===o.parent);return m&&m.items[m.index]&&!['paused','blocked'].includes(m.state)?m:null}
   const takesIn=m=>`${m.key||title(m)} takes in the current project version first, and this one starts from the result. It cannot start before that, also when places are free.`
-  const mood=(p,o)=>allDry(p,o)?'Waiting for quota':joining(p,o)?'Waits for '+(joining(p,o).key||'its milestone'):status(o)
+  // A milestone also runs while only its objectives work, so its card says what its own session does.
+  const ownWork=o=>{const x=o.items[o.index];return !o.milestone||!o.live||status(o)!=='Running'?'':!x||x.plan?'Planning':x.merge?'Resolving a conflict':x.recheck?'Checking the merge':o.live.role+' at work'}
+  const mood=(p,o)=>allDry(p,o)?'Waiting for quota':joining(p,o)?'Waits for '+(joining(p,o).key||'its milestone'):ownWork(o)||status(o)
+  const cardTone=(p,o)=>allDry(p,o)?kinds.quota[1]:shade(o)
   // A goal written as one long paragraph has no title line, so its start stands in and the whole text follows.
   const goalHead=o=>o.goal.trim().split('\n')[0],title=o=>goalHead(o).length>160?goalHead(o).slice(0,150).replace(/\s+\S*$/,'')+'…':goalHead(o),goalRest=o=>goalHead(o).length>160?o.goal.trim():o.goal.trim().split('\n').slice(1).join('\n').trim(),textLimit=50000
   const named=(o,n=90)=>(o.key?o.key+' · ':'')+title(o).slice(0,n)
@@ -450,8 +453,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // One objective as a card on the board. nested: inside the card of its milestone.
   function tile({p,o},open,nested){
     const [done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
-    return h('button',{key:o.id,className:'tile'+(parched(o)||allDry(p,o)?' dry':''),style:{'--tone':allDry(p,o)?kinds.quota[1]:shade(o)},onClick:open},
-      h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+mood(p,o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
+    return h('button',{key:o.id,className:'tile'+(parched(o)||allDry(p,o)?' dry':''),style:{'--tone':cardTone(p,o)},onClick:open},
+      h('span',{className:'top'},(nested||ownWork(o))&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+mood(p,o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
       o.live&&h('span',null,o.live.role+' · '+o.live.selection.model+(o.live.instead?' instead of '+o.live.instead.model:'')),
@@ -968,8 +971,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // First line of the goal as the title, then status, progress and the reason on separate lines.
   function headline(p,o,brief){
     const text=goalRest(o),[done,n,unit]=progress(p,o)
-    return h('div',{className:'headline',style:{'--tone':shade(o)}},h('h2',null,title(o)),
-      h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},status(o)),o.milestone&&h('small',null,'Milestone'),n>0&&h('small',null,`${done} of ${n} ${unit} done`),brief&&o.live&&h('small',null,'Now: '+o.live.role+' · '+uses(o.live))),
+    return h('div',{className:'headline',style:{'--tone':cardTone(p,o)}},h('h2',null,title(o)),
+      h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},mood(p,o)),o.milestone&&h('small',null,'Milestone'),n>0&&h('small',null,`${done} of ${n} ${unit} done`),brief&&o.live&&h('small',null,'Now: '+o.live.role+' · '+uses(o.live))),
       n>0&&h('progress',{value:done,max:n,'aria-label':'Finished '+unit}),
       o.note&&o.note!==o.live?.role&&h('p',{className:'reason'},o.note,o.dry?.back&&!o.dry.ready&&' The quota resets '+new Date(o.dry.back).toLocaleString([],{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'})+'.'),short1(o)&&openLimits&&row(btn('Change the limits',()=>openLimits())),!brief&&text&&(text.length>500?h('details',{open:['backlog','staffing'].includes(o.state)},h('summary',null,'Full description'),h('p',{className:'goal'},text)):h('p',{className:'goal'},text)))
   }

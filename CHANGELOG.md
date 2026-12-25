@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.54 - 2026-12-25
+
+### Better
+
+- The card of a milestone says what the milestone itself is doing, for example **Resolving a conflict** or **Checking the merge**, and gets a dot like working objectives. **Running** now means that only its objectives are working.
+
 ## 0.2.53 - 2026-12-25
 
 ### Better
