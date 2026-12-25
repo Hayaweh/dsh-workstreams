@@ -319,7 +319,13 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     const lib=db.presets;db.presets=[{name:'Feature',project:null,roles:[{role:'Reviewer',mandate:'M',scope:'read only',selection:{provider:other.provider,model:'other',reasoningEffort:'high'}}]}]
     window.dshWorkstreams.clear();open();tab('Teams');const change=()=>render().find(x=>x.children[0]==='Change models');assert.equal(pickers().length,1);assert.ok(change().props.disabled)
     pickers()[0].props.onChange({target:{value:'1'}});assert.match(text(),/1 step in 1 objective will change/);press('Also later steps of AL-22');assert.equal(pickers().length,2);press('Use the models from your library');assert.match(text(),/2 steps in 2 objectives will change/)
-    await change().props.onClick();const q=sent.at(-1);assert.equal(q.op,'remodel');assert.deepEqual(q.steps.map(x=>[x.id,x.index,x.role,x.selection.model]).sort(),[['2',1,'Reviewer','other'],['3',0,'Engineer','other']])
+    {
+      // Fallback models: add, order, effort and remove. They count as a change by themselves
+      const third={provider:'z',model:'third',left:null,efforts:[]},box=()=>render().filter(x=>x.props?.className==='spares')[0],inside=(x,f,out=[])=>{if(Array.isArray(x))x.forEach(y=>inside(y,f,out));else if(x&&typeof x==='object'){if(f(x))out.push(x);inside(x.children,f,out)}return out},one=(f)=>inside(box(),f)[0],add=v=>one(x=>x.props?.['aria-label']==='+ Add fallback model').props.onChange({target:{value:v}}),names=()=>inside(box(),x=>x.type==='strong').map(x=>x.children[0])
+      state[1].push(third);const own=state[1].findIndex(m=>m.model===selection.model);assert.deepEqual(names(),[]);add('0');add('0');assert.deepEqual(names(),[state[1][own].model,'third']);one(x=>x.props?.['aria-label']==='Use third earlier').props.onClick();assert.deepEqual(names(),['third',state[1][own].model])
+      one(x=>x.props?.['aria-label']==='Remove '+state[1][own].model).props.onClick();assert.deepEqual(names(),['third']);state[1].pop();assert.match(JSON.stringify(box()),/not available now/)
+    }
+    await change().props.onClick();const q=sent.at(-1);assert.equal(q.op,'remodel');assert.equal(q.steps.filter(x=>x.fallbacks?.[0]?.model==='third').length,1);assert.deepEqual(q.steps.map(x=>[x.id,x.index,x.role,x.selection.model]).sort(),[['2',1,'Reviewer','other'],['3',0,'Engineer','other']])
     open();item('Foveation');tab('Team');render().find(x=>x.props?.['aria-label']==='Role').props.onChange({target:{value:'Tester'}});await render().find(x=>x.children[0]==='Save team').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).id,sent.at(-1).items[0].role],['crew','3','Tester'])
     const [a,b]=JSON.parse(keep);for(const [x,y] of [[two,a],[three,b]]){for(const k in x)delete x[k];Object.assign(x,y)};state[1].pop();db.presets=lib;open()
   }

@@ -79,6 +79,7 @@ Also:
 - Every prompt has an ID that is saved before it is sent. DSH ignores a repeated ID, so no assignment is carried out twice.
 - An idle session is judged by how its last turn ended in DSH's log. If it was cut off, the same session goes on.
 - When there is quota again, the sessions that were cut off go on first, one after the other, in the order in which the work on their objectives began. Queued work that found no quota moves to the top of the queue once, in the same order, and the owner can move it again. A session that does not get going within a minute lets the others pass.
+- Fallback models belong to the role (`fallbacks` next to `selection`) and are copied with it into plans, later rounds and conflict fixes. The choice is made when a session starts (`choose` in `core.js`) and is stored only with that session, as `instead`, so the role keeps its own model.
 - A session that ran out of quota keeps its context and worktree, but not its place. It is never a problem for the owner to solve, however long it takes. Other provider errors stop after three in six hours.
 - When the log does not make clear what happened, the objective pauses and says so.
 - The owner can attach files to an objective or milestone. They are kept next to the board, not in a worktree. Only the planner opens them all. It writes what matters into the objectives and assignments, and passes a file on only to those that have to open it themselves. The owner can change that in the plan. A goal over 8,000 characters is handled the same way, as a text file for the planner.

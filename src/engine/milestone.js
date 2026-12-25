@@ -50,7 +50,7 @@ function design(x,taken,teams,pick){
   taken.push(name)
   const scope=s=>['read only','workspace edits'].includes(s)?s:'inherit'
   return {name,about:typeof x.useFor==='string'?x.useFor.trim().slice(0,300):'',fresh:true,roles:roster(x.roles?.map(r=>{
-    const mine=theirs(teams,r.role);if(mine)return {role:mine.role,mandate:mine.mandate,scope:mine.scope,tools:mine.tools,...(mine.selection?{selection:mine.selection}:{})}
+    const mine=theirs(teams,r.role);if(mine)return {role:mine.role,mandate:mine.mandate,scope:mine.scope,tools:mine.tools,...(mine.selection?{selection:mine.selection}:{}),...(mine.fallbacks?{fallbacks:mine.fallbacks}:{})}
     const s=model&&artist(r)?model:typeof r.model==='string'&&r.model.trim()?pick(r.model,undefined,r):undefined
     return {role:r.role,mandate:r.mandate,scope:scope(r.scope),...(s?{selection:s}:{})}
   })).map((r,i)=>theirs(teams,r.role)?r:{...r,novel:true,...(typeof x.roles[i].why==='string'&&x.roles[i].why.trim()?{why:x.roles[i].why.trim().slice(0,300)}:{})})}
@@ -103,7 +103,7 @@ export function regroup(v,o,teams,usual=()=>undefined){
     // For a role that nobody knows, its assignment also has to say what it is for.
     const role={role:from?.role??str(x.role,80),mandate:from?.mandate??(str(x.mandate,1000)||task.slice(0,1000)),scope:from?from.scope||'inherit':x.scope==='workspace edits'?x.scope:'read only',tools:from?.tools||'',count:1}
     const s=from?.selection??usual(role)
-    return {...role,selection:s?{...s}:null,task:task||own?.task||`Do the ${role.role} part of this objective.`,...(own?.files?{files:own.files}:{}),was:!own?'new':task&&task!==own.task?'changed':'kept',...(from?{}:{novel:true})}
+    return {...role,selection:s?{...s}:null,...(from?.fallbacks?{fallbacks:from.fallbacks}:{}),task:task||own?.task||`Do the ${role.role} part of this objective.`,...(own?.files?{files:own.files}:{}),was:!own?'new':task&&task!==own.task?'changed':'kept',...(from?{}:{novel:true})}
   })
   const vague=steps.find(x=>!x.mandate);if(vague)return {issue:`it does not say what ${vague.role} is for`}
   const plain=list=>list.map(x=>x.role).join('\n'),now=plain(steps)

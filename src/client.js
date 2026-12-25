@@ -194,6 +194,23 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     return row(select('Select model',models.map((m,j)=>[j,`${m.model} · ${m.provider}${m.left===null?'':' · '+m.left+'%'}`]),i<0?'':i,v=>set(v===''?null:models[v])),
       i>=0&&models[i].efforts.length>0&&select('Default effort',models[i].efforts.map(e=>[e,e]),s.reasoningEffort||'',v=>set({...s,reasoningEffort:v})))
   }
+  // Fallback models: what a role uses when its own model has no quota for a new session, first one first.
+  const sameOne=(a,b)=>a?.provider===b?.provider&&a?.model===b?.model,offered=(models,s)=>models.find(m=>sameOne(m,s))
+  // Models of the owner's plans that have no quota now. They can still be a fallback for later.
+  let drained=[]
+  function Spares({models,own,list,set}){
+    const pool=[...models,...drained.filter(m=>!offered(models,m))],left=m=>!m?' · not available now':m.empty?' · no quota now':m.left===null?'':' · '+m.left+'%'
+    const all=(list||[]).filter(x=>!sameOne(x,own)),free=pool.filter(m=>!sameOne(m,own)&&!all.some(x=>sameOne(x,m))),swap=(i,x)=>set(all.map((y,j)=>j===i?x:y))
+    if(!own&&!all.length)return null
+    return h('div',{className:'spares'},h('small',null,all.length?'When its model has no quota for a new session, it uses the first of these that has:':'Without quota it waits. A fallback model lets it go on.'),
+      all.length>0&&h('ol',null,...all.map((x,i)=>{const m=offered(pool,x);return h('li',{key:x.provider+'/'+x.model},h('span',null,h('strong',null,x.model),h('small',null,x.provider+left(m))),
+        m?.efforts.length>0&&select('Default effort',m.efforts.map(e=>[e,e]),x.reasoningEffort||'',v=>swap(i,{provider:x.provider,model:x.model,...(v?{reasoningEffort:v}:{})}),'Effort of '+x.model),
+        i>0&&h('button',{'aria-label':'Use '+x.model+' earlier',title:'Earlier',onClick:()=>{const a=all.slice();a.splice(i-1,0,...a.splice(i,1));set(a)}},'↑'),h('button',{'aria-label':'Remove '+x.model,title:'Remove',onClick:()=>set(all.filter((_,j)=>j!==i))},'×'))})),
+      free.length>0&&select('+ Add fallback model',free.map((m,j)=>[j,m.model+' · '+m.provider+left(m)]),'',v=>v!==''&&set([...all,{provider:free[v].provider,model:free[v].model}])))
+  }
+  const chained=x=>x.fallbacks?.length?', then '+x.fallbacks.map(s=>s.model).join(', '):'',uses=r=>withEffort(r.selection)+(r.instead?' instead of '+r.instead.model:'')
+  // The model a step would go on with now: its own, or its first fallback that can start.
+  const spareOf=(models,x)=>x&&(offered(models,x.selection)?x.selection:x.fallbacks?.find(s=>offered(models,s))??x.selection)
   // Unfinished work on other branches. Undefined while loading.
   function useBranches(p){
     const [list,set]=S()
@@ -207,7 +224,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     const [picked,set]=K(key),m=last&&models.find(x=>x.provider===last.provider&&x.model===last.model)
     return [picked!==undefined?picked:m?{provider:m.provider,model:m.model,...(m.efforts.includes(last.reasoningEffort)?{reasoningEffort:last.reasoningEffort}:{})}:null,set]
   }
-  const latest=(list,test)=>list.flatMap(o=>o.runs).filter(test).sort((a,b)=>b.at-a.at)[0]?.selection
+  const latest=(list,test)=>list.flatMap(o=>o.runs).filter(test).sort((a,b)=>b.at-a.at).map(r=>r.instead??r.selection)[0]
   // The model that last planned in this project, or else in any project.
   const lastPlanner=(p,projects=[])=>latest(p.objectives,r=>r.index===-1)??latest(projects.flatMap(x=>x.objectives),r=>r.index===-1)
   function available(db,p){
@@ -216,7 +233,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   }
   const blank=()=>({role:'',mandate:'',task:'',count:1})
   const teamCSS=`
-  .wsb .hues{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}.wsb .hues small{margin:0 4px 0 0;font-weight:600}.wsb .hues button{width:26px;height:26px;min-width:0;min-height:0;padding:0;margin:0;border-radius:50%;border:2px solid transparent;background:var(--tone);background-clip:padding-box}.wsb .hues button.on{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--tone)}.wsb .teams .hues label{display:flex;align-items:center;gap:7px;margin-left:6px;padding:3px 10px;border:1px solid transparent;border-radius:20px}.wsb .teams .hues label.on{border-color:var(--edge)}.wsb .teams .hues input{width:30px;height:24px;min-height:0;padding:0;border:0;background:none;cursor:pointer}
+  .wsb .spares{display:grid;gap:6px;justify-items:start;margin:2px 0 6px;min-width:0}.wsb .spares ol{list-style:none;counter-reset:n;margin:0;padding:0;width:100%;max-width:560px}.wsb .spares li{counter-increment:n;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--edge)}.wsb .spares li:before{content:counter(n);color:var(--quiet);font-size:12px;width:12px}.wsb .spares li>span{flex:1 1 140px;min-width:0;display:grid;overflow-wrap:anywhere}.wsb .spares li button{min-width:30px;min-height:30px;padding:0 8px;margin:0}.wsb.wsb .spares select{width:auto;flex:none;max-width:100%;margin:0;font-size:12px;padding:5px 24px 5px 9px}.wsb .hues{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}.wsb .hues small{margin:0 4px 0 0;font-weight:600}.wsb .hues button{width:26px;height:26px;min-width:0;min-height:0;padding:0;margin:0;border-radius:50%;border:2px solid transparent;background:var(--tone);background-clip:padding-box}.wsb .hues button.on{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--tone)}.wsb .teams .hues label{display:flex;align-items:center;gap:7px;margin-left:6px;padding:3px 10px;border:1px solid transparent;border-radius:20px}.wsb .teams .hues label.on{border-color:var(--edge)}.wsb .teams .hues input{width:30px;height:24px;min-height:0;padding:0;border:0;background:none;cursor:pointer}
   .wsb .teams{container-type:inline-size}.wsb .teamBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0}.wsb .teamBar h2{margin:0;font-size:19px;letter-spacing:-.5px}.wsb .teams .teamBar input{width:min(300px,100%)}
   .wsb .starter{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:14px}.wsb .starter button{display:grid;text-align:left;overflow:hidden;padding:0;border-radius:16px}.wsb .starter .cover{min-height:105px;gap:8px}.wsb .starter .cover strong{font-size:18px}.wsb .starter .foot{font-size:12px}.wsb .starter button:hover,.wsb .roster button:hover{border-color:var(--tone)}
   .wsb .chan{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,340px);gap:12px;align-items:center;margin:8px 0}.wsb .chan select{width:100%;min-width:0}.wsb .people{margin:18px 0}.wsb .people .row>span{min-width:150px}.wsb .people .row label{display:inline-flex;flex-direction:row;align-items:center;gap:7px;margin:0 8px 0 0}.wsb .people .row label input{width:auto;margin:0}
@@ -252,7 +269,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
         h('aside',null,'Save one specialist or a sequence of roles. Creating a preset never starts a session. All 3D art goes to the team with a 3D Artist, so choose the model you want for it there.'),
         db.presets.length>0&&bar(input('Search teams or roles',query,search),select('All scopes',[['global','Global'],...projects],filter,filterBy)),
         h('div',{className:'grid'},...visible.map(x=>h('section',{className:'preset',style:{'--tone':x.color||identity(x.name).tone},key:JSON.stringify([x.project,x.name])},bar(h('h2',null,x.name),h('span',{className:'pill'},scope(x))),x.about&&h('div',{className:'line'},h('small',null,x.about)),
-          ...x.roles.map((r,i)=>h('div',{key:i,className:'line'},h('div',null,h('strong',null,`${r.count||1} × ${r.role}`),armed(r),h('small',null,r.mandate),h('small',null,[withEffort(r.selection)||'Choose at staffing',r.scope,r.tools].filter(Boolean).join(' · '))))),
+          ...x.roles.map((r,i)=>h('div',{key:i,className:'line'},h('div',null,h('strong',null,`${r.count||1} × ${r.role}`),armed(r),h('small',null,r.mandate),h('small',null,[withEffort(r.selection)?withEffort(r.selection)+chained(r):'Choose at staffing',r.scope,r.tools].filter(Boolean).join(' · '))))),
           row(btn('Edit',()=>start(x,true)),btn('Copy / override',()=>start({...x,project:'',name:x.name}))))),db.presets.length>0&&!visible.length&&empty('No matching presets.')),
         h('h2',{className:'heading'},'Start from a template'),suggestions)
     }
@@ -272,12 +289,12 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
         h('div',{className:'hues',role:'group','aria-label':'Color'},h('small',null,'Color'),...Object.entries(palette).map(([name,c])=>h('button',{key:c,'aria-label':name,title:name,'aria-pressed':draft.color===c,className:draft.color===c?'on':'',style:{'--tone':c},onClick:()=>change({color:c})})),
           h('label',{className:Object.values(palette).includes(draft.color)?'':'on',title:'Your own color'},'Custom',h('input',{type:'color','aria-label':'Custom color',value:draft.color||palette.Blue,onChange:e=>change({color:e.target.value})}))),
         h('aside',null,'Same-name project presets override global ones. Changes apply to future staffing only.'),
-        h('div',{className:'builder'},h('div',{className:'roster'},...list.map((x,i)=>h('button',{key:i,style:{'--tone':colors[i%4]},className:i===active?'on':'','aria-pressed':i===active,onClick:()=>focus(i)},h('span',{className:'count'},i+1),h('span',null,x.role||'Untitled role',h('small',null,`${x.count||1} × ${withEffort(x.selection)||'Choose later'}`)))),total<12&&btn('+ Role',()=>insert(blank()))),
+        h('div',{className:'builder'},h('div',{className:'roster'},...list.map((x,i)=>h('button',{key:i,style:{'--tone':colors[i%4]},className:i===active?'on':'','aria-pressed':i===active,onClick:()=>focus(i)},h('span',{className:'count'},i+1),h('span',null,x.role||'Untitled role',h('small',null,`${x.count||1} × ${withEffort(x.selection)||'Choose later'}${chained(x)}`)))),total<12&&btn('+ Role',()=>insert(blank()))),
           h('section',null,bar(h('strong',null,`Role ${active+1} of ${list.length}`),row(active>0&&btn('Move up',()=>move(active-1)),active<list.length-1&&btn('Move down',()=>move(active+1)),total<12&&btn('Duplicate',()=>insert({...r,count:1})),list.length>1&&btn('Remove',()=>{change({roles:list.filter((_,i)=>i!==active)});focus(Math.max(0,active-1))}))),
-            saved.length>0&&select('Replace with saved role',saved.map(([label],i)=>[i,label]),'',v=>{if(v!=='')update({...blank(),selection:null,tools:'',scope:'inherit',...saved[v][1]})}),
+            saved.length>0&&select('Replace with saved role',saved.map(([label],i)=>[i,label]),'',v=>{if(v!=='')update({...blank(),selection:null,fallbacks:undefined,tools:'',scope:'inherit',...saved[v][1]})}),
             pair(field('Role name',input('Role',r.role,role=>update({role}))),field('Serial instances',select('Instances',Array.from({length:12},(_,i)=>[i+1,i+1]),r.count||1,v=>update({count:Number(v)||1})))),
             field('Responsibilities',input('Responsibilities',r.mandate,mandate=>update({mandate}),true)),
-            h('small',null,'Model and reasoning · optional until staffing'),picker(models,r.selection,selection=>update({selection})),
+            h('small',null,'Model and reasoning · optional until staffing'),picker(models,r.selection,selection=>update({selection})),h(Spares,{models,own:r.selection,list:r.fallbacks,set:fallbacks=>update({fallbacks})}),
             r.selection&&!models.some(m=>m.provider===r.selection.provider&&m.model===r.selection.model)&&row('Unavailable: '+r.selection.model,btn('Clear model',()=>update({selection:null}))),
             pair(field('Scope',h(RoleRights,{value:r.scope,set:scope=>update({scope}),asking:warned===active,ask:on=>warn(on?active:-1)})),field('Tool instructions',input('e.g. Read and search only',r.tools||'',tools=>update({tools})))),roleRisk({value:r.scope,set:scope=>update({scope}),asking:warned===active,ask:on=>warn(on?active:-1)}),
             h('small',null,(r.scope===wide?'':'DSH\'s sandbox enforces the scope. ')+'Tool instructions are guidance only.'))),
@@ -298,19 +315,19 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   // Other models for work that was already approved, one choice for each role of each team.
   function Models({p,o,models,presets,act}){
     const all=[o,...parts(p,o)].flatMap(ahead),old=[...new Set(all.map(s=>s.x).filter(begun))],mixed=o.milestone&&old.length>0&&all.some(s=>!begun(s.x))
-    const [picks,set]=K('models '+o.id,{}),[more,also]=K('models all '+o.id,false),list=mixed&&!more?all.filter(s=>!begun(s.x)):all
+    const [picks,set]=K('models '+o.id,{}),[lists,order]=K('models spare '+o.id,{}),[more,also]=K('models all '+o.id,false),list=mixed&&!more?all.filter(s=>!begun(s.x)):all
     const key=s=>(s.x.team||'')+'\n'+s.item.role,teams=new Map()
     for(const s of list){const name=s.x.team||'',roles=teams.get(name)||new Map();teams.set(name,roles);roles.set(s.item.role,[...(roles.get(s.item.role)||[]),s])}
-    const changes=list.filter(s=>picks[key(s)]&&!alike(picks[key(s)],s.item.selection)),where=new Set(changes.map(s=>s.x))
+    const sameList=(a=[],b=[])=>a.length===b.length&&a.every((x,i)=>alike(x,b[i])),changes=list.filter(s=>picks[key(s)]&&!alike(picks[key(s)],s.item.selection)||lists[key(s)]&&!sameList(lists[key(s)],s.item.fallbacks)),where=new Set(changes.map(s=>s.x))
     return h('div',{className:'swaps'},h('aside',null,'For steps that have not started. Running sessions keep their model, and your team library stays as it is.'),
       mixed&&h('div',{className:'planItem'},h('div',{className:'chips',style:{'--tone':colors[1]}},h('button',{'aria-pressed':more,className:more?'on':'',onClick:()=>also(!more)},(more?'✓ ':'')+'Also later steps of '+(old.length>4?old.length+' objectives that have started':old.map(x=>x.key||title(x)).join(', '))))),
       h('div',{className:'planGrid'},...[...teams].map(([name,roles])=>{
-        const mine=presets.find(t=>t.name===name&&(!t.project||t.project===p.id))?.roles||[],saved=[...roles].map(([role,steps])=>[role,steps,mine.find(r=>r.role===role)?.selection]).filter(([,steps,s])=>s&&steps.some(x=>!alike(s,x.item.selection)))
-        return h('section',{key:name,className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},h('h2',null,name||'Steps still to come'),saved.length>0&&btn('Use the models from your library',()=>set({...picks,...Object.fromEntries(saved.map(([role,,s])=>[name+'\n'+role,s]))}))),
+        const mine=presets.find(t=>t.name===name&&(!t.project||t.project===p.id))?.roles||[],saved=[...roles].map(([role,steps])=>[role,steps,mine.find(r=>r.role===role)]).filter(([,steps,r])=>r?.selection&&steps.some(x=>!alike(r.selection,x.item.selection)||!sameList(r.fallbacks,x.item.fallbacks)))
+        return h('section',{key:name,className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},h('h2',null,name||'Steps still to come'),saved.length>0&&btn('Use the models from your library',()=>{set({...picks,...Object.fromEntries(saved.map(([role,,r])=>[name+'\n'+role,r.selection]))});order({...lists,...Object.fromEntries(saved.map(([role,,r])=>[name+'\n'+role,r.fallbacks||[]]))})})),
           ...[...roles].map(([role,steps])=>{const now=[...new Set(steps.map(s=>withEffort(s.item.selection)||'no model'))],k=name+'\n'+role,s=picks[k]
-            return h('div',{key:role,className:'role'},h('div',null,h('strong',null,role),h('small',null,many(steps.length,'step'))),h('div',null,h('small',null,s&&!steps.every(x=>alike(s,x.item.selection))?now.join(' and ')+' → '+withEffort(s):'Now '+now.join(' and ')),picker(models,s||(now.length===1?steps[0].item.selection:null),v=>{const next={...picks};if(v)next[k]=v;else delete next[k];set(next)})))}))})),
+            return h('div',{key:role,className:'role'},h('div',null,h('strong',null,role),h('small',null,many(steps.length,'step'))),h('div',null,h('small',null,s&&!steps.every(x=>alike(s,x.item.selection))?now.join(' and ')+' → '+withEffort(s):'Now '+now.join(' and ')),picker(models,s||(now.length===1?steps[0].item.selection:null),v=>{const next={...picks};if(v)next[k]=v;else delete next[k];set(next)}),h(Spares,{models,own:s||steps[0].item.selection,list:lists[k]||steps[0].item.fallbacks,set:v=>order({...lists,[k]:v})})))}))})),
       h('div',{className:'teamBar actions'},h('small',{role:'status'},changes.length?many(changes.length,'step')+' in '+many(where.size,'objective')+' will change.':'Pick another model to change it.'),
-        h('button',{className:'primary',disabled:!changes.length,onClick:()=>act('remodel',{steps:changes.map(s=>({id:s.x.id,index:s.index,role:s.item.role,selection:picks[key(s)]}))}).then(ok=>ok&&set({}))},'Change models')))
+        h('button',{className:'primary',disabled:!changes.length,onClick:()=>act('remodel',{steps:changes.map(s=>({id:s.x.id,index:s.index,role:s.item.role,selection:picks[key(s)]||s.item.selection,...(lists[key(s)]?{fallbacks:lists[key(s)]}:{})}))}).then(ok=>{if(ok){set({});order({})}})},'Change models')))
   }
   // swap: another team for approved work that has not started.
   function Staffing({o,models,presets,act,initial,submit,send,swap}){
@@ -318,15 +335,15 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     const at=`staff ${o?.id} ${swap?'swap '+o.history.length:o?.runs.length} ${!!revise} ${send?'suggested ':''}`,[items,set]=K(at+'items',initial||o.items.slice(swap?0:open1(o))),[name,save]=K(at+'name',!revise&&o?.from?.fresh?o.from.name:''),[warned,warn]=S(-1)
     const sorts=o&&!o.parent?goods(o).filter(y=>o.sorted?.includes(y.id)):[]
     function update(i,patch){set(items.map((x,j)=>i===j?{...x,...patch}:x))}
-    const roles=presets.flatMap(p=>p.roles.map(r=>({count:1,tools:'',scope:'inherit',selection:null,...r,label:p.name+(p.project?' · project':'')+' · '+r.role})))
+    const roles=presets.flatMap(p=>p.roles.map(r=>({count:1,tools:'',scope:'inherit',selection:null,fallbacks:undefined,...r,label:p.name+(p.project?' · project':'')+' · '+r.role})))
     const total=items.reduce((n,x)=>n+(x.count||1),0),limit=12-(revise?sized(o.items.slice(0,open1(o)+(send?1:0))):0)
     return card(`${total} / ${limit} serial sessions`,h('aside',null,'Each instance runs in order in a fresh session. Read only is enforced. Tool instructions are guidance only. '+(submit?'Models are optional until approval.':swap?'Check each assignment before saving.':'Check each assignment before approving.')),
       !submit&&presets.length>0&&select('Replace team · retain tasks by position',presets.map((x,i)=>[i,x.name+' · '+x.roles.length+' roles']),'',v=>{if(v!==''){chose(presets[v].name);set(presets[v].roles.map((r,i)=>({...r,task:items[i]?.task||'',...(items[i]?.files?{files:items[i].files}:{})})))}}),
       ...items.map((x,i)=>h('section',{key:i},row(h('strong',null,`0${i+1}`.slice(-2)),x.novel&&h('span',{className:'pill fresh',title:x.why},'New role'),roles.length>0&&select('Reuse role',roles.map((r,j)=>[j,r.label]),'',v=>{if(v!=='')update(i,roles[v])}),btn('Remove',()=>set(items.filter((_,j)=>j!==i))),i>0&&btn('Move up',()=>{const a=items.slice();a.splice(i-1,0,...a.splice(i,1));set(a)})),
          input('Role',x.role,v=>update(i,{role:v})),input('Responsibilities',x.mandate,v=>update(i,{mandate:v})),
          row(h(RoleRights,{value:x.scope,set:scope=>update(i,{scope}),asking:warned===i,ask:on=>warn(on?i:-1)}),select('Instances',Array.from({length:12},(_,j)=>[j+1,`${j+1} × serial`]),x.count||1,v=>update(i,{count:Number(v)||1}))),
-         roleRisk({value:x.scope,set:scope=>update(i,{scope}),asking:warned===i,ask:on=>warn(on?i:-1)}),input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),!submit&&sorts.length>0&&h(PassOn,{list:sorts,on:x.files,set:files=>update(i,{files})}),picker(models,x.selection,v=>update(i,{selection:v})),
-         x.selection&&!models.some(m=>m.provider===x.selection.provider&&m.model===x.selection.model)&&h('small',null,x.selection.model+' cannot start now. This step waits until it has quota again.'))),
+         roleRisk({value:x.scope,set:scope=>update(i,{scope}),asking:warned===i,ask:on=>warn(on?i:-1)}),input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),!submit&&sorts.length>0&&h(PassOn,{list:sorts,on:x.files,set:files=>update(i,{files})}),picker(models,x.selection,v=>update(i,{selection:v})),h(Spares,{models,own:x.selection,list:x.fallbacks,set:fallbacks=>update(i,{fallbacks})}),
+         x.selection&&!offered(models,spareOf(models,x))&&h('small',null,x.selection.model+' cannot start now. This step waits until it has quota again.'))),
        btn('+ Role',()=>set([...items,blank()])),!submit&&!send&&!swap&&h('aside',null,name.trim()?'Saved to your team library when you approve, so later work can reuse it. Clear the name to skip that.':'Give the team a name to save it to your library.'),!submit&&!send&&!swap&&input('Save team as global preset (optional)',name,save),
        h('button',{className:'primary',disabled:!total||total>limit,onClick:()=>swap?act('crew',{items,team:from}):send?send(items):submit?submit(items):act(revise?'restaff':'approve',{items,preset:name})},swap?'Save team':send?o.asks?.misfit?'Use this team':'Use the changed team':submit?'Save preset':more?'Approve these steps':revise?'Approve remaining sessions & resume':'Approve & start'),
        !submit&&!revise&&!swap&&!more&&h('button',{disabled:!total||total>limit,onClick:()=>act('approve',{items,preset:name,later:true})},'Approve, start later'))
@@ -386,7 +403,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
-      o.live&&h('span',null,o.live.role+' · '+o.live.selection.model),
+      o.live&&h('span',null,o.live.role+' · '+o.live.selection.model+(o.live.instead?' instead of '+o.live.instead.model:'')),
       !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ '+against(o)),!nested&&o.unsifted&&o.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(o.gaps.filter(g=>!g.in).length,'known gap')),
       o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note.split('. ')[0]),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
@@ -746,7 +763,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         groups.length?groups:empty('Nothing happened in this period.')),
       h('aside',null,'Drag to move through time, or use Shift + mouse wheel. Ctrl + mouse wheel zooms. Select a bar for details, and empty space to close them. An orange edge marks a step that did not pass.'),
       tests&&!tests.ready&&h('p',{role:'status'},'Reading the test times of earlier sessions. This is needed once and can take some minutes.'),
-      chosen&&h('section',null,h('h2',null,named(chosen.o)),h('strong',null,chosen.label+' · '+lasted(chosen.time)),h('p',null,[kinds[chosen.kind][0],chosen.result,when(chosen.from,chosen.to),chosen.r?.selection.model].filter(Boolean).join(' · ')),row(btn('View objective',()=>visit(chosen.p,chosen.o)),chosen.r&&sessionButton(chosen.r))),
+      chosen&&h('section',null,h('h2',null,named(chosen.o)),h('strong',null,chosen.label+' · '+lasted(chosen.time)),h('p',null,[kinds[chosen.kind][0],chosen.result,when(chosen.from,chosen.to),chosen.r&&uses(chosen.r)].filter(Boolean).join(' · ')),row(btn('View objective',()=>visit(chosen.p,chosen.o)),chosen.r&&sessionButton(chosen.r))),
       h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=k==='off'?downFor(from,Math.min(end,now)):spent(current,[k]);return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
       h('div',{className:'longest'},longest('Longest steps',top(k=>roles1.includes(k))),longest('Longest tests and commands',top(k=>['test','cmd'].includes(k))),longest('Longest waits',top(k=>halts.includes(k)))))
   }
@@ -901,7 +918,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function headline(p,o,brief){
     const text=goalRest(o),[done,n,unit]=progress(p,o)
     return h('div',{className:'headline',style:{'--tone':shade(o)}},h('h2',null,title(o)),
-      h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},status(o)),o.milestone&&h('small',null,'Milestone'),n>0&&h('small',null,`${done} of ${n} ${unit} done`),brief&&o.live&&h('small',null,'Now: '+o.live.role+' · '+withEffort(o.live.selection))),
+      h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},status(o)),o.milestone&&h('small',null,'Milestone'),n>0&&h('small',null,`${done} of ${n} ${unit} done`),brief&&o.live&&h('small',null,'Now: '+o.live.role+' · '+uses(o.live))),
       n>0&&h('progress',{value:done,max:n,'aria-label':'Finished '+unit}),
       o.note&&o.note!==o.live?.role&&h('p',{className:'reason'},o.note,o.dry?.back&&!o.dry.ready&&' The quota resets '+new Date(o.dry.back).toLocaleString([],{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'})+'.'),short1(o)&&openLimits&&row(btn('Change the limits',()=>openLimits())),!brief&&text&&(text.length>500?h('details',{open:['backlog','staffing'].includes(o.state)},h('summary',null,'Full description'),h('p',{className:'goal'},text)):h('p',{className:'goal'},text)))
   }
@@ -950,7 +967,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       empty>0&&row(h('small',null,`${empty} role${empty>1?'s':''} without a model. Fill all with`),picker(models,null,s=>s&&set({...plan,teams:teams.map(t=>({...t,roles:t.roles.map(r=>r.selection?r:{...r,selection:s})}))}))),
       h('div',{className:'planGrid'},...used.map(t=>h('section',{key:teams.indexOf(t),className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},t.fresh?input('Name of the new team',t.name,name=>team(t,{name})):h('h2',null,t.name),h('span',{className:'pill'},t.fresh?'New team':'From your library')),
         t.about&&h('small',null,t.about),
-        ...t.roles.map((r,j)=>h('div',{key:j,className:'role'},h('div',null,h('strong',null,(r.count>1?r.count+' × ':'')+r.role),r.novel&&h('span',{className:'pill fresh'},'New role'),armed(r)||h('small',null,r.scope)),h('div',null,h('small',null,r.mandate),r.novel&&h('small',{className:'why'},(r.selection?'Suggested model. ':'No model suggested. ')+(r.why||'')),picker(models,r.selection,s=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,selection:s}:y)})))))))),
+        ...t.roles.map((r,j)=>h('div',{key:j,className:'role'},h('div',null,h('strong',null,(r.count>1?r.count+' × ':'')+r.role),r.novel&&h('span',{className:'pill fresh'},'New role'),armed(r)||h('small',null,r.scope)),h('div',null,h('small',null,r.mandate),r.novel&&h('small',{className:'why'},(r.selection?'Suggested model. ':'No model suggested. ')+(r.why||'')),picker(models,r.selection,s=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,selection:s}:y)})),h(Spares,{models,own:r.selection,list:r.fallbacks,set:fallbacks=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,fallbacks}:y)})}))))))),
       list.length>1&&!o.items[o.index]?.plan&&h(Width,{value:own,most,set:setOwn,direct:true}),
       h('div',{className:'teamBar actions'},h('small',{role:'status'},issue),h('button',{className:'primary',disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own})},'Approve plan & start'),!o.items[o.index]?.plan&&h('button',{disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own,later:true})},'Approve, start later')))
   }
@@ -1005,7 +1022,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const badges={new:['New','#568ee9'],changed:['New assignment','#db982f']}
   function Lineup({team,models,question}){
     return h('div',null,team.why&&team.why!==question&&h('p',null,h('strong',null,'Why: '),...inline(team.why)),h('ol',{className:'lineup'},...team.steps.map((x,i)=>h('li',{key:i},h('div',{className:'chips'},h('strong',null,x.role),badges[x.was]&&chip(...badges[x.was])),
-        h('small',null,[x.selection?withEffort(x.selection):'No model yet',x.scope==='read only'?'read only':x.scope==='full access'?'full access to your PC':'may edit files',x.selection&&!models.some(m=>m.provider===x.selection.provider&&m.model===x.selection.model)&&'waits until its model has quota'].filter(Boolean).join(' · ')),
+        h('small',null,[x.selection?withEffort(x.selection)+chained(x):'No model yet',x.scope==='read only'?'read only':x.scope==='full access'?'full access to your PC':'may edit files',x.selection&&!offered(models,spareOf(models,x))&&'waits until its model has quota'].filter(Boolean).join(' · ')),
         h('details',null,h('summary',null,'Assignment'),h('p',null,x.task))))),
       team.dropped.length>0&&h('p',{role:'alert'},'No longer planned: '+team.dropped.join(', ')))
   }
@@ -1101,7 +1118,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Objective({o,act,models,presets,p,projects,rounds,most,combine,show,prompts=[]}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
-    const next=o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):o.index<0?o.planner:o.items[o.index]?.selection,at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false)
+    const next=o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):o.index<0?o.planner:spareOf(models,o.items[o.index]),at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false)
     const clash=(o.clash||[]).filter(c=>(c.id??null)===(o.parent??null)),merging=o.items[o.index]?.merge
     const done=Math.max(0,o.index),up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
     const rival=up?named(up):'the current project version',asking=['verification','accepted'].includes(o.state)&&!o.merged&&o.tree?.head&&o.scripts
@@ -1525,7 +1542,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const found=db.update,[read,setRead]=S(''),fresh=found?.changes?.length>0&&read!==found.version?found.changes:null,seen=()=>{setRead(found.version);post('updateSeen').then(()=>post('state')).then(update).catch(e=>fail(e.message))}
     const [installing,setInstalling]=S(false),upgrade=async()=>{setInstalling(true);fail('');kept.set('reopen',Date.now());try{await post('updateInstall')}catch(e){kept.delete('reopen');setInstalling(false);fail(e.message)}}
     E(()=>{if(installing&&found?.last&&found.last.state!=='installing'){setInstalling(false);kept.delete('reopen')}},[found?.last?.at,found?.last?.state])
-    const refresh=()=>post('models').then(store).catch(e=>fail(e.message))
+    const refresh=()=>post('models',{all:true}).then(list=>{drained=list.filter(m=>m.empty);store(list.filter(m=>!m.empty))}).catch(e=>fail(e.message))
     // Anything that is not a board would break the page, also the next time it is opened.
     const update=v=>{if(!v?.projects)throw Error('Unexpected answer. Nothing on this page was changed.');board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now})}
     E(()=>{let live=true;let quiet=0;const load=first=>post('state',first?{}:{seen:kept.get('board')?.tag}).then(v=>{if(!live)return;if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>{if(!(Date.now()-kept.get('reopen')<60000))fail(e.message)});load(true);refresh();const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])

@@ -22,6 +22,16 @@ function selection(s,rows){
   check(m&&(!s.reasoningEffort||m.efforts.includes(s.reasoningEffort)),'Choose an eligible model and effort. It needs a fresh quota reading, and more left than is always kept free.')
   return {provider:m.provider,model:m.model,...(s.reasoningEffort?{reasoningEffort:s.reasoningEffort}:{})}
 }
+// A model as the owner wrote it down. Whether it can start is checked when it is its turn.
+const named=s=>({provider:text(s?.provider,120),model:text(s?.model,200),...(s?.reasoningEffort?{reasoningEffort:text(s.reasoningEffort,60)}:{})})
+const sameModel=(a,b)=>a?.provider===b?.provider&&a?.model===b?.model
+const alike=(a,b)=>sameModel(a,b)&&(a?.reasoningEffort||'')===(b?.reasoningEffort||'')
+// The models a role uses when its own cannot start, in this order. Another effort of the same model would not help.
+export function spares(list,own){
+  check(list===undefined||list===null||Array.isArray(list)&&list.length<=100,'Choose the fallback models again')
+  const out=[];for(const s of (list||[]).map(named))if(!sameModel(s,own)&&!out.some(x=>sameModel(x,s)))out.push(s)
+  return out
+}
 export function roster(items,models){
   check(Array.isArray(items)&&items.length&&items.length<=12,'Use 1–12 assignments')
   let total=0
@@ -33,7 +43,10 @@ export function roster(items,models){
     const role={role:text(x.role,80),mandate:text(x.mandate,1000),scope,tools:x.tools?text(x.tools,400):'',count}
     if(models||x.selection){
       const s=x.selection
-      role.selection=models?selection(s,models):{provider:text(s.provider,120),model:text(s.model,200),...(s.reasoningEffort?{reasoningEffort:text(s.reasoningEffort,60)}:{})}
+      const more=spares(x.fallbacks,s),known=y=>models.some(m=>sameModel(m,y))
+      // Without a reading for its own model, one of its fallback models is enough.
+      role.selection=models&&(known(s)||!more.some(known))?selection(s,models):named(s)
+      if(more.length)role.fallbacks=more
     }
     return role
   })
@@ -141,7 +154,7 @@ function sendBack(o,r){
 // access: tells whether DSH can work in a worktree folder.
 export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,tests={of(){},stop(){}}}={}){
   const api=ctx.sessionController
-  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),calm=Date.now()+pause
+  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   db.home??=home
   // A board from before these settings keeps to the providers it used, and never to one without quota data.
@@ -330,6 +343,18 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     if(p?.pace&&row.pace?.left<target)return `Waiting for pacing: ${row.plan} is on course ${row.pace.left<0?'to run out before it resets':`for ${row.pace.left}% left at its reset`}. Target: ${target}% left.`
     return ''
+  }
+  // The model a session starts on: its own, or the first of its fallback models that can start. {s}, with instead: its own
+  // model when another one takes over, or {why} when none can. A reading that is missing for a few minutes is no reason to change.
+  function choose(p,s,item,rows){
+    const why=shortage(p,s,item,rows),more=item?.fallbacks||[],id=s.provider+'/'+s.model,row=rows.find(x=>sameModel(x,s))
+    const unread=!!why&&(row?row.left===null:!db.providers||db.providers.includes(s.provider))
+    if(!unread)blind.delete(id);else if(!blind.has(id))blind.set(id,Date.now())
+    if(!why)return {s}
+    if(!more.length||unread&&Date.now()-blind.get(id)<300000)return {why}
+    const other=more.map(x=>{const m=rows.find(y=>sameModel(y,x));return {x,why:m&&x.reasoningEffort&&!m.efforts.includes(x.reasoningEffort)?'Waiting: '+x.model+' has no such effort.':shortage(p,x,item,rows)}}),good=other.find(y=>!y.why)
+    if(good)return {s:good.x,instead:s}
+    return {why:([why,...other.map(y=>y.why)].find(y=>y.startsWith('Waiting for quota'))??why)+(more.length>1?` None of its ${more.length} fallback models can start either.`:' Its fallback model cannot start either.')}
   }
   // Workers cannot run a command in a folder where DSH may not change permissions. Checked once per folder; a bad one again
   // every minute, so that waiting work goes on by itself after the repair.
@@ -611,10 +636,15 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const rows=await route(true),changes=a.steps.map(s=>{
         const x=[o,...parts(p,o)].find(x=>x.id===s?.id),item=x?.items[s.index]
         check(item&&item.role===s.role&&ahead(x).includes(item),(x?.key??'This')+' moved on while you were looking. Check it and try again.')
-        return {x,item,to:selection(s.selection,rows)}
+        // A model that stays needs no quota now.
+        const to=alike(s.selection,item.selection)?item.selection:selection(s.selection,rows)
+        return {x,item,to,more:spares(s.fallbacks===undefined?item.fallbacks:s.fallbacks,to)}
       })
       const notes=new Map()
-      for(const {x,item,to} of changes){item.selection=to;notes.set(x,(notes.get(x)||new Set()).add(item.role+' uses '+to.model+(to.reasoningEffort?' · '+to.reasoningEffort:'')))}
+      for(const {x,item,to,more} of changes){
+        item.selection=to;if(more.length)item.fallbacks=more;else delete item.fallbacks
+        notes.set(x,(notes.get(x)||new Set()).add(item.role+' uses '+[to,...more].map(s=>s.model+(s.reasoningEffort?' · '+s.reasoningEffort:'')).join(', then ')))
+      }
       for(const [x,list] of notes)amend(x,'Owner changed models: '+[...list].join(', '))
       return commit()
     }
@@ -838,22 +868,23 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       o.items=[...prefix,...items];o.index=prefix.length;return enqueue(o,more?(a.auto?'Steps for your changes approved automatically: ':'Owner approved the steps for the changes: ')+items.map(x=>x.role).join(', '):revise?'Owner approved revised staffing: '+items.map(x=>x.role).join(', '):'Staffing approved')
     }
     if(a.op==='resume'&&['paused','blocked'].includes(o.state)){
-      const s=selection(a.selection,await route())
-      if(o.index<0)o.planner=s;else o.items[o.index].selection=s
+      // A role with fallback models can go on while its own is out. The one that would start now does not become its own.
+      const item=o.items[o.index],spare=item?.fallbacks&&(alike(a.selection,item.selection)||alike(a.selection,choose(p,item.selection,item,await route(true)).s)),s=spare?item.selection:selection(a.selection,await route())
+      if(o.index<0)o.planner=s;else item.selection=s
       delete o.preflight;delete o.unsaved
       return enqueue(o,'Owner authorized next attempt in a new session')
     }
     check(false,'Action no longer available')
   }
   // Starts merging other work into this objective and gives the conflicts to a session.
-  async function integrate(p,o,other,s,clash,auto){
+  async function integrate(p,o,other,s,clash,auto,more){
     await beginMerge(p,o,other,commit)
     const name=other?`${other.key?other.key+' ':''}"${other.goal.split('\n')[0].slice(0,120)}"`:'the current project version'
     // Nobody accepts a part by hand, so its reviews must see the merged result.
     // The same goes for a conflict resolved without asking. A milestone has no reviewer of its own, so it borrows one.
     const done=o.index===o.items.length,own=done&&(o.parent||auto)?again(o.items):[],borrowed=done&&auto?.role&&!own.length&&parts(p,o).every(x=>x.state==='accepted')?[{...auto,result:undefined,instance:1,instances:1,round:1,task:`Check the merge of ${name}: git show HEAD, and git log --oneline HEAD^1..HEAD^2 for what came in. Both sides must keep their intent, and nothing may be lost or doubled. Run targeted checks.`}]:[]
     const rechecks=[...own,...borrowed].map(x=>({...x,recheck:true}))
-    o.items.splice(o.index,0,{role:'Integrator',mandate:'Combine two finished changes so that both keep working.',scope:'workspace edits',tools:'',selection:s,instance:1,instances:1,merge:{id:clash.id,files:clash.files,...(auto?{auto:true}:{})},
+    o.items.splice(o.index,0,{role:'Integrator',mandate:'Combine two finished changes so that both keep working.',scope:'workspace edits',tools:'',selection:s,...(more?{fallbacks:more}:{}),instance:1,instances:1,merge:{id:clash.id,files:clash.files,...(auto?{auto:true}:{})},
       task:`Merge ${name} into this objective\nWorkstreams has already started the merge in this worktree. Do not run git merge, reset, checkout or commit. These files conflict:\n${clash.files.join('\n')}\n${other?'The other objective: '+other.goal.slice(0,2000)+'\n':''}"git log --oneline HEAD..MERGE_HEAD" lists what came in. Resolve every conflict so that both changes keep their intent, and remove all conflict markers. "git show :2:<file>" is this objective's version, ":3:" the other one and ":1:" their common base. Godot cannot open scenes that still contain markers, so edit those as text first. Run targeted checks. If the two goals contradict each other, do not choose: report BLOCKED and explain the decision needed.`},...rechecks)
     delete o.preflight;delete o.unsaved;delete o.unlanded;delete o.acceptedAt;delete o.merged
     return enqueue(o,auto?`Conflict with ${other?.key??'the current project version'}: resolving it, then checking the result`:'Owner approved resolving the conflict')
@@ -866,7 +897,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // The model that did the work also combines it. 3D models cannot be merged as text, so prefer another role.
     const editors=team.filter(x=>!reads(x)),by=editors.filter(x=>!artist(x)).at(-1)??editors.at(-1)
     if(o.unchecked||!clash||clash.files.length>100||!by)return false
-    try{await integrate(p,o,other,by.selection,clash,team.filter(x=>reads(x)).at(-1)??true);return true}
+    try{await integrate(p,o,other,by.selection,clash,team.filter(x=>reads(x)).at(-1)??true,by.fallbacks);return true}
     catch(e){if(closed)throw e;return false}
   }
   // Finished work that waits for the owner: keep it mergeable when the project moves on.
@@ -879,8 +910,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // So that a new plan stays clear of work that is still going on.
   const busyWith=(p,o)=>{const list=p.objectives.filter(x=>x!==o&&!x.parent&&x.state!=='accepted'&&x.tree&&!x.tree.removed);return list.length?`\nOther work under way in this project, on its own branches: ${list.map(x=>`${x.key} ${x.goal.split('\n')[0].slice(0,120)} (${x.tree.branch}${x.milestone?': '+parts(p,x).map(y=>y.goal.split('\n')[0].slice(0,80)).join('; '):''})`).join(' | ')}. It is merged separately. Avoid changing the same files where you can, and do not plan the same work again.`:''}
-  async function launch(p,o,rows){
-    const item=o.items[o.index],s=item?.selection??o.planner
+  async function launch(p,o,rows,{s,instead}){
+    const item=o.items[o.index]
     selection(s,rows)
     check(realpathSync.native(p.cwd)===p.cwd,'Workspace changed')
     const m=parent(p,o),title=x=>x.key+' '+x.goal.split('\n')[0].slice(0,120)
@@ -948,7 +979,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     delete o.preflight
     // target: the version a reviewer has in front of it.
     const target=item&&!plan&&reads(item)&&author(o)>=0&&(o.tree.head??o.tree.base)
-    const run={sid,...(target?{target}:{}),access,cwd,cursor,selection:s,role:item?.role??'Orchestrator',at:Date.now(),index:o.index,quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:continues+constraints+prompt}}
+    const run={sid,...(target?{target}:{}),access,cwd,cursor,selection:s,...(instead?{instead}:{}),role:item?.role??'Orchestrator',at:Date.now(),index:o.index,quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:continues+constraints+prompt}}
     delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role)
     await tell(run)
   }
@@ -1255,7 +1286,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   // A model for a role that has none yet: what the latest role with this name used, or else the latest of the same kind.
   // Reviewers follow reviewers, not QA.
   const near=(a,b)=>a.role===b.role?2:/review/i.test(a.role)===/review/i.test(b.role)?1:0
-  const usual=x=>all().flatMap(({o})=>o.runs.filter(r=>o.items[r.index]).map(r=>({r,item:o.items[r.index]}))).filter(y=>reads(y.item)===reads(x)&&artist(y.item)===artist(x)&&!y.item.merge&&!y.item.plan).sort((a,b)=>near(b.item,x)-near(a.item,x)||b.r.at-a.r.at)[0]?.r.selection
+  const usual=x=>all().flatMap(({o})=>o.runs.filter(r=>o.items[r.index]).map(r=>({r,item:o.items[r.index]}))).filter(y=>reads(y.item)===reads(x)&&artist(y.item)===artist(x)&&!y.item.merge&&!y.item.plan).sort((a,b)=>near(b.item,x)-near(a.item,x)||b.r.at-a.r.at).map(x=>x.r.instead??x.r.selection)[0]
   // Does what the owner allowed for a project, each by itself: start approved plans, approve plans, use teams that agents
   // suggest, accept and merge results. The backlog is only planned when the plans may also be approved and started.
   async function pilot(){
@@ -1263,7 +1294,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     let rows;const quotas=async()=>rows??=await route(true)
     // Work that cannot go on until a model has quota again. It takes no place from work that needs another model.
     const step=o=>({s:o.items[o.index]?.selection??o.planner,item:o.items[o.index]})
-    const starved=async(p,o)=>!!o.dry||o.state==='queued'&&!o.live&&!held(p,o)&&!!shortage(p,step(o).s,step(o).item,await quotas())
+    const starved=async(p,o)=>!!o.dry||o.state==='queued'&&!o.live&&!held(p,o)&&!!choose(p,step(o).s,step(o).item,await quotas()).why
     const stalled=async(p,o)=>{
       const list=parts(p,o);if(!list.length||o.live||o.items[o.index])return starved(p,o)
       let dry=false
@@ -1310,7 +1341,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       // The sessions an item would start with. The first item whose first session has quota goes next.
       const first=o=>!o.ready?[{s}]:!o.milestone?[{s:o.items[0].selection,item:o.items[0]}]:
         o.proposal.objectives.filter(x=>!x.after?.length).map(x=>{const item=o.proposal.teams.find(t=>t.name===x.team)?.roles[0];return {s:item?.selection,item}})
-      await quotas();const next=open.find(o=>first(o).some(x=>x.s&&!shortage(p,x.s,x.item,rows)))
+      await quotas();const next=open.find(o=>first(o).some(x=>x.s&&choose(p,x.s,x.item,rows).s))
       if(!next){
         const missing=first(open[0])[0]?.s;say(missing?`Nothing new starts until ${missing.model} has more quota.`:'Start one yourself first, so that the model for planning is known.');continue
       }
@@ -1375,14 +1406,14 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       return !m
     }).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
     let rows
-    const begun=o=>o.runs.some(r=>r.index>=0),able=(p,o)=>(later.get(o.id)?.at||0)<=Date.now()&&!shortage(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows)
+    const begun=o=>o.runs.some(r=>r.index>=0),able=(p,o)=>(later.get(o.id)?.at||0)<=Date.now()&&!choose(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows).why
     if(closed||!queue.length||working().length>=(db.limit||2)||Date.now()<retryAt)return
     // A session that has quota again goes before new ones, also when it has not noticed yet.
     if(live().some(x=>x.o.dry)){const o=foremost(await route(true,true));if(o)return beckon(o)}
     rows=await route(true)
     for(const {p,o} of queue){
       if((later.get(o.id)?.at||0)>Date.now())continue
-      const item=o.items[o.index],short=shortage(p,item?.selection??o.planner,item,rows)
+      const item=o.items[o.index],pick=choose(p,item?.selection??o.planner,item,rows),short=pick.why
       if(short){if(short.startsWith('Waiting for quota'))thirst(o);wait(o,short);continue}
       // With few sessions, a milestone finishes the parts it began before it begins others, unless the owner moved this one up.
       if(parent(p,o)?.limit&&!begun(o)&&!o.raised&&queue.some(x=>x.o.parent===o.parent&&begun(x.o)&&able(x.p,x.o)))continue
@@ -1390,7 +1421,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       const at=o.tree?o.tree.home??dirname(o.tree.cwd):db.home
       if(!o.tree&&!folders.has(at))await folder(at).catch(()=>{})
       if(!await usable(at)){wait(o,'Waiting: DSH needs full control of the worktree folder. See the message at the top of Workstreams.',false);continue}
-      try{await launch(p,o,rows)}catch(e){
+      try{await launch(p,o,rows,pick)}catch(e){
         if(closed)return
         // Nothing was sent yet, so trying again is safe.
         if(!(e instanceof RangeError)&&!o.live&&(o.tries||0)<3){o.tries=(o.tries||0)+1;later.set(o.id,{at:Date.now()+o.tries*60000});wait(o,'Could not start. Trying again in a few minutes.');return}

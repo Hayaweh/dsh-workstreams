@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.48 - 2026-12-25
+
+### New
+
+- **Fallback models:** give a role a list of other models, as long as you want. When its own model has no quota for a new session, the first one on the list that has some takes over. The role waits only when none has. You find this under Teams, in every plan, and on the Teams or Team tab of approved work.
+
 ## 0.2.47 - 2026-12-25
 
 ### Better

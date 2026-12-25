@@ -91,7 +91,7 @@ export function apply(ctx){
           catch{return reply({error:'Could not open the folder picker. Enter the path manually.'},500)}
           finally{picking=false}
         }
-        if(a.op==='models')return reply(await app.route())
+        if(a.op==='models')return reply(await app.route(a.all===true))
         if(a.op==='supply')return reply(app.supply())
         if(a.op==='open')return reply(await app.peek(a.sid))
         if(a.op==='branches')return reply(await app.sources(a.project))

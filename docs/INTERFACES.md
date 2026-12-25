@@ -94,7 +94,14 @@ A plan with a role that is not in your team library is never approved automatica
 
 Models can be changed after approval, for every step that has not started: tab **Teams** of a milestone, or **Team** of an objective. An objective that has not started can get another team there too.
 
-Workstreams never swaps a chosen model for another one, and never stops a running session because of quota.
+A role can have **fallback models**, in order: under **Teams**, in a plan, or on the same tabs after approval. They count each time the role starts a session:
+
+- If its own model may not start one by the four rules above, the first fallback model that may takes over. The next session of the role tries its own model first again.
+- If none may, the objective waits for quota and starts with whichever is first on the list once one has some.
+- If a reading is only missing, the role waits five minutes for it before it uses a fallback model.
+- A session that was cut off in the middle waits for its own model, because only that session knows what it already did.
+
+Without a fallback model, Workstreams never swaps a chosen model for another one. It never stops a running session because of quota.
 
 `openai` and `codex-runtime` count as the same subscription. Change `same` in `src/quota/quota.js` if you have other routes like that.
 
