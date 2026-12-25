@@ -2,6 +2,18 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.47 - 2026-12-25
+
+### Better
+
+- When a subscription has quota again, the work that waited for it goes first, in the order in which it began. New work starts only when nothing that waits can go on.
+- Work in the queue that has to wait for quota moves to the top of the queue.
+- The board shows what is next at the top of each list. You can switch to newest or oldest first.
+
+### Fixed
+
+- A session that was refused by its provider notices a quota reset at once, not up to 30 minutes later.
+
 ## 0.2.46 - 2026-12-25
 
 ### New

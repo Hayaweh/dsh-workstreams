@@ -141,7 +141,7 @@ function sendBack(o,r){
 // access: tells whether DSH can work in a worktree folder.
 export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,tests={of(){},stop(){}}}={}){
   const api=ctx.sessionController
-  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),calm=Date.now()+pause
+  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),calm=Date.now()+pause
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   db.home??=home
   // A board from before these settings keeps to the providers it used, and never to one without quota data.
@@ -166,14 +166,29 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     try{writeFileSync(tmp,JSON.stringify(db),{mode:0o600,flush:true});renameSync(tmp,file)}catch(e){closed=true;throw e}
   }
   function mark(o,state,note=''){
-    o.state=state;o.note=note;review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
+    o.state=state;o.note=note;if(state!=='queued')delete o.thirst;review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
   }
   // A change that leaves the state and its note as they are.
   function amend(o,note){o.rev=(o.rev||0)+1;later.delete(o.id);o.history.push({at:Date.now(),state:o.state,note})}
   // Steps that have not started. A session that runs keeps its model.
   const ahead=o=>o.index<0||['accepted','staffing','backlog'].includes(o.state)?[]:o.items.slice(o.index+(o.live?1:0))
   // Owner approval time decides the order; an objective keeps its place between assignments.
-  function enqueue(o,note){o.queuedAt=Date.now();delete o.scripts;delete o.raised;mark(o,'queued',note)}
+  function enqueue(o,note){o.queuedAt=Date.now();delete o.scripts;delete o.raised;delete o.thirst;mark(o,'queued',note)}
+  // The queue, first place first. What runs has a place too, for its next steps.
+  const inQueue=x=>x?.state==='queued'&&!x.live
+  const places=()=>all().map(x=>x.o).filter(x=>inQueue(x)||x.queuedAt&&!['accepted','backlog'].includes(x.state)).sort((x,y)=>(x.queuedAt||0)-(y.queuedAt||0))
+  // The approval times stay the same and are handed out again in the new order, so everyone else keeps theirs.
+  function move(o,to,line=places()){
+    const times=line.map(x=>x.queuedAt||0),was=line.indexOf(o);line.splice(was,1);line.splice(to,0,o)
+    let last=0;line.forEach((x,i)=>{x.queuedAt=last=Math.max(times[i],last+1)});return to-was
+  }
+  // When the work on an objective began. Who worked longest gets quota first.
+  const began=o=>o.runs.find(r=>r.index>=0)?.at??o.live?.at??Infinity
+  // Work that has to wait for quota goes to the top once, behind what waits for it too and began earlier. The owner can still move it.
+  function thirst(o){
+    if(o.thirst)return
+    const line=places().filter(x=>x!==o);o.thirst=true;move(o,line.findLastIndex(x=>x.thirst&&inQueue(x)&&began(x)<=began(o))+1)
+  }
   const all=()=>db.projects.flatMap(p=>p.objectives.map(o=>({p,o})))
   function width(m,n){check(n===null||Number.isInteger(n)&&n>=0&&n<=100,'Choose 1–100 sessions, or 0 for no own limit');if(!n)delete m.limit;else m.limit=n}
   // A milestone is an objective whose branch collects its parts. The parts point to it with o.parent.
@@ -200,7 +215,31 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const live=()=>all().filter(({o})=>o.live)
   // Sessions that take a place. One that waits for quota (o.dry) keeps its session, but gives its place to other work.
   const working=()=>live().filter(({o})=>!o.dry)
-  const refill=o=>{const w=o.runs.at(-1)?.waits?.findLast(x=>x.why==='quota'&&!x.end);if(w)w.end=Date.now();delete o.dry}
+  const refill=o=>{const w=o.runs.at(-1)?.waits?.findLast(x=>x.why==='quota'&&!x.end);if(w)w.end=Date.now();delete o.dry;if(o.live)owed.delete(o.live.sid)}
+  // Whether a session may use this reading to go on. It may use what is kept free, but not the last 5%.
+  const enough=(row,s)=>!!row&&!row.empty&&(row.left===null||row.left>Math.min(5,keepFree(account(s.provider))))
+  // The provider refused although the reading showed quota, so there is a pause before the next try. More quota than then means a reset.
+  const resting=(o,row)=>Date.now()<(o.dry?.next||0)&&!(row?.left>o.dry.left+5)
+  // Among the sessions that were cut off by a quota and can go on now, the one whose work began first. rows: from route(true,true).
+  // One that does not get going within a minute lets the others pass for ten.
+  function foremost(rows){
+    const list=live().filter(({p,o})=>{
+      if(!o.dry||o.state!=='running'||held(p,o)||full(p,o))return false
+      const s=o.live.selection,row=rows.find(x=>x.provider===s.provider&&x.model===s.model),pace=later.get(o.live.sid)
+      return enough(row,s)&&!resting(o,row)&&!(pace?.n&&pace.at>Date.now())
+    }).map(x=>x.o).sort((a,b)=>began(a)-began(b)||a.live.at-b.live.at)
+    return list.find(({live:{sid}})=>{
+      const age=Date.now()-(owed.get(sid)??-Infinity);if(age>600000)owed.set(sid,Date.now())
+      return age>600000||age<60000
+    })
+  }
+  // Only one session at a time is told to go on. This one is next, and the others stay out of its way. Without one, all may look.
+  function beckon(first){
+    for(const {o} of live())if(o.dry){
+      const {at,n}=later.get(o.live.sid)??{at:0,n:0}
+      if(first?o===first:!n)later.set(o.live.sid,{at:0,n});else if(first)later.set(o.live.sid,{at:Math.max(at,Date.now()+10000),n})
+    }
+  }
   async function source(p,name){
     if(!name)return {}
     const b=(await branches(p.cwd)).find(x=>x.ref===name||x.name===name)
@@ -535,14 +574,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       o.rev=(o.rev||0)+1;return commit()
     }
     // Another place in the queue. Work that runs has a place too, for its next steps, so the top is before that as well.
-    // The approval times stay the same and are handed out again in the new order, so everyone else keeps theirs.
     if(a.op==='queue'){
-      const waits=x=>x?.state==='queued'&&!x.live;check(waits(o),'This is no longer in the queue')
-      const line=all().map(x=>x.o).filter(x=>waits(x)||x.queuedAt&&!['accepted','backlog'].includes(x.state)).sort((x,y)=>(x.queuedAt||0)-(y.queuedAt||0)),times=line.map(x=>x.queuedAt||0),was=line.indexOf(o)
-      line.splice(was,1);const mark=line.find(x=>x.id===(a.before??a.after));check(a.top===true||waits(mark),'The queue changed while you were looking. Check it and try again.')
-      const to=a.top===true?0:line.indexOf(mark)+(a.before?0:1);line.splice(to,0,o)
-      let last=0;line.forEach((x,i)=>{x.queuedAt=last=Math.max(times[i],last+1)})
-      if(to<was)o.raised=true;else if(to>was)delete o.raised
+      check(inQueue(o),'This is no longer in the queue')
+      const line=places().filter(x=>x!==o),mark=line.find(x=>x.id===(a.before??a.after));check(a.top===true||inQueue(mark),'The queue changed while you were looking. Check it and try again.')
+      const by=move(o,a.top===true?0:line.indexOf(mark)+(a.before?0:1))
+      if(by<0)o.raised=true;else if(by>0)delete o.raised
       o.rev=(o.rev||0)+1;retryAt=0;return commit()
     }
     if(a.op==='reply'){
@@ -948,7 +984,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     const pace=later.get(r.sid)??{at:0,n:0},soon=(ms,n=pace.n)=>later.set(r.sid,{at:Date.now()+ms,n})
     if(reviving||Date.now()<Math.max(calm,pace.at)||held(p,o))return
     const room=()=>working().length<(db.limit||2)&&!full(p,o),limited=kind==='quota'
-    if(o.dry?.ready&&!room())return
+    if(o.dry?.ready&&!room())return void owed.delete(r.sid)
     reviving=true
     try{
       const recent=(r.cuts||[]).filter(x=>x.at>Date.now()-6*3600000),dried=recent.filter(x=>x.why==='quota').length,cuts=recent.length-dried
@@ -957,19 +993,23 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
         if(!r.brokeAt){r.brokeAt=Date.now();commit()}
         if(Date.now()<r.brokeAt+[1,5,20][cuts]*60000)return wait(o,r.role+' was cut off by an error from the provider. It goes on by itself in a few minutes.')
       }
-      const row=(await route(true,true)).find(x=>x.provider===r.selection.provider&&x.model===r.selection.model),low=!!row&&row.left!==null&&!(row.left>Math.min(5,keepFree(account(r.selection.provider))))
+      const rows=await route(true,true),row=rows.find(x=>x.provider===r.selection.provider&&x.model===r.selection.model),low=!!row&&row.left!==null&&!enough({left:row.left},r.selection)
       if(!o.dry&&(low||limited)){
         // Another refusal soon after going on belongs to the same wait. Readings lag, so the tries get further apart.
         const last=recent.at(-1),same=last?.why==='quota'&&Date.now()-last.at<1800000
-        o.dry={at:same?last.since:Date.now(),...(limited?{next:Date.now()+([1,5,20][dried]??30)*60000}:{})};(r.waits??=[]).push({at:Date.now(),why:'quota'});commit()
+        o.dry={at:same?last.since:Date.now(),...(limited?{next:Date.now()+([1,5,20][dried]??30)*60000,...(typeof row?.left==='number'?{left:row.left}:{})}:{})};(r.waits??=[]).push({at:Date.now(),why:'quota'});commit()
       }
       const dry=o.dry
       if(!row||row.empty||low){
+        owed.delete(r.sid)
         if(dry&&(dry.ready||low&&(!dry.low||dry.back!==row.back))){delete dry.ready;if(low){dry.low=true;if(row.back)dry.back=row.back;else delete dry.back}commit()}
         soon(30000);return wait(o,dry?`${r.role} was cut off: ${r.selection.model} ran out of quota. The same session goes on by itself when it has quota again.`:`${r.role} was cut off. It goes on when ${r.selection.model} has quota again.`)
       }
-      if(Date.now()<(dry?.next||0)){soon(Math.min(30000,dry.next-Date.now()));return wait(o,`${r.role} was cut off: ${r.selection.model} reached a usage limit. The same session tries again by itself.`)}
+      if(dry&&resting(o,row)){soon(Math.min(30000,dry.next-Date.now()));return wait(o,`${r.role} was cut off: ${r.selection.model} reached a usage limit. The same session tries again by itself.`)}
       if(dry&&!room()){if(!dry.ready){dry.ready=true;commit()}return wait(o,`${r.selection.model} has quota again. ${r.role} goes on when a place is free.`)}
+      // With quota again, they go on one after the other, in the order in which their work began.
+      const first=dry&&foremost(rows)
+      if(first&&first!==o)return beckon(first)
       await workspace(p,o)
       await api.resolveAgent(r.sid);const agent=ctx.agents.get(r.sid);if(!agent)throw Error('Session unavailable')
       unchanged(ctx,r);await agent.model.select({...r.selection})
@@ -980,7 +1020,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
         delete r.parked;r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt
         r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
       }
-      refill(o);soon(30000,0);o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
+      refill(o);soon(30000,0);if(dry)beckon();o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
       await tell(r)
     }catch(e){
       if(closed)throw e
@@ -1337,13 +1377,13 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     let rows
     const begun=o=>o.runs.some(r=>r.index>=0),able=(p,o)=>(later.get(o.id)?.at||0)<=Date.now()&&!shortage(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows)
     if(closed||!queue.length||working().length>=(db.limit||2)||Date.now()<retryAt)return
-    // A session that has quota again goes before new ones.
-    if(live().some(({p,o})=>o.dry?.ready&&o.state==='running'&&!held(p,o)&&!full(p,o)&&(later.get(o.live.sid)?.at||0)<=Date.now()))return
+    // A session that has quota again goes before new ones, also when it has not noticed yet.
+    if(live().some(x=>x.o.dry)){const o=foremost(await route(true,true));if(o)return beckon(o)}
     rows=await route(true)
     for(const {p,o} of queue){
       if((later.get(o.id)?.at||0)>Date.now())continue
       const item=o.items[o.index],short=shortage(p,item?.selection??o.planner,item,rows)
-      if(short){wait(o,short);continue}
+      if(short){if(short.startsWith('Waiting for quota'))thirst(o);wait(o,short);continue}
       // With few sessions, a milestone finishes the parts it began before it begins others, unless the owner moved this one up.
       if(parent(p,o)?.limit&&!begun(o)&&!o.raised&&queue.some(x=>x.o.parent===o.parent&&begun(x.o)&&able(x.p,x.o)))continue
       // A folder that cannot be made is reported by launch().

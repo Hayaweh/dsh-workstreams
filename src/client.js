@@ -187,7 +187,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
         h('ul',null,h('li',null,'It can read, change and delete any file you can, run any program and use the internet, also by mistake. DSH does not ask you first.'),h('li',null,'Reviewers do not see changes outside the worktree in the diff, and Workstreams cannot undo them.'),h('li',null,'Plans that use it always wait for you, also with automatic approval on.')),
         row(btn('Give full access',()=>{ask(false);set(wide)},'danger'),btn('Keep the current rights',()=>ask(false))))
       :value===wide&&h('small',{className:'warn'},'Can change anything on this PC without asking you. Read its assignment before you approve.')
-  function select(label,values,value,change){return h('select',{'aria-label':label,value,onChange:e=>change(e.target.value)},h('option',{value:''},label),values.map(([k,v])=>h('option',{key:k,value:k},v)))}
+  function select(label,values,value,change,name=label){return h('select',{'aria-label':name,value,onChange:e=>change(e.target.value)},h('option',{value:''},label),values.map(([k,v])=>h('option',{key:k,value:k},v)))}
   const withEffort=s=>s&&[s.model,s.reasoningEffort].filter(Boolean).join(' · ')
   function picker(models,s,set){
     const i=models.findIndex(x=>x.model===s?.model&&x.provider===s.provider)
@@ -402,6 +402,18 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // Why something in the queue could not start now, also with a free session.
   const snag=(p,o)=>{const m=o.parent&&p.objectives.find(x=>x.id===o.parent),full=/^Waiting: (\S+) runs at most/.exec(o.note||'');return m&&(['paused','blocked'].includes(m.state)||m.items[m.index])?'Waits for '+(m.key||title(m)):/^Waiting for (quota|pacing):/.test(o.note||'')?'Waiting for quota':full?full[1]+' has enough sessions':/^(Waiting: |Could not start)/.test(o.note||'')?'Cannot start yet':''}
   const place=(p,o)=>parts(p,o).some(attention)?2:lane(o)
+  // The order of a list, next one first. Backlog: as it starts by itself. In progress: what works, longest first, then the queue.
+  // Needs attention: what waits longest. Accepted: the latest. lane: the number of the list.
+  const born=o=>o.history[0]?.at||0,lately=o=>o.history.at(-1)?.at||0
+  function inTurn(i){
+    const key=({p,o})=>{
+      const own=[o,...parts(p,o)],least=(list,f)=>Math.min(...list.map(f)),busy=own.filter(x=>x.live),line=own.filter(x=>x.state==='queued')
+      return i===0?[o.hold?2:needs(p,o).some(x=>x.state!=='accepted')?1:0,-(o.first||0),born(o)]:
+        i===1?busy.length?[0,least(own.filter(x=>x.runs.length),x=>x.runs[0].at)]:line.length?[1,least(line,x=>x.queuedAt||0)]:[2,lately(o)]:
+        i===2?[least(own.filter(attention),lately)]:[-(o.acceptedAt||lately(o))]
+    }
+    return (a,b)=>{const x=key(a),y=key(b);for(let n=0;n<x.length;n++)if(x[n]!==y[n])return x[n]<y[n]?-1:1;return 0}
+  }
   // A milestone and its objectives as one card. Working ones and those that need the owner are shown in full,
   // the rest in a list that opens. found: objectives a search is looking for.
   function group({p,o},open,found){
@@ -858,7 +870,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       }),list.length>most&&btn(`Show ${Math.min(30,list.length-most)} more`,()=>more(most+30),'later'))))
   }
   function Dashboard({db,models,visit,tab,change,run,busy,create}){
-    const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
+    const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),[sorting,sortBy]=K('board order',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
     const projects=db.projects.filter(p=>!filter||p.id===filter)
     const all=projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at)
     const rows=all.filter(({p,o})=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
@@ -870,17 +882,17 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('span',{className:'cover'},scene(identity(p.name)),h('strong',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd),total>0&&h('progress',{value:done,max:total,'aria-label':'Accepted objectives'})),
         h('span',{className:'foot'},h('small',null,live.length?'Running · '+live.map(x=>x.live.role).join(', '):total?`${done} of ${total} accepted`:`${p.memory?.sources.length||0} sources`),h('b',null,(pending(p)?'Review memory':total?'Open project':'Add objective')+' →')))
     }))
-    // One card per milestone or separate objective, newest activity first. A search also finds a milestone by its parts.
-    const hits=new Set(rows.map(x=>x.o)),fresh=({p,o})=>Math.max(...[o,...parts(p,o)].map(x=>x.history.at(-1).at))
-    const cards=all.filter(({p,o})=>orphan(p,o)&&(hits.has(o)||parts(p,o).some(x=>hits.has(x)))).sort((a,b)=>fresh(b)-fresh(a))
+    // One card per milestone or separate objective. A search also finds a milestone by its parts.
+    const hits=new Set(rows.map(x=>x.o)),age=({o})=>o.acceptedAt||(o.state==='accepted'?lately(o):born(o))
+    const cards=all.filter(({p,o})=>orphan(p,o)&&(hits.has(o)||parts(p,o).some(x=>hits.has(x))))
     const board=h('div',{className:'lanes','data-tour':'lanes'},...['Backlog','In progress','Needs attention','Accepted'].map((title,i)=>{
-      const items=cards.filter(x=>place(x.p,x.o)===i)
+      const items=cards.filter(x=>place(x.p,x.o)===i).sort(sorting?(a,b)=>(age(a)-age(b))*(sorting==='new'?-1:1):inTurn(i))
       return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?items.map(x=>group(x,o=>visit(x.p,o),query.trim()?hits:undefined)):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
     }))
     return h('div',null,tab!=='usage'&&row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
       tab==='timeline'&&h(Timeline,{db,rows,visit,searching:!!query.trim()}),
       tab==='board'&&h(Counters,{projects,all,visit,db,run,busy}),
-      tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),board)),
+      tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('div',{className:'heading sorted'},h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),select('Next first',[['new','Newest first'],['old','Oldest first']],sorting,sortBy,'Order of the lists')),board)),
       tab==='agents'&&h(Agents,{all,query,visit}),
       tab==='history'&&h(History,{rows,visit}),
       tab==='usage'&&h('div',{className:'usage'},h(Quota,{db,models}),h(Spend,{visit,db}),h('h2',{className:'heading'},'Models at work'),h(Reviews,{db}),h(Starts,{db}),h('h2',{className:'heading','data-limits':true},'Limits'),h('div',{className:'spread'},h(KeepFree,{db,models,run,busy}),h(Reserve,{db,models,run,busy}),h(Pacing,{db,run,busy}))))
@@ -1237,9 +1249,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         !after.length&&h('div',null,h('h3',null,'Plan it now'),h('aside',null,pending(p)?'Review or skip the project excerpts before planning.':'A model reads your project and proposes a plan. '+(freely?'It is approved by itself, as set under Unattended work, unless it adds a new role or uses one with full access.':'You approve it before any work starts.')+' The plan is based on your latest commit, without uncommitted edits.'),
           pending(p)?btn('Review excerpts',()=>show('settings')):row(picker(models,planner,choose),btn('Request plan',async()=>{const v=await act('plan',{goal,files,selection:planner,milestone,branch:from});if(v){set('');give([]);startFrom('');choose(undefined);made(v)}},'primary'))),
         h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':flows?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,files,after,milestone,branch:from})){set('');give([]);depend('');startFrom('');show('')}})))))
-    // What needs the owner comes first, accepted work is folded. The backlog is in the order it starts by itself.
-    const top=p.objectives.filter(x=>orphan(p,x)),start=x=>x.history[0]?.at||0,names=['Backlog','In progress','Needs attention','Accepted']
-    const lots=[2,1,0,3].map(i=>[i,top.filter(x=>place(p,x)===i)]).filter(([,list])=>list.length);lots.find(([i])=>i===0)?.[1].sort((a,b)=>(b.first||0)-(a.first||0)||start(a)-start(b))
+    // What needs the owner comes first, accepted work is folded. Every list is in the order of the board.
+    const top=p.objectives.filter(x=>orphan(p,x)),names=['Backlog','In progress','Needs attention','Accepted']
+    const lots=[2,1,0,3].map(i=>[i,top.filter(x=>place(p,x)===i).map(o=>({p,o})).sort(inTurn(i)).map(x=>x.o)]).filter(([,list])=>list.length)
     const inside=target==='settings'
     return page('project',h('div',{className:'hero'},h('div',{className:'cover'},scene(identity(p.name)),h('h2',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd)),
         h('div',{className:'foot'},...[[top.filter(x=>x.milestone).length,'Milestones'],[p.objectives.filter(x=>!x.milestone).length,'Objectives'],[p.objectives.filter(getsOn).length,'Live sessions']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)),creator(()=>create()))),
@@ -1439,7 +1451,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .planItem .teamBar .pill{white-space:nowrap}.wsb .pill.fresh{display:inline-block;margin:0 0 0 8px;padding:1px 9px;background:color-mix(in srgb,#db982f 24%,transparent)}.wsb .planItem .role .why{margin:4px 0;color:var(--dsw-alias-label-primary)}
   .wsb .swaps>.planItem{margin:10px 0 4px}.wsb .swaps .role{grid-template-columns:minmax(110px,25%) minmax(0,1fr)}.wsb .swaps .role .row{gap:8px}.wsb .swaps .role .row select{margin:3px 0}
   .wsb .tile.dry,.wsb .kids .tile.dry{border-color:color-mix(in srgb,var(--tone) 60%,transparent);background:color-mix(in srgb,var(--tone) 13%,var(--surface))}.wsb .tile.dry .top small{color:color-mix(in srgb,var(--tone) 70%,var(--dsw-alias-label-primary));font-weight:600}
-  .wsb .usage>div:first-child>.heading{margin-top:4px}.wsb .usage section{margin:0 0 14px;padding:18px 22px}.wsb .usage aside{font-size:13px}.wsb .usage .top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0 0 14px}.wsb .usage .top h2{margin:0}.wsb .usage .top>small,.wsb .usage .top>strong{margin-left:auto}
+  .wsb .heading.sorted{justify-content:space-between}.wsb .heading.sorted>.heading{margin:0}.wsb .heading.sorted>select{width:auto;margin:0;font-size:12px;padding:5px 26px 5px 10px}.wsb .usage>div:first-child>.heading{margin-top:4px}.wsb .usage section{margin:0 0 14px;padding:18px 22px}.wsb .usage aside{font-size:13px}.wsb .usage .top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0 0 14px}.wsb .usage .top h2{margin:0}.wsb .usage .top>small,.wsb .usage .top>strong{margin-left:auto}
   .wsb .spot{display:inline-block;width:10px;height:10px;margin-right:9px;border-radius:3px;background:var(--tone)}.wsb .usage .keys{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--quiet)}.wsb .usage .keys span{display:flex;align-items:center;gap:7px}.wsb .usage .keys i{width:10px;height:10px;border-radius:3px;background:var(--tone)}.wsb .usage .under{margin:0 2px 8px}
   .wsb .plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}.wsb .usage .plan{margin:0 0 10px;border-top:3px solid var(--tone,var(--edge))}.wsb .plan .top>strong{font-size:30px;line-height:1.1;font-weight:650;color:var(--tone);font-variant-numeric:tabular-nums}.wsb .plan .top strong small{font-size:13px;font-weight:400}.wsb .plan p{margin:12px 0 4px;font-weight:600}.wsb .plan p.low{color:color-mix(in srgb,#e8962c 72%,var(--dsw-alias-label-primary))}.wsb .plan>small{display:block;margin-top:3px}
   .wsb .tank{position:relative;height:14px;border-radius:7px;background:var(--soft);overflow:hidden}.wsb .tank i{position:absolute;inset:0 auto 0 0;background:var(--tone)}.wsb .tank .soon{opacity:.38}.wsb .tank b{position:absolute;top:0;bottom:0;width:2px;background:var(--dsw-alias-label-primary)}

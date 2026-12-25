@@ -86,7 +86,7 @@ What decides whether a session may start now:
 
 If not, the objective waits and says why. It takes no place meanwhile: with automatic starts, the next backlog item whose first session can start goes ahead. At most five items per project wait like this before new starts stop.
 
-A running session may use what is kept free too. If its model then runs out, the objective stays in progress as **Waiting for quota** and its place goes to other work. The same session goes on by itself once more than 5% is left again, or less if you keep less free, and a place is free, before anything new starts. If the reading still shows quota although the provider refused, it tries again after 1, 5 and 20 minutes, then every 30. Discord gets one message per wait: at once when the reading confirms it, otherwise after 15 minutes.
+A running session may use what is kept free too. If its model then runs out, the objective stays in progress as **Waiting for quota** and its place goes to other work. The same session goes on by itself once more than 5% is left again, or less if you keep less free, and a place is free, before anything new starts. If several wait, the one whose objective began first goes first. If the reading still shows quota although the provider refused, it tries again after 1, 5 and 20 minutes, then every 30, or at once when the reading rises by more than 5 points. Discord gets one message per wait: at once when the reading confirms it, otherwise after 15 minutes.
 
 If you name a model for some of the work in a goal, the plan uses it for those roles. If it is not available, the plan waits for you, also with automatic approval.
 

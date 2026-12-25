@@ -394,6 +394,15 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   press('← Alpha');press('Project settings');control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});leave();assert.equal(control('Type Alpha to confirm').props.value,'')
   fresh();assert.equal(on(),'board')
 }
+// The board: next one first in every list, or by age
+{
+  const all=[...project.objectives],o=(id,state,at,more={})=>({id,key:id,goal:'Goal '+id,state,index:state==='backlog'?-1:0,items:[{role:'Engineer',task:'T',selection}],runs:[],history:[{state:'backlog',at},{state,at:at+100}],...more}),live=(id,made,at)=>{const r={sid:id,role:'Engineer',index:0,selection,at};return o(id,'running',made,{live:r,runs:[r]})}
+  project.objectives=[o('B4','backlog',40,{after:['B1']}),o('B3','backlog',30,{first:1}),o('B2','backlog',20),o('B1','backlog',10),o('B0','backlog',5,{hold:true}),o('Q2','queued',3,{queuedAt:9}),o('Q1','queued',4,{queuedAt:8}),live('L2',1,70),live('L1',2,60),o('N2','verification',50),o('N1','verification',45),o('D1','accepted',7,{acceptedAt:500}),o('D2','accepted',8,{acceptedAt:600})]
+  const order=()=>render().filter(x=>x.props?.className==='lane').map(l=>[...new Set(JSON.stringify(l).replace(/Requires: [^"]*/g,'').match(/Goal \w\d/g)||[])].map(x=>x.slice(5)).join(' ')),by=v=>render().find(x=>x.props?.['aria-label']==='Order of the lists').props.onChange({target:{value:v}})
+  fresh();state[0]=db;click('board');assert.deepEqual(order(),['B3 B1 B2 B4 B0','L1 L2 Q1 Q2','N1 N2','D2 D1'])
+  by('new');assert.deepEqual(order(),['B4 B3 B2 B1 B0','Q1 Q2 L1 L2','N2 N1','D2 D1']);by('old');assert.deepEqual(order(),['B0 B1 B2 B3 B4','L2 L1 Q2 Q1','N1 N2','D1 D2']);by('');assert.match(order()[0],/^B3/)
+  project.objectives=all;fresh();state[0]=db
+}
 // Known gaps: faults are ticked at first, accepting sends what is ticked, and accepted work offers the rest
 {
   const posts=[],was=global.fetch,all=[...project.objectives],F=(severity,title)=>({severity,title,where:'a.js:1',detail:'Why '+title}),flat=x=>x==null||typeof x==='boolean'?'':Array.isArray(x)?x.map(flat).join(''):typeof x==='object'?flat(x.children):String(x)

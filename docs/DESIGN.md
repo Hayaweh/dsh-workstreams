@@ -56,7 +56,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - The number of sessions at once is a setting, 2 at first.
 - A milestone can have its own, lower limit, chosen when its plan is approved and changeable at any time. It then finishes the parts it has begun before it begins others. Lowering a limit never stops a session.
 - [Models and budget](INTERFACES.md#models-and-budget) describes when a session may start.
-- Work that waits for a session stands in one queue for all projects, in the order in which it was approved. An objective keeps its place for its later steps, so what runs is finished before something new begins. The owner can change the order. The top is before the next steps of running objectives too, otherwise it could wait for hours. An item that cannot start, for example without quota, keeps its place and lets the next one go.
+- Work that waits for a session stands in one queue for all projects, in the order in which it was approved. An objective keeps its place for its later steps, so what runs is finished before something new begins. The owner can change the order. The top is before the next steps of running objectives too, otherwise it could wait for hours. An item that cannot start keeps its place and lets the next one go. Without quota it moves to the top, see below.
 - Sessions of accepted work are archived. Opening one from the page brings it back, because DSH takes no message in an archived session. It is archived again an hour after its last use, unless it is pinned or still working.
 
 ## Unattended work
@@ -78,6 +78,7 @@ Also:
 
 - Every prompt has an ID that is saved before it is sent. DSH ignores a repeated ID, so no assignment is carried out twice.
 - An idle session is judged by how its last turn ended in DSH's log. If it was cut off, the same session goes on.
+- When there is quota again, the sessions that were cut off go on first, one after the other, in the order in which the work on their objectives began. Queued work that found no quota moves to the top of the queue once, in the same order, and the owner can move it again. A session that does not get going within a minute lets the others pass.
 - A session that ran out of quota keeps its context and worktree, but not its place. It is never a problem for the owner to solve, however long it takes. Other provider errors stop after three in six hours.
 - When the log does not make clear what happened, the objective pauses and says so.
 - The owner can attach files to an objective or milestone. They are kept next to the board, not in a worktree. Only the planner opens them all. It writes what matters into the objectives and assignments, and passes a file on only to those that have to open it themselves. The owner can change that in the plan. A goal over 8,000 characters is handled the same way, as a text file for the planner.
