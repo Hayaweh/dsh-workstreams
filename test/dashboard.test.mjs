@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict'
+// The page groups by day, so the test always runs in the afternoon.
+{
+  const real=Date,skip=new real().setHours(15,0,0,0)-real.now()
+  globalThis.Date=class extends real{constructor(...a){a.length?super(...a):super(real.now()+skip)}static now(){return real.now()+skip}}
+}
 let Page,opened,offset=0
 const selection={model:'sample',provider:'local'}
 const project={id:'a',name:'Alpha',brief:'',cwd:'X',objectives:['running','backlog','blocked','accepted','staffing','verification','paused'].map((state,i)=>({
