@@ -714,11 +714,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     if(['again','overrule','decide'].includes(a.op)){
       const r=a.op==='decide'?stuck(o):judge(o);check(r,a.op==='decide'?'There is nothing to decide here any more':'There is no failed review to decide on')
-      const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',more=given(a),said=a.text?.trim()?text(a.text):more.files?'See the attached files.':'',editor=!reads(o.items[o.index])
+      const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',more=given(a),to=a.op==='decide'&&a.selection?selection(a.selection,await route(true)):null,said=[a.text?.trim()?text(a.text):more.files?'See the attached files.':'',to?`The owner has ${r.role} do this step again on ${to.model}. The session before ran on ${r.selection.model}.`:''].filter(Boolean).join('\n\n'),editor=!reads(o.items[o.index])
       check(['retry','fix','next','team'].includes(then),'Choose what happens next')
+      check(!to||then==='retry'&&!o.items[o.index]?.merge,'Another model can only do this step again')
+      check(then!=='team'||r.team||r.misfit||!r.over&&!o.items[o.index]?.merge,'No other team can be chosen here')
       if(then!=='team')r.settled=true
       if(then==='team'){
-        check(r.team||r.misfit,'No team was suggested')
         const items=team(a.items,await route(true)),at=o.index,names=items.map(x=>x.role).join(', ')
         check(sized(o.items.slice(0,at+1))+items.length<=12,'Maximum 12 sessions including completed assignments')
         const told=text=>(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text,...(text===said?more:{team:true})})
@@ -739,7 +740,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       else if(said&&more.files)Object.assign(o.decisions.at(-1),more)
       if(then==='retry'){
         r.answered=true;delete o.preflight
-        return enqueue(o,said?`Owner answered. ${r.role} tries again`:`Owner lets ${r.role} try again`)
+        // The model that could not do it is no fallback either.
+        if(to){const item=o.items[o.index],rest=(item.fallbacks||[]).filter(s=>!sameModel(s,to)&&!sameModel(s,r.selection));item.selection=to;if(rest.length)item.fallbacks=rest;else delete item.fallbacks}
+        return enqueue(o,to?`Owner has ${r.role} do this step again on ${to.model}`:said?`Owner answered. ${r.role} tries again`:`Owner lets ${r.role} try again`)
       }
       // The owner is satisfied with the research: the next role gets the report and the answer.
       if(then==='next'&&(research(o)||r.over)){
@@ -935,7 +938,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
-    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id)):'')
+    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id),rows.map(x=>x.model)):'')
     const ending=reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
@@ -1251,10 +1254,10 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
     if(!done1.test(r.reply)||r.target&&demands(r)){
-      const wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id),usual)
+      const wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id),usual,wanted(await route(true)))
       // The owner has to know that a team was asked for, also when it cannot be used as written.
       if(wish?.issue){r.misfit=wish.issue;return mark(o,'blocked',`${r.role} suggests a different team, but ${wish.issue}. Choose the team yourself.`)}
-      if(wish){r.team=wish;return mark(o,'blocked',`${r.role} suggests a different team: ${wish.steps.map(x=>x.role).join(', ')}.`)}
+      if(wish){r.team=wish;return mark(o,'blocked',wish.models?`${r.role} suggests another model: ${wish.steps.filter(x=>x.swap||x.unmet).map(x=>x.role+' on '+(x.unmet??x.selection.model)).join(', ')}.`:`${r.role} suggests a different team: ${wish.steps.map(x=>x.role).join(', ')}.`)}
       if(!reads(o.items[o.index]))return mark(o,'blocked',stopNote(r))
       if(author(o)<0||!wantsChanges(r))return mark(o,'blocked',research(o)&&!question(r.reply)?r.role+' needs your decision on its report.':stopNote(r))
       // Repeating is pointless when the last round changed no files.
@@ -1317,7 +1320,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       })
       // A question next to the suggestion, a new role or a missing model is for the owner.
       if(teams)for(const o of p.objectives.filter(x=>x.state==='blocked'&&!x.live&&!held(p,x))){
-        const r=stuck(o),v=r?.team;if(!v?.novel||v.novel.length||question(r.reply)||v.steps.some(x=>!x.selection||trusted(x)&&x.was!=='kept'))continue
+        const r=stuck(o),v=r?.team;if(!v?.novel||v.novel.length||question(r.reply)||v.steps.some(x=>!x.selection||x.unmet||trusted(x)&&x.was!=='kept'))continue
         await once(o,'team'+(o.rev||0),()=>action({op:'decide',then:'team',auto:true,project:p.id,id:o.id,orev:o.rev||0,items:v.steps}))
       }
       if(results)for(const o of top.filter(x=>x.state==='verification'&&!x.live&&!x.unchecked&&![x,...parts(p,x)].some(y=>y.open)&&!x.clash?.some(c=>!c.id&&c.conflict)))await once(o,'merge'+(o.rev||0)+await tipOf(p).catch(()=>''),()=>action({op:'accept',merge:!!o.tree?.head,project:p.id,id:o.id,orev:o.rev||0}))

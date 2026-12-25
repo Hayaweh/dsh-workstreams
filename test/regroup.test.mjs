@@ -30,7 +30,14 @@ assert.equal(unteam('a\n'+block({steps:[]})+'\nBLOCKED'),'a\nBLOCKED')
   const [p]=go([{role:'Painter',mandate:'Paint',scope:'everything'}]).steps;assert.equal(p.scope,'read only');assert.equal(p.selection,null,'the owner chooses the model')
   assert.equal(go([{role:'Painter',mandate:'Paint'}],o,()=>gpt).steps[0].selection.model,'astra')
   assert.deepEqual(go([{role:'Engineer',task:'again'},{role:'QA'}],{index:2,items:feature}).steps.map(x=>x.was),['new','kept'],'a finished role can come back')
-  assert.match(regroupPrompt({index:1,items:feature},[art]),/planned from here on: Reviewer, QA\..*Library: 3D Art \(3D Artist, Look reviewer\)/s)
+  // Another model is a change of the team too
+  {
+    const pick=n=>n==='Opus'?{provider:'anthropic',model:'opus'}:undefined,m=go([{role:'Reviewer',model:'Opus'},{role:'QA'}],{index:1,items:[feature[0],{...feature[1],fallbacks:[{provider:'x',model:'y'}]},feature[2]]},undefined,pick)
+    assert.equal(m.models,true);assert.deepEqual(m.steps.map(x=>[x.role,x.was,x.selection.model,x.swap,x.fallbacks]),[['Reviewer','kept','opus','astra',undefined],['QA','kept',feature[2].selection.model,undefined,undefined]])
+    assert.equal(go([{role:'Engineer',model:'Opus'},{role:'Reviewer'},{role:'QA'}],o,undefined,()=>feature[0].selection),undefined,'the model it already has')
+    const no=go([{role:'Engineer'},{role:'Reviewer',model:'Ear 9'},{role:'QA'}],o,undefined,pick);assert.deepEqual([no.steps[1].unmet,no.steps[1].selection.model,no.models],['Ear 9','astra',true]);assert.match(regroupPrompt({index:0,items:feature},[art],['opus','astra','opus']),/Models here: opus, astra\./)
+  }
+  assert.match(regroupPrompt({index:1,items:feature},[art]),/planned from here on: Reviewer \([\w.-]+\), QA \([\w.-]+\)\..*Library: 3D Art \(3D Artist, Look reviewer\)/s)
 }
 // --- What agents wrote instead of the form they were given
 {
@@ -111,7 +118,7 @@ try{
   assert.equal(get(b).state,'blocked');assert.equal(get(b).asks.changes,false);assert.equal(get(b).asks.question,'It is a model');assert.deepEqual(team(b).dropped,['QA'])
   await act('decide',b,{then:'retry',text:'No, judge only the code'});await ticks();assert.equal(get(b).live.role,'Reviewer','the owner can keep the team');assert.deepEqual(get(b).items.map(x=>x.role),['Engineer','Reviewer','QA'])
   await assert.rejects(act('decide',b,{then:'team',items:feature}),/still active/)
-  await turn(b,'No idea\nBLOCKED');assert.equal(get(b).asks.team,undefined);await assert.rejects(act('decide',b,{then:'team',items:feature}),/No team was suggested/)
+  await turn(b,'No idea\nBLOCKED');assert.equal(get(b).asks.team,undefined)
   // A block that cannot be used leaves the question to the owner as before
   await act('decide',b,{then:'retry',text:'Again'});await ticks();await turn(b,'Hm\nOWNER DECISION\nWho paints?\n'+block('{oops')+'\nBLOCKED');assert.equal(get(b).state,'blocked');assert.equal(get(b).asks.team,undefined)
   assert.match(get(b).note,/^Reviewer suggests a different team, but its team block could not be read\. Choose the team yourself\.$/);assert.equal(get(b).asks.misfit,'its team block could not be read');assert.equal(get(b).asks.question,'Who paints?')
@@ -119,6 +126,19 @@ try{
   // The owner can choose the team himself in the same place, also when a reviewer asked for changes
   const c=await begin('Third');put(c,'c.txt');await turn(c,'Built\nWORK_DONE');await turn(c,'Bad\n'+block('just words')+'\nCHANGES_NEEDED');assert.equal(get(c).state,'blocked','not sent back to a role that cannot fix it');assert.equal(get(c).asks.changes,true)
   await act('decide',c,{then:'team',items:[{...art.roles[0],task:'Paint'},...feature.slice(1)]});await ticks();assert.equal(get(c).live.role,'3D Artist');assert.match(last(),/The owner approved this team from here on: 3D Artist, Reviewer, QA\. Where an/);assert.match(last(),/approved\] Bad/)
+  // The owner can have the same step done again on another model, also without words and on one that has to wait for quota
+  {
+    const d=await begin('Fourth');put(d,'d.txt');await turn(d,'Built\nWORK_DONE');const on=()=>get(d).live?.selection.model,was=on(),other=was==='opus'?gpt:claude;await turn(d,'I cannot hear this\nOWNER DECISION\nWho listens?\nBLOCKED');assert.equal(get(d).state,'blocked')
+    await assert.rejects(act('decide',d,{then:'next',selection:other}),/only do this step again/);await assert.rejects(act('decide',d,{then:'retry',selection:{provider:'x',model:'none'}}),/eligible/);assert.ok(get(d).asks,'a refused choice changes nothing')
+    await act('decide',d,{then:'retry',selection:other});assert.match(get(d).history.at(-1).note,/Owner has Reviewer do this step again on /);await ticks();assert.deepEqual([get(d).live.role,on()],['Reviewer',other.model]);assert.match(last(),/The owner has Reviewer do this step again on \w+\. The session before ran on \w+/)
+    // The agent asks for it: one click for the owner
+    await turn(d,'Not me either\n'+block({why:'It has to be heard',steps:[{role:'Reviewer',model:was},{role:'QA'}]})+'\nBLOCKED');assert.equal(get(d).note,'Reviewer suggests another model: Reviewer on '+was+'.');assert.equal(team(d).models,true)
+    await act('decide',d,{then:'team',items:team(d).steps});await ticks();assert.deepEqual([get(d).live.role,on()],['Reviewer',was])
+    // Or another team, without anyone suggesting one
+    await turn(d,'Stuck\nBLOCKED');await turn(d,'Stuck\nOWNER DECISION\nWhat now?\nBLOCKED').catch(()=>{});assert.equal(get(d).state,'blocked');await act('decide',d,{then:'team',items:[{...art.roles[0],task:'Paint'},feature[1]]});await ticks();assert.equal(get(d).live.role,'3D Artist')
+    await act('cancel',d);if(get(d).live){const s=S(get(d).live.sid);s.running=false;log(s,'turn/end',{reason:{kind:'aborted',reason:{kind:'user'}}});await ticks()}
+    console.log('PASS the same step on another model, chosen by the owner or suggested by the agent')
+  }
   // Passed work goes on, whatever else is in the report
   await act('decide',b,{then:'retry',text:'Again'});await ticks();await turn(b,'Fine\n'+block({steps:[{role:'3D Artist'}]})+'\nWORK_DONE');assert.equal(get(b).live.role,'QA')
   console.log('PASS reviewers, keeping the team and unusable suggestions')

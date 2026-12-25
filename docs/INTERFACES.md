@@ -203,10 +203,12 @@ A session that ends with `BLOCKED` because a role is missing puts this block bef
 ````
 
 - `steps` lists every session still to come, in order. The role that asks leaves itself out if its part is finished.
-- A role is looked up in the objective first, then in the team library. Without `task` it keeps the one it has. A role found in neither needs `mandate`, and may have `scope`.
+- A role is looked up in the objective first, then in the team library. Without `task` it keeps the one it has. `model` (and `effort`) asks for another model, for example `"model":"gpt-6.3-astra"` for a step that has to hear something. The step then has no fallback models, and waits if that model has no quota. A role found in neither needs `mandate`, and may have `scope`.
 - A role without a model gets the one that kind of role used last. If there is none, the owner chooses it.
 - Agents do not always keep to this form. Also read: simple YAML, a bare list of sessions, raw line breaks and Windows paths in texts, extra commas, and a `json` or `yaml` block that holds such a team. A role found in neither place, without `mandate`, gets its `task` as its responsibilities.
 - A block that cannot be used is never dropped in silence: it cannot be read, lists no sessions, has a session without a role, says nothing about an unknown role, or needs more than 12 sessions. The card then says why, shows what the agent wrote, and lets the owner choose the team there.
 - A suggestion that changes nothing is left out. The report then reaches the owner like any other.
+
+The owner can also choose another team, or have the same step done again on another model, whenever a session stops: `decide` with `then:"team"` and `items`, or with `then:"retry"` and `selection`.
 
 On the board, the suggestion is `team` of the run, and `asks.team` lists its roles. For one that cannot be used, `misfit` of both holds the reason.

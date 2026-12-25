@@ -7,6 +7,12 @@ What each version brings, newest first. Workstreams shows these points after an 
 ### New
 
 - **Fallback models:** give a role a list of other models, as long as you want. When its own model has no quota for a new session, the first one on the list that has some takes over. The role waits only when none has. You find this under Teams, in every plan, and on the Teams or Team tab of approved work.
+- **Do it again on another model:** when a session stops with a question, you can have its step repeated on another model with one click. If the question names a model, it is already chosen. You can also change the team from there on, even if nobody suggested one.
+- An agent can suggest another model in the same way as another team, for example when it has to judge sounds and its own model cannot hear.
+
+### Better
+
+- When you choose a model for later work, those without quota are offered too. The work then waits for it.
 
 ## 0.2.47 - 2026-12-25
 

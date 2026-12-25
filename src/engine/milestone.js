@@ -83,13 +83,13 @@ export function staffing(reply,teams,pick=()=>undefined,goods=[]){
   return {items,novel:strange(items,teams),...honour(v.models,[{is:()=>true,roles:items}],pick),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
 }
 /** Tells a session how to ask for a role that its team does not have. */
-export const regroupPrompt=(o,teams)=>`If the rest of this objective needs a role that is missing here, such as a 3D Artist for new or changed models, do not only describe the gap: suggest the team from here on. End with BLOCKED and put this block just before that last line, after any OWNER DECISION:
+export const regroupPrompt=(o,teams,models=[])=>`If the rest of this objective needs a role that is missing here, such as a 3D Artist for new or changed models, or a step needs another model, for example because yours cannot hear or see what has to be judged, do not only describe the gap: suggest the team from here on. End with BLOCKED and put this block just before that last line, after any OWNER DECISION:
 \`\`\`team
 {"why":"what is missing and why, in plain words, under 60 words","steps":[{"role":"role title","team":"library team it comes from","task":"assignment and acceptance criteria, under 1500 characters"}]}
 \`\`\`
-It must be valid JSON in exactly this form, not YAML and not a bare list. Write a line break inside a text as \\n and a backslash as \\\\. List every session still to come, in order, with independent review after changes. Leave yourself out if your own part is finished. Now planned from here on: ${o.items.slice(o.index).map(x=>x.role).join(', ')}. For these, leave out "team", and leave out "task" if it stays the same. Library: ${teams.map(t=>`${t.name} (${t.roles.map(r=>r.role).join(', ')})`).join('; ')||'empty'}. Only for a role found in neither, add "mandate" (general responsibilities) and "scope" ("read only" or "workspace edits"). The owner decides, so nothing changes before that. Leave out OWNER DECISION if this team is all there is to decide. Do not use this for work that belongs to another objective.`
-/** The suggested team with everything the owner needs to approve it, {issue} if it cannot be used, or undefined if it changes nothing. usual: finds a model for a role without one. */
-export function regroup(v,o,teams,usual=()=>undefined){
+It must be valid JSON in exactly this form, not YAML and not a bare list. Write a line break inside a text as \\n and a backslash as \\\\. List every session still to come, in order, with independent review after changes. Leave yourself out if your own part is finished. Now planned from here on: ${o.items.slice(o.index).map(x=>x.role+(x.selection?` (${x.selection.model})`:'')).join(', ')}. For these, leave out "team", and leave out "task" if it stays the same. Library: ${teams.map(t=>`${t.name} (${t.roles.map(r=>r.role).join(', ')})`).join('; ')||'empty'}. Only for a role found in neither, add "mandate" (general responsibilities) and "scope" ("read only" or "workspace edits"). Only for a step that needs another model, add "model", and "effort" if it matters. List yourself first if your own step has to be done again on it.${models.length?` Models here: ${[...new Set(models)].join(', ')}. One without quota is fine, the step then waits for it.`:''} The owner decides, so nothing changes before that. Leave out OWNER DECISION if this team or model is all there is to decide. Do not use this for work that belongs to another objective.`
+/** The suggested team with everything the owner needs to approve it, {issue} if it cannot be used, or undefined if it changes nothing. usual: finds a model for a role without one. pick: finds the model an agent names. */
+export function regroup(v,o,teams,usual=()=>undefined,pick=()=>undefined){
   if(!v||v.issue)return v
   if(!Array.isArray(v.steps)||!v.steps.length)return {issue:'it lists no sessions'}
   const left=o.items.slice(o.index).filter(x=>!x.merge),pool=[...left],str=(s,n)=>typeof s==='string'?s.trim().slice(0,n):''
@@ -102,13 +102,14 @@ export function regroup(v,o,teams,usual=()=>undefined){
     const from=own??o.items.find(y=>!y.merge&&is(y))??teams.find(t=>same(t.name,x.team))?.roles.find(is)??teams.flatMap(t=>t.roles).find(is)
     // For a role that nobody knows, its assignment also has to say what it is for.
     const role={role:from?.role??str(x.role,80),mandate:from?.mandate??(str(x.mandate,1000)||task.slice(0,1000)),scope:from?from.scope||'inherit':x.scope==='workspace edits'?x.scope:'read only',tools:from?.tools||'',count:1}
-    const s=from?.selection??usual(role)
-    return {...role,selection:s?{...s}:null,...(from?.fallbacks?{fallbacks:from.fallbacks}:{}),task:task||own?.task||`Do the ${role.role} part of this objective.`,...(own?.files?{files:own.files}:{}),was:!own?'new':task&&task!==own.task?'changed':'kept',...(from?{}:{novel:true})}
+    const was=from?.selection??usual(role),name=str(x.model,80),named=name?pick(name,x.effort,role):undefined,s=named??was,other=named&&['provider','model','reasoningEffort'].some(k=>(named[k]||'')!==(was?.[k]||''))
+    return {...role,selection:s?{...s}:null,...(from?.fallbacks&&!other?{fallbacks:from.fallbacks}:{}),...(other&&was?{swap:was.model}:{}),...(name&&!named?{unmet:name}:{}),task:task||own?.task||`Do the ${role.role} part of this objective.`,...(own?.files?{files:own.files}:{}),was:!own?'new':task&&task!==own.task?'changed':'kept',...(from?{}:{novel:true})}
   })
   const vague=steps.find(x=>!x.mandate);if(vague)return {issue:`it does not say what ${vague.role} is for`}
   const plain=list=>list.map(x=>x.role).join('\n'),now=plain(steps)
-  if(steps.every(x=>x.was==='kept')&&[left,left.slice(1)].some(x=>plain(x)===now))return
-  return {why:str(v.why,600),steps,novel:steps.filter(x=>x.novel).map(x=>x.role),dropped:pool.filter(x=>x!==o.items[o.index]).map(x=>x.role)}
+  if(steps.every(x=>x.was==='kept'&&!x.swap&&!x.unmet)&&[left,left.slice(1)].some(x=>plain(x)===now))return
+  const dropped=pool.filter(x=>x!==o.items[o.index]).map(x=>x.role)
+  return {why:str(v.why,600),...(!dropped.length&&steps.every(x=>x.was==='kept')?{models:true}:{}),steps,novel:steps.filter(x=>x.novel).map(x=>x.role),dropped}
 }
 /** Sorts objectives so that each comes after the ones it waits for. */
 export function order(list){
