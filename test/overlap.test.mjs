@@ -93,7 +93,7 @@ try{
   // Restart during a resolution: it goes on by itself
   save(cwd,'car.txt','again\n');await pass(p2);assert.equal(get(three).live?.role,'Integrator');app.close();app=engine(ctx,file,trees);assert.equal(get(three).state,'running')
   await turn(three,'Merged\nWORK_DONE',at=>put(at,'car.txt','again gamma\n'));assert.equal(get(three).live.role,'Reviewer');await turn(three,'Good\nWORK_DONE');assert.equal(get(three).state,'verification')
-  await app.action({op:'settings',autoresolve:false});save(cwd,'car.txt','off\n');await minute();assert.equal(get(three).state,'verification');assert.ok(!get(three).live);await assert.rejects(app.action({op:'settings',autoresolve:1}),/Choose who/)
+  const auto=x=>app.action({op:'auto',project:app.db.projects[0].id,prev:app.db.projects[0].rev||0,start:false,plans:false,teams:false,results:false,at:1,...x});await auto({conflicts:false});assert.deepEqual([app.db.projects[0].autoresolve,app.db.projects[0].auto],[false,undefined]);await auto({});assert.equal(app.db.projects[0].autoresolve,false,'left alone when it is not named');save(cwd,'car.txt','off\n');await minute();assert.equal(get(three).state,'verification');assert.ok(!get(three).live);await assert.rejects(auto({conflicts:1}),/Choose who/)
   console.log('PASS milestone updated mid-way, restart during a resolution, and switched off')
 }finally{
   app?.close()

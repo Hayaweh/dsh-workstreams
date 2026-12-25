@@ -1265,9 +1265,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     ['plans','Auto-approve plans','A plan is approved as it is, also for changes you asked for. With auto-start on, backlog items without a plan are planned too. A plan with a new role or full access to your PC still waits for you.'],
     ['teams','Auto-approve team revisions','When an agent finds that a role is missing, the team it suggests takes over. New roles, full access to your PC and other questions still wait for you.'],
     ['results','Auto-accept results','Finished work goes into your project at once, and is pushed if syncing is on. There is no time to ask for changes first.'],
+    ['conflicts','Auto-resolve conflicts','When finished work conflicts with the project, a session of the model that did the work combines both, and the reviews run again. You are asked only when the two goals contradict each other. When this is off, conflicts wait until you choose Resolve conflict.'],
     ['gaps','Auto-create objectives for gaps','Reviews let small faults pass. When work is accepted by itself or from Discord, they become one objective at the end of the backlog. Ideas are left out, and so are gaps found while fixing gaps. You find those on the accepted work.']]
+  const automatic=(p,k)=>k==='conflicts'?p.autoresolve!==false:!!p.auto?.[k]
   function Automations({p,act}){
-    const now=p.auto||{},on=alone.filter(([k])=>now[k]).length,all=on===alone.length,set=x=>act('auto',{...Object.fromEntries(alone.map(([k])=>[k,!!now[k]])),at:now.at||1,...x})
+    const now={at:p.auto?.at,...Object.fromEntries(alone.map(([k])=>[k,automatic(p,k)]))},on=alone.filter(([k])=>now[k]).length,all=on===alone.length,set=x=>act('auto',{...Object.fromEntries(alone.map(([k])=>[k,!!now[k]])),at:now.at||1,...x})
     const flip=(key,name,help,state,go)=>h('button',{key,role:'switch','aria-checked':state,'aria-label':name,className:'auto1'+(key==='all'?' all':'')+(state===true?' on':state==='mixed'?' part':''),onClick:go},h('span',null,h('strong',null,name),h('small',null,help)),h('i',{'aria-hidden':true}))
     return h('div',{className:'autos'},flip('all','All automations',all?'Everything below is on.':on?`${on} of ${alone.length} are on. Click to turn on all.`:'Everything is off: nothing goes on without you.',all||(on?'mixed':false),()=>set(Object.fromEntries(alone.map(([k])=>[k,!all])))),
       ...alone.map(([k,name,help])=>flip(k,name,help,!!now[k],()=>set({[k]:!now[k]}))),
@@ -1286,7 +1288,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('aside',null,'Review excerpts for sensitive or outdated content. Approved text goes to the models you select for future objectives. Skipping removes previous excerpts, not your notes.'),
         row(!p.memoryError&&p.memory&&btn('Use excerpts',()=>act('memory',{draft:p.memory.draft,use:true}),'primary'),!p.memoryError&&p.memory&&btn('Skip excerpts',()=>act('memory',{draft:p.memory.draft,use:false})),btn('Rescan',()=>act('refresh'))),
         h('small',null,'The last three accepted outcomes are included automatically.')),
-      h('details',{'data-tour':'auto'},h('summary',null,'Unattended work',h('span',{className:p.pilot?'warn':'count'},(n=>n===alone.length?'All on':n?`${n} of ${alone.length} on`:'Off')(alone.filter(([k])=>p.auto?.[k]).length))),
+      h('details',{'data-tour':'auto'},h('summary',null,'Unattended work',h('span',{className:p.pilot?'warn':'count'},(n=>n===alone.length?'All on':n?`${n} of ${alone.length} on`:'Off')(alone.filter(([k])=>automatic(p,k)).length))),
         h(Automations,{p,act}),
         p.pilot&&h('p',{role:'status'},p.pilot),
         h('aside',null,'You choose for each plan whether its work starts at once or later. Oldest first, unless you choose Do this next on an item. Items on hold are skipped, and so are items whose prerequisite is not merged yet. Work that waits for a model\'s quota takes no place, so items that can start on another model go on. Nothing new starts while three wait for you. Blocked work and questions always stay yours.')),
@@ -1311,7 +1313,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const page=(name,...body)=>h('div',{className:'desk solo',style:{'--tone':tone},'data-keep':name},h('div',{className:'task'},...body))
     if(o){
       const up=p.objectives.find(x=>x.id===o.parent)
-      return page(o.id,crumbs(...(up?[[named(up,80),up.id]]:[]),[o.key||title(o)]),h(Objective,{key:o.id,show,projects:db.projects,rounds:db.rounds??2,most:db.limit||2,combine:db.autoresolve!==false,o,p,act,models,presets:library,prompts:prompted.filter(x=>o.live&&x.sid===o.live.sid)}))
+      return page(o.id,crumbs(...(up?[[named(up,80),up.id]]:[]),[o.key||title(o)]),h(Objective,{key:o.id,show,projects:db.projects,rounds:db.rounds??2,most:db.limit||2,combine:p.autoresolve!==false,o,p,act,models,presets:library,prompts:prompted.filter(x=>o.live&&x.sid===o.live.sid)}))
     }
     // After a plan is requested the new item is opened, so its progress is in view.
     const made=v=>show(v.projects?.find(x=>x.id===p.id)?.objectives.find(x=>!x.parent&&!p.objectives.some(y=>y.id===x.id))?.id||'')
@@ -1396,10 +1398,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const names=new Map(models.filter(m=>m.left!==null).map(m=>[m.account,m.plan])),each=db.each??1
     if(db.metered)for(const o of db.projects.flatMap(p=>p.objectives))for(const s of [o.live?.selection,o.items[o.index]?.selection,o.planner])if(s&&(!db.providers||db.providers.includes(s.provider))){const id=accountOf(s.provider);if(!names.has(id))names.set(id,plans[id]||id)}
     for(const k of Object.keys(db.floors||{}))if(!names.has(k))names.set(k,plans[k]||k)
-    const now=id=>{const n=onQuota(db,id),free=freeOf(db,id),kept=db.reserves?.[id]||0,most=Math.max(free,kept)+n*each,least=free+n*each;return (n?plural(n,'session')+' running now: ':'Nothing running now: ')+(most>least?`planning and building start above ${most}%, reviews above ${least}%`:`a new session starts above ${least}%`)}
+    const now=id=>{const n=onQuota(db,id),free=freeOf(db,id),kept=db.reserves?.[id]||0,more=free?n*each:0,most=Math.max(free,kept)+more,least=free+more;return (n?plural(n,'session')+' running now: ':'Nothing running now: ')+(most>least?`planning and building start above ${most}%, reviews above ${least}%`:`a new session starts above ${least}%`)}
     return card('Always kept free',h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},...(names.size?[...names].map(([k,label])=>h('div',{key:k,className:'line'},h('div',null,h('strong',null,dab(brand(k+' '+label)),label),h('small',null,now(k))),h(NumberField,{key:k+freeOf(db,k),label:'Always kept free: '+label,value:freeOf(db,k),min:0,max:90,unit:'%',save:n=>run('settings',{free:{key:k,keep:n}})}))):[empty('No subscription with quota data.')]),
-        h('div',{key:'each',className:'line'},h('div',null,h('strong',null,'For each running session'),h('small',null,'Added while others run on the same subscription')),h(NumberField,{key:'each'+each,label:'For each running session',value:each,min:0,max:20,unit:'% more',save:n=>run('settings',{each:n})}))),
-      h('aside',null,'No new session of any kind starts below this. The normal values are 5% and 1%. They leave room for running sessions to finish, because quota readings lag a little. With 0, sessions are cut off more often. Their work is kept, and they go on after the reset.'))
+        h('div',{key:'each',className:'line'},h('div',null,h('strong',null,'For each running session'),h('small',null,'Added while others run on the same subscription, unless that one keeps 0% free')),h(NumberField,{key:'each'+each,label:'For each running session',value:each,min:0,max:20,unit:'% more',save:n=>run('settings',{each:n})}))),
+      h('aside',null,'No new session of any kind starts below this. The normal values are 5% and 1%. They leave room for running sessions to finish, because quota readings lag a little. With 0%, a subscription is used up completely, and sessions are cut off more often. Their work is kept, and they go on after the reset.'))
   }
   function Reserve({db,models,run,busy}){
     const kept=db.reserves||{},metered=models.filter(m=>m.left!==null),names=new Map(metered.map(m=>[m.account,m.plan])),own=Object.keys(kept).filter(k=>k.includes('/'))
@@ -1415,7 +1417,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const target=db.pace??5
     return card('Quota pacing',h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},h('div',{className:'row'},h('strong',null,'Keep at least'),h(NumberField,{key:'pace'+target,label:'Pacing target',value:target,min:0,max:90,unit:'% until each reset',save:pace=>run('settings',{pace})})),
       h('div',{className:'paced'},...db.projects.map(p=>h('label',{key:p.id},h('input',{type:'checkbox','aria-label':'Pace '+p.name,checked:!!p.pace,onChange:e=>run('pacing',{project:p.id,on:e.target.checked})}),p.name)))),
-      h('aside',null,'A paced project starts no new session while the subscription it needs is heading below the target. Running sessions finish, and waiting work starts by itself once there is room. Projects that are not ticked ignore this. The forecast uses the average pace since the last reset, including use outside Workstreams.'))
+      h('aside',null,'A paced project starts no new session while the subscription it needs is heading below the target. Running sessions finish, and waiting work starts by itself once there is room. Projects that are off ignore this. The forecast uses the average pace since the last reset, including use outside Workstreams.'))
   }
   // Which providers may be used, and what happens without quota data.
   function Sources({db,run}){
@@ -1630,7 +1632,6 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       !['project','teams','settings'].includes(tab)&&h(Dashboard,{key:'board'+turn,db,models,visit,tab,change,run,busy,create}),
       tab==='settings'&&card('Settings',h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
         setting('Sessions at once',h(NumberField,{key:'limit'+(db.limit||2),label:'Sessions at once',value:db.limit||2,min:1,max:100,save:limit=>run('settings',{limit})}),'1 to 100, across all projects. Press Enter to save. The rest wait in the queue. A session that ran out of quota does not count while it waits. A milestone can have a lower limit of its own, on its page. How much quota has to be left is set under Usage → Limits. Many builds or tests at once can slow this computer down and upset timing tests. Lowering this never stops a running session.'),
-        setting('Conflicts',btn(db.autoresolve===false?'Resolve them for me':'Ask me each time',()=>run('settings',{autoresolve:db.autoresolve===false})),db.autoresolve===false?'Conflicts wait until you choose Resolve conflict.':'When finished work conflicts with the project, a session combines both and the reviews run again. The model that did the work does this. You are asked only when the two goals contradict each other. Merging into your project stays your decision.'),
         setting('Extra review rounds',h(NumberField,{key:'rounds'+(db.rounds??2),label:'Extra review rounds',value:db.rounds??2,min:0,max:100,save:rounds=>run('settings',{rounds})}),'0 to 100. Press Enter to save. When a reviewer asks for changes, the engineer fixes them and the review runs again. After this many extra rounds you decide. With 0 you are always asked.'),
         setting('Full test runs at once',h(NumberField,{key:'suites'+(db.suites??1),label:'Full test runs at once',value:db.suites??1,min:1,max:8,save:suites=>run('settings',{suites})}),'1 to 8, across all projects. Press Enter to save. More runs mean less waiting, but they share this computer: with more than one, tests that measure speed can fail although nothing is wrong. Lowering this never stops a run.'),
         setting('Longest full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Longest full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'The next session starts as soon as a run has ended. A run that takes longer than this is stopped, but only when others wait.'),

@@ -47,7 +47,7 @@ try{
   const prompt=o=>prompts.get(o.runs.at(-1).sid)
   const turn=async(id,reply,edit)=>{const o=get(id);assert.ok(o.live,o.key+' '+o.state+' '+o.note);edit?.(o.tree.cwd);const s=sessions.get(o.live.sid);s.reply=reply;s.busy=false;await ticks()}
   const sculptor={provider:'anthropic',model:'sculptor'}
-  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:4,autoresolve:false})
+  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:4});await app.action({op:'auto',project:app.db.projects[0].id,prev:app.db.projects[0].rev||0,start:false,plans:false,teams:false,results:false,conflicts:false,at:1})
   const work=[{role:'Engineer',mandate:'Build',task:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',task:'Check',scope:'read only',selection:claude}]
 
   // One objective continues a branch: it starts there, the project is merged in, and only its own work counts

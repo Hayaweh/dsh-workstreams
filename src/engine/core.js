@@ -174,6 +174,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const desk=shelf(join(dirname(file),'files')),holds=list=>list.flatMap(o=>[o.id,...[o,...(o.decisions||[]),...o.runs].flatMap(x=>x.files||[]).map(x=>x.id)])
   desk.sweep(new Set(holds(db.projects.flatMap(p=>p.objectives))))
   // Unattended work was one setting with levels before.
+  // Conflicts were one setting for all projects.
+  if(db.autoresolve===false)for(const p of db.projects)p.autoresolve=false
+  delete db.autoresolve
   for(const p of db.projects)if(p.auto?.level){const {level,at}=p.auto;p.auto={start:true,plans:level>1,teams:false,results:level>2,at}}
   // Every team has its own color: the owner's choice, or the first one that is used least. The page has the same list.
   // The role library: every role of a team, and in db.roles those without one. Roles with the same name are one role.
@@ -334,8 +337,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Once a quota source has been seen, models without a reading are left out, unless the owner chose otherwise.
   // Otherwise a source that starts late would let work begin on a provider that costs money.
   const unmetered=()=>db.unmetered??!db.metered
-  // How much of a subscription always stays free, and what each session that already runs on it adds. The owner sets both.
-  const keepFree=id=>db.floors?.[id]??5,perSession=()=>db.each??1
+  // How much of a subscription always stays free, and what each session that already runs on it adds. The owner sets both. Where nothing is kept free, nothing is added: he wants it used up.
+  const keepFree=id=>db.floors?.[id]??5,perSession=id=>keepFree(id)?db.each??1:0
   // going: for a session that has begun. It may use what is kept free, so that its work does not get stuck half done.
   const route=async(empty,going)=>{
     if(!db.metered&&supplier(ctx)&&!closed){db.metered=true;commit()}
@@ -347,9 +350,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Quota readings lag, so every session already on the same subscription raises the bar. In 59 runs one session used 1% at most.
   function shortage(p,s,item,rows){
     const row=rows.find(x=>x.provider===s.provider&&x.model===s.model),id=account(s.provider),target=db.pace??5
-    if(!row)return `Waiting: ${s.model} is not available now. Its provider is not ticked under Settings → Models, or gives no quota reading.`
+    if(!row)return `Waiting: ${s.model} is not available now. Its provider is off under Settings → Models, or gives no quota reading.`
     if(row.left===null)return row.empty?`Waiting for a quota reading: ${row.plan} has none from the last 15 minutes. It starts by itself when there is one.`:''
-    const kept=reads(item)&&!item.plan?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),free=keepFree(id),base=Math.max(free,kept),n=working().filter(x=>account(x.o.live.selection.provider)===id).length,extra=n*perSession(),need=base+extra
+    const kept=reads(item)&&!item.plan?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),free=keepFree(id),base=Math.max(free,kept),n=working().filter(x=>account(x.o.live.selection.provider)===id).length,extra=n*perSession(id),need=base+extra
     if(!(row.left>need)){
       const why=[base&&`${base}% is ${kept>free?'kept for reviews':'always kept free'}`,extra&&`${extra}% is for the ${n>1?n+' sessions':'session'} already running on it`].filter(Boolean).join(', and ')
       return `Waiting for quota: ${row.plan} has ${row.left}% left, and a new session needs more than ${need}%. ${why?`Of that, ${why}. `:''}It starts by itself when there is enough, at the latest after the quota resets.`
@@ -471,7 +474,6 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.limit===undefined||Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=100,'Choose 1–100 sessions')
       check(a.rounds===undefined||Number.isInteger(a.rounds)&&a.rounds>=0&&a.rounds<=100,'Choose 0–100 extra rounds')
       check(a.pace===undefined||Number.isInteger(a.pace)&&a.pace>=0&&a.pace<=90,'Choose a pacing target of 0–90%')
-      check(a.autoresolve===undefined||typeof a.autoresolve==='boolean','Choose who resolves conflicts')
       check(a.slot===undefined||Number.isInteger(a.slot)&&a.slot>=5&&a.slot<=600,'Choose 5–600 minutes')
       check(a.suites===undefined||Number.isInteger(a.suites)&&a.suites>=1&&a.suites<=8,'Choose 1–8 full test runs')
       check(a.cleanup===undefined||Number.isInteger(a.cleanup)&&a.cleanup>=0&&a.cleanup<=8760,'Choose 1–8760 hours, or 0 to keep worktrees')
@@ -494,7 +496,6 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.limit!==undefined)db.limit=a.limit
       if(a.rounds!==undefined)db.rounds=a.rounds
       if(a.pace!==undefined)db.pace=a.pace
-      if(a.autoresolve!==undefined)db.autoresolve=a.autoresolve
       if(a.slot!==undefined)db.slot=a.slot
       if(a.suites!==undefined)db.suites=a.suites
       if(a.cleanup!==undefined){db.cleanup=a.cleanup;spared.clear()}
@@ -544,8 +545,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='key'){p.key=projectKey(a.key,p);return commit()}
     if(a.op==='pacing'){if(a.on===true)p.pace=true;else delete p.pace;return commit()}
     if(a.op==='auto'){
-      const {start,plans,teams,results,gaps=false}=a;check([start,plans,teams,results,gaps].every(x=>typeof x==='boolean'),'Choose what happens without you');check(Number.isInteger(a.at)&&a.at>=1&&a.at<=10,'Choose 1–10 at once')
+      const {start,plans,teams,results,gaps=false}=a;check(a.conflicts===undefined||typeof a.conflicts==='boolean','Choose who resolves conflicts');check([start,plans,teams,results,gaps].every(x=>typeof x==='boolean'),'Choose what happens without you');check(Number.isInteger(a.at)&&a.at>=1&&a.at<=10,'Choose 1–10 at once')
       if(start||plans||teams||results||gaps)p.auto={start,plans,teams,results,gaps,at:a.at};else delete p.auto
+      // On unless switched off, also without any other automation.
+      if(a.conflicts===false)p.autoresolve=false;else if(a.conflicts){delete p.autoresolve;seen.clear()}
       delete p.pilot;handled.clear();pilotAt=0;return commit()
     }
     if(a.op==='autosync'){
@@ -923,7 +926,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // Resolves a conflict without asking, unless the owner switched that off. Returns false when the owner must act.
   async function settle(p,o,other){
-    if(db.autoresolve===false||o.items.filter(x=>x.merge?.auto).length>=5)return false
+    if(p.autoresolve===false||o.items.filter(x=>x.merge?.auto).length>=5)return false
     const clash=o.clash?.find(x=>x.id===(other?.id??null)&&x.conflict)
     const team=[...(o.milestone?parts(p,o).flatMap(x=>x.items):[]),...o.items].filter(x=>!x.merge&&!x.plan&&x.selection)
     // The model that did the work also combines it. 3D models cannot be merged as text, so prefer another role.
@@ -934,8 +937,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // Finished work that waits for the owner: keep it mergeable when the project moves on.
   async function refreshDone(){
-    if(db.autoresolve===false)return
-    for(const {p,o} of all())if(!o.parent&&o.state==='verification'&&!o.live&&o.tree?.head&&!o.tree.removed){
+    for(const {p,o} of all())if(p.autoresolve!==false&&!o.parent&&o.state==='verification'&&!o.live&&o.tree?.head&&!o.tree.removed){
       const at=await tipOf(p).catch(()=>undefined);if(!at||seen.get(o.id)===at)continue
       seen.set(o.id,at);await survey(p,o);commit();await settle(p,o)
     }

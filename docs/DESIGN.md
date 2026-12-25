@@ -61,12 +61,13 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 ## Unattended work
 
-Five switches per project, each by itself and off at first. One more turns all of them on or off.
+Six switches per project, each by itself. Only auto-resolve conflicts is on at first. One more turns all of them on or off.
 
 - **Auto-start approved plans:** backlog items whose plan is approved start when it is their turn.
 - **Auto-approve plans:** plans are approved as they are. Together with auto-start, backlog items without a plan are planned too. Without auto-start, an approved plan waits in the backlog. A plan with a new role, or without a model the owner asked for, always waits for him. So does one with a role that has [full access](#safety).
 - **Auto-approve team revisions:** a team that an agent suggests takes over at once. It still waits for the owner if it has a role that is neither in the library nor in the team, if a role has no model, if it adds a role with full access, or if the agent also asks a question.
 - **Auto-accept results:** finished work is merged. The owner cannot ask for changes first.
+- **Auto-resolve conflicts:** a session combines conflicting work as described under [Conflicts](#conflicts). With the switch off, the conflict waits for the owner. Stored as `autoresolve: false` on the project.
 - **Auto-create objectives for gaps:** when work is accepted by itself or from Discord, its known gaps become an objective, without the ideas. Gaps found while fixing gaps stay listed only, otherwise this could go on forever. With the switch off, accepted work with faults on its list is marked on the board.
 
 Also:

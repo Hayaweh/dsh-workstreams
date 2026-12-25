@@ -80,7 +80,7 @@ This also works for money. For a monthly budget, return the share that is left a
 What decides whether a session may start now:
 
 1. The provider is on under **Settings → Models**.
-2. More is left than what is **always kept free** (Usage, 5% unless changed), plus 1% for each session already running on the same subscription. Both can be changed, down to 0.
+2. More is left than what is **always kept free** (Usage, 5% unless changed), plus 1% for each session already running on the same subscription. Both can be changed, down to 0. A subscription that keeps 0% free gets no extra for running sessions either.
 3. Planning and building also leave alone what is **kept for reviews** (Usage), if that is more than what is always kept free. It can be set for a subscription and for a single model. The higher one counts.
 4. With **pacing** on for the project, the forecast at the reset is above the target.
 

@@ -116,6 +116,6 @@ try{
   console.log('PASS four separate switches')
 
   // --- A board from before the switches
-  app.close();const old=JSON.parse(readFileSync(file,'utf8'));old.projects[0].auto={level:2,at:4};writeFileSync(file,JSON.stringify(old));open();assert.deepEqual(P().auto,{start:true,plans:true,teams:false,results:false,at:4})
+  app.close();const old=JSON.parse(readFileSync(file,'utf8'));old.projects[0].auto={level:2,at:4};old.autoresolve=false;writeFileSync(file,JSON.stringify(old));open();assert.deepEqual(P().auto,{start:true,plans:true,teams:false,results:false,at:4});assert.deepEqual([P().autoresolve,app.db.autoresolve],[false,undefined],'the setting for all projects moved into each')
   console.log('PASS older settings')
 }finally{app?.close();Date.now=now;rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

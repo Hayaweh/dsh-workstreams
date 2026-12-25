@@ -92,7 +92,7 @@ try{
     await assert.rejects(app.action({op:'settings',free:{key:'anthropic',keep:91}}),/0–90/);await assert.rejects(app.action({op:'settings',free:{key:'a/b',keep:1}}),/subscription/);await assert.rejects(app.action({op:'settings',each:21}),/0–20/)
     await app.action({op:'settings',free:{key:'anthropic',keep:6},each:0});await app.tick();assert.equal(get(d).state,'queued');assert.match(get(d).note,/has 6% left, and a new session needs more than 6%\. Of that, 6% is always kept free\. It starts/)
     await app.action({op:'settings',free:{key:'anthropic',keep:40}});assert.ok(!(await app.route()).some(x=>x.provider==='anthropic'));assert.deepEqual(app.db.floors,{anthropic:40})
-    plans[0].windows[0].leftPct=0;await app.action({op:'settings',free:{key:'anthropic',keep:0}});await app.tick();assert.match(get(d).note,/has 0% left, and a new session needs more than 0%\. It starts/)
+    plans[0].windows[0].leftPct=0;await app.action({op:'settings',each:3,free:{key:'anthropic',keep:0}});await app.tick();assert.match(get(d).note,/has 0% left, and a new session needs more than 0%\. It starts/)
     plans[0].windows[0].leftPct=6;await app.action({op:'settings',each:1,free:{key:'anthropic',keep:5}});assert.deepEqual(app.db.floors,{});await app.tick();assert.equal(get(d).state,'queued')
   }
   const e=await add('Epsilon',gpt);await app.tick();assert.ok(get(e).live) // not held up by Delta

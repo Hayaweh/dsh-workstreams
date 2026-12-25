@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.51 - 2026-12-25
+
+### Better
+
+- **Resolving conflicts** is now a switch per project, with the other automations under Project settings, Unattended work. Your setting was taken over for every project.
+
+### Fixed
+
+- **Always kept free at 0%** now really uses a subscription up. The extra share for each running session was still added.
+
 ## 0.2.50 - 2026-12-25
 
 ### New

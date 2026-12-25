@@ -65,7 +65,7 @@ try{
   const prompt=o=>prompts.get(o.runs.at(-1).sid)
   // Ends the running session of an objective and lets the scheduler continue.
   const turn=async(id,reply,edit)=>{const o=get(id);assert.ok(o.live,o.key+' '+o.state+' '+o.note);edit?.(o.tree.cwd);const s=sessions.get(o.live.sid);s.reply=reply;s.busy=false;await ticks()}
-  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:4,autoresolve:false})
+  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:4});await app.action({op:'auto',project:app.db.projects[0].id,prev:app.db.projects[0].rev||0,start:false,plans:false,teams:false,results:false,conflicts:false,at:1})
   await app.action({op:'savePreset',name:'Feature team',about:'Normal features',roles:feature.roles})
 
   // Plan: reuse a team, propose a new one
