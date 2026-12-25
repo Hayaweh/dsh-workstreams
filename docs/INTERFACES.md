@@ -163,6 +163,8 @@ From another plugin, use DSH's `tools/pre-execute` event in the same way.
 
 Workstreams registers the tool `test_slot`, so that full test suites do not slow each other down. Every DSH session can use it.
 
+In a team, only **QA** runs the full suite, once, on the finished work. Without QA, the last role does, if the change can break something elsewhere. Everybody else runs only the tests for what they change. If one of them asks for the slot, the tool turns it away, unless it says in `why` that repairing or changing the suite itself is its assignment. Sessions outside a team are never turned away. A role counts as QA if it is read only and has "QA", "Quality Assurance" or "Tester" in its name.
+
 - `run` with `command`, and optionally `description` and `workdir`: the command waits in line and starts by itself, as a background job of DSH's own shell tool, in the session's sandbox. The slot is free again as soon as the process has ended, with any result. DSH then tells the session, also when it has ended its turn. Each command is one place in line.
 - `take` and `done`: for a run that cannot be one command. The slot also goes back when the turn ends, when the time is up, or when others wait and no command of the session has run for five minutes.
 - `done` also takes a waiting command out of the line.

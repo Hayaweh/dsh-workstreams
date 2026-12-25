@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.49 - 2026-12-25
+
+### Better
+
+- **Less time spent on testing:** only QA runs the full test suite, once, on the finished work. Everybody else runs just the tests for what they change, also when a plan or project document asks for more. Without QA, the last role of the team runs it if the change needs it.
+
 ## 0.2.48 - 2026-12-25
 
 ### New

@@ -251,7 +251,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   const palette={Blue:'#528ff2',Orange:'#e59641',Purple:'#9a7ce8',Green:'#25ac99',Pink:'#e0699f',Yellow:'#d4b43c',Cyan:'#3fb6d8',Red:'#e0675a'}
   const spare=list=>{const used=c=>list.filter(x=>x.color===c).length;return Object.values(palette).sort((a,b)=>used(a)-used(b))[0]}
   const starters=[
-    ['Feature team',['Engineer','Implement the approved change and run targeted tests.','workspace edits'],['Reviewer','Inspect the change for correctness and regressions.','read only'],['QA','Verify acceptance criteria and report reproducible failures.','read only']],
+    ['Feature team',['Engineer','Implement the approved change and run the tests that cover it.','workspace edits'],['Reviewer','Inspect the change for correctness and regressions.','read only'],['QA','Run the full test suite once, verify acceptance criteria and report reproducible failures.','read only']],
     ['3D Art',['3D Artist','Create and change 3D models with their UVs, materials and textures. Render them from several sides and compare with the references before reporting.','workspace edits'],['Look reviewer','Judge the renders and the in-engine look against the references. Check scale, topology and import.','read only']],
     ['Investigation',['Researcher','Trace the issue and collect evidence without editing files.','read only'],['Analyst','Check the evidence and recommend next steps.','read only']]
   ]

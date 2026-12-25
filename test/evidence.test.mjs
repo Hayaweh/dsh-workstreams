@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {engine} from '../src/engine/core.js'
+import {suiteBy,engine} from '../src/engine/core.js'
 import {catalog} from '../src/quota/quota.js'
 import {evidence,prose,demands} from '../src/engine/review.js'
 import {slot,slotTool,jobsOf} from '../src/engine/slot.js'
@@ -68,6 +68,13 @@ console.log('PASS test slot: limit, extension, fair turns and several at once')
   s.ended('a');assert.match(await s.take('a','A'),/yours/);await s.run('b','B',spec);assert.match(await s.run('a','A',spec),/Started/,'its own slot');live.clear();s.look();await settle();assert.equal(s.testing('b'),'running');live.clear();s.look()
   assert.match(await s.take('c','C'),/yours/);live.set('x','c');await s.run('a','A',spec);t+=20*min;s.look();assert.equal(s.testing('a'),'waiting');live.delete('x');t+=4*min;s.look();assert.equal(s.testing('a'),'waiting');t+=2*min;s.look();assert.equal(s.testing('a'),'running');s.close()
   // The tool, and DSH's answer
+  // Only QA runs full suites, or else the last role. Others are turned away, unless the suite itself is their job
+  {
+    const E={role:'Engineer',scope:'workspace edits'},R={role:'Reviewer',scope:'read only'},Q={role:'QA',scope:'read only'},I={role:'Integrator',scope:'workspace edits',merge:{}},who=(...items)=>items.map(x=>suiteBy({items},x))
+    assert.deepEqual(who(E,R,Q),[false,false,true]);assert.deepEqual(who(E,R),[false,true]);assert.deepEqual(who(E),[true]);assert.deepEqual(who(E,R,Q,I),[false,false,true,false]);assert.equal(suiteBy({items:[E]},undefined),false)
+    const ran=[],t=slotTool({run:(...a)=>ran.push(a)&&'ok',take:()=>'yours',done:()=>'free'},()=>'N',s=>s.id==='qa'),as=(id,x)=>t.execute(x,{agent:{session:{id}}})
+    assert.match(await as('e',{op:'run',command:'x'}),/^Not started\. .*not your job/);assert.match(await as('e',{op:'take',why:' '}),/^Not started/);assert.equal(ran.length,0);assert.equal(await as('e',{op:'done'}),'free');assert.equal(await as('e',{op:'run',command:'x',why:'I repair the suite'}),'ok');assert.equal(await as('qa',{op:'run',command:'x'}),'ok')
+  }
   const tool=slotTool({run:(...a)=>a},()=>'N');await assert.rejects(tool.execute({op:'run'},{agent:{session:{id:'q'}}}),/needs the command/);assert.deepEqual((await tool.execute({op:'run',command:'x'},{agent:{session:{id:'q'}}}))[2],{command:'x',description:'Full test run'})
   let said='started background job pwsh-12ab',got;const real=jobsOf({get:()=>({get:()=>({status:'running'}),list:()=>[{owner:'q',status:'completed'}]}),agents:{get:()=>({})},tools:{execute:async x=>{got=x;return {results:[{message:{content:[{type:'text',text:said}]}}]}}}});assert.equal(await real.start('q',spec),'pwsh-12ab');assert.equal(JSON.parse(got.calls[0].arguments).run_in_background,true);assert.ok(real.alive('q','x')&&!real.busy('q'));said='denied by policy';await assert.rejects(real.start('q',spec),/denied by policy/)
   console.log('PASS a test run holds the slot from its start to its end')

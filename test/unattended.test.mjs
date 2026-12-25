@@ -63,7 +63,7 @@ try{
 
   // A crash in the middle of a command, in three stages of work at once
   const [m,a,b,c]=await start('Alpha',[['Alpha paint'],['Alpha doors'],['Alpha check','0','1']])
-  assert.match(started.at(-1)[1],/test_slot/);const was=sid(a),before=started.length
+  assert.match(started.at(-1)[1],/Do not run a full test suite.*Run only the tests that cover what you change/);const was=sid(a),before=started.length
   say(was,'Working',true);put(get(a).tree.cwd,'paint.txt','half\n');say(sid(b),'All built\nWORK_DONE');stop(sid(b));crash()
   assert.equal(get(m).state,'running');await ticks()
   assert.equal(sid(a),was,'the same session goes on');assert.equal(started.length,before+2);const more=started.find(x=>x[0]===was&&/cut off/.test(x[1]))

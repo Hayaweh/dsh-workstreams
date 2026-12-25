@@ -127,18 +127,21 @@ function texts(x,deep=0){
   if(x.type==='text'&&typeof x.text==='string')return x.text
   return ['results','outcomes','result','message','content'].map(k=>texts(x[k],deep+1)).filter(Boolean).join('\n')
 }
-export function slotTool(slots,name){
+// may: whether this session should run full suites. Others are turned away once, because it is seldom needed.
+export function slotTool(slots,name,may=()=>true){
   return {
     name:'test_slot',
-    description:'Full test runs take turns on this PC: overlapping suites fail each other\'s timing tests. For every full suite, gate or smoke run, call run with the command. It starts as a background job when it is your turn, in your sandbox, and the slot goes back by itself when it ends. You are told when it has finished, so end your turn instead of polling. Join several commands of one run into one. Only for a run that cannot be one command: take, then done right after it. done also takes a waiting command out of the line. Targeted tests need no slot.',
+    description:'Full test runs take turns on this PC: overlapping suites fail each other\'s timing tests. In Workstreams, only QA runs full suites. For every full suite, gate or smoke run, call run with the command. It starts as a background job when it is your turn, in your sandbox, and the slot goes back by itself when it ends. You are told when it has finished, so end your turn instead of polling. Join several commands of one run into one. Only for a run that cannot be one command: take, then done right after it. done also takes a waiting command out of the line. Targeted tests need no slot.',
     parameters:{type:'object',additionalProperties:false,required:['op'],properties:{
       op:{type:'string',enum:['run','take','done']},
       command:{type:'string',description:'run: the shell command for the whole test run. Write long output to a log and print the verdict and errors.'},
       description:{type:'string',description:'run: what it does, in 5-10 words.'},
-      workdir:{type:'string',description:'run: working directory. Defaults to the session\'s.'}}},
+      workdir:{type:'string',description:'run: working directory. Defaults to the session\'s.'},
+      why:{type:'string',description:'run, take: only after you were told that this is not your job: why your assignment is impossible without it.'}}},
     output:{schema:{type:'string'},render:(_a,v)=>[{type:'text',text:v}]},
-    async execute({op,command,description,workdir},exec){
+    async execute({op,command,description,workdir,why},exec){
       const session=exec?.agent?.session;if(!session)throw Error('Only a session can take the test slot')
+      if(op!=='done'&&!why?.trim()&&!may(session))return 'Not started. In your team, full test runs are not your job: they are done once, when the work is finished. Run only the tests that cover what you changed, directly and without this tool, and finish. This also counts if your assignment or the project asks for a full run. Only if your assignment is to repair or change that suite itself: call this again with why.'
       if(op==='run'){
         if(!command?.trim())throw Error('run needs the command')
         return slots.run(session.id,name(session),{command,description:description?.trim().slice(0,120)||'Full test run',...(workdir?{workdir}:{})})
