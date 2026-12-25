@@ -73,13 +73,13 @@ This also works for money. For a monthly budget, return the share that is left a
 
 - Models without a reading start without a limit. Pacing and reserves do not apply to them.
 - Once Workstreams has seen a source, models without a reading are left out from then on. Otherwise a source that starts late would let work begin on a provider that bills per use.
-- **Settings → Models** changes both: tick the providers that may be used, and choose whether models without quota data are offered.
+- **Settings → Models** changes both: switch on the providers that may be used, and choose whether models without quota data are offered.
 
 ## Models and budget
 
 What decides whether a session may start now:
 
-1. The provider is ticked under **Settings → Models**.
+1. The provider is on under **Settings → Models**.
 2. More is left than what is **always kept free** (Usage, 5% unless changed), plus 1% for each session already running on the same subscription. Both can be changed, down to 0.
 3. Planning and building also leave alone what is **kept for reviews** (Usage), if that is more than what is always kept free. It can be set for a subscription and for a single model. The higher one counts.
 4. With **pacing** on for the project, the forecast at the reset is above the target.
@@ -90,7 +90,7 @@ A running session may use what is kept free too. If its model then runs out, the
 
 If you name a model for some of the work in a goal, the plan uses it for those roles. If it is not available, the plan waits for you, also with automatic approval.
 
-A plan with a role that is not in your team library is never approved automatically. It shows the suggested responsibilities and model, and you decide. Plans that only combine roles from the library are fine: those roles keep their responsibilities, rights and model.
+A plan with a role that is not in your library is never approved automatically. It shows the suggested responsibilities and model, and you decide. Plans that only combine roles from the library are fine: those roles keep their responsibilities, rights and model.
 
 Models can be changed after approval, for every step that has not started: tab **Teams** of a milestone, or **Team** of an objective. An objective that has not started can get another team there too.
 

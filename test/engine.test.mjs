@@ -60,7 +60,17 @@ try{
   await assert.rejects(act('savePreset',{name:'Default',roles:[specialist]}))
   await act('savePreset',{name:'Default',roles:[{...specialist,count:3}],replace:true})
   assert.equal(app.db.presets[0].roles[0].count,3);assert.equal(obj().items.length,2)
-  await act('removePreset',{name:'Default',replace:true});assert.equal(app.db.presets.length,1)
+  {
+    // The role library: one role in all its teams, roles without a team, and what may not be removed
+    const of=(team,role)=>app.db.presets.find(x=>x.name===team).roles.find(x=>x.role===role),count=app.db.presets.length,name=specialist.role
+    await act('savePreset',{name:'Second',roles:[{...specialist,mandate:'Its own words'},{role:'Extra',mandate:'More'}]});await act('saveRole',{was:name.toUpperCase(),role:{scope:'read only'}})
+    assert.deepEqual([of('Default',name).scope,of('Default',name).count,of('Second',name).scope,of('Second',name).mandate],['read only',3,'read only','Its own words'])
+    await act('saveRole',{was:name,role:{role:'Renamed'}});assert.ok(of('Default','Renamed')&&of('Second','Renamed'));await assert.rejects(act('saveRole',{was:'Renamed',role:{role:'extra'}}),/already a role/);await assert.rejects(act('saveRole',{was:'Renamed',role:{mandate:' '}}));await assert.rejects(act('saveRole',{was:'Nobody',role:{mandate:'x'}}),/no longer/)
+    await act('saveRole',{was:'Renamed',role:{role:name,scope:specialist.scope||'inherit'}});await act('saveRole',{role:{role:'Lonely',mandate:'Alone'}});await assert.rejects(act('saveRole',{role:{role:'lonely',mandate:'Again'}}),/already/);assert.deepEqual(app.db.roles.map(x=>x.role),['Lonely'])
+    await assert.rejects(act('removeRole',{was:'Extra'}),/out of its teams first: Second/);await act('removePreset',{name:'Second',replace:true});assert.deepEqual(app.db.roles.map(x=>x.role),['Lonely','Extra'],'the roles of a removed team stay, unless another team has them')
+    await act('savePreset',{name:'Third',project:null,roles:[{role:'extra',mandate:'More'}]});assert.deepEqual(app.db.roles.map(x=>x.role),['Lonely']);await act('removePreset',{name:'Third',project:null,replace:true});for(const was of ['Lonely','extra'])await act('removeRole',{was});assert.deepEqual(app.db.roles,[]);assert.equal(app.db.presets.length,count)
+  }
+  await act('removePreset',{name:'Default',replace:true});assert.equal(app.db.presets.length,1);app.db.roles=[]
   plan.windows[1].leftPct=3;await app.tick();assert.equal(obj().state,'queued');assert.match(obj().note,/Waiting/);await act('pause');assert.equal(prompts.length,1)
   sandbox='workspace-write';plan.windows[1].leftPct=9;await act('resume',{selection});await app.tick();busy=true;await app.tick()
   sandbox='read-only';writeFileSync(join(work,'engineer.txt'),'done')

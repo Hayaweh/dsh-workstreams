@@ -2,6 +2,22 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.50 - 2026-12-25
+
+### New
+
+- **Role library:** the Teams page has a second list with every role once. It shows which teams have a role and whether it differs between them. Change it there and it changes in all of them. New roles you approve in a plan are kept there, and planners use them before they suggest another one.
+
+### Better
+
+- The model of a role is easy to see in the team library: it stands apart from the responsibilities, with its fallback models and rights.
+- All checkboxes are switches now.
+
+### Fixed
+
+- **Doing a step again on another model** still showed the model of the last session until the new one began. The step now shows its next model, and whether it waits for quota. Each report says which model wrote it.
+- A QA role with rights to edit files was not recognised as QA when deciding who runs the full test suite.
+
 ## 0.2.49 - 2026-12-25
 
 ### New

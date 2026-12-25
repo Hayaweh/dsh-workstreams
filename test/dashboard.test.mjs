@@ -53,6 +53,15 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
   const hue=n=>render().find(x=>x.type==='button'&&x.props['aria-label']===n);assert.ok(hue('Orange').props['aria-pressed'],'starts with a free color');hue('Pink').props.onClick();assert.ok(hue('Pink').props['aria-pressed']&&!hue('Orange').props['aria-pressed'])
   render().find(x=>x.props?.type==='color').props.onChange({target:{value:'#abcdef'}});assert.equal(render().find(x=>x.props?.type==='color').props.value,'#abcdef');click('Cancel');db.presets=kept;fresh()
 }
+// The role library: each role once, with its teams and what differs between them. Saving sends only what was changed
+{
+  const kept=db.presets,was=global.fetch,asked=[],r={role:'Reviewer',mandate:'Look',scope:'read only'};db.presets=[{name:'A',color:'#528ff2',roles:[r,{role:'Engineer',mandate:'Build'}]},{name:'B',color:'#123456',roles:[{...r,role:'reviewer',mandate:'Look closely'}]}];db.roles=[{role:'Listener',mandate:'Hear',scope:'read only'}]
+  const words=x=>typeof x==='string'||typeof x==='number'?String(x):Array.isArray(x)?x.map(words).join(' '):words(x?.children??''),seen=()=>render().filter(x=>x.props?.className==='preset role1').map(words),tapped=l=>render().find(x=>x.type==='button'&&words(x).startsWith(l)).props.onClick()
+  fresh();click('teams');tapped('Roles');const cards=seen();assert.equal(cards.length,3);assert.match(cards[0],/Reviewer.*A.*B.*Not the same in every team: responsibilities/);assert.match(cards.find(x=>/Listener/.test(x)),/Not in a team yet.*Remove/);assert.doesNotMatch(cards[0],/Remove/)
+  global.fetch=async(_,q)=>{asked.push(JSON.parse(q.body));return {ok:true,json:async()=>structuredClone(db)}};render().find(x=>x.props?.className==='preset role1').children.flat().find(x=>JSON.stringify(x).includes('Edit')).children.flat().find(x=>x?.children?.[0]==='Edit').props.onClick()
+  const save=()=>render().find(x=>x.type==='button'&&x.children[0]==='Save in 2 teams');assert.ok(save().props.disabled,'nothing changed yet');render().find(x=>x.props?.['aria-label']==='Responsibilities').props.onChange({target:{value:'Look twice'}});await save().props.onClick();const sent1=asked.find(x=>x.op==='saveRole');assert.equal(sent1.was,'Reviewer');assert.deepEqual(sent1.role,{mandate:'Look twice'})
+  global.fetch=was;db.presets=kept;delete db.roles;state[0]=db;fresh()
+}
 // Pausing lets the session finish its step, so it is not shown as paused yet
 {
   const o=db.projects[0].objectives.find(x=>x.live),was={...o};{const before={...o};Object.assign(o,{state:'running',testing:'command',job:{label:'npm test',at:1}});delete o.input;delete o.dry;fresh();click('board');assert.match(JSON.stringify(render()),/Waiting for its command/);for(const k in o)delete o[k];Object.assign(o,before)}
@@ -424,7 +433,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const box=()=>render().filter(x=>x.type==='input'&&x.props.type==='checkbox'),press1=l=>render().find(x=>x.type==='button'&&flat(x)===l).props.onClick(),seen=()=>flat(render()),go=()=>{fresh();state[0]=db;click('board');render().find(x=>x.props?.className==='tile'&&flat(x).includes('Gap mile')).props.onClick()}
   go();assert.deepEqual(box().map(x=>x.props.checked),[true,true,false]);assert.match(seen(),/Known gaps3/);assert.match(seen(),/AL-81 · Reviewer · a\.js:1/);assert.match(seen(),/Accepting also puts one objective for 2 gaps at the end of the backlog/)
   box()[1].props.onChange({target:{checked:false}});assert.match(seen(),/one objective for 1 gap at/);await press1('Accept & merge into project');assert.deepEqual([posts.at(-1).op,posts.at(-1).merge,posts.at(-1).gaps],['accept',true,['gp|g1|0']]);state[0]=db
-  press1('Tick none');assert.match(seen(),/Accepting creates nothing for these/);await press1('Accept without merging');assert.deepEqual(posts.at(-1).gaps,[]);state[0]=db;press1('Tick all');assert.ok(box().every(x=>x.props.checked))
+  press1('Tick none');assert.match(seen(),/Accepting creates nothing for these/);await press1('Accept without merging');assert.deepEqual(posts.at(-1).gaps,[]);state[0]=db;press1('Choose all');assert.ok(box().every(x=>x.props.checked))
   // Accepted by itself: the board says so, and one of them has an objective already
   mile.state='accepted';mile.unsifted=true;mile.gaps[0].in='gf';project.objectives.push({id:'gf',key:'AL-82',goal:'Fix it',state:'backlog',index:-1,items:[],runs:[],history:[{state:'backlog',at:3}]});fresh();state[0]=db;click('board');assert.match(seen(),/2 known gaps/);go();assert.equal(box().length,2);assert.match(seen(),/In AL-82/)
   await press1('Create an objective for 1 gap');assert.deepEqual([posts.at(-1).op,posts.at(-1).gaps],['gaps',['gp|g1|2']]);state[0]=db;await press1('None of these');assert.deepEqual(posts.at(-1).gaps,[]);state[0]=db
@@ -558,7 +567,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   {
     const deep={...selection,reasoningEffort:'high'},study={...project.objectives[0],id:'study',state:'accepted',live:null,items:[{role:'Researcher',scope:'read only',task:'T',mandate:'M',selection:deep},{role:'Engineer',scope:'workspace edits',task:'T',mandate:'M',selection}],index:2,runs:[{sid:'st',role:'Researcher',index:0,selection:deep,at:1,endedAt:2,reply:'Found\nWORK_DONE',passed:true}]}
     db.projects[0].objectives.push(study);fresh();click('usage');assert.equal(render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample · high')).length,0);db.projects[0].objectives.pop()
-    db.presets.push({id:'x',name:'Deep',roles:[{role:'Architect',mandate:'M',scope:'read only',selection:deep}]});fresh();click('teams');assert.match(text(render()),/sample · high · read only/);db.presets.pop();fresh()
+    db.presets.push({id:'x',name:'Deep',roles:[{role:'Architect',mandate:'M',scope:'read only',selection:deep}]});fresh();click('teams');{const all=render();assert.ok(all.some(x=>x.props?.className==='using'&&/high/.test(JSON.stringify(x))&&/Read only/.test(JSON.stringify(x))))};db.presets.pop();fresh()
   }
   // Quota kept for reviews, per subscription and per model
   const sent=[],old=global.fetch;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}

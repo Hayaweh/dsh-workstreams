@@ -94,6 +94,12 @@ Also:
 - A link in a report to a file or folder opens it on this computer. A folder or picture opens. Any other file is only shown in its folder, because models write these links and a file could be a program. Network paths are refused. When a worktree is gone, the same file in the project is used.
 - Do not also turn on DSH's own "Session auto-resume". Both would tell the session to go on.
 
+## Role library
+
+- Roles with the same name are one role, whatever their case. The library lists every role of the teams once, and `db.roles` holds those without a team.
+- `saveRole` (`was`, `role`) changes the given fields in every team that has the role. The page sends only what the owner changed, so a team can keep, for example, its own model. Approved work keeps the role as it was.
+- Roles that the owner approves in a plan, or that belonged to a removed team, stay in the library. Planners get the roles without a team too, and are told to use known roles before they suggest new ones.
+
 ## Updates
 
 - Workstreams looks for new commits every two minutes with `git ls-remote`. It fetches them, but installs nothing until the owner presses **Update**, or allows it for when Workstreams is not in use.

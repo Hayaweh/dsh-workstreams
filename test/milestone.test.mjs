@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {engine} from '../src/engine/core.js'
 import {stay} from '../src/guards/guard.js'
-import {order,proposal,staffing} from '../src/engine/milestone.js'
+import {library,order,proposal,staffing,teamPrompt} from '../src/engine/milestone.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync,chmodSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
@@ -46,6 +46,9 @@ try{
     assert.deepEqual(v.novel,['Designer','Listener'])
     const mix=proposal(JSON.stringify({objectives:[node('1','Mix')],newTeams:[{name:'Mix',roles:[{role:'reviewer',mandate:'Other',scope:'workspace edits',model:'astra'},{role:'Physicist',mandate:'Sums',scope:'read only',model:'astra',why:'Knows sums'}]}]}),[feature],pick)
     assert.deepEqual(mix.teams[0].roles.map(r=>[r.role,r.mandate,r.scope,r.selection.model,r.novel,r.why]),[['Reviewer','Check','read only','opus',undefined,undefined],['Physicist','Sums','read only','astra',true,'Knows sums']]);assert.deepEqual(mix.novel,['Physicist'])
+    // Roles without a team are known too, but they are no team to choose
+    const known=library([feature],'p',[{role:'Physicist',mandate:'Ours',scope:'read only',selection:claude}]),own=proposal(JSON.stringify({objectives:[node('1','Mix')],newTeams:[{name:'Mix',roles:[{role:'physicist',mandate:'Sums'}]}]}),known,pick)
+    assert.deepEqual([own.novel,own.teams[0].roles.map(r=>[r.role,r.mandate,r.novel])],[[],[['Physicist','Ours',undefined]]]);assert.throws(()=>staffing('{"team":""}',known));assert.match(teamPrompt(known),/without a team, for new teams: \[\{"role":"Physicist"/);assert.doesNotMatch(teamPrompt([feature]),/without a team/);assert.equal(library([feature],'p').length,1)
     const one=staffing('{"team":"Feature team","tasks":[],"models":[{"role":"Reviewer","model":"astra"}]}',[feature],pick);assert.deepEqual(one.items.map(x=>x.selection.model),['opus','astra']);assert.equal(feature.roles[1].selection.model,'opus')
   }
 

@@ -1,16 +1,17 @@
 // Planning: choosing teams from the library and splitting a milestone into objectives. No I/O here.
 import {check,text,roster,team,crew,sized,fileIds} from './core.js'
 
-/** Teams a project can use. A project team replaces a global one with the same name. */
-export function library(presets,project){
+/** Teams a project can use. A project team replaces a global one with the same name. Roles without a team come last, as one nameless entry. */
+export function library(presets,project,single=[]){
   const own=presets.filter(x=>x.project===project)
-  return [...own,...presets.filter(x=>!x.project&&!own.some(y=>y.name===x.name))]
+  return [...own,...presets.filter(x=>!x.project&&!own.some(y=>y.name===x.name)),...(single?.length?[{name:'',loose:true,roles:single}]:[])]
 }
-const known=teams=>JSON.stringify(teams.map(t=>({name:t.name,...(t.about?{useFor:t.about}:{}),roles:t.roles.map(({role,mandate,scope})=>({role,mandate,scope}))})))
+const brief=roles=>roles.map(({role,mandate,scope})=>({role,mandate,scope})),alone=teams=>teams.filter(t=>t.loose).flatMap(t=>t.roles)
+const known=teams=>JSON.stringify(teams.filter(t=>!t.loose).map(t=>({name:t.name,...(t.about?{useFor:t.about}:{}),roles:brief(t.roles)})))
 /** The role that makes all 3D art. Its team in the library holds the model the owner wants for that. */
 export const artist=x=>/\b3d\b.*\bartist\b/i.test(x?.role??'')
 export const art3d='3D art content (models, meshes, UVs, their materials and textures, rigs, 3D animation, and scripts that generate them)'
-const rules=(teams,models)=>`Teams in the library: ${teams.length?known(teams):'none yet'}
+const rules=(teams,models)=>`Teams in the library: ${teams.some(t=>!t.loose)?known(teams):'none yet'}${alone(teams).length?'\nRoles in the library without a team, for new teams: '+JSON.stringify(brief(alone(teams))):''}
 Use a library team when its roles can do the job, even if you would have designed it a little differently. Only if none fits, define a new team that later work can reuse: a short general name, what it is for, and general responsibilities without details of this job. Build it from roles that are in the library where they can do the job, in any combination: use their exact title, and they keep their responsibilities, rights and model. Add a role that is not in the library only if no role there can do the job. For such a new role, suggest its responsibilities and a model, with the reason; the owner decides before anything starts. The roles of a team run one after another. Include independent review for changes. Set scope to "workspace edits" only for roles that must change files; reviewers and QA are "read only". Only QA runs full test suites, once, on the finished work. Give the other roles the few tests that prove their own part, and never ask them for a full suite, all lanes or a gate, also not as an acceptance criterion. A library role with "full access" can change anything on the owner's PC: use it only for work that is impossible inside the worktree, and never give those rights to another role.
 Apart from that suggestion, models are the owner's choice, not yours. If the owner names a model for any of this work, in the goal or in feedback, list it in "models" for each role it is meant for, in library teams and new ones. A wish, suggestion or recommendation by the owner is a decision: do not weigh it, skip it or replace it. Available: ${models.length?models.join('; '):'unknown'}. If the owner names one that is not in this list, write the owner's name for it. Leave "models" empty when the owner names none.
 All ${art3d} belongs to the team in the library that has a "3D Artist" role. If there is none, define it as a new team called "3D Art" with that role ("workspace edits") and an independent look reviewer. No other role makes or changes 3D art.`
@@ -76,7 +77,7 @@ const chosen=(names,goods)=>{
 export function staffing(reply,teams,pick=()=>undefined,goods=[]){
   const v=parse(reply)
   if(Array.isArray(v)){const items=team(v);return {items,novel:strange(items,teams)}}
-  const t=v.newTeam?design(v.newTeam,teams.map(x=>x.name),teams,pick):teams.find(x=>same(x.name,v.team))
+  const t=v.newTeam?design(v.newTeam,teams.map(x=>x.name),teams,pick):teams.find(x=>!x.loose&&same(x.name,v.team))
   check(t,'Unknown team')
   // One list per role. A single list is meant for all of them.
   const flat=Array.isArray(v.files)&&v.files.some(x=>typeof x==='string'),items=assign(t.roles,v.tasks).map((x,i)=>({...x,...chosen(flat?v.files:v.files?.[i],goods)}))
@@ -87,7 +88,7 @@ export const regroupPrompt=(o,teams,models=[])=>`If the rest of this objective n
 \`\`\`team
 {"why":"what is missing and why, in plain words, under 60 words","steps":[{"role":"role title","team":"library team it comes from","task":"assignment and acceptance criteria, under 1500 characters"}]}
 \`\`\`
-It must be valid JSON in exactly this form, not YAML and not a bare list. Write a line break inside a text as \\n and a backslash as \\\\. List every session still to come, in order, with independent review after changes. Leave yourself out if your own part is finished. Now planned from here on: ${o.items.slice(o.index).map(x=>x.role+(x.selection?` (${x.selection.model})`:'')).join(', ')}. For these, leave out "team", and leave out "task" if it stays the same. Library: ${teams.map(t=>`${t.name} (${t.roles.map(r=>r.role).join(', ')})`).join('; ')||'empty'}. Only for a role found in neither, add "mandate" (general responsibilities) and "scope" ("read only" or "workspace edits"). Only for a step that needs another model, add "model", and "effort" if it matters. List yourself first if your own step has to be done again on it.${models.length?` Models here: ${[...new Set(models)].join(', ')}. One without quota is fine, the step then waits for it.`:''} The owner decides, so nothing changes before that. Leave out OWNER DECISION if this team or model is all there is to decide. Do not use this for work that belongs to another objective.`
+It must be valid JSON in exactly this form, not YAML and not a bare list. Write a line break inside a text as \\n and a backslash as \\\\. List every session still to come, in order, with independent review after changes. Leave yourself out if your own part is finished. Now planned from here on: ${o.items.slice(o.index).map(x=>x.role+(x.selection?` (${x.selection.model})`:'')).join(', ')}. For these, leave out "team", and leave out "task" if it stays the same. Library: ${teams.map(t=>`${t.loose?'without a team':t.name} (${t.roles.map(r=>r.role).join(', ')})`).join('; ')||'empty'}. Only for a role found in neither, add "mandate" (general responsibilities) and "scope" ("read only" or "workspace edits"). Only for a step that needs another model, add "model", and "effort" if it matters. List yourself first if your own step has to be done again on it.${models.length?` Models here: ${[...new Set(models)].join(', ')}. One without quota is fine, the step then waits for it.`:''} The owner decides, so nothing changes before that. Leave out OWNER DECISION if this team or model is all there is to decide. Do not use this for work that belongs to another objective.`
 /** The suggested team with everything the owner needs to approve it, {issue} if it cannot be used, or undefined if it changes nothing. usual: finds a model for a role without one. pick: finds the model an agent names. */
 export function regroup(v,o,teams,usual=()=>undefined,pick=()=>undefined){
   if(!v||v.issue)return v
@@ -129,7 +130,7 @@ const few=list=>{check(Array.isArray(list)&&list.length&&list.length<=10,'Use 1â
 export function proposal(reply,teams,pick=()=>undefined,goods=[]){
   const v=parse(reply),taken=teams.map(x=>x.name)
   const made=(Array.isArray(v.newTeams)?v.newTeams:[]).map(x=>[x?.name,design(x,taken,teams,pick)])
-  const find=name=>made.find(([n])=>same(n,name))?.[1]??teams.find(x=>same(x.name,name))
+  const find=name=>made.find(([n])=>same(n,name))?.[1]??teams.find(x=>!x.loose&&same(x.name,name))
   const used=new Set(),objectives=order(few(v.objectives).map((x,i)=>{
     const t=find(x.team);if(t)used.add(t)
     return {...shape({...x,files:chosen(x.files,goods).files},i),team:t?.name??'',tasks:t?assign(t.roles,x.tasks).map(r=>r.task):[]}

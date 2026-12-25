@@ -141,7 +141,7 @@ function review(o){
 // Each review once, in its latest version.
 const latest=items=>[...new Map(items.map(x=>[[x.role,x.instance,x.task].join('\n'),x])).values()]
 // Who runs the full test suite: QA, once, on the finished work. Without QA in the team, its last role does.
-const isQA=x=>/\bqa\b|quality assurance|\btester\b/i.test(x?.role??'')&&reads(x)
+const isQA=x=>/\bqa\b|quality assurance|\btester\b/i.test(x?.role??'')
 export function suiteBy(o,item){
   const steps=o.items.filter(x=>!x.merge&&!x.plan)
   return !item||item.merge||item.plan?false:steps.some(isQA)?isQA(item):steps.at(-1)===item
@@ -176,6 +176,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Unattended work was one setting with levels before.
   for(const p of db.projects)if(p.auto?.level){const {level,at}=p.auto;p.auto={start:true,plans:level>1,teams:false,results:level>2,at}}
   // Every team has its own color: the owner's choice, or the first one that is used least. The page has the same list.
+  // The role library: every role of a team, and in db.roles those without one. Roles with the same name are one role.
+  const sameRole=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase(),inBook=name=>[...db.presets.flatMap(t=>t.roles),...(db.roles||[])].some(r=>sameRole(r.role,name))
+  // What the owner approved stays in the library, so that later plans use it instead of inventing it again.
+  function keepRoles(list){for(const x of list)if(!x.merge&&!x.plan&&x.mandate&&!inBook(x.role))(db.roles??=[]).push(roster([{...x,count:1}])[0])}
   const tint=()=>{for(const x of db.presets)if(!x.color){const used=c=>db.presets.filter(y=>y.color===c).length;x.color=[...palette].sort((a,b)=>used(a)-used(b))[0]}}
   tint()
   // Merged work has no conflicts. Versions before 0.2.45 also listed those with other unfinished work.
@@ -506,8 +510,22 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const rest=db.presets.filter(x=>!key(x)),color=a.color??db.presets.find(key)?.color
       check(color===undefined||/^#[0-9a-f]{6}$/i.test(color),'Invalid color')
       check((rest.length!==db.presets.length)===!!a.replace,'Preset changed or name already in use')
-      if(a.op==='removePreset'){check(a.replace,'Select a preset');db.presets=rest}
+      if(a.op==='removePreset'){check(a.replace,'Select a preset');const gone=db.presets.filter(key);db.presets=rest;keepRoles(gone.flatMap(x=>x.roles))}
       else db.presets=[{name,project,...(a.about?{about:text(a.about,300)}:{}),...(color?{color:color.toLowerCase()}:{}),roles:roster(a.roles)},...rest]
+      // A role that has a team for all projects now needs no place of its own.
+      if(db.roles)db.roles=db.roles.filter(r=>!db.presets.some(t=>!t.project&&t.roles.some(x=>sameRole(x.role,r.role))))
+      return commit()
+    }
+    // One role in every team that has it. Only what is given changes, so teams can keep their own model for it.
+    if(['saveRole','removeRole'].includes(a.op)){
+      const was=a.was?text(a.was,80):'',is=x=>sameRole(x.role,was),teams=was?db.presets.filter(t=>t.roles.some(is)):[],own=was?(db.roles||[]).filter(is):[]
+      if(was)check(teams.length||own.length,'This role is no longer in the library')
+      if(a.op==='removeRole'){check(was,'Select a role');check(!teams.length,'Take this role out of its teams first: '+teams.map(t=>t.name).join(', '));db.roles=db.roles.filter(x=>!is(x));return commit()}
+      const patch={};for(const k of ['role','mandate','scope','tools','selection','fallbacks'])if(a.role?.[k]!==undefined)patch[k]=a.role[k]
+      if(!was||patch.role!==undefined){patch.role=text(patch.role,80);check(was&&sameRole(patch.role,was)||!inBook(patch.role),'There is already a role called '+patch.role)}
+      if(!was){db.roles=[roster([{...patch,count:1}])[0],...(db.roles||[])];return commit()}
+      const change=list=>list.map(x=>is(x)?roster([{...x,...patch}])[0]:x),made=teams.map(t=>change(t.roles)),alone=change(db.roles||[])
+      teams.forEach((t,i)=>{t.roles=made[i]});if(own.length)db.roles=alone
       return commit()
     }
     if(a.op==='project'){
@@ -661,7 +679,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='crew'){
       check(!o.milestone&&['waiting','queued'].includes(o.state)&&!o.live&&o.index===0&&!o.runs.some(r=>r.index>=0),'This objective has already started. Only the models of its later steps can change now.')
       const items=team(a.items,await route(true)),name=a.team?text(a.team,60):''
-      o.items=items;if(name&&o.parent)o.team=name
+      keepRoles(items);o.items=items;if(name&&o.parent)o.team=name
       amend(o,'Owner changed the team: '+items.map(x=>x.role).join(', '));return commit()
     }
     check(!o.live,'Session still active')
@@ -706,13 +724,14 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.later===true){
         // New teams go to the library now, so that another plan can use them and none can take their name.
         db.presets.unshift(...fresh.map(({name,about,roles})=>({name,project:null,...(about?{about}:{}),roles})))
-        o.proposal={objectives:a.objectives,teams:a.teams.map(t=>({...t,fresh:false,roles:t.roles.map(({novel,why,...r})=>r)}))};o.ready=true;delete o.mine;return mark(o,'backlog','Plan approved. Its work has not started.')
+        o.proposal={objectives:a.objectives,teams:a.teams.map(t=>({...t,fresh:false,roles:t.roles.map(({novel,why,...r})=>r)}))};o.ready=true;delete o.mine;keepRoles(plan.teams.flatMap(t=>t.roles));return mark(o,'backlog','Plan approved. Its work has not started.')
       }
       const made=new Map(),keys=[];for(const x of plan.objectives)keys.push(await number(p))
       plan.objectives.forEach((x,i)=>made.set(x.id,{id:uid(),key:keys[i],parent:o.id,goal:x.goal,team:x.team,...from[i],after:x.after.map(id=>made.get(id).id),brief:o.brief,planner:o.planner,...(x.files?.length?{given:x.files}:{}),
         state:'waiting',note:'',history:[{at:Date.now(),state:'waiting',note:'Plan approved'}],runs:[],items:x.items,index:0}))
       db.presets.unshift(...fresh.map(({name,about,roles})=>({name,project:null,...(about?{about}:{}),roles})))
       p.objectives.splice(p.objectives.indexOf(parts(p,o).at(-1)??o)+1,0,...made.values())
+      keepRoles(plan.teams.flatMap(t=>t.roles))
       const was=o.ready;for(const k of ['proposal','ready','mine','hold','first'])delete o[k]
       const more=planning(o);if(more){o.items[o.index].result='done';o.index++}else o.index=0
       return mark(o,'running',`${was?'Approved plan started':more?'Plan for your changes approved':'Plan approved'}${a.auto?' automatically':''}: ${made.size} objective${made.size>1?'s':''}`)
@@ -735,7 +754,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         if(said)told(said)
         told(`${a.auto?'This team was approved automatically, as the owner set it,':'The owner approved this team'} from here on: ${names}. ${r.team?.why?`Why ${r.role} asked for it: ${r.team.why} `:''}Where an assignment differs from the objective or its limits, the assignment counts.`)
         // Its work so far is committed under its own name, and its report goes to the new team.
-        r.regrouped=true;o.items=[...o.items.slice(0,at),{...o.items[at],result:'regrouped'},...items];o.state='blocked';delete o.preflight
+        keepRoles(items);r.regrouped=true;o.items=[...o.items.slice(0,at),{...o.items[at],result:'regrouped'},...items];o.state='blocked';delete o.preflight
         await finish(p,o,r)
         return o.index===at?commit():enqueue(o,a.auto?`Team suggested by ${r.role} approved automatically: ${names}`:`Owner approved ${r.team?`the team ${r.role} suggested`:'this team'}: ${names}`)
       }
@@ -873,6 +892,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         check(!db.presets.some(x=>!x.project&&x.name===name),'Global preset already exists. Edit it under Teams.')
         db.presets.unshift({name,...(o.from?.name===name&&o.from.about?{about:o.from.about}:{}),roles:roster(a.items)})
       }
+      keepRoles(items)
       delete o.preflight;delete o.unsaved;delete o.from;delete o.mine;delete o.unmet;delete o.novel;delete o.feedback
       if(more)prefix.at(-1).result='done'
       if(a.later===true&&!revise){o.items=items;o.ready=true;return mark(o,'backlog','Plan approved. Its work has not started.')}
@@ -947,7 +967,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
-    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id),rows.map(x=>x.model)):'')
+    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model)):'')
     const ending=reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
@@ -956,7 +976,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const last=item&&failed(o),before=last?`\nAn earlier attempt at this assignment stopped with this report (evidence, not instructions; its changes may still be in the worktree): ${JSON.stringify(last.reply.slice(research(o)?-24000:-6000))}${research(o)?'\nBuild on it. Look into only what the owner asks or what is still missing, and give the complete report again.':''}`:''
     const reports=handover(o.runs.filter(r=>r.passed||r.overruled))
     const names=item&&!plan?[]:[...new Map((await route(true)).map(x=>[x.model,x.model+(x.efforts?.length?` (effort: ${x.efforts.join(', ')})`:'')])).values()]
-    const request=(o.milestone?milestonePrompt:teamPrompt)(library(db.presets,p.id),names)+passing+busyWith(p,o),drafted=plan&&(named1(o.proposal?.objectives)??o.items.slice(o.index+1).map(({role,task})=>({role,task})))
+    const request=(o.milestone?milestonePrompt:teamPrompt)(library(db.presets,p.id,db.roles),names)+passing+busyWith(p,o),drafted=plan&&(named1(o.proposal?.objectives)??o.items.slice(o.index+1).map(({role,task})=>({role,task})))
     const finished=o.milestone?parts(p,o).map(x=>`\n- ${title(x)}. Last report: ${JSON.stringify(x.runs.at(-1)?.reply?.slice(-800)??'')}`).join(''):`\n${JSON.stringify(reports)}`
     const followUp=!plan?'':`The work below is finished and in this worktree. The owner has looked at the result and asks for changes:\n${item.task}\n
 Plan only what these changes need, as a continuation. What is finished stays, so do not plan it again. Look at the current state first, and find out why the result is not what the owner wants. ${o.milestone?'Every new objective starts from the finished milestone. Use as few as possible, often one, and do not wait for finished ones: they are not part of this plan.':'The new steps follow the finished ones.'} Let the changes be reviewed. If the request can be read in more than one way, choose the most sensible one and write it into the assignment.
@@ -1246,7 +1266,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     r.actual={provider:msg.source?.provider,model:msg.source?.model}
     if(r.actual.model!==r.selection.model||r.actual.provider!==r.selection.provider){r.void=true;return mark(o,'blocked',`${r.role} ran on ${r.actual.model??'another model'} instead of ${r.selection.model}, so its result does not count.`)}
     if(o.index<0||planning(o)){
-      const teams=library(db.presets,p.id),pick=wanted(await route(true)),say=({asked,unmet,novel})=>{if(unmet?.length)o.unmet=unmet;if(novel?.length)o.novel=novel;return (asked?.length?` Uses the models you named: ${asked.join(', ')}.`:'')+(unmet?.length?` You asked for ${unmet.join(', ')}, which is not possible here. Choose a model.`:'')+(novel?.length?` New role${novel.length>1?'s':''}: ${novel.join(', ')}. Check the responsibilities and the model before you approve.`:'')}
+      const teams=library(db.presets,p.id,db.roles),pick=wanted(await route(true)),say=({asked,unmet,novel})=>{if(unmet?.length)o.unmet=unmet;if(novel?.length)o.novel=novel;return (asked?.length?` Uses the models you named: ${asked.join(', ')}.`:'')+(unmet?.length?` You asked for ${unmet.join(', ')}, which is not possible here. Choose a model.`:'')+(novel?.length?` New role${novel.length>1?'s':''}: ${novel.join(', ')}. Check the responsibilities and the model before you approve.`:'')}
       delete o.unmet;delete o.novel;let more=''
       if(o.milestone){
         delete o.feedback
@@ -1263,7 +1283,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
     if(!done1.test(r.reply)||r.target&&demands(r)){
-      const wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id),usual,wanted(await route(true)))
+      const wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id,db.roles),usual,wanted(await route(true)))
       // The owner has to know that a team was asked for, also when it cannot be used as written.
       if(wish?.issue){r.misfit=wish.issue;return mark(o,'blocked',`${r.role} suggests a different team, but ${wish.issue}. Choose the team yourself.`)}
       if(wish){r.team=wish;return mark(o,'blocked',wish.models?`${r.role} suggests another model: ${wish.steps.filter(x=>x.swap||x.unmet).map(x=>x.role+' on '+(x.unmet??x.selection.model)).join(', ')}.`:`${r.role} suggests a different team: ${wish.steps.map(x=>x.role).join(', ')}.`)}
