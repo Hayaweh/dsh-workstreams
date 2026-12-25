@@ -24,6 +24,8 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - Reviewers cannot edit files. They get the exact version under review and report in a [fixed form](INTERFACES.md#review-evidence).
 - Changes go back to the role that did the work, then all reviews run again. After the chosen number of extra rounds the owner decides.
 - A question for the owner stops the objective until it is answered.
+- What a review lets pass is a known gap: findings marked `should` or `idea`, and a `must` if the owner went on despite it. A newer review by the same role replaces its older one. The milestone lists the gaps of all its parts, and a separate objective lists its own.
+- When the owner accepts the work, he ticks the gaps to fix. They become one objective in the backlog that comes after this work. Faults are ticked at first, ideas are not. Reviewers are told that this makes nothing less strict.
 - Research before any work exists is not a review. The owner's answer goes on to the next role, together with the whole report. Sending it back is a separate choice.
 
 ## Changes to a finished result
@@ -59,12 +61,13 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 ## Unattended work
 
-Four switches per project, each by itself and off at first. One more turns all of them on or off.
+Five switches per project, each by itself and off at first. One more turns all of them on or off.
 
 - **Auto-start approved plans:** backlog items whose plan is approved start when it is their turn.
 - **Auto-approve plans:** plans are approved as they are. Together with auto-start, backlog items without a plan are planned too. Without auto-start, an approved plan waits in the backlog. A plan with a new role, or without a model the owner asked for, always waits for him. So does one with a role that has [full access](#safety).
 - **Auto-approve team revisions:** a team that an agent suggests takes over at once. It still waits for the owner if it has a role that is neither in the library nor in the team, if a role has no model, if it adds a role with full access, or if the agent also asks a question.
 - **Auto-accept results:** finished work is merged. The owner cannot ask for changes first.
+- **Auto-create objectives for gaps:** when work is accepted by itself or from Discord, its known gaps become an objective, without the ideas. Gaps found while fixing gaps stay listed only, otherwise this could go on forever. With the switch off, accepted work with faults on its list is marked on the board.
 
 Also:
 

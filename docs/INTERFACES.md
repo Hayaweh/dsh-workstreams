@@ -178,6 +178,7 @@ Reviewers end their report with this block and then a last line with `WORK_DONE`
 - A `must` finding sends the work back, even if the last line says `WORK_DONE`.
 - The page warns when the named commit is not the one the session had in front of it.
 - A report without the block is still accepted.
+- Findings that do not send the work back are offered to the owner as known gaps when he accepts it.
 
 On the board, the parsed block is `review` of the run, and `target` is the commit that was under review.
 

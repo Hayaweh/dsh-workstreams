@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   const wideCSS=`
   .wsb article{max-width:2600px}.wsb :is(aside,.goal,.prose>p,.prose>ul){max-width:95ch}
   
-  .wsb .decide{border-color:color-mix(in srgb,#db982f 60%,transparent);background:color-mix(in srgb,#db982f 6%,transparent)}.wsb .decide .question{font-size:15px;line-height:1.6;margin:0 0 12px}.wsb .decide textarea{min-height:92px}.wsb .lineup{margin:0 0 12px;padding-left:22px;display:grid;gap:12px}.wsb .lineup .chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.wsb .lineup small{display:block}.wsb .lineup details{border:0;background:none;box-shadow:none;padding:0;margin:2px 0 0}.wsb .lineup summary{padding:2px 0;font-size:12px;font-weight:500;color:var(--quiet)}.wsb .lineup details p{white-space:pre-wrap;margin:4px 0 0}.wsb .misfit pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.wsb .decide .findings{max-height:340px;overflow:auto}
+  .wsb .decide{border-color:color-mix(in srgb,#db982f 60%,transparent);background:color-mix(in srgb,#db982f 6%,transparent)}.wsb .decide .question{font-size:15px;line-height:1.6;margin:0 0 12px}.wsb .decide textarea{min-height:92px}.wsb .lineup{margin:0 0 12px;padding-left:22px;display:grid;gap:12px}.wsb .lineup .chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.wsb .lineup small{display:block}.wsb .lineup details{border:0;background:none;box-shadow:none;padding:0;margin:2px 0 0}.wsb .lineup summary{padding:2px 0;font-size:12px;font-weight:500;color:var(--quiet)}.wsb .lineup details p{white-space:pre-wrap;margin:4px 0 0}.wsb .misfit pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.wsb .decide .findings{max-height:340px;overflow:auto}.wsb .gapTag{color:#d99a35}.wsb .now .gaps{margin-top:16px}.wsb .gaps>p{margin:0 0 10px}.wsb .gaps>ul{list-style:none;margin:0 0 12px;padding:0}.wsb .gaps li{padding:10px 0;border-top:1px solid var(--edge)}.wsb .gaps label{display:flex;gap:12px;align-items:flex-start;cursor:pointer}.wsb .gaps input{width:17px;height:17px;margin:3px 0 0;flex:none}.wsb .gaps label>span{min-width:0;display:grid;gap:3px}.wsb .gaps .name{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.wsb .gaps small{overflow-wrap:anywhere}.wsb .gaps li details{border:0;background:none;box-shadow:none;padding:0;margin:2px 0 0 29px;width:auto}.wsb .gaps li summary{justify-content:flex-start;gap:6px;padding:2px 0;font-size:12px;font-weight:500;color:var(--quiet)}.wsb .gaps li details p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.wsb .gaps li>.link{margin-left:29px}.wsb .gaps .then{margin:12px 0 0;font-weight:600}
   .wsb .prose{font-size:14px;line-height:1.6;overflow-wrap:anywhere}.wsb .prose :is(p,ul,pre,table){margin:0 0 10px}.wsb .prose ul{padding-left:20px}.wsb .prose p{white-space:pre-wrap}.wsb .prose h4{margin:14px 0 6px;font-size:14px}.wsb .prose code{font:12.5px ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 4px;border-radius:4px}.wsb .prose pre{white-space:pre-wrap;background:var(--soft);padding:10px;border-radius:8px;font-size:12.5px}.wsb .prose .scroll{overflow-x:auto}.wsb .prose table{border-collapse:collapse}.wsb .prose :is(td,th){text-align:left;vertical-align:top;padding:6px 12px 6px 0;border-bottom:1px solid var(--edge);font-size:13px}.wsb a.ref{cursor:pointer;color:color-mix(in srgb,#4f8df5 75%,currentColor);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}.wsb a.ref:hover{text-decoration-thickness:2px}.wsb .lost{color:#e06d49;font-size:13px}
   .wsb .panel>div>.heading:first-child{margin-top:0}.wsb .planItem>.teamBar:first-child{flex-wrap:nowrap}.wsb .planItem>.teamBar button{flex:none}
   @container(min-width:700px){.wsb .planGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:0 16px;align-items:start}}
@@ -387,7 +387,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
       o.live&&h('span',null,o.live.role+' · '+o.live.selection.model),
-      !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ '+against(o)),
+      !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ '+against(o)),!nested&&o.unsifted&&o.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(o.gaps.filter(g=>!g.in).length,'known gap')),
       o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note.split('. ')[0]),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
       h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
@@ -1073,6 +1073,20 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // DSH says that the session waits, but its request came before this copy of Workstreams could see it.
   const SessionWaits=({r})=>Date.now()-sentTo.get(r.sid)<20000?h('aside',null,`Sent. ${r.role} goes on by itself.`):h('section',{className:'decide ask',role:'alert'},h('h2',null,r.role+' waits for you in its session'),
     h('p',{className:'todo'},h('strong',null,'What to do: '),'open the session and answer it there. It is a question or a request for permission that cannot be shown here. The session then goes on by itself.'),row(toSession(r,true)))
+  // What the reviews let pass. The engine names them; the texts are in the reports.
+  const gapsOf=(p,o)=>(o.gaps||[]).flatMap(({key,in:to})=>{
+    const [id,sid,n]=key.split('|'),x=p.objectives.find(y=>y.id===id),r=x?.runs.find(y=>y.sid===sid),f=r?.review?.findings[n]
+    return f?[{key,x,role:r.role,f,to:to&&p.objectives.find(y=>y.id===to)}]:[]
+  })
+  function Gaps({p,o,list,ticks,tick,show,foot}){
+    const free=list.filter(g=>!g.to),set=(key,on)=>tick(on?[...ticks,key]:ticks.filter(k=>k!==key))
+    return h('details',{className:'gaps',open:o.state==='verification'||!!o.unsifted},h('summary',null,'Known gaps',h('span',{className:'count'},free.length||list.length)),
+      h('p',null,'The reviews found these and let them pass. '+(free.length?'Tick what you want fixed later.':'All of them have an objective.')),
+      h('ul',null,...list.map(({key,x,role,f,to})=>h('li',{key},h('label',null,!to&&h('input',{type:'checkbox',checked:ticks.includes(key),onChange:e=>set(key,e.target.checked)}),
+        h('span',null,h('span',{className:'name'},chip({must:'Must fix',should:'Should',idea:'Idea'}[f.severity],tones[f.severity]),h('strong',null,f.title)),h('small',null,[x!==o&&x.key,role,f.where].filter(Boolean).join(' · ')))),
+        to&&h('button',{className:'link',onClick:()=>show(to.id)},'In '+to.key),f.detail&&h('details',null,h('summary',null,'Details'),h('p',null,...inline(f.detail)))))),
+      free.length>1&&row(btn('Tick all',()=>tick(free.map(g=>g.key))),btn('Tick none',()=>tick([]))),foot)
+  }
   function Objective({o,act,models,presets,p,projects,rounds,most,combine,show,prompts=[]}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
     const next=o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):o.index<0?o.planner:o.items[o.index]?.selection,at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false)
@@ -1082,6 +1096,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     // Conflicts come first once the owner can do something about them. Hooks stay above every early return.
     const canResolve=o.tree&&!o.tree.removed&&!o.live&&['paused','blocked','verification','accepted'].includes(o.state)
     const hits=merging?[]:clash.filter(c=>c.conflict),shared=merging?[]:clash.filter(c=>!c.conflict),due=hits.length>0&&canResolve&&o.state!=='paused',[view,look]=K('view '+o.id,due&&!asks?'conflicts':'work')
+    const known=o.parent?[]:gapsOf(p,o),[marked,tick]=K('gaps '+o.id,null),ticks=known.filter(g=>!g.to&&(marked?marked.includes(g.key):g.f.severity!=='idea')).map(g=>g.key),pick=known.length?{gaps:ticks}:{}
     if(o.state==='backlog'){
       const deps=needs(p,o),waits=deps.some(x=>x.state!=='accepted'),plan=o.proposal?.objectives.map(x=>x.goal.trim().split('\n')[0])??o.items.map(x=>x.role+': '+x.task.split('\n')[0])
       const turn=p.auto?.start&&(p.auto.plans||o.ready)&&h('div',null,h('aside',null,o.hold?'On hold: it does not start by itself.':'Starts by itself when it is its turn.'),row(!o.hold&&btn('Do this next',()=>act('first')),btn(o.hold?'Release':'Hold',()=>act('hold',{on:!o.hold}))))
@@ -1096,7 +1111,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const line=o.state==='queued'&&!o.live?inLine(projects):[],nth=line.findIndex(x=>x.o===o)+1,passers=nth?overtake(projects,o):0
     const now=h('div',{className:'now','data-tour':'now'},h('section',{className:'head',style:{'--tone':shade(o)}},
       h('div',{className:'headTop'},headline(p,o,true),h('div',{className:'acts'},
-        o.state==='verification'&&o.tree?.head&&!asking&&btn('Accept & merge into project',()=>act('accept',{merge:true}),'primary'),o.state==='verification'&&btn(o.tree?.head?'Accept without merging':'Accept outcome',()=>act('accept'),o.tree?.head?'':'primary'),
+        o.state==='verification'&&o.tree?.head&&!asking&&btn('Accept & merge into project',()=>act('accept',{merge:true,...pick}),'primary'),o.state==='verification'&&btn(o.tree?.head?'Accept without merging':'Accept outcome',()=>act('accept',pick),o.tree?.head?'':'primary'),
         o.state==='accepted'&&!up&&!o.merged&&o.tree?.head&&!asking&&btn('Merge into project',()=>act('merge')),
         resting&&o.state==='paused'&&btn('Continue milestone',()=>act('continue'),'primary'),
         nth>0&&h('button',{disabled:nth===1&&!passers,title:'It gets the next free session, also before the next steps of running objectives.',onClick:()=>act('queue',{top:true})},'Move to the top of the queue'),
@@ -1107,6 +1122,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       o.stale&&h('aside',{role:'alert'},'Not updated to the latest project version: '+o.stale),
       o.live&&o.testing&&!o.input&&h('aside',null,!o.open?.length&&h('strong',null,'Nothing for you to do. '),o.testing==='command'?`${o.live.role} started a command and goes on by itself when it ends${o.job?` (running since ${new Date(o.job.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})})`:''}. `:o.testing==='running'?`${o.live.role} runs a full test and goes on by itself when it ends. `:`${o.live.role} is in line for its turn to run a full test, and goes on by itself. `,pausing(o)&&'You paused this, so nothing new starts after this step. ',o.testing==='command'&&o.job&&h('code',null,o.job.label)),
       finished&&!up&&!o.merged&&o.tree?.head&&h('aside',null,'Merging adds this work to the branch open in your project folder. '+(synced(p)?`It gets the newest commits from ${p.sync.remote} first and pushes the result, including commits of yours that are not pushed yet. `:'It is not pushed. ')+'It stops if local edits or conflicts are in the way, or if the work changes scripts that Git hooks run.'),
+      finished&&known.length>0&&h(Gaps,{key:'gaps',p,o,list:known,ticks,tick,show,foot:o.state==='verification'?h('p',{className:'then',role:'status'},ticks.length?`Accepting also puts one objective for ${plural(ticks.length,'gap')} at the end of the backlog.`:'Accepting creates nothing for these. You can still do it afterwards.'):
+        known.some(g=>!g.to)&&row(h('button',{className:'primary',disabled:!ticks.length,onClick:()=>act('gaps',{gaps:ticks})},ticks.length?`Create an objective for ${plural(ticks.length,'gap')}`:'Create an objective'),o.unsifted&&btn('None of these',()=>act('gaps',{gaps:[]})))}),
       o.state==='verification'&&!up&&h(Changes,{key:'changes',o,act,models}),o.items[o.index]?.plan&&h(Changes,{key:'wanted',o,act,models}),
       resting&&o.state==='paused'&&h('aside',null,'Sessions that were already running may still finish. Nothing new starts until you continue.')),
       ...prompts.map(x=>h(SessionAsk,{key:x.id,x,act})),o.input&&o.live&&!prompts.length&&h(SessionWaits,{r:o.live}),
@@ -1114,7 +1131,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('p',null,'Git hooks in this project run these files, outside the sandbox and with your full rights. An agent changed them, so check them before you merge.'),
         h('ul',null,...o.scripts.files.map(x=>h('li',{key:x},h('code',null,x))),o.scripts.more>0&&h('li',{key:'more'},`and ${o.scripts.more} more`)),
         h('small',null,'The changed versions are in ',h('code',null,o.tree.cwd)),
-        row(btn('I checked them. Merge into project',()=>act(o.state==='accepted'?'merge':'accept',{merge:true,scripts:o.scripts.at})))),
+        row(btn('I checked them. Merge into project',()=>act(o.state==='accepted'?'merge':'accept',{merge:true,scripts:o.scripts.at,...(o.state==='accepted'?{}:pick)})))),
       ...(o.open||[]).map(x=>h(AskOwner,{key:'ask'+x.sid,o,x,act})),
       asks&&h(Decide,{key:o.runs.length,o,up,act,report:asked,models,presets}),
       merging&&['paused','blocked'].includes(o.state)&&h('section',null,h('aside',null,drop?'Discards this merge attempt and its edits. Earlier commits stay.':'A merge is in progress in this worktree.'),
@@ -1159,7 +1176,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const alone=[['start','Auto-start approved plans','A backlog item with an approved plan starts when it is its turn.'],
     ['plans','Auto-approve plans','A plan is approved as it is, also for changes you asked for. With auto-start on, backlog items without a plan are planned too. A plan with a new role or full access to your PC still waits for you.'],
     ['teams','Auto-approve team revisions','When an agent finds that a role is missing, the team it suggests takes over. New roles, full access to your PC and other questions still wait for you.'],
-    ['results','Auto-accept results','Finished work goes into your project at once, and is pushed if syncing is on. There is no time to ask for changes first.']]
+    ['results','Auto-accept results','Finished work goes into your project at once, and is pushed if syncing is on. There is no time to ask for changes first.'],
+    ['gaps','Auto-create objectives for gaps','Reviews let small faults pass. When work is accepted by itself or from Discord, they become one objective at the end of the backlog. Ideas are left out, and so are gaps found while fixing gaps. You find those on the accepted work.']]
   function Automations({p,act}){
     const now=p.auto||{},on=alone.filter(([k])=>now[k]).length,all=on===alone.length,set=x=>act('auto',{...Object.fromEntries(alone.map(([k])=>[k,!!now[k]])),at:now.at||1,...x})
     const flip=(key,name,help,state,go)=>h('button',{key,role:'switch','aria-checked':state,'aria-label':name,className:'auto1'+(key==='all'?' all':'')+(state===true?' on':state==='mixed'?' part':''),onClick:go},h('span',null,h('strong',null,name),h('small',null,help)),h('i',{'aria-hidden':true}))

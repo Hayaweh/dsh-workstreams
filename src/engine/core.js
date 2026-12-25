@@ -5,6 +5,7 @@ import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,re
 import {account,catalog,supplier} from '../quota/quota.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {aids,aidStep} from './aids.js'
+import {gaps,worth,mending} from './gaps.js'
 import {readFileSync,writeFileSync,renameSync,realpathSync,statSync} from 'node:fs'
 import {isAbsolute,resolve,dirname,join} from 'node:path'
 import {shelf,sized as sizeOf} from './files.js'
@@ -159,7 +160,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   for(const p of db.projects)for(const o of p.objectives)if(o.clash)o.clash=o.state==='accepted'&&(o.parent||o.merged)?[]:o.clash.filter(c=>(c.id??null)===(o.parent??null))
   function commit(){
     check(!closed,'Workstreams stopped');tint();db.rev++
-    for(const p of db.projects)for(const o of p.objectives){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open}
+    for(const p of db.projects)for(const o of p.objectives){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open
+      const left=['verification','accepted'].includes(o.state)?gaps(p,o).map(g=>({key:g.key,...(g.in?{in:g.in}:{})})):[];if(left.length)o.gaps=left;else delete o.gaps}
     const tmp=file+'.'+uid()
     try{writeFileSync(tmp,JSON.stringify(db),{mode:0o600,flush:true});renameSync(tmp,file)}catch(e){closed=true;throw e}
   }
@@ -252,6 +254,16 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const key=text(s,20).toUpperCase()
     check(/^[A-Z][A-Z0-9]{1,5}$/.test(key),'Use 2–6 letters or digits for the acronym, starting with a letter')
     check(!usesKey(key,p),'Another project already uses this acronym');return key
+  }
+  // The gaps the owner picked, checked against what is there now.
+  function pickGaps(p,o,keys){
+    check(Array.isArray(keys)&&keys.length<=500,'Choose which gaps to fix');const list=gaps(p,o).filter(g=>!g.in&&keys.includes(g.key))
+    check(list.length===new Set(keys).size,'The list of known gaps changed. Check it and try again.');return list
+  }
+  // One objective in the backlog for all of them. It is the newest there, so automatic starts come to it last.
+  async function mendLater(p,o,list){
+    const draft={id:uid(),key:await number(p),goal:mending(o,list),after:[o.id],fixes:{of:o.id,keys:list.map(g=>g.key)},history:[],runs:[],items:[],index:-1}
+    p.objectives.unshift(draft);mark(draft,'backlog',`Made from ${list.length===1?'a known gap':list.length+' known gaps'} of ${o.key}`)
   }
   async function number(p){p.last=await nextNumber(p,p.last,db.home);return p.key+'-'+p.last}
   // Once a quota source has been seen, models without a reading are left out, unless the owner chose otherwise.
@@ -441,8 +453,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='key'){p.key=projectKey(a.key,p);return commit()}
     if(a.op==='pacing'){if(a.on===true)p.pace=true;else delete p.pace;return commit()}
     if(a.op==='auto'){
-      const {start,plans,teams,results}=a;check([start,plans,teams,results].every(x=>typeof x==='boolean'),'Choose what happens without you');check(Number.isInteger(a.at)&&a.at>=1&&a.at<=10,'Choose 1–10 at once')
-      if(start||plans||teams||results)p.auto={start,plans,teams,results,at:a.at};else delete p.auto
+      const {start,plans,teams,results,gaps=false}=a;check([start,plans,teams,results,gaps].every(x=>typeof x==='boolean'),'Choose what happens without you');check(Number.isInteger(a.at)&&a.at>=1&&a.at<=10,'Choose 1–10 at once')
+      if(start||plans||teams||results||gaps)p.auto={start,plans,teams,results,gaps,at:a.at};else delete p.auto
       delete p.pilot;handled.clear();pilotAt=0;return commit()
     }
     if(a.op==='autosync'){
@@ -724,6 +736,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       return o.index===o.items.length?complete(p,o,note):mark(o,'paused',note)
     }
     if(a.op==='accept'&&o.state==='verification'||a.op==='merge'&&o.state==='accepted'&&!o.parent&&!o.merged){
+      const picked=a.op==='accept'&&a.gaps!==undefined?pickGaps(p,o,a.gaps):null
       if(a.op==='merge'||a.merge===true){
         check(o.tree?.head,'There are no changes to merge')
         const {blocked}=await receive(p,0);check(!blocked,blocked)
@@ -736,7 +749,16 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         for(const x of p.objectives)if(!x.parent&&!x.merged)await survey(p,x)
       }
       o.acceptedAt??=Date.now();await refresh(p)
-      return mark(o,'accepted',(o.merged?`Merged into ${o.merged.into}. `:'')+(await tidy(o)?'Sessions still busy are archived when they finish.':'Sessions archived'))
+      mark(o,'accepted',(o.merged?`Merged into ${o.merged.into}. `:'')+(await tidy(o)?'Sessions still busy are archived when they finish.':'Sessions archived'))
+      if(a.op==='merge')return
+      // Accepted without the list in view. Work that fixes gaps makes no more of it by itself, or this would never end.
+      const list=picked??(p.auto?.gaps&&!o.fixes?pickGaps(p,o,worth(gaps(p,o))):[])
+      if(!picked&&!list.length&&worth(gaps(p,o)).length){o.unsifted=true;commit()}
+      return list.length?mendLater(p,o,list):undefined
+    }
+    if(a.op==='gaps'){
+      check(o.state==='accepted'&&!o.parent,'Action no longer available');const list=pickGaps(p,o,a.gaps);delete o.unsifted
+      return list.length?mendLater(p,o,list):commit()
     }
     // Changes to finished work, before it is accepted. Everything that was done stays.
     if(a.op==='revise'){

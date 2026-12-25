@@ -23,7 +23,7 @@ Build a team once and use it for every job it fits. Each role has its own respon
 
 ## Reviews with evidence
 
-A reviewer names the version it checked, the tests it ran and what must change. The work goes back to the engineer and is reviewed again, by itself. If it still does not pass after a few rounds, you decide. **Usage** compares your reviewers: how often each model sends work back, how much it finds, and what that costs in time and quota.
+A reviewer names the version it checked, the tests it ran and what must change. The work goes back to the engineer and is reviewed again, by itself. If it still does not pass after a few rounds, you decide. Small faults and ideas that a review lets pass are not forgotten: when you accept the work, tick the ones you want fixed, and they become an objective in the backlog. **Usage** compares your reviewers: how often each model sends work back, how much it finds, and what that costs in time and quota.
 
 ![A review that asks for changes: one finding that must be fixed, one idea, the tests that were run, and buttons to choose what happens next](docs/images/review.png)
 

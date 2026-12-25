@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.46 - 2026-12-25
+
+### New
+
+- **Known gaps:** when a milestone or an objective is finished, the page lists the small faults and ideas its reviews let pass. Tick what you want fixed, and accepting puts one objective for them at the end of the backlog. It works for accepted work too.
+- **Auto-create objectives for gaps** is a new switch under Unattended work. It is off at first.
+
 ## 0.2.45 - 2026-12-25
 
 ### Fixed

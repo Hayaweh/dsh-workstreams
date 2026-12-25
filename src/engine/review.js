@@ -6,7 +6,8 @@ export const format=`Put your evidence just before that last line, as one block 
 ${fence}review
 {"commit":"what git rev-parse --short=12 HEAD prints in your worktree","tests":[{"name":"what you ran","result":"pass, fail or skipped","detail":"numbers, or why it was skipped"}],"findings":[{"severity":"must, should or idea","title":"one line","where":"file:line","detail":"what is wrong and how you know"}]}
 ${fence}
-Use must only for what has to change before this can pass. List every check you really ran, and each finding once: the block holds the details, so keep the text around it short.`
+Use must only for what has to change before this can pass. List every check you really ran, and each finding once: the block holds the details, so keep the text around it short.
+The owner gets the should and idea findings as a list of work for later, so write each one so that it can be understood on its own. Include what he or an earlier step knowingly left for later. In a new round, list again what is still open: what is missing from your last block counts as done. This does not make anything less strict: what the objective or the project rules require is a must and has to be fixed now.`
 
 const block=/(?:^|\n)[ \t]*```+[ \t]*(review|json)[^\n]*\n([\s\S]*?)\n[ \t]*```+[ \t]*(?=\n|$)/gi
 const cut=(v,n)=>{const s=typeof v==='string'||typeof v==='number'?String(v).trim():'';return s.length>n?s.slice(0,n-1)+'…':s}

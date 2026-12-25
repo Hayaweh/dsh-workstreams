@@ -394,6 +394,21 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   press('← Alpha');press('Project settings');control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});leave();assert.equal(control('Type Alpha to confirm').props.value,'')
   fresh();assert.equal(on(),'board')
 }
+// Known gaps: faults are ticked at first, accepting sends what is ticked, and accepted work offers the rest
+{
+  const posts=[],was=global.fetch,all=[...project.objectives],F=(severity,title)=>({severity,title,where:'a.js:1',detail:'Why '+title}),flat=x=>x==null||typeof x==='boolean'?'':Array.isArray(x)?x.map(flat).join(''):typeof x==='object'?flat(x.children):String(x)
+  const part={id:'gp',key:'AL-81',parent:'gm',goal:'Part',state:'accepted',index:2,items:[{role:'Engineer',task:'T'},{role:'Reviewer',task:'T',scope:'read only'}],runs:[{sid:'g1',role:'Reviewer',index:1,selection,at:1,endedAt:2,target:'v',passed:true,reply:'Good',review:{commit:'',tests:[],findings:[F('should','Slow start'),F('idea','Gold trim'),F('should','Loud')]}}],history:[{state:'accepted',at:1}]}
+  const mile={id:'gm',key:'AL-80',goal:'Gap mile',milestone:true,state:'verification',index:0,items:[],runs:[],history:[{state:'verification',at:2}],tree:{cwd:'W',base:'0123456789',branch:'m',head:'h'},gaps:[0,2,1].map(i=>({key:'gp|g1|'+i}))}
+  global.fetch=async(_,q)=>{posts.push(JSON.parse(q.body));return {ok:true,json:async()=>db}};project.objectives=[mile,part]
+  const box=()=>render().filter(x=>x.type==='input'&&x.props.type==='checkbox'),press1=l=>render().find(x=>x.type==='button'&&flat(x)===l).props.onClick(),seen=()=>flat(render()),go=()=>{fresh();state[0]=db;click('board');render().find(x=>x.props?.className==='tile'&&flat(x).includes('Gap mile')).props.onClick()}
+  go();assert.deepEqual(box().map(x=>x.props.checked),[true,true,false]);assert.match(seen(),/Known gaps3/);assert.match(seen(),/AL-81 · Reviewer · a\.js:1/);assert.match(seen(),/Accepting also puts one objective for 2 gaps at the end of the backlog/)
+  box()[1].props.onChange({target:{checked:false}});assert.match(seen(),/one objective for 1 gap at/);await press1('Accept & merge into project');assert.deepEqual([posts.at(-1).op,posts.at(-1).merge,posts.at(-1).gaps],['accept',true,['gp|g1|0']]);state[0]=db
+  press1('Tick none');assert.match(seen(),/Accepting creates nothing for these/);await press1('Accept without merging');assert.deepEqual(posts.at(-1).gaps,[]);state[0]=db;press1('Tick all');assert.ok(box().every(x=>x.props.checked))
+  // Accepted by itself: the board says so, and one of them has an objective already
+  mile.state='accepted';mile.unsifted=true;mile.gaps[0].in='gf';project.objectives.push({id:'gf',key:'AL-82',goal:'Fix it',state:'backlog',index:-1,items:[],runs:[],history:[{state:'backlog',at:3}]});fresh();state[0]=db;click('board');assert.match(seen(),/2 known gaps/);go();assert.equal(box().length,2);assert.match(seen(),/In AL-82/)
+  await press1('Create an objective for 1 gap');assert.deepEqual([posts.at(-1).op,posts.at(-1).gaps],['gaps',['gp|g1|2']]);state[0]=db;await press1('None of these');assert.deepEqual(posts.at(-1).gaps,[]);state[0]=db
+  press1('In AL-82');assert.match(seen(),/Fix it/);project.objectives=all;global.fetch=was;fresh();state[0]=db
+}
 // Git sync: state, problem on every tab, and the switch
 {
   const sent=[],was=global.fetch,kept=project.sync,has=x=>JSON.stringify(render()).includes(x),button=label=>render().find(x=>x.type==='button'&&x.children[0]===label)
@@ -403,12 +418,12 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   project.sync={...sync,known:false};assert.ok(has('Not published'));assert.ok(!button('Sync now'))
   project.sync={...sync,ahead:2};assert.ok(has('2 to push'));await button('Sync now').props.onClick();assert.equal(sent.at(-1).op,'sync')
   {
-    const flip=l=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']===l),names=()=>render().filter(x=>x.props?.role==='switch').map(x=>x.props['aria-label']),state=()=>render().filter(x=>x.props?.role==='switch').map(x=>x.props['aria-checked']),last=()=>{const {start,plans,teams,results,at,op}=sent.at(-1);return [op,start,plans,teams,results,at]}
-    assert.deepEqual(names(),['All automations','Auto-start approved plans','Auto-approve plans','Auto-approve team revisions','Auto-accept results']);assert.deepEqual(state(),[false,false,false,false,false]);assert.ok(has('Off'))
-    await flip('Auto-accept results').props.onClick();assert.deepEqual(last(),['auto',false,false,false,true,1],'results without plans');assert.ok(!has('Backlog items at once'))
-    project.auto={start:true,plans:false,teams:true,results:false,at:2};assert.deepEqual(state(),['mixed',true,false,true,false]);assert.ok(has('2 of 4 on'));assert.ok(has('Backlog items at once'))
-    await flip('Auto-start approved plans').props.onClick();assert.deepEqual(last(),['auto',false,false,true,false,2]);await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',true,true,true,true,2])
-    project.auto={start:true,plans:true,teams:true,results:true,at:3};assert.equal(state()[0],true);assert.ok(has('All on'));await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',false,false,false,false,3])
+    const flip=l=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']===l),names=()=>render().filter(x=>x.props?.role==='switch').map(x=>x.props['aria-label']),state=()=>render().filter(x=>x.props?.role==='switch').map(x=>x.props['aria-checked']),last=()=>{const {start,plans,teams,results,gaps,at,op}=sent.at(-1);return [op,start,plans,teams,results,gaps,at]}
+    assert.deepEqual(names(),['All automations','Auto-start approved plans','Auto-approve plans','Auto-approve team revisions','Auto-accept results','Auto-create objectives for gaps']);assert.deepEqual(state(),[false,false,false,false,false,false]);assert.ok(has('Off'))
+    await flip('Auto-accept results').props.onClick();assert.deepEqual(last(),['auto',false,false,false,true,false,1],'results without plans');assert.ok(!has('Backlog items at once'))
+    project.auto={start:true,plans:false,teams:true,results:false,at:2};assert.deepEqual(state(),['mixed',true,false,true,false,false]);assert.ok(has('2 of 5 on'));assert.ok(has('Backlog items at once'))
+    await flip('Auto-start approved plans').props.onClick();assert.deepEqual(last(),['auto',false,false,true,false,false,2]);await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',true,true,true,true,true,2])
+    project.auto={start:true,plans:true,teams:true,results:true,gaps:true,at:3};assert.equal(state()[0],true);assert.ok(has('All on'));await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',false,false,false,false,false,3])
     project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));delete project.auto;delete project.pilot;fresh();click('project');press('Project settings')
   }
   await button('Turn syncing off').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['autosync',false])
