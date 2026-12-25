@@ -163,7 +163,7 @@ function sendBack(o,r){
 // access: tells whether DSH can work in a worktree folder.
 export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,patience=1000,tests={of(){},stop(){}}}={}){
   const api=ctx.sessionController
-  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause
+  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,toldAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   db.home??=home
   // A board from before these settings keeps to the providers it used, and never to one without quota data.
@@ -1466,7 +1466,18 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
     let rows
     const begun=o=>o.runs.some(r=>r.index>=0),able=(p,o)=>(later.get(o.id)?.at||0)<=Date.now()&&!choose(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows).why
-    if(closed||!queue.length||working().length>=(db.limit||2)||Date.now()<retryAt)return
+    if(closed||!queue.length)return
+    // All places are taken. The page still says what could not start anyway, and stops saying it once there is quota.
+    if(working().length>=(db.limit||2)){
+      if(Date.now()<toldAt)return
+      toldAt=Date.now()+30000;rows=await route(true);if(closed)return
+      for(const {p,o} of queue)if((later.get(o.id)?.at||0)<=Date.now()){
+        const {why}=choose(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows)
+        if(why)wait(o,why);else if(/^Waiting for (quota|pacing):/.test(o.note||''))wait(o,'Waiting for a free session.',false)
+      }
+      return
+    }
+    if(Date.now()<retryAt)return
     // A session that has quota again goes before new ones, also when it has not noticed yet.
     if(live().some(x=>x.o.dry)){const o=foremost(await route(true,true));if(o)return beckon(o)}
     rows=await route(true)

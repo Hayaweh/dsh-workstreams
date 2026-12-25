@@ -68,10 +68,10 @@ try{
 
   // The queue: what waits for quota moves to the top, the work that began first at the very top
   const w=await ready('Old work',steps(gpt,claude)),m=await ready('Other model',steps(gpt,gpt));left.anthropic=3
-  const n1=await ready('New one',steps(claude)),n2=await ready('New two',steps(claude));put(m,'m.txt');await limit(2);await ticks();put(w,'w.txt');await limit(3);await turn(w,'Built\nWORK_DONE');assert.deepEqual(line(),['Old work','New one','New two'])
+  const n1=await ready('New one',steps(claude)),n2=await ready('New two',steps(claude));put(m,'m.txt');await limit(2);await ticks();assert.equal(app.db.projects[0].objectives.filter(o=>o.live).length,2);assert.match(get(n1).note,/^Waiting for quota: Claude has 3% left/,'said also while all places are taken');put(w,'w.txt');await limit(3);await turn(w,'Built\nWORK_DONE');assert.deepEqual(line(),['Old work','New one','New two'])
   // The owner can still change that
   await act('queue',n2,{before:n1});await ticks(3);assert.deepEqual(line(),['Old work','New two','New one'])
-  await limit(1);left.anthropic=90;await ticks(3);k=started.length;await turn(m,'Built\nWORK_DONE');assert.deepEqual(line(),['New two','New one','Other model'],'before the next step of work that had quota');assert.equal(sid(w),since(k)[0]);assert.equal(get(w).thirst,undefined)
+  await limit(1);left.anthropic=90;await ticks(3);assert.equal(get(n1).note,'Waiting for a free session.');k=started.length;await turn(m,'Built\nWORK_DONE');assert.deepEqual(line(),['New two','New one','Other model'],'before the next step of work that had quota');assert.equal(sid(w),since(k)[0]);assert.equal(get(w).thirst,undefined)
   put(w,'w2.txt');await turn(w,'Built\nWORK_DONE');assert.ok(get(n2).live);app.close();open();put(n2,'n2.txt');await ticks();await turn(n2,'Built\nWORK_DONE');await ticks();assert.ok(get(n1).live,'kept over a restart')
   console.log('PASS the queue puts what waits for quota first')
 }finally{app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

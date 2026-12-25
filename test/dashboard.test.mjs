@@ -53,6 +53,18 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
   const hue=n=>render().find(x=>x.type==='button'&&x.props['aria-label']===n);assert.ok(hue('Orange').props['aria-pressed'],'starts with a free color');hue('Pink').props.onClick();assert.ok(hue('Pink').props['aria-pressed']&&!hue('Orange').props['aria-pressed'])
   render().find(x=>x.props?.type==='color').props.onChange({target:{value:'#abcdef'}});assert.equal(render().find(x=>x.props?.type==='color').props.value,'#abcdef');click('Cancel');db.presets=kept;fresh()
 }
+// Work that waits for quota stands out on the board, also when it is only queued, and so does a milestone with nothing else left
+{
+  const kept=project.objectives,step=[{role:'Reviewer',mandate:'Look',task:'x',selection}],dry='Waiting for quota: ChatGPT has 0% left, and a new session needs more than 5%. It starts by itself.'
+  const make=(key,extra)=>({id:'w'+key,key,goal:'Work '+key,state:'queued',index:0,items:step,runs:[],history:[{at:1,state:'queued'}],queuedAt:1,rev:1,...extra}),words=x=>typeof x==='string'||typeof x==='number'?String(x):Array.isArray(x)?x.map(words).join(' '):words(x?.children??'')
+  const up=make('W-1',{state:'running',milestone:true,items:[],index:0,note:''}),one=make('W-2',{parent:'wW-1',note:dry}),two=make('W-3',{parent:'wW-1',note:dry});project.objectives=[up,one,two]
+  const card=k=>render().find(x=>/^tile/.test(x.props?.className||'')&&words(x).trim().startsWith(k));fresh();click('board')
+  for(const k of ['W-1','W-2'])assert.ok(card(k).props.className.includes('dry')&&/Waiting for quota/.test(words(card(k))),k)
+  two.note='Waiting for a free session.';assert.ok(!card('W-1').props.className.includes('dry')&&/Running/.test(words(card('W-1'))),'one that can go on is enough')
+  // A part whose milestone takes in the project first says so, also on its own page
+  up.items=[{role:'Integrator',merge:{},mandate:'m',task:'t',selection}];two.note='Everything it waited for is merged';assert.match(words(card('W-3')),/Waits for W-1.*takes in the current project version first/);assert.ok(!card('W-3').props.className.includes('dry'))
+  card('W-3').props.onClick();assert.match(words(render()),/It cannot start before that, also when places are free/);project.objectives=kept;fresh()
+}
 // The role library: each role once, with its teams and what differs between them. Saving sends only what was changed
 {
   const kept=db.presets,was=global.fetch,asked=[],r={role:'Reviewer',mandate:'Look',scope:'read only'};db.presets=[{name:'A',color:'#528ff2',roles:[r,{role:'Engineer',mandate:'Build'}]},{name:'B',color:'#123456',roles:[{...r,role:'reviewer',mandate:'Look closely'}]}];db.roles=[{role:'Listener',mandate:'Hear',scope:'read only'}]

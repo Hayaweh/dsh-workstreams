@@ -437,7 +437,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const colors=['#8796b7','#528ff2','#db982f','#24ae8b']
   // Out of quota has its own colour, the same as on the timeline. A milestone gets it when all its sessions are out.
   const thirsty=o=>o.live&&o.dry&&!o.dry.ready&&o.state==='running'&&!o.input
-  const shade=(o,p)=>{const busy=p?parts(p,o).filter(x=>x.live):[];return thirsty(o)||busy.length&&!o.live&&place(p,o)===1&&busy.every(thirsty)?kinds.quota[1]:colors[p?place(p,o):lane(o)]}
+  const parched=o=>thirsty(o)||short1(o),allDry=(p,o)=>{const on=parts(p,o).filter(x=>x.live||x.state==='queued');return on.length>0&&!o.live&&o.state==='running'&&place(p,o)===1&&on.every(parched)}
+  const shade=(o,p)=>parched(o)||p&&allDry(p,o)?kinds.quota[1]:colors[p?place(p,o):lane(o)]
+  // The milestone this one waits for: it takes in the current project version, and its objectives start from the result.
+  const joining=(p,o)=>{const m=o.parent&&o.state==='queued'&&!o.live&&p.objectives.find(x=>x.id===o.parent);return m&&m.items[m.index]&&!['paused','blocked'].includes(m.state)?m:null}
+  const takesIn=m=>`${m.key||title(m)} takes in the current project version first, and this one starts from the result. It cannot start before that, also when places are free.`
+  const mood=(p,o)=>allDry(p,o)?'Waiting for quota':joining(p,o)?'Waits for '+(joining(p,o).key||'its milestone'):status(o)
   // A goal written as one long paragraph has no title line, so its start stands in and the whole text follows.
   const goalHead=o=>o.goal.trim().split('\n')[0],title=o=>goalHead(o).length>160?goalHead(o).slice(0,150).replace(/\s+\S*$/,'')+'…':goalHead(o),goalRest=o=>goalHead(o).length>160?o.goal.trim():o.goal.trim().split('\n').slice(1).join('\n').trim(),textLimit=50000
   const named=(o,n=90)=>(o.key?o.key+' · ':'')+title(o).slice(0,n)
@@ -445,13 +450,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // One objective as a card on the board. nested: inside the card of its milestone.
   function tile({p,o},open,nested){
     const [done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
-    return h('button',{key:o.id,className:'tile'+(thirsty(o)?' dry':''),style:{'--tone':shade(o)},onClick:open},
-      h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+status(o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
+    return h('button',{key:o.id,className:'tile'+(parched(o)||allDry(p,o)?' dry':''),style:{'--tone':allDry(p,o)?kinds.quota[1]:shade(o)},onClick:open},
+      h('span',{className:'top'},nested&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+mood(p,o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
       o.live&&h('span',null,o.live.role+' · '+o.live.selection.model+(o.live.instead?' instead of '+o.live.instead.model:'')),
       !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ '+against(o)),!nested&&o.unsifted&&o.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(o.gaps.filter(g=>!g.in).length,'known gap')),
-      o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note.split('. ')[0]),
+      joining(p,o)?h('small',null,takesIn(joining(p,o)).split('. ')[0]):o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note.split('. ')[0]),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
       h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
       attention(o)&&gist(o)&&h('span',null,gist(o)))
@@ -490,11 +495,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function piece(p,x,show){
     const [done,total,unit]=progress(p,x),open=needs(p,x).filter(y=>y.state!=='accepted'),busy=parts(p,x).filter(y=>y.live||attention(y)),said=x=>x.live?x.live.role+' · '+(x.dry?status(x).toLowerCase():withEffort(x.live.selection)):status(x)
     const more=x.live?said(x):busy.length?busy.map(y=>(y.key||title(y))+' '+said(y)).join(', '):attention(x)?x.note:open.length?'Waits for '+open.map(y=>y.key||title(y)).join(', '):
-      x.state==='queued'?x.note:x.state!=='backlog'?'':[p.auto&&(x.hold?'On hold':x.first&&'Next'),x.ready&&'Plan approved'].filter(Boolean).join(' · ')
+      joining(p,x)?takesIn(joining(p,x)).split('. ')[0]:x.state==='queued'?x.note:x.state!=='backlog'?'':[p.auto&&(x.hold?'On hold':x.first&&'Next'),x.ready&&'Plan approved'].filter(Boolean).join(' · ')
     return h('button',{key:x.id,className:'piece',style:{'--tone':shade(x,p)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
       h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone')),more&&h('small',null,more)),
       h('span',{className:'far'},total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),total>0&&h('small',null,`${done}/${total}`)),
-      h('span',{className:'mark'},atOdds(x)&&h('span',{className:'clashTag',title:against(x)},'⚠ '),status(x)))
+      h('span',{className:'mark'},atOdds(x)&&h('span',{className:'clashTag',title:against(x)},'⚠ '),mood(p,x)))
   }
   // A link to a file or folder on this computer. Links also stand inside other buttons, so this is not a button itself.
   const onDisk=x=>/^(file:\/\/\/|\/?[a-z]:[\\/]|\/(?!\/))/i.test(x)
@@ -1204,6 +1209,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         resting&&o.state==='paused'&&btn('Continue milestone',()=>act('continue'),'primary'),
         nth>0&&h('button',{disabled:nth===1&&!passers,title:'It gets the next free session, also before the next steps of running objectives.',onClick:()=>act('queue',{top:true})},'Move to the top of the queue'),
         o.live&&sessionButton(o.live),['running','queued'].includes(o.state)&&h('button',{title:running?'Nothing new starts. Sessions that are working finish their step first.':'The session finishes its step first, with any test it still needs.',onClick:()=>act('pause')},running?'Pause milestone':'Pause after this step'),pausing(o)&&btn('Do not pause',()=>act('unpause')),o.live&&btn('Stop session',()=>act('cancel'),'danger'))),
+      joining(p,o)&&h('aside',null,takesIn(joining(p,o))),
       nth>0&&h('p',{className:'waiting'},`Number ${nth} of ${line.length} in the queue`+(passers?`. ${plural(passers,'running objective')} ${passers>1?'come':'comes'} first, for the steps still to do.`:'.')),
       wait.length>0&&h('p',{className:'waiting'},'Waits for ',...wait.flatMap((x,i)=>[i?', ':'',h('button',{key:x.id,className:'link',title:title(x),onClick:()=>show(x.id)},x.key||title(x))])),
       up&&['paused','blocked'].includes(up.state)&&['queued','waiting'].includes(o.state)&&h('aside',null,`${up.key} is ${status(up).toLowerCase()}, so nothing new starts.`),

@@ -6,6 +6,8 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ### Better
 
+- **Waiting for quota** stands out on the board for queued work too, with its own colour. A milestone shows it when all its open work waits for quota. It is also shown while all sessions are taken.
+- An objective that cannot start because its milestone takes in the current project version first now says so. It looked stuck in the queue.
 - When the disk is slow after a restart of DSH, reading the sessions no longer holds up your clicks on the page.
 
 ## 0.2.52 - 2026-12-25
