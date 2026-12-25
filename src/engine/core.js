@@ -289,7 +289,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(away||db.peeked?.[sid]){db.peeked={...db.peeked,[sid]:Date.now()};commit()}
     return {}
   }
-  function used(sid){if(!closed&&db.peeked?.[sid]){db.peeked[sid]=Date.now();commit()}}
+  function used(sid){dormant.delete(sid);if(!closed&&db.peeked?.[sid]){db.peeked[sid]=Date.now();commit()}}
   async function refile(){
     const w=ctx.workspaceRegistry
     for(const [sid,at] of Object.entries(db.peeked||{})){
@@ -1022,9 +1022,26 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     try{await api.prompt({sessionId:r.sid,requestId:r.ask.id,mode:'queue',content:[{type:'text',text:r.ask.text}]},AbortSignal.timeout(10000))}
     catch{ /* observe() sees that nothing started and sends it again. */ }
   }
+  // DSH reads a session that it does not have open from its log, as after a restart. That takes seconds for a long one, and
+  // a read that is cut short is lost. So it gets time, and what was read is kept: the log does not change until DSH opens the session.
+  const dormant=new Map(),shut=sid=>!ctx.agents.get(sid)
+  async function read(sid,key,get){
+    if(!shut(sid))dormant.delete(sid)
+    const kept=dormant.get(sid)?.got;if(kept?.has(key))return kept.get(key)
+    const got=await get(shut(sid)?30000:5000)
+    if(shut(sid)){if(!dormant.has(sid))dormant.set(sid,{at:Date.now(),got:new Map()});dormant.get(sid).got.set(key,got)}
+    return got
+  }
+  // Only for a session that does not work: DSH waits for one that does until the time is up. timeoutMs also covers reading its log.
+  const heardOf=(r,afterSeq)=>read(r.sid,'after '+afterSeq,ms=>api.wait({sessionId:r.sid,afterSeq,timeoutMs:shut(r.sid)?ms:100,maxMessages:8},AbortSignal.timeout(ms)))
+  // What a session does now. When it is idle, state and verdict come from the same moment.
+  async function sight(r){
+    const state=await read(r.sid,'state',ms=>api.state({sessionId:r.sid},AbortSignal.timeout(ms)))
+    return state.running||state.pendingInput?.length?{state}:heardOf(r,r.cursor)
+  }
   // How the latest turn since the assignment ended. 'open': it never did, which is what a crash leaves behind.
   async function turnOf(r,cursor){
-    const page=await api.events({address:{kind:'session',sessionId:r.sid},maxMessages:2},AbortSignal.timeout(5000))
+    const page=await read(r.sid,'turn',ms=>api.events({address:{kind:'session',sessionId:r.sid},maxMessages:2},AbortSignal.timeout(ms)))
     if(page.cursor>cursor)return
     const events=page.records.map(x=>x.event).sort((a,b)=>a.seq-b.seq),last=events.findLast(e=>e.seq>r.cursor&&/^turn\/(start|end)$/.test(e.type))
     // An assignment that DSH saved but never started would be ignored when sent again. That session is told to go on instead.
@@ -1089,6 +1106,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       await tell(r)
     }catch(e){
       if(closed)throw e
+      dormant.delete(r.sid)
       if(e instanceof RangeError)return abandon(o,r,'blocked',e.message+' Inspect it before continuing.')
       if(pace.n>=9)return abandon(o,r,'blocked',r.role+' was cut off and its session does not open. Inspect it in DSH.')
       soon(30000,pace.n+1);wait(o,r.role+' was cut off. Trying to open its session again.')
@@ -1162,9 +1180,9 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(old)return {tree:old.cwd,worker:true}
   }
   // The newest message of a session since its assignment. Nothing at all: it wrote something new meanwhile.
-  async function lastSaid(r,cursor,wait){
+  async function lastSaid(r,cursor){
     for(let end=cursor;end>r.cursor&&end>cursor-128;end-=8){
-      const page=await wait(Math.max(r.cursor,end-8));if(page.state.cursor!==cursor)return
+      const page=await heardOf(r,Math.max(r.cursor,end-8));if(page.state.cursor!==cursor)return
       // Native wait can return newest first, unlike chronological event logs.
       const last=page.output.records.map(x=>x.event).filter(e=>e.type==='assistant/message'&&e.seq>r.cursor&&e.seq<=end).sort((a,b)=>b.seq-a.seq)[0]
       if(last?.data?.message)return {msg:last.data.message,at:last.seq}
@@ -1209,9 +1227,9 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   // A session that went on after its work was given up as blocked: DSH woke it, or the owner wrote to it. Its result counts.
   async function catchUp(o){
     const r=failed(o);if(!r||r.answered||r.team||r.misfit||signed.test(r.reply))return
-    const wait=afterSeq=>api.wait({sessionId:r.sid,afterSeq,timeoutMs:1,maxMessages:8},AbortSignal.timeout(5000)),{state}=await wait(r.cursor)
+    const {state}=await sight(r)
     if(!state.running){
-      const said=(await lastSaid(r,state.cursor,wait))?.msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim()
+      const said=(await lastSaid(r,state.cursor))?.msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim()
       if(!said||r.reply.endsWith(said.slice(0,32000)))return
     }
     if(o.state!=='blocked'||o.live)return
@@ -1219,9 +1237,10 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     r.heard=r.reply;delete r.endedAt;delete r.reply;delete r.review;o.live=r;later.delete(r.sid)
     mark(o,before?'paused':'running',before?'Pauses when this step is done. '+r.role+' went on by itself.':r.role+' went on by itself.')
   }
+  // The page paused this step only because its session could not be read. The owner did not.
+  const unwatched=o=>!!o.live&&o.state==='paused'&&!!o.note?.startsWith('Monitoring')
   async function observe(p,o){
-    const r=o.runs.at(-1),wait=afterSeq=>api.wait({sessionId:r.sid,afterSeq,timeoutMs:1,maxMessages:8},AbortSignal.timeout(5000))
-    const {state,reason}=await wait(r.cursor)
+    const r=o.runs.at(-1),{state,reason}=await sight(r)
     const input=!!state.pendingInput?.length
     if(input!==!!o.input){
       o.input=input;const waits=r.waits??=[]
@@ -1237,14 +1256,16 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(o.testing!==shown&&!(idle&&!shown&&o.testing==='command')){if(shown)o.testing=shown;else delete o.testing;delete o.job;commit()}
     if(!idle)return
     if(testing&&o.state!=='stopping'){
-      if(r.parked!==state.cursor||r.heard===undefined){const last=await lastSaid(r,state.cursor,wait);if(!last)return;r.parked=state.cursor;hear(r,last.msg);commit()}
+      if(r.parked!==state.cursor||r.heard===undefined){const last=await lastSaid(r,state.cursor);if(!last)return;r.parked=state.cursor;hear(r,last.msg);commit()}
       return
     }
-    const last=await lastSaid(r,state.cursor,wait);if(!last)return
+    const last=await lastSaid(r,state.cursor);if(!last)return
     const {msg,at}=last
     let reply=msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,32000)??'',whole=!!reply&&!msg.content.some(x=>x.type==='tool-call')
     if(o.state!=='stopping'){
       const kind=await turnOf(r,state.cursor);if(!kind)return
+      // Everything could be read again. That comes first, because a session that was cut off is given up in a paused step.
+      if(unwatched(o))mark(o,'running',r.role)
       // It waited for a test run and nobody woke it: DSH was restarted.
       const ended=whole&&signed.test(reply),step=o.index>=0&&!planning(o)
       if(step&&!ended&&kind!=='stopped'&&await waitsForJob(o,r,state.cursor,msg))return
@@ -1411,7 +1432,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(closed)return
     // One session's failure must not hold up the others.
     await Promise.all(live().map(({p,o})=>observe(p,o).then(()=>{
-      missed.delete(o.id);if(o.live&&o.state==='paused'&&o.note?.startsWith('Monitoring'))mark(o,'running',o.live.role)
+      missed.delete(o.id);if(unwatched(o))mark(o,'running',o.live.role)
     }).catch(async e=>{
       if(closed)return
       if(o.live&&e?.code==='session/not-found')return gone(p,o,o.live).catch(()=>{if(!closed&&o.live)abandon(o,o.live,'blocked','Its session no longer exists. Inspect the worktree.')})
@@ -1422,6 +1443,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     })))
     if(Date.now()>=fileAt){
       fileAt=Date.now()+60000
+      for(const [sid,{at}] of dormant)if(Date.now()-at>600000)dormant.delete(sid)
       for(const {o} of all())if(o.state==='blocked'&&!o.live)await catchUp(o).catch(e=>{if(closed)throw e})
       for(const {o} of all())if(o.unfiled&&o.state==='accepted'){await tidy(o,o.unfiled);commit()}
       for(const p of db.projects)if(p.unfiled){await tidy(p,p.unfiled);commit()}

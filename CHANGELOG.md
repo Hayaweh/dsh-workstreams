@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.52 - 2026-12-25
+
+### Fixed
+
+- After a restart of DSH, running objectives could stop with **Monitoring unavailable. Inspect DSH session.** although nothing was wrong with their sessions. They now go on where they were cut off. Objectives that already stopped this way go on by themselves after the update.
+- An objective that was paused with this message lost its session as soon as it could be read again, and had to start a new one. It now keeps its session.
+
 ## 0.2.51 - 2026-12-25
 
 ### Better
