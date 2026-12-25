@@ -8,12 +8,13 @@ import {join,dirname,basename} from 'node:path'
 // Sessions that DSH does not have open, as after a restart. This mock keeps DSH's time limits: a closed session is read from
 // its log, which takes a while, and wait() counts that reading against timeoutMs. A read that is cut short leaves nothing behind.
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-closed-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
-const claude={provider:'anthropic',model:'opus'},sessions=new Map(),started=[],waited=[];let app,left=90,n=0,reading=30,broken=false,reads=0
+const claude={provider:'anthropic',model:'opus'},sessions=new Map(),started=[],waited=[];let app,left=90,n=0,reading=30,broken=false,reads=0,gate
 const missing=()=>Object.assign(Error('not found'),{code:'session/not-found'}),S=id=>{const s=sessions.get(id);if(!s)throw missing();return s}
 const log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data}),sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function read(id,limit,code){
   const s=S(id);if(s.loaded)return s
   reads++;if(broken)throw Error('disk')
+  if(gate){await gate;return S(id)}
   await sleep(Math.min(reading,limit));if(limit<reading)throw Object.assign(Error('No Session state arrived before the wait deadline'),{code})
   return S(id)
 }
@@ -58,7 +59,7 @@ try{
   const ticks=async(k=6)=>{for(let i=0;i<k;i++)await app.tick()},minutes=async m=>{ahead+=m*60000;await ticks()}
   const sid=o=>get(o).live.sid,end=async(o,text)=>{const id=sid(o);say(id,text);stop(id);await ticks()}
   // DSH goes down in the middle of the work and starts again. No session is open then.
-  const restart=()=>{for(const s of sessions.values())s.running=s.loaded=false;app.close();app=engine(ctx,file,trees)}
+  const restart=options=>{for(const s of sessions.values())s.running=s.loaded=false;app.close();app=engine(ctx,file,trees,options)}
   await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:20})
   const roles=[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',selection:claude}]
   const begin=async goal=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await end(id,'{}');await act('approve',id,{items:roles.map(x=>({...x,task:'Do it'})),preset:''});await ticks();return id}
@@ -106,6 +107,15 @@ try{
   // Deleted while it waited for quota: that is noticed when it is its turn
   const g=await begin('Gone'),lost=sid(g);say(lost,'Working',true);left=1;restart();await ticks();sessions.delete(lost);left=90
   await minutes(10);await minutes(10);assert.notEqual(get(g).live?.sid,lost);console.log('PASS a closed session that no longer exists')
+
+  // Deleted, but what was read of it is still known: when it does not open, it is looked up again instead of being tried for minutes
+  const h=await begin('Lost'),dead=sid(h);say(dead,'Working',true);left=1;restart();await ticks();sessions.delete(dead);left=90
+  for(let i=0;i<3;i++)await minutes(1);assert.notEqual(get(h).live?.sid,dead);assert.doesNotMatch(get(h).note,/Trying to open/);console.log('PASS a session that does not open is read again')
+
+  // A very slow disk does not hold up the page: the read goes on by itself, once, and its result is used
+  const w=await begin('Slow'),slow=sid(w);say(slow,'Working',true);k=started.length;let open;gate=new Promise(r=>{open=r});restart({patience:20});reads=0
+  const began=performance.now();await ticks();assert.ok(performance.now()-began<10000,'tick does not wait for the read');const asked=reads;assert.ok(asked>0);await ticks();assert.equal(reads,asked,'the same read goes on');assert.equal(get(w).state,'running');assert.ok(!started.slice(k).some(x=>x[0]===slow))
+  gate=undefined;open();app.close();app=engine(ctx,file,trees);await ticks();assert.equal(sid(w),slow);assert.ok(started.slice(k).some(x=>x[0]===slow&&/cut off before you finished/.test(x[1])));console.log('PASS a slow read holds nobody up')
   assert.ok(JSON.parse(readFileSync(file,'utf8')).projects.length)
 }finally{
   app?.close();Date.now=now

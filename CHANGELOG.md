@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.53 - 2026-12-25
+
+### Better
+
+- When the disk is slow after a restart of DSH, reading the sessions no longer holds up your clicks on the page.
+
 ## 0.2.52 - 2026-12-25
 
 ### Fixed

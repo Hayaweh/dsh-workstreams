@@ -161,7 +161,7 @@ function sendBack(o,r){
 // home: where new worktrees go until the owner chooses another folder.
 // settle: how long after a start nothing new begins, so that DSH and its providers are ready.
 // access: tells whether DSH can work in a worktree folder.
-export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,tests={of(){},stop(){}}}={}){
+export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,patience=1000,tests={of(){},stop(){}}}={}){
   const api=ctx.sessionController
   let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
@@ -1024,13 +1024,15 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   }
   // DSH reads a session that it does not have open from its log, as after a restart. That takes seconds for a long one, and
   // a read that is cut short is lost. So it gets time, and what was read is kept: the log does not change until DSH opens the session.
-  const dormant=new Map(),shut=sid=>!ctx.agents.get(sid)
+  // The owner's clicks wait for tick(), so all reads of one tick together hold it up for a second at most. A slower one goes on
+  // by itself, and a later look finds its result.
+  const dormant=new Map(),shut=sid=>!ctx.agents.get(sid);let until=0
   async function read(sid,key,get){
-    if(!shut(sid))dormant.delete(sid)
-    const kept=dormant.get(sid)?.got;if(kept?.has(key))return kept.get(key)
-    const got=await get(shut(sid)?30000:5000)
-    if(shut(sid)){if(!dormant.has(sid))dormant.set(sid,{at:Date.now(),got:new Map()});dormant.get(sid).got.set(key,got)}
-    return got
+    if(!shut(sid)){dormant.delete(sid);return get(5000)}
+    let kept=dormant.get(sid)?.got;if(!kept)dormant.set(sid,{at:Date.now(),got:kept=new Map()})
+    if(!kept.has(key)){const job=get(30000);kept.set(key,job);job.catch(()=>kept.delete(key))}
+    let timer;const late=new Promise((_,no)=>{timer=setTimeout(()=>no(Error('Still reading this session')),Math.max(0,until-Date.now()))})
+    try{return await Promise.race([kept.get(key),late])}finally{clearTimeout(timer)}
   }
   // Only for a session that does not work: DSH waits for one that does until the time is up. timeoutMs also covers reading its log.
   const heardOf=(r,afterSeq)=>read(r.sid,'after '+afterSeq,ms=>api.wait({sessionId:r.sid,afterSeq,timeoutMs:shut(r.sid)?ms:100,maxMessages:8},AbortSignal.timeout(ms)))
@@ -1430,6 +1432,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   }
   async function tick(){
     if(closed)return
+    until=Date.now()+patience
     // One session's failure must not hold up the others.
     await Promise.all(live().map(({p,o})=>observe(p,o).then(()=>{
       missed.delete(o.id);if(unwatched(o))mark(o,'running',o.live.role)
