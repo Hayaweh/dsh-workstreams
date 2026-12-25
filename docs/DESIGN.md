@@ -96,7 +96,8 @@ Also:
 
 ## Updates
 
-- Workstreams looks for new commits every two minutes with `git ls-remote`. It fetches them, but installs nothing until the owner presses **Update**.
+- Workstreams looks for new commits every two minutes with `git ls-remote`. It fetches them, but installs nothing until the owner presses **Update**, or allows it for when Workstreams is not in use.
+- **By itself** (off at first): every open DSH window tells how long ago its Workstreams page was used. When that is longer than the chosen time for all of them (5 minutes at first), a window starts the update. The page opens again only where it was open. A version that failed, or an older one, is never installed this way.
 - The address and the branch come from the clone, unless others are set. Only `https` and `ssh` addresses are taken, because Git can run programs through some other kinds.
 - An update turns the plugin off, moves the clone to the new commit and turns the plugin on, through DSH's own plugin manager. Its last steps run after the old copy has ended, so they use nothing that ends with it.
 - It is started by a click, never by a timer. DSH counts timers of a plugin as part of the reload that started it, and refuses a reload inside a reload.

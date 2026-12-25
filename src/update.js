@@ -7,7 +7,7 @@ import {check} from './engine/core.js'
 import {changelog,between,compare} from './changelog.js'
 
 // Updates Workstreams from its Git repository. The plugin folder is a clone that DSH links, so an update is: fetch, turn the
-// plugin off, move the clone, turn it on. Nothing is installed before the owner asks for it.
+// plugin off, move the clone, turn it on. Nothing is installed before the owner asks for it, or allows it for when nobody uses Workstreams.
 const exec=promisify(execFile),every=120000,seen='refs/workstreams/update',placed='refs/workstreams/installed'
 const nul=process.platform==='win32'?'NUL':'/dev/null'
 // Git can run programs through some kinds of address, so only these two are taken. Never one with a password in it.
@@ -21,7 +21,7 @@ const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a
 const short=e=>String(e?.stderr||e?.message||e).trim().split('\n').filter(x=>x.trim()).at(-1)?.replace(/\/\/[^/@\s]*@/g,'//').slice(0,300)??''
 
 // manager: DSH's own plugin manager. It is asked for when needed, and must not belong to this plugin's own context, which ends halfway.
-export function updater({file,manager,board='',root=fileURLToPath(new URL('..',import.meta.url)),protocols='https:ssh',valid=address,used=()=>true,log=()=>{}}){
+export function updater({file,manager,board='',root=fileURLToPath(new URL('..',import.meta.url)),protocols='https:ssh',valid=address,used=()=>true,log=()=>{},clock=Date.now}){
   root=resolve(root)
   const pack=()=>JSON.parse(readFileSync(join(root,'package.json'),'utf8')),{name,version,repository}=pack()
   const env={...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k))),GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GIT_ALLOW_PROTOCOL:protocols,GIT_SSH_COMMAND:'ssh -oBatchMode=yes'}
@@ -33,7 +33,7 @@ export function updater({file,manager,board='',root=fileURLToPath(new URL('..',i
   let notes=[];try{notes=changelog(readFileSync(join(root,'CHANGELOG.md'),'utf8')).filter(x=>compare(x.version,version)<=0)}catch{ /* A fork without one. */ }
   {const {known,last}=load();if(!known&&!last&&!used())save({known:version})}
   const unread=({known,last})=>last?.state==='installing'?[]:between(notes,known??last?.from??notes.find(x=>compare(x.version,version)<0)?.version??'0',version)
-  let next=null,problem='',at=0,busy=false,closed=false,heads=[],head='',place={},running=null
+  let next=null,problem='',at=0,busy=false,closed=false,heads=[],head='',place={},running=null,touched=clock(),held=0
 
   async function clone(){
     const top=await git('rev-parse','--show-toplevel').catch(e=>{check(e.code!=='ENOENT','Git was not found on this computer. Install it, then restart DSH.');return ''})
@@ -69,9 +69,17 @@ export function updater({file,manager,board='',root=fileURLToPath(new URL('..',i
   // One look at a time. A failed one keeps what was found before, and says why.
   function peek(){return running??=look().then(()=>{problem=''},e=>{problem=e instanceof RangeError?e.message:'Could not look for updates: '+short(e)}).finally(()=>{at=Date.now();running=null})}
 
+  // ms: how long ago the page that asks was used. Every open page reports it, so the one in use counts for all.
+  function touch(ms=0){if(Number.isFinite(ms)&&ms>=0)touched=Math.max(touched,clock()-ms)}
+  // Whether to update without asking. A version that did not work, or that is older, waits for the owner.
+  function idle(ms){
+    if(ms!==undefined)touch(ms)
+    const {auto,off,last}=load()
+    return !!(auto?.on&&!off&&!busy&&!closed&&!problem&&next&&!next.back&&next.sha!==last?.sha&&clock()>=held&&clock()-touched>=(auto.minutes??5)*60000)
+  }
   // Everything that can say no comes before anything changes.
-  async function prepare(){
-    check(!busy,'An update is already being installed');busy=true
+  async function prepare(auto){
+    check(!busy,'An update is already being installed');check(!auto||idle(),'Workstreams is in use');busy=true
     try{
       await running;await peek();check(!problem,problem);check(next,'Workstreams is up to date')
       const pm=manager();check(pm,'This DSH version offers no way to reload a plugin. Pull the repository, then turn Workstreams off and on under Plugins.')
@@ -82,7 +90,7 @@ export function updater({file,manager,board='',root=fileURLToPath(new URL('..',i
       const row=(await pm.listPlugins()).find(x=>x.moduleName===name)
       check(row&&!row.readOnlyReason,'DSH does not let Workstreams reload itself here. Pull the repository, then turn it off and on under Plugins.')
       const to=next;return ()=>install(pm,row.entryId,to).catch(e=>log('Workstreams update stopped: '+short(e)))
-    }catch(e){busy=false;throw e}
+    }catch(e){busy=false;if(auto)held=clock()+1800000;throw e}
   }
   // Runs on after this plugin was turned off, so it uses nothing of its context. The new copy reads the result from the file.
   async function install(pm,id,to){
@@ -130,9 +138,12 @@ export function updater({file,manager,board='',root=fileURLToPath(new URL('..',i
         check(a.branch===undefined||typeof a.branch==='string'&&(!a.branch||heads.includes(a.branch)),'Choose a branch from the list')
         save({url,branch:a.url!==undefined?undefined:a.branch===undefined?own.branch:a.branch||undefined,off:a.on===undefined?own.off:a.on?undefined:true})
         next=null;await running;if(!load().off)await peek()
+      }else if(a.op==='updateAuto'){
+        const {auto}=load(),{on=!!auto?.on,minutes=auto?.minutes??5}=a
+        check(typeof on==='boolean'&&Number.isInteger(minutes)&&minutes>=1&&minutes<=1440,'Choose 1–1440 minutes');touch();held=0;save({auto:{on,minutes}})
       }else if(a.op==='updateSeen'){const {last}=load();if(last?.state!=='installing')save({known:version,...(last?{last:{...last,state:'seen'}}:{})})}
-      const own=load();return {version,notes,head,...place,heads,at,problem:own.off?'':problem,off:!!own.off,own:!!own.url,...(next&&!own.off?{next}:{})}
+      const own=load();return {version,notes,head,...place,heads,at,problem:own.off?'':problem,off:!!own.off,own:!!own.url,auto:{on:!!own.auto?.on,minutes:own.auto?.minutes??5},...(next&&!own.off?{next}:{})}
     },
-    prepare,peek,arrived,close(){closed=true;clearTimeout(first);clearInterval(timer)}
+    prepare,idle,touch,peek,arrived,close(){closed=true;clearTimeout(first);clearInterval(timer)}
   }
 }

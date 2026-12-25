@@ -4,6 +4,10 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ## 0.2.49 - 2026-12-25
 
+### New
+
+- **Updates by themselves:** Workstreams can install a new version when you have not used it for a while, 5 minutes at first. If you are on another page of DSH then, you stay there. Switch it on under Settings, Updates.
+
 ### Better
 
 - **Less time spent on testing:** only QA runs the full test suite, once, on the finished work. Everybody else runs just the tests for what they change, also when a plan or project document asks for more. Without QA, the last role of the team runs it if the change needs it.

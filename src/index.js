@@ -103,14 +103,15 @@ export function apply(ctx){
         if(a.op==='testing')return reply(spend.testing())
         if(a.op==='updateInstall'){
           // Started from a click, never from a timer of this plugin: DSH counts those as part of the reload that made them, and refuses another.
-          const go=await fresh.prepare();reply(board());return void setImmediate(go)
+          const go=await fresh.prepare(a.auto===true);reply(board());return void setImmediate(go)
         }
         if(a.op==='prompt'){prompts.settle(a);return reply(board())}
         if(a.op==='promptText')return reply(prompts.text(a.prompt))
+        if(a.op==='updateIdle')return reply({go:fresh.idle(a.idle)})
         if(/^update/.test(a.op))return reply(await fresh.action(a))
         if(/^discord/.test(a.op))return reply(await discord.action(a))
         await serial(async()=>{
-          if(a.op!=='state'){await app.action(a);return reply(board())}
+          if(a.op!=='state'){fresh.touch();await app.action(a);return reply(board())}
           // The page asks every few seconds. It gets the board again only when something in it changed.
           const tag=createHash('sha256').update(JSON.stringify(board())).digest('hex').slice(0,16)
           reply(a.seen===tag?{same:true}:{...board(),tag})

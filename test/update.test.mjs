@@ -13,7 +13,7 @@ const release=(version,title,more={})=>{writeFileSync(join(site,'package.json'),
 mkdirSync(site);git(site,'init','-q','-b','main');release('1.0.0','First');git(base,'clone','-q',site,dir)
 let on=true,calls=[],refuse=()=>{},row={entryId:'include:x',moduleName:'@local/dsh-workstreams'}
 const now=()=>readFileSync(join(dir,'code.js'),'utf8'),saved=()=>JSON.parse(readFileSync(file,'utf8'))
-let app;const start=()=>{app?.close();return app=updater({file,board,root:dir,manager:()=>pm,protocols:'file',valid:x=>{if(!existsSync(x))throw new RangeError('bad address');return x}})}
+let ahead=0,app;const start=()=>{app?.close();return app=updater({clock:()=>Date.now()+ahead,file,board,root:dir,manager:()=>pm,protocols:'file',valid:x=>{if(!existsSync(x))throw new RangeError('bad address');return x}})}
 const pm={listPlugins:async()=>[row],setPluginEnabled:async(id,yes)=>{assert.equal(id,'include:x');const no=refuse(yes);calls.push(yes?`on ${now()}`:'off');if(no)return no;on=yes;if(yes){start();await app.arrived()}else app.close();return {application:'applied'}}}
 const install=async()=>{calls=[];const old=app;await (await old.prepare())();return old}
 try{
@@ -58,13 +58,23 @@ try{
   writeFileSync(file,JSON.stringify({last:{state:'installing',sha:'x',to:'9'}}));start();await app.arrived();assert.match(app.state.last.problem,/interrupted/)
   // A new file that is in the way of one of the owner's: Git refuses, nothing is lost
   writeFileSync(join(site,'notes.md'),'theirs');release('1.5.0','Fifth');await install();assert.equal(app.state.last.state,'failed');assert.equal(readFileSync(join(dir,'notes.md'),'utf8'),'private');assert.equal(on,true);assert.equal(now(),'1.4.0');rmSync(join(dir,'notes.md'));await install();assert.equal(now(),'1.5.0')
+  // By itself: only when switched on, after a while without use on any page, and never a second time for a version that failed
+  {
+    await app.action({op:'updateSeen'});release('1.5.1','Quiet');await app.peek();assert.ok(app.state.next);ahead+=36e5;assert.equal(app.idle(36e5),false,'off at first');await assert.rejects(app.prepare(true),/in use/)
+    const s=await app.action({op:'updateAuto',on:true});assert.deepEqual(s.auto,{on:true,minutes:5});assert.equal(app.idle(36e5),false,'the click was use');ahead+=299000;assert.equal(app.idle(36e5),false);ahead+=2000;assert.equal(app.idle(1000),false,'another page is in use');assert.equal(app.idle(36e5),false);ahead+=300000;assert.equal(app.idle(36e5),true)
+    await app.action({op:'updateAuto',minutes:30});ahead+=6e5;assert.equal(app.idle(36e5),false);await assert.rejects(app.action({op:'updateAuto',minutes:0}),/minutes/);ahead+=18e5;assert.equal(app.idle(36e5),true)
+    // A refusal waits half an hour. Then it goes through, and the setting stays
+    writeFileSync(join(dir,'code.js'),'mine');await assert.rejects(app.prepare(true),/changed by hand/);assert.equal(app.idle(36e5),false);git(dir,'checkout','-q','code.js');ahead+=18e5+1000;assert.equal(app.idle(36e5),true)
+    refuse=yes=>yes&&now()==='1.5.1'&&{application:'failed',error:{diagnostic:'boom'}};await (await app.prepare(true))();assert.equal(app.state.last.state,'failed');refuse=()=>{};await app.peek();ahead+=1e8;assert.ok(app.state.next);assert.equal(app.idle(1e8),false,'it failed before')
+    release('1.5.2','Better');await app.peek();assert.equal(app.idle(1e8),true);await (await app.prepare(true))();assert.equal(now(),'1.5.2');assert.deepEqual((await app.action({op:'updates'})).auto,{on:true,minutes:30});assert.equal(app.idle(1e8),false);await app.action({op:'updateAuto',on:false})
+  }
   console.log('PASS updates that fail leave the version from before')
 
   // --- Another branch, and back
   git(site,'checkout','-qb','try/new');release('2.0.0','Experiment');git(site,'checkout','-q','main');await app.peek();assert.ok(!app.state.next)
   const info=await app.action({op:'updates'});assert.deepEqual(info.heads.sort(),['main','try/new']);assert.equal(info.branch,'main');await assert.rejects(app.action({op:'updateSource',branch:'no'}),/from the list/)
   await app.action({op:'updateSource',branch:'try/new'});assert.equal(app.state.next.version,'2.0.0');await install();assert.equal(now(),'2.0.0')
-  await app.action({op:'updateSource',branch:'main'});assert.deepEqual([app.state.next.version,app.state.next.back],['1.5.0',true]);await install();assert.equal(now(),'1.5.0');assert.equal(app.state.last.state,'done')
+  await app.action({op:'updateSource',branch:'main'});assert.deepEqual([app.state.next.version,app.state.next.back],['1.5.2',true]);await install();assert.equal(now(),'1.5.2');assert.equal(app.state.last.state,'done')
   // A fork, with a history of its own, then the first address again
   const fork=join(base,'fork');git(base,'clone','-q','-b','main',site,fork);writeFileSync(join(fork,'code.js'),'fork');git(fork,'commit','-qam','Mine');writeFileSync(join(site,'x.txt'),'x');release('1.6.0','Sixth')
   await assert.rejects(app.action({op:'updateSource',url:join(base,'nowhere')}),/bad address/);const f=await app.action({op:'updateSource',url:fork});assert.equal(f.own,true);assert.deepEqual(app.state.next.titles,['Mine']);await install();assert.equal(now(),'fork')
