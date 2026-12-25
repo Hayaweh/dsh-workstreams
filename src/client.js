@@ -660,7 +660,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const roles1=['plan','edit','review'],works=[...roles1,'test','cmd'],halts=['you','quota','slot','line'],minute=60000,hour=60*minute,day=24*hour
   const lasted=ms=>{const m=Math.round(ms/minute);return ms<minute?Math.max(1,Math.round(ms/1000))+' s':m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d'+(Math.floor(m%1440/60)?' '+Math.floor(m%1440/60)+' h':'')}
   // How a session ended: the words, and good, back (sent back) or bad.
-  const result=(o,r)=>o.live?.sid===r.sid?['Working now','now']:r.void?['Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:planned(o,r)?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
+  const result=(o,r)=>o.live?.sid===r.sid?['Working now','now']:r.void?[r.fault?'Ended by an error':'Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:planned(o,r)?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
   // A stretch of time without what lies in the times off.
   const apart=(from,to)=>downs.reduce((list,d)=>list.flatMap(([a,b])=>d.to<=a||d.from>=b?[[a,b]]:[[a,d.from],[d.to,b]].filter(([x,y])=>y>x)),[[from,to]])
   // Stretches without what lies in other stretches, and overlapping ones as one.

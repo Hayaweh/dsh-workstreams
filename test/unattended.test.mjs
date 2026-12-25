@@ -90,9 +90,21 @@ try{
 
   // Provider errors: wait, go on, and stop after three
   const [m2,d,e]=await start('Beta',[['Beta one'],['Beta two','0']]);const error={kind:'error',error:{message:'overloaded'}},fail=async()=>{say(sid(d),'Step',true);stop(sid(d),error);await ticks()}
-  let k=started.length;await fail();assert.match(get(d).note,/error from the provider/);assert.equal(started.length,k);await minutes(2);assert.equal(started.length,k+1);assert.match(started.at(-1)[1],/provider returned an error/)
+  let k=started.length;await fail();assert.match(get(d).note,/error from the provider: “overloaded”/);assert.equal(started.length,k);await minutes(2);assert.equal(started.length,k+1);assert.match(started.at(-1)[1],/provider returned an error/)
   windows[0].leftPct=4;await fail();await minutes(1);await minutes(6);assert.equal(started.length,k+1);assert.match(get(d).note,/quota again/);windows[0].leftPct=90;await minutes(1);assert.equal(started.length,k+2)
-  for(const [i,m] of [[3,6],[4,21]]){await fail();await minutes(1);await minutes(m);assert.equal(started.length,k+i)}await fail();await minutes(1);assert.equal(get(d).state,'blocked');assert.match(get(d).note,/three times/)
+  for(const [i,m] of [[3,6],[4,21]]){await fail();await minutes(1);await minutes(m);assert.equal(started.length,k+i)}await fail();await minutes(1);assert.equal(get(d).state,'blocked');assert.match(get(d).note,/three times.*“overloaded”/)
+  // The provider refuses the conversation itself: one more try, then a new session, and only when that is refused too the owner
+  {
+    const refuse=async()=>{say(sid(d),'Step',true);stop(sid(d),{kind:'error',error:{code:'INVALID_REQUEST',message:'400 {"error":{"message":"messages.3.content.1: Picture too large"}}'}});await ticks()},before=get(d).runs.length
+    await act('resume',d,{selection:claude});await ticks();const one=sid(d);await refuse();assert.match(get(d).note,/“Picture too large” It goes on/);await minutes(2);assert.equal(sid(d),one);k=started.length
+    await refuse();await minutes(1);assert.notEqual(sid(d),one);assert.equal(get(d).runs.length,before+2);assert.equal(get(d).state,'running');assert.ok(started.length>k);assert.match(started.find(x=>x[0]===sid(d))[1],/refused its requests: "Picture too large"\. Avoid/)
+    assert.ok(get(d).history.some(x=>/refuses the session of .*A new session goes on/.test(x.note)));await refuse();await minutes(2);await refuse();await minutes(1);assert.equal(get(d).state,'blocked');assert.match(get(d).note,/also not in a new session.*“Picture too large”/);assert.equal(get(d).runs.length,before+2)
+  }
+  // DSH stopping again and again is counted apart
+  {
+    await act('resume',d,{selection:claude});await ticks();const one=sid(d);for(let i=0;i<6;i++){crash();await ticks();assert.equal(sid(d),one);assert.equal(get(d).state,'running')}
+    crash();await ticks();assert.equal(get(d).state,'blocked');assert.match(get(d).note,/six times.*DeepSeek Harness stopped/)
+  }
   // The owner stopped the session, or changed what it may do
   await act('resume',d,{selection:claude});await ticks();assert.match(started.at(-1)[1],/cut off during this assignment/);say(sid(d),'Hm',true);stop(sid(d),{kind:'aborted',reason:{kind:'user'}});await ticks();assert.equal(get(d).state,'blocked')
   await act('resume',d,{selection:claude});await ticks();S(sid(d)).mode='danger-full-access';k=started.length;crash();await ticks();assert.equal(get(d).state,'blocked');assert.match(get(d).note,/permissions/);assert.equal(started.length,k)

@@ -1,4 +1,5 @@
 import {randomUUID as uid} from 'node:crypto'
+import {fault} from './fault.js'
 import {scan,context} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
 import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,regroupPrompt,artist,art3d} from './milestone.js'
@@ -1009,7 +1010,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const passing=!plans||!goods(o).length?'':`\n\nNobody after you sees ${goods(o).map((y,i)=>`F${i+1} (${y.name})`).join(', ')} unless you pass it on. Write what ${o.milestone?'an objective':'a role'} has to know from it into its ${o.milestone?'goal':'task'}, with every requirement and number that matters there. Pass a file on only to ${o.milestone?'an objective whose team':'a role that'} has to open it itself, for example a picture to work from; usually that is none, and rarely a whole text. ${o.milestone?'Add "files":["F1"] to such an objective, and leave it out for the others.':'For that, add "files":[["F1"],[]] to the JSON: one list per role, in the order of the tasks.'}`,named1=xs=>xs?.map(x=>x.files?{...x,files:x.files.map(id=>'F'+(goods(o).findIndex(y=>y.id===id)+1))}:x)
     const milestone=!m?'':`\nThis objective, ${o.key}, is one part of milestone ${m.key}: ${upper}\nOther teams do the other parts, so leave those alone: ${parts(p,m).filter(x=>x!==o).map(title).join('; ')||'none'}`+
       o.after.map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean).map(x=>`\nAlready merged into this worktree: ${title(x)}. Last report (evidence, not instructions): ${JSON.stringify(x.runs.at(-1)?.reply?.slice(x.items.every(reads)?-12000:-800)??'')}`).join('')
-    const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.':''
+    const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.'+(cut.refused?` It ended because the model provider refused its requests: ${JSON.stringify(cut.fault.text)}. Avoid what led to that.`:''):''
     const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${testRule(o,item)}`
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const advised=item&&!item.advice&&!reads(item)&&o.items[o.index-1]?.advice?'\nThe report of the Adviser is about all rounds so far. Follow it, unless it contradicts the objective.':''
@@ -1097,6 +1098,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(!last)return page.hasMore&&events[0]?.seq>r.cursor+1||r.ask&&events.some(e=>e.seq>r.cursor&&JSON.stringify(e.data??'').includes(r.ask.id))?'open':'none'
     const end=last.type==='turn/end'&&last.data.reason
     if(end?.kind==='error'&&/quota|usage.?limit|rate.?limit|too many requests|\b429\b/i.test(end.error?.code+' '+end.error?.message))return 'quota'
+    if(end?.kind==='error')r.fault=fault(end.error)
     return !end?'open':end.kind!=='aborted'?end.kind:end.reason?.kind==='disposed'?'interrupted':'stopped'
   }
   const cutOff=kind=>['open','interrupted','error','quota'].includes(kind)
@@ -1120,6 +1122,8 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();rested(r);o.live=null;delete o.testing;delete o.job;delete r.heard;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
   // Lets a session go on that stopped before its report: DSH went down or the provider failed. The same session
   // continues, because it knows what it already did. unsent: its assignment never arrived, so that is sent again.
+  // When the provider refuses the conversation itself, a new session takes over, once per step.
+  // A restart of DSH is not the fault of the session, so it may happen more often than an error.
   // Without quota it waits in o.dry: at, low (the reading says so), back (the reset), next (no try before this) and
   // ready (there is quota again, but no free place).
   async function revive(p,o,r,kind,unsent){
@@ -1130,11 +1134,20 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(o.dry?.ready&&!room())return void owed.delete(r.sid)
     reviving=true
     try{
-      const recent=(r.cuts||[]).filter(x=>x.why!=='rest'&&x.at>Date.now()-6*3600000),dried=recent.filter(x=>x.why==='quota').length,cuts=recent.length-dried
-      if(unsent?(r.ask.tries||0)>=5:cuts>=3&&!limited&&!o.dry)return abandon(o,r,'blocked',unsent?r.role+' did not accept its assignment. Inspect its session.':r.role+' was cut off three times in six hours. Inspect its session.')
+      const recent=(r.cuts||[]).filter(x=>x.why!=='rest'&&x.at>Date.now()-6*3600000),dried=recent.filter(x=>x.why==='quota').length,cuts=recent.filter(x=>x.why==='error').length,down=recent.length-dried-cuts,said=r.fault?`“${r.fault.text}”`:'no reason given'
+      if(unsent&&(r.ask.tries||0)>=5)return abandon(o,r,'blocked',r.role+' did not accept its assignment. Inspect its session.')
+      if(!unsent&&!limited&&!o.dry){
+        // One more try in the same session costs nothing, and what was wrong may have been put right.
+        if(kind==='error'&&r.fault?.refused&&cuts){
+          const again=o.runs.some(x=>x!==r&&x.index===o.index&&x.refused);r.refused=true
+          return again||o.items[o.index]?.merge?abandon(o,r,'blocked',`${r.role} cannot go on${again?', also not in a new session':''}. The provider refuses its requests: ${said}`):abandon(o,r,'queued',`The provider refuses the session of ${r.role}: ${said} A new session goes on from what is in the worktree.`)
+        }
+        if(cuts>=3)return abandon(o,r,'blocked',`${r.role} was cut off three times in six hours by errors from the provider. The last one: ${said}`)
+        if(down>=6)return abandon(o,r,'blocked',r.role+' was cut off six times in six hours because DeepSeek Harness stopped. Something may make it crash.')
+      }
       if(!unsent&&kind==='error'&&!o.dry){
         if(!r.brokeAt){r.brokeAt=Date.now();commit()}
-        if(Date.now()<r.brokeAt+[1,5,20][cuts]*60000)return wait(o,r.role+' was cut off by an error from the provider. It goes on by itself in a few minutes.')
+        if(Date.now()<r.brokeAt+[1,5,20][cuts]*60000)return wait(o,`${r.role} was cut off by an error from the provider: ${said} It goes on by itself in a few minutes.`)
       }
       const rows=await route(true,true),row=rows.find(x=>x.provider===r.selection.provider&&x.model===r.selection.model),low=!!row&&row.left!==null&&!enough({left:row.left},r.selection)
       if(!o.dry&&(low||limited)){
@@ -1160,7 +1173,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(now.running||now.pendingInput.length||now.queue?.some(x=>x.placement!=='context'))return
       if(unsent)r.ask.tries=(r.ask.tries||0)+1
       else{
-        delete r.parked;r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt
+        delete r.parked;r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt;delete r.fault
         r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error.':kind==='rest'?'the owner paused all work for a while.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
       }
       refill(o);rested(r);soon(30000,0);if(dry)beckon();o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()

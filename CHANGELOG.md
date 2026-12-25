@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.57 - 2026-12-25
+
+### Better
+
+- When a model provider ends a session with an error, the task and the Discord message now say **what the provider said**, not only that the session was cut off.
+- If the provider refuses the conversation itself, for example because a picture in it is too large, going on can never work. A new session now takes over by itself after one more try, with the work so far. Only when that one is refused too does the task ask for you.
+- Restarts of DSH no longer count like errors. Before, a few restarts in six hours could block work that was fine.
+
 ## 0.2.56 - 2026-12-25
 
 ### New
