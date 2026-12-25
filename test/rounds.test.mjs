@@ -57,6 +57,25 @@ try{
   const b=await one('Asking');await turn(b,'Built\nWORK_DONE',at=>put(at,'b.txt','1\n'));await turn(b,'OWNER DECISION\nRed or blue?\n'+wish([{role:'Engineer',task:'Paint'},{role:'Reviewer'}]));assert.equal(get(b).state,'blocked');assert.equal(get(b).asks.question,'Red or blue?\nTwo faults.')
   console.log('PASS a review that asks for its own team')
 
+  // --- QA that may write files for its tests judges like a review, and is never the one who has to fix the work
+  {
+    const qa={role:'QA',mandate:'Test',scope:'workspace edits',tools:'temporary files only',count:1,selection:claude},shape=id=>get(id).items.map(x=>x.role[0]+(x.round||1)).join(' ')
+    await app.action({op:'savePreset',name:'Tested team',about:'With QA',roles:[...feature.roles,qa]})
+    await act('plan',null,{goal:'Tested',selection:claude});const t=by('Tested').id;await ticks();await turn(t,JSON.stringify({team:'Tested team',tasks:['do','check','test']}));await act('approve',t,{items:get(t).items.map(sel)});await ticks()
+    await turn(t,'Built\nWORK_DONE',at=>put(at,'t.txt','1\n'));await turn(t,'Good\nWORK_DONE');assert.equal(get(t).live.role,'QA');assert.equal(get(t).live.access.sandbox,'workspace-write')
+    assert.match(prompt(get(t)),/you do not repair the work yourself: what you find goes back to Engineer/);assert.match(prompt(get(t)),/CHANGES_NEEDED if the work must change/);assert.match(prompt(get(t)),/for that, end with CHANGES_NEEDED/);assert.doesNotMatch(prompt(get(t)),/For any unresolved findings or blockers/)
+    await turn(t,'One word is wrong\nCHANGES_NEEDED',at=>put(at,'trial.txt','x\n'));assert.equal(shape(t),'E1 R1 Q1 E2 R2 Q2');assert.equal(get(t).live.role,'Engineer');assert.match(prompt(get(t)),/Fix these findings from QA[^]*One word is wrong/)
+    // A team of the author and the checks that ran already is another round too
+    await turn(t,'Fixed\nWORK_DONE',at=>put(at,'t.txt','2\n'));await turn(t,'Good\nWORK_DONE');assert.match(prompt(get(t)),/work was changed after these earlier findings from QA/)
+    await turn(t,wish([{role:'Engineer',task:'Fix both'},{role:'QA',task:'Look again'}]));assert.equal(shape(t),'E1 R1 Q1 E2 R2 Q2 E3 R3 Q3');assert.equal(get(t).live.role,'Engineer',get(t).note)
+    await turn(t,'Fixed\nWORK_DONE',at=>put(at,'t.txt','3\n'));await turn(t,'Good\nWORK_DONE');await turn(t,'Which colour?\nBLOCKED');assert.equal(get(t).state,'blocked');assert.equal(get(t).asks.changes,false);assert.equal(get(t).review.fixer,'Engineer')
+    await act('decide',t,{then:'retry',text:'Red.'});await ticks();assert.equal(get(t).live.role,'QA');await turn(t,'Good\nWORK_DONE');assert.equal(get(t).state,'verification');assert.equal(get(t).findings,undefined)
+    // Without another role that edits, QA is the author for the review after it
+    await app.action({op:'savePreset',name:'Test writers',about:'QA writes tests',roles:[qa,feature.roles[1]]});await act('plan',null,{goal:'Only tests',selection:claude});const w=by('Only tests').id;await ticks();await turn(w,JSON.stringify({team:'Test writers',tasks:['write','check']}));await act('approve',w,{items:get(w).items.map(sel)});await ticks()
+    assert.match(prompt(get(w)),/End with a separate line WORK_DONE only if successful/);await turn(w,'Tests\nWORK_DONE',at=>put(at,'w.txt','1\n'));await turn(w,'Too few\nCHANGES_NEEDED');assert.equal(shape(w),'Q1 R1 Q2 R2');assert.equal(get(w).live.role,'QA');await act('cancel',w);await ticks()
+    console.log('PASS QA with rights to write sends its findings back')
+  }
+
   // --- After every few rounds a new session reads all of them first
   await app.action({op:'settings',fresh:2,rounds:9});assert.equal(app.db.fresh,2);await assert.rejects(app.action({op:'settings',fresh:-1}),/0–100/)
   const c=await one('Going round'),again=async(k,word)=>{await turn(c,'Built\nWORK_DONE',at=>put(at,'c.txt',k+'\n'));await turn(c,word+'\nCHANGES_NEEDED')}

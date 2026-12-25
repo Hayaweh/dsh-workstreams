@@ -44,6 +44,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - Nothing changes until the owner approves it on the page, unless he switched on [auto-approve team revisions](#unattended-work). He can change the suggestion first, or keep the team and answer.
 - If the suggestion cannot be used as written, the card says so and he chooses the team there. This is never approved automatically.
 - After approval, the work so far is committed under the role that did it, and its report goes to the new team. The new assignments count over the objective where they differ.
+- QA judges like a review even when it may write files: it ends with CHANGES_NEEDED, and the last role that made changes fixes the work (`judging`, `checks`, `author` in core.js). Its own files never make it the author, unless no other role edits.
 - A role that already exists keeps its rights and model, whatever the agent wrote. A new role is read only unless the suggestion says otherwise, and the card shows which roles may edit files and which are dropped.
 
 ## Conflicts

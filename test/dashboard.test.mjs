@@ -292,7 +292,7 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   // A suggested team: one click uses it, and it can be changed first
   const step=(role,was,more)=>({role,mandate:'M',scope:'read only',tools:'',count:1,selection,task:'Do '+role,was,...more}),wish={why:'W',steps:[step('3D Artist','new',{scope:'workspace edits'}),step('Engineer','changed')],dropped:['QA']}
   fail.runs[0].team=wish;fail.asks.team=['3D Artist','Engineer'];fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
-  const decide=()=>render().find(x=>x.props?.className==='decide');assert.match(text(decide()),/Engineer suggests a different team/);assert.match(seenIn('lineup'),/3D ArtistNew.*may edit files.*Do 3D Artist.*EngineerNew assignment/s);assert.ok(render().some(x=>text(x)==='No longer planned: QA'))
+  const decide=()=>render().find(x=>x.props?.className==='decide');assert.match(text(decide()),/Engineer asks for a different team/);assert.match(seenIn('lineup'),/3D ArtistNew.*may edit files.*Do 3D Artist.*EngineerNew assignment/s);assert.ok(render().some(x=>text(x)==='No longer planned: QA'))
   const note=()=>render().find(x=>x.props?.['aria-label']?.startsWith('Extra instructions'));assert.ok(find('Keep the team & answer').props.disabled);note().props.onChange({target:{value:'Be quick'}});await find('Use this team').props.onClick()
   const used=sent.at(-1);assert.deepEqual([used.op,used.then,used.text,used.items.map(x=>x.role)],['decide','team','Be quick',['3D Artist','Engineer']])
   render().find(x=>x.type==='button'&&x.children[0]==='Remove').props.onClick();await find('Use the changed team').props.onClick();assert.deepEqual(sent.at(-1).items.map(x=>x.role),['Engineer']);assert.equal(sent.at(-1).then,'team')
@@ -301,7 +301,7 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   // A suggestion that cannot be used is not hidden: why, what the agent wrote, and the team to choose
   const plainReply=fail.runs[0].reply,asked=fail.asks.question;delete fail.asks.question;fail.runs[0].reply='Stuck\n```team\noops: [\n```\nBLOCKED';fail.runs[0].misfit=fail.asks.misfit='its team block could not be read'
   fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
-  assert.match(text(decide()),/suggests a different team/);assert.match(seenIn('misfit'),/cannot be used as it is: its team block could not be read.*wrote.*oops: \[.*Choose the team/s);assert.equal(text(decide()).split('oops').length,2,'once')
+  assert.match(text(decide()),/asks for a different team/);assert.match(seenIn('misfit'),/cannot be used as it is: its team block could not be read.*wrote.*oops: \[.*Choose the team/s);assert.equal(text(decide()).split('oops').length,2,'once')
   await find('Use this team').props.onClick();assert.equal(sent.at(-1).then,'team');assert.ok(sent.at(-1).items.length>0);fail.runs[0].reply=plainReply;if(asked)fail.asks.question=asked;delete fail.runs[0].misfit;delete fail.asks.misfit
   fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
   // Reports are shown as text and tables, and their markup is never turned into HTML

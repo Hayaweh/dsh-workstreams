@@ -80,11 +80,16 @@ const reads=x=>x?.scope==='read only'
 const trusted=x=>x?.scope==='full access'
 const armed=o=>[...new Set((o.milestone?o.proposal?.teams.flatMap(t=>t.roles)??[]:o.items.slice(o.index+1)).filter(trusted).map(x=>x.role))]
 const risky=o=>{const a=armed(o);return a.length?` Full access to your PC: ${a.join(', ')}. Read what ${a.length>1?'they have':'it has'} to do before you approve.`:''}
-// The last role before the current one that can edit, or -1.
+const isQA=x=>/\bqa\b|quality assurance|\btester\b/i.test(x?.role??'')
+// QA often may write, for test files and builds. It still checks the work of others, so it judges like a review.
+const judging=x=>reads(x)||isQA(x)&&!x.merge&&!x.plan
+// The last role before the current one that makes changes, or -1. QA only counts when nobody else does.
 function author(o){
-  for(let i=o.index-1;i>=0;i--)if(!reads(o.items[i])&&!o.items[i].merge)return i
+  for(const skip of [judging,reads])for(let i=o.index-1;i>=0;i--)if(!skip(o.items[i])&&!o.items[i].merge)return i
   return -1
 }
+// The current step can pass the work or send it back.
+const checks=o=>reads(o.items[o.index])||judging(o.items[o.index])&&author(o)>=0
 // Looks into something before any work exists, so there is nothing to pass or fail. The report itself is the result.
 const research=o=>reads(o.items[o.index])&&author(o)<0&&!o.tree?.head&&!o.branch&&!o.after?.length
 // The owner looked at finished work and asked for changes. A step of the Orchestrator then plans the steps after it: x.plan.
@@ -118,15 +123,15 @@ function stuck(o){
   const r=failed(o)
   if(r&&!r.answered&&['paused','blocked'].includes(o.state)&&!o.live&&!o.unsaved)return r
 }
-const judge=o=>reads(o.items[o.index])?stuck(o):undefined
+const judge=o=>checks(o)?stuck(o):undefined
 // How a report has to end. Sessions sometimes put the word in bold.
 const signed=/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,done1=/(^|\n)[^\w\n]*WORK_DONE\W*$/
 // A review that passes work and also lists something that must change contradicts itself. The finding counts.
 const wantsChanges=r=>!!r.again||/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply)||done1.test(r.reply)&&demands(r)
 // A review asks for "another team" that is only its own author and its own reviews. That is another round, not a decision.
 const ownTeam=(o,wish)=>{
-  const at=author(o),back=o.items.slice(at+1,o.index+1).filter(reads),has=(x,y)=>x.role.toLowerCase()===y.role.toLowerCase()
-  return reads(o.items[o.index])&&at>=0&&!wish.issue&&!wish.models&&!wish.dropped?.length&&wish.steps.some(x=>!reads(x))&&wish.steps.every(x=>!x.swap&&!x.unmet&&!x.novel&&(reads(x)?back.some(y=>has(x,y)):has(x,o.items[at])))
+  const at=author(o),back=o.items.slice(at+1,o.index+1).filter(judging),has=(x,y)=>x.role.toLowerCase()===y.role.toLowerCase()
+  return checks(o)&&at>=0&&!wish.issue&&!wish.models&&!wish.dropped?.length&&wish.steps.some(x=>!judging(x))&&wish.steps.every(x=>!x.swap&&!x.unmet&&!x.novel&&(judging(x)?back.some(y=>has(x,y)):has(x,o.items[at])))
 }
 // What the agent asks the owner, when it wrote it down as asked.
 const question=reply=>prose(unteam(reply)).trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|BLOCKED|CHANGES_NEEDED)\W*$/,'').split(/(?:^|\n)[^\w\n]*OWNER DECISION\b[^\w\n]*/).slice(1).at(-1)?.trim().slice(0,2400)
@@ -148,13 +153,12 @@ function review(o){
   if(!r)return
   // next: the role that can take over when an editor has nothing to change. done: only the answer to a question is missing, see finish().
   const own=question(r.reply),open=[...(r.over||[]),...(own?[{role:r.role,question:own}]:[])]
-  o.asks={sid:r.sid,role:r.role,changes:reads(x)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:(open.length>1?open.map(y=>`**${y.role}:** ${y.question}`).join('\n\n'):open[0]?.question)||r.team?.why||undefined,...(r.over?{done:true}:{}),...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),...(r.misfit?{misfit:r.misfit}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
-  if(reads(x)&&!x.advice&&!research(o))o.review={sid:r.sid,role:r.role,fixer:o.items[author(o)]?.role??null}
+  o.asks={sid:r.sid,role:r.role,changes:checks(o)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:(open.length>1?open.map(y=>`**${y.role}:** ${y.question}`).join('\n\n'):open[0]?.question)||r.team?.why||undefined,...(r.over?{done:true}:{}),...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),...(r.misfit?{misfit:r.misfit}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
+  if(checks(o)&&!x.advice&&!research(o))o.review={sid:r.sid,role:r.role,fixer:o.items[author(o)]?.role??null}
 }
 // Each review once, in its latest version.
 const latest=items=>[...new Map(items.map(x=>[[x.role,x.instance,x.task].join('\n'),x])).values()]
 // Who runs the full test suite: QA, once, on the finished work. Without QA in the team, its last role does.
-const isQA=x=>/\bqa\b|quality assurance|\btester\b/i.test(x?.role??'')
 export function suiteBy(o,item){
   const steps=o.items.filter(x=>!x.merge&&!x.plan)
   return !item||item.merge||item.plan?false:steps.some(isQA)?isQA(item):steps.at(-1)===item
@@ -162,7 +166,7 @@ export function suiteBy(o,item){
 const slotted=' Start it with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that.'
 const testRule=(o,item)=>!item?'':suiteBy(o,item)?(isQA(item)?'You are the one who runs the full test suite; the others ran only the tests for what they changed. Run it once on this version.':'This team has no QA. If the changes of this objective can break something elsewhere, run the full test suite once, at the end.')+slotted+' If something fails, repeat only the failed tests, here and on the base version, to see whether this work caused it. Do not run the whole suite again for that. If your rights do not allow a part of it, say which part did not run. ':
   `Do not run a full test suite, whole test lanes or gates, or smoke runs for things you did not touch. That counts even if your assignment, an earlier report, the project or the owner's general rules ask for it: ${o.items.some(isQA)?'QA does that once, when the work is finished, and failures come back':'the last role of the team does that once'}. ${reads(item)?'Judge the change itself. Run a single test only if you doubt something, and never ask for changes because the full suite has not run.':'Run only the tests that cover what you change, while you work and once at the end, and name them in your report.'} The only exception: your assignment is to repair or change that suite itself. Such a run goes through the test_slot tool, with why. `
-const again=(items,round)=>latest(items.filter(x=>reads(x)&&!x.plan&&!x.advice)).map(({result,recheck,...x})=>({...x,round:round??(x.round||1)+1}))
+const again=(items,round)=>latest(items.filter(x=>judging(x)&&!x.plan&&!x.advice)).map(({result,recheck,...x})=>({...x,round:round??(x.round||1)+1}))
 // The author fixes the findings, then every review since the author's last turn runs again.
 // After every so many rounds a new session looks at all of them together first: fresh, 0 for never.
 function sendBack(o,r,fresh=0){
@@ -769,7 +773,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     if(['again','overrule','decide'].includes(a.op)){
       const r=a.op==='decide'?stuck(o):judge(o);check(r,a.op==='decide'?'There is nothing to decide here any more':'There is no failed review to decide on')
-      const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',more=given(a),to=a.op==='decide'&&a.selection?selection(a.selection,await route(true)):null,said=[a.text?.trim()?text(a.text):more.files?'See the attached files.':'',to?`The owner has ${r.role} do this step again on ${to.model}. The session before ran on ${r.selection.model}.`:''].filter(Boolean).join('\n\n'),editor=!reads(o.items[o.index])
+      const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',more=given(a),to=a.op==='decide'&&a.selection?selection(a.selection,await route(true)):null,said=[a.text?.trim()?text(a.text):more.files?'See the attached files.':'',to?`The owner has ${r.role} do this step again on ${to.model}. The session before ran on ${r.selection.model}.`:''].filter(Boolean).join('\n\n'),editor=!checks(o)
       check(['retry','fix','next','team'].includes(then),'Choose what happens next')
       check(!to||then==='retry'&&!o.items[o.index]?.merge,'Another model can only do this step again')
       check(then!=='team'||r.team||r.misfit||!r.over&&!o.items[o.index]?.merge,'No other team can be chosen here')
@@ -1014,11 +1018,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${testRule(o,item)}`
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const advised=item&&!item.advice&&!reads(item)&&o.items[o.index-1]?.advice?'\nThe report of the Adviser is about all rounds so far. Follow it, unless it contradicts the objective.':''
-    const findings=item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}`:!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
+    const findings=item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}`:!found?'':checks(o)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.${advised}`
-    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model)):'')
+    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model),checks(o)&&author(o)>=0):'')
     const ending=item?.advice?'End with a separate line WORK_DONE when your advice is ready; the next session follows it. If the way to finish needs a decision that only the owner can make, such as stopping with known gaps, splitting the work or changing the goal, end with BLOCKED and ask him.':
-      reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
+      checks(o)&&author(o)>=0?(reads(item)?'':`You may write files for your checks, but you do not repair the work yourself: what you find goes back to ${o.items[author(o)].role}, and then you check it again. `)+'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+(reads(item)?format:''):
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
     const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.about?`(${y.role} asked: ${y.about.replace(/\s+/g,' ')}) Answer: `:''}${y.text}${y.files?.length?`\n  Files from the owner with this. Open the ones your work needs and leave them where they are:${named(y.files)}`:''}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
@@ -1212,7 +1216,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       const over=unanswered(p,o).filter(x=>x.sid!==r.sid).map(({sid,role,question})=>({sid,role,question}))
       if(over.length||question(r.reply)){r.over=over;return mark(o,'blocked',stopNote(r))}
     }
-    if(reads(o.items[o.index])&&o.findings?.role===r.role)delete o.findings
+    if(checks(o)&&o.findings?.role===r.role)delete o.findings
     const by=o.items[o.index];r.art=undefined
     if(r.commit&&!by?.merge&&!artist(by)){const files=await art3dFiles(o.tree.cwd,r.commit).catch(()=>[]);if(files.length)r.art=files.slice(0,50)}
     delete o.unsaved;r.passed=true;o.index++
@@ -1289,7 +1293,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(now.running||now.pendingInput.length||now.queue?.some(x=>x.placement!=='context'))return true
       // Its report counts, so it does not have to write it again.
       if(reply)r.said=[r.said,reply.replace(/(^|\n)[^\w\n]*BLOCKED\W*$/,'').trim()].filter(Boolean).join('\n\n').slice(-24000)
-      const item=o.items[o.index],judges=reads(item)&&!item.advice&&author(o)>=0,help='a line OWNER DECISION, then what you need from the owner (the question, the options and the one you recommend, in plain words and under 120 words), then a last line BLOCKED'
+      const item=o.items[o.index],judges=checks(o)&&!item.advice&&author(o)>=0,help='a line OWNER DECISION, then what you need from the owner (the question, the options and the one you recommend, in plain words and under 120 words), then a last line BLOCKED'
       const text=why==='hour'?'A background command of yours has been running for over an hour, and this objective waits for it. If you still need it, say so in one line. If it hangs, or is a program that never ends by itself, stop it and go on.':
         why==='question'?'You ended with BLOCKED, but did not write what the owner has to do. He cannot know. If you can go on without him, go on now. If another role has to do the work, suggest that team as your assignment describes. Otherwise reply with '+help+'. Your report counts already, so do not repeat it.':
         'Your turn ended without the last line that your assignment asks for, so nobody can tell whether you are finished. If something is left to do, do it now. If you are finished, add what is missing from your report and end with a separate line WORK_DONE'+(judges?' if the work passes, or CHANGES_NEEDED if it must change':'')+'. If you cannot go on, reply with '+help+'. Your last message counts already, so do not repeat it.'
@@ -1389,7 +1393,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       // The owner has to know that a team was asked for, also when it cannot be used as written.
       if(wish?.issue){r.misfit=wish.issue;return mark(o,'blocked',`${r.role} suggests a different team, but ${wish.issue}. Choose the team yourself.`)}
       if(wish){r.team=wish;return mark(o,'blocked',wish.models?`${r.role} suggests another model: ${wish.steps.filter(x=>x.swap||x.unmet).map(x=>x.role+' on '+(x.unmet??x.selection.model)).join(', ')}.`:`${r.role} suggests a different team: ${wish.steps.map(x=>x.role).join(', ')}.`)}
-      if(!reads(o.items[o.index]))return mark(o,'blocked',stopNote(r))
+      if(!checks(o))return mark(o,'blocked',stopNote(r))
       if(author(o)<0||!wantsChanges(r))return mark(o,'blocked',research(o)&&!question(r.reply)?r.role+' needs your decision on its report.':stopNote(r))
       // Repeating is pointless when the last round changed no files.
       const from=o.findings?o.runs.findIndex(x=>x.sid===o.findings.sid):-1,idle=from>=0&&!o.runs.slice(from+1).some(x=>x.commit),used=extra(o)

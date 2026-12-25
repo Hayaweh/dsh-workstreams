@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.58 - 2026-12-25
+
+### Better
+
+- **QA now sends its findings back by itself**, also when it may write files for its tests. Before, such a QA could only pass the work or stop it, so it asked you for "another team" to get a small fault fixed. Now the role that made the work fixes it, and the checks run again.
+- When a session does ask for another team, its report now says so, with the roles and the reason. Before, the report left that part out.
+
 ## 0.2.57 - 2026-12-25
 
 ### Better
