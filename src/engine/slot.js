@@ -109,6 +109,7 @@ export function jobsOf(ctx){
     of(sid){try{const x=jobs().list(sid).filter(x=>x.owner===sid&&active(x)).sort((a,b)=>b.startedAt-a.startedAt)[0];return x&&{label:x.label,at:x.startedAt}}catch{}},
     alive,busy:sid=>{try{return jobs().list(sid).some(x=>x.owner===sid&&active(x))}catch{return true}},
     kill(sid,id,why){try{jobs().kill(id,sid,why)}catch{ /* It has just ended. */ }},
+    all(sid,why){try{for(const x of jobs().list(sid))if(x.owner===sid&&active(x))jobs().kill(x.id,sid,why)}catch{ /* None, or they have just ended. */ }},
     async start(sid,{command,description,workdir}){
       if(!ctx.agents.get(sid))await ctx.sessionController.resolveAgent(sid)
       const agent=ctx.agents.get(sid);if(!agent)throw Error('the session is not open')

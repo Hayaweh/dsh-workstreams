@@ -69,6 +69,15 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
   const merge=up.items;for(const [items,said] of [[[{...step[0],recheck:true}],/Checking the merge/],[step,/Integrator at work/],[[],/Planning/]]){up.items=items;assert.match(words(card('W-1')),said)}
   up.items=merge;up.testing='running';assert.match(words(card('W-1')),/Testing/);delete up.testing
   card('W-1').props.onClick();assert.equal(words(render().find(x=>x.props?.className==='pill')),'Resolving a conflict');fresh();click('board')
+  // Everything paused: said on every page, and on the cards
+  {
+    const was=global.fetch,sent=[],says=()=>words(render()),press=l=>render().find(x=>x.type==='button'&&words(x).trim()===l).props.onClick();global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>({})}}
+    await press('⏸ Pause all work');assert.match(says(),/Frees the PC within seconds/);await press('Stop now');state[0]=db;const {op,on,now,hours}=sent.find(x=>x.op==='rest');assert.deepEqual([op,on,now,hours],['rest',true,true,undefined])
+    const before={...two},live={sid:'l',role:'Reviewer',index:0,selection,at:1};Object.assign(two,{state:'running',note:'',live,runs:[{...live}]});db.rest={at:1,now:true};fresh();click('board');assert.match(says(),/Stopping all work…/);assert.match(words(card('W-3')),/Stopping for the pause/)
+    const own=up.live;delete up.live;two.runs[0].rested=true;assert.match(words(card('W-3')),/Paused with all work/);assert.match(says(),/All work is paused.*1 session keeps its place/s)
+    delete two.runs[0].rested;db.rest={at:1,now:false,until:Date.now()+3600000};assert.match(words(card('W-3')),/Pauses after this step/);assert.match(says(),/1 session is still working\. Nothing new starts\. It goes on by itself .*at/s);await press('Resume all work');state[0]=db;assert.equal(sent.findLast(x=>x.op==='rest').on,false)
+    up.live=own;delete db.rest;delete two.live;Object.assign(two,before);global.fetch=was;fresh();click('board')
+  }
   // Work that goes back and forth shows its round, and a finished one how much the reviews let pass
   {
     const part=(role,more={})=>({role,mandate:'m',task:'t',selection,...more}),was=[two.items,two.index,two.state,two.note,two.parent];Object.assign(two,{items:[part('Engineer'),part('Reviewer',{scope:'read only'}),part('Engineer',{round:2}),part('Reviewer',{scope:'read only',round:2})],index:1,state:'running',note:'',parent:undefined})

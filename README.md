@@ -52,6 +52,7 @@ The timeline shows when each role worked, across all your projects, and what hel
 - **It survives a restart.** After a crash or restart, sessions go on where they stopped. If it is not clear what happened, the objective pauses and says so. The time your PC was off does not count as work.
 - **It can work while you are away.** Per project you switch on what may happen without a click: start approved plans, approve plans, approve other teams, accept results. All of it is off at first.
 - **Answer in one place.** When a session has a question or needs permission for a command, you see it on the page of its objective, with its options, and answer there.
+- **Your PC stays yours.** Pause all work with one button when you need the PC, and resume it later where it was.
 - **Discord, if you want.** Messages when you are needed, with buttons to answer. If you allow it, you can also approve plans, permit a command and accept results from your phone.
 
 ## How it works

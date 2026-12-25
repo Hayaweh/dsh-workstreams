@@ -406,6 +406,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   const synced=p=>p.autosync!==false&&p.sync?.known
   const pending=p=>p.memoryError||((p.memory?.draft||p.approved)&&p.reviewed!==p.memory?.draft)
   // Paused by the owner while its session is still busy with the step. The second text is from before 0.2.24.
+  // Set while everything is paused: {at,now,until}
+  let resting
   const pausing=o=>!!o.live&&o.state==='paused'&&/^(Pauses when|No new assignments)/.test(o.note||'')
   const asksYou=o=>!!(o.input||o.open?.length)
   const attention=o=>o.input||o.open?.length>0||['blocked','paused','staffing','verification'].includes(o.state)&&!pausing(o)
@@ -428,7 +430,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // The step list shows what the step does, also while a question is open.
   // Queued work whose subscription has too little left. The note says how much, and why.
   const short1=o=>o.state==='queued'&&!o.live&&/^Waiting for quota:/.test(o.note||'')
-  const status=(o,step)=>o.input?'Waiting for your answer':!step&&o.open?.length&&(o.live||!['staffing','verification','blocked'].includes(o.state))?'Question for you':short1(o)?'Waiting for quota':pausing(o)?o.testing==='command'?'Waiting for its command, then pauses':o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='command'?'Waiting for its command':o.testing==='running'?'Testing':'Waiting to test':o.state==='blocked'&&o.asks?o.asks.team||o.asks.misfit?'Approve another team':o.asks.changes?'Changes asked for':o.asks.question||o.asks.research?'Needs your answer':'Blocked':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
+  const status=(o,step)=>o.input?'Waiting for your answer':!step&&o.open?.length&&(o.live||!['staffing','verification','blocked'].includes(o.state))?'Question for you':resting?.now&&o.live&&!o.dry&&['running','paused'].includes(o.state)?o.runs.at(-1)?.rested?'Paused with all work':'Stopping for the pause':resting&&o.milestone&&o.state==='running'&&!o.live?resting.now?'Paused with all work':'Pauses':short1(o)?'Waiting for quota':pausing(o)||resting&&!resting.now&&o.live&&!o.dry&&o.state==='running'?o.testing==='command'?'Waiting for its command, then pauses':o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='command'?'Waiting for its command':o.testing==='running'?'Testing':'Waiting to test':o.state==='blocked'&&o.asks?o.asks.team||o.asks.misfit?'Approve another team':o.asks.changes?'Changes asked for':o.asks.question||o.asks.research?'Needs your answer':'Blocked':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
   // Why it is with the owner, in one line.
   let prompted=[]
   const asksNow=o=>{const x=prompted.find(x=>x.sid===o.live?.sid),q=x?.questions?.[0].question.replace(/\s+/g,' ').replace(/[*`]/g,'');return x?.permission?x.role+' asks for permission to use '+x.permission.tool:q?`${x.role} asks: ${q.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q}`:(o.live?.role||'A session')+' has a question'}
@@ -690,7 +692,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         if(why)idle('you',why,from,to)
       }
     })
-    for(const {r,to,kind} of runs)for(const w of r.waits||[])for(const [a,b] of apart(w.at,Math.min(w.end??to,to)))if(b-a>=1000)out.push({kind:w.why==='quota'?'quota':'you',label:w.why==='quota'?r.role+' waited for quota':'Question from '+r.role,from:a,to:b,inside:true,under:kind})
+    for(const {r,to,kind} of runs)for(const w of r.waits||[])for(const [a,b] of apart(w.at,Math.min(w.end??to,to)))if(b-a>=1000)out.push({kind:w.why==='quota'?'quota':w.why==='rest'?'off':'you',label:w.why==='quota'?r.role+' waited for quota':w.why==='rest'?'All work was paused':'Question from '+r.role,from:a,to:b,inside:true,under:kind})
     // Tests, other long commands and waiting for a turn to test, from the log of the session. Each moment counts once, in this order.
     for(const x of runs){
       const mine=(tests[x.r.sid]||[]).flatMap(([a,b,k,what])=>{const from=Math.max(a,x.from),to=Math.min(b??downs.find(d=>d.from>a)?.from??x.to,x.to);return apart(from,to).filter(([a,b])=>b>a).map(([from,to])=>({from,to,k,what}))})
@@ -827,7 +829,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const clock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),dayOf=at=>new Date(at).setHours(0,0,0,0)
   const dayName=d=>{const n=Math.round((dayOf(Date.now())-d)/day);return n<1?'Today':n<2?'Yesterday':new Date(d).toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}
   const hue={good:colors[3],back:colors[2],bad:'#e0574a',now:colors[1],none:colors[0]},plural=(n,one,more)=>n+' '+(n===1?one:more||one+'s')
-  const dryFor=(r,to)=>(r.waits||[]).reduce((n,w)=>n+(w.why==='quota'?Math.max(0,(w.end??to)-w.at-downFor(w.at,w.end??to)):0),downFor(r.at,to))
+  const dryFor=(r,to)=>(r.waits||[]).reduce((n,w)=>n+(w.why==='quota'||w.why==='rest'?Math.max(0,(w.end??to)-w.at-downFor(w.at,w.end??to)):0),downFor(r.at,to))
   // Without the time it waited for quota or DSH was off.
   const took=(o,r)=>{const to=o.live?.sid===r.sid?Date.now():r.endedAt??r.at;return to-r.at-dryFor(r,to)}
   const middle=list=>list.sort((a,b)=>a-b)[list.length>>1]
@@ -954,7 +956,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const total=p.objectives.length,live=p.objectives.filter(getsOn)
       return h('button',{className:'tile projectCard',key:p.id,style:{'--tone':tone},onClick:()=>visit(p)},
         h('span',{className:'cover'},scene(identity(p.name)),h('strong',null,p.name,tag(p,p.key)),p.pilot&&h('span',{className:'halted',role:'img',title:p.pilot,'aria-label':p.pilot},'⚠'),h('small',{title:p.cwd},p.cwd),total>0&&h('progress',{value:done,max:total,'aria-label':'Accepted objectives'})),
-        h('span',{className:'foot'},h('small',null,live.length?'Running · '+live.map(x=>x.live.role).join(', '):total?`${done} of ${total} accepted`:`${p.memory?.sources.length||0} sources`),h('b',null,(pending(p)?'Review memory':total?'Open project':'Add objective')+' →')))
+        h('span',{className:'foot'},h('small',null,live.length?(db.rest?.now?'Paused · ':'Running · ')+live.map(x=>x.live.role).join(', '):total?`${done} of ${total} accepted`:`${p.memory?.sources.length||0} sources`),h('b',null,(pending(p)?'Review memory':total?'Open project':'Add objective')+' →')))
     }))
     // One card per milestone or separate objective. A search also finds a milestone by its parts.
     const hits=new Set(rows.map(x=>x.o)),age=({o})=>o.acceptedAt||(o.state==='accepted'?lately(o):born(o))
@@ -1352,6 +1354,20 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         ...lots.map(([i,list])=>h('details',{key:i,className:'lot',open:i!==3||lots.length===1,style:{'--tone':colors[i]}},h('summary',null,h('span',{className:'dot'}),names[i],h('span',{className:'count'},list.length)),...list.map(x=>piece(p,x,show)))),
         !top.length&&h('div',{className:'first'},h('h2',null,'Nothing here yet'),h('p',null,'Press New objective or milestone and describe what you want.'+(freely?'':' Nothing starts before you approve a plan.')))))
   }
+  // Pausing everything, for when the PC is needed for something else.
+  function Rest({db,run,open,show}){
+    const [hours,wait]=S('0'),on=db.rest,busy=db.projects.flatMap(p=>p.objectives).filter(o=>o.live&&!o.dry),still=busy.filter(o=>!o.runs.at(-1)?.rested),go=(now,more={})=>{show(false);run('rest',{on:true,now,...(Number(hours)?{hours:Number(hours)}:{}),...more})}
+    const when=on?.until&&new Date(on.until),back=when?` It goes on by itself ${when.toDateString()===new Date().toDateString()?'':when.toLocaleDateString([],{weekday:'long'})+' '}at ${when.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}.`:''
+    if(on)return h('div',{className:'line attention halt rest',role:'status'},h('div',null,h('strong',null,'⏸ '+(on.now?still.length?'Stopping all work…':'All work is paused':still.length?'All work pauses after the current steps':'All work is paused')),
+      h('small',null,(on.now?busy.length?`${plural(busy.length,'session')} ${busy.length===1?'keeps its place and goes':'keep their places and go'} on where ${busy.length===1?'it was':'they were'}.`:'No session was running.':still.length?`${plural(still.length,'session')} ${still.length===1?'is':'are'} still working. Nothing new starts.`:'Nothing new starts.')+back)),
+      row(!on.now&&still.length>0&&btn('Stop now',()=>run('rest',{on:true,now:true,keep:true})),btn('Resume all work',()=>run('rest',{on:false}),'primary')))
+    if(!open)return null
+    return h('section',{className:'restAsk'},h('div',{className:'heading sorted'},h('h2',null,'Pause all work'),btn('Close',()=>show(false))),
+      h('div',{className:'restWays'},h('div',null,h('button',{className:'primary',onClick:()=>go(true)},'Stop now'),h('small',null,'Frees the PC within seconds. Sessions, tests and other commands stop. Each session goes on later where it was; a test that was running starts again.')),
+        h('div',null,h('button',{onClick:()=>go(false)},'After the current steps'),h('small',null,'Nothing is interrupted. Sessions finish their step, which can take a while, and nothing new starts.'))),
+      h('label',{className:'restWhen'},'Goes on',select('Goes on',[['0','when I resume it'],...[1,2,4,8].map(n=>[String(n),n===1?'in 1 hour':`in ${n} hours`])],hours,wait)),
+      h('small',null,'This is about the work of Workstreams. Other sessions in DSH are not touched.'))
+  }
   let t
   // Discord messages. The token goes to DSH's credential store and never comes back here.
   function Discord({db}){
@@ -1556,7 +1572,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   @container(max-width:760px){.wsb .bills{grid-template-columns:repeat(3,1fr);gap:10px}.wsb .bills>div{padding:10px 12px}.wsb .bills .all{grid-column:1/-1}.wsb .bills strong{font-size:19px}.wsb .usage section{padding:14px}.wsb .plot{gap:2px}.wsb .start{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.wsb .start .bar{grid-column:1/-1;order:2}.wsb .spend :is(th,td){padding-inline:6px}.wsb .level{min-width:44px}}
   `
   const newCSS=`
-  .wsb .count.round{white-space:nowrap}.wsb .count.round.warn{color:color-mix(in srgb,#d89433 78%,CanvasText);background:color-mix(in srgb,#d89433 18%,transparent)}.wsb .halted{position:absolute;top:14px;right:16px;display:grid;place-items:center;width:30px;height:30px;border-radius:10px;font-size:16px;color:#ffc65c;background:rgba(24,20,10,.72);box-shadow:0 0 0 1px rgba(255,198,92,.45)}.wsb .halt{border-bottom:0;margin:0 0 16px;padding:10px 14px;border-radius:0 12px 12px 0;background:color-mix(in srgb,#d89433 9%,transparent)}.wsb .choices{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.wsb .choices button{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px;border-radius:99px;font-size:13px}.wsb .choices .count{font-size:11px}
+  .wsb .restAsk{margin:0 0 18px;padding:16px 20px;border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:14px}.wsb .restAsk .heading,.wsb .restAsk .heading h2{margin:0}.wsb .restAsk .heading button{margin:0 0 0 auto}.wsb .restWays{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px 24px;margin:14px 0}.wsb .restWays>div{display:grid;gap:8px;align-content:start}.wsb .restWays button{margin:0;justify-self:start}.wsb .restWhen{display:flex;align-items:center;gap:10px;margin:0 0 10px}.wsb .restWhen select{width:auto;margin:0}.wsb .count.round{white-space:nowrap}.wsb .count.round.warn{color:color-mix(in srgb,#d89433 78%,CanvasText);background:color-mix(in srgb,#d89433 18%,transparent)}.wsb .halted{position:absolute;top:14px;right:16px;display:grid;place-items:center;width:30px;height:30px;border-radius:10px;font-size:16px;color:#ffc65c;background:rgba(24,20,10,.72);box-shadow:0 0 0 1px rgba(255,198,92,.45)}.wsb .halt{border-bottom:0;margin:0 0 16px;padding:10px 14px;border-radius:0 12px 12px 0;background:color-mix(in srgb,#d89433 9%,transparent)}.wsb .choices{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.wsb .choices button{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px;border-radius:99px;font-size:13px}.wsb .choices .count{font-size:11px}
   .wsb .journal{margin-top:14px}.wsb .journal>section{margin:0 0 18px;padding:20px 22px}.wsb .journal h2{display:flex;align-items:center;gap:9px;margin:0 0 12px}.wsb .journal .day{margin:0 0 22px}.wsb .journal .day h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0;padding:8px 0;font-size:14px;font-weight:600}.wsb .journal .day h3 small{font-weight:400}.wsb .journal .later{display:block;margin:6px auto 0}
   .wsb .journal .entry{display:grid;grid-template-columns:9px 58px minmax(0,1fr) 170px 190px 118px auto;gap:14px;align-items:center;box-sizing:border-box;width:100%;margin:0;padding:7px 10px;border:0;border-top:1px solid var(--edge);border-radius:0;background:none;text-align:left;font-size:13.5px}.wsb .journal .entry:hover{background:var(--soft)}.wsb .journal .entry .dot{margin:0}.wsb .journal .entry .key{justify-self:start}.wsb .journal .entry>button:last-child{margin:0;padding:5px 10px;font-size:12.5px}
   .wsb .journal .live{padding:11px 10px}.wsb .journal .mark{color:color-mix(in srgb,var(--tone) 72%,var(--dsw-alias-label-primary))}.wsb .journal .time{text-align:right;font-variant-numeric:tabular-nums}.wsb .journal .time small{display:block}.wsb .journal .time .warn{color:#db982f}.wsb .journal .model{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1609,8 +1625,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const create=id=>{if(id)focus(id);point('new');add(false);change('project')},deep=p&&(target==='new'||p.objectives.some(x=>x.id===target))
     const visit=(project,o)=>{focus(project.id);point(o?.id||'');add(false);change('project')}
     // One line that leads to the list on the board. The board has that list already, and an open page shows its own question.
-    const waiting=tab==='board'?[]:db.projects.flatMap(p=>p.objectives.filter(asksYou)).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0)
-    openLimits=()=>{change('usage');if(typeof document!=='undefined')setTimeout(()=>document.querySelector('.wsb [data-limits]')?.scrollIntoView({behavior:'smooth'}),150)}
+    const waiting=tab==='board'?[]:db.projects.flatMap(p=>p.objectives.filter(asksYou)).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0),[toRest,askRest]=S(false)
+    resting=db.rest;openLimits=()=>{change('usage');if(typeof document!=='undefined')setTimeout(()=>document.querySelector('.wsb [data-limits]')?.scrollIntoView({behavior:'smooth'}),150)}
     const showAsks=()=>{kept.delete('board filter');kept.delete('board query');kept.set('counter open',{v:'Need attention',base:'""'});again(turn+1);change('board')}
     // An update turns this page off and on again. It is opened again by itself, see apply.
     single1=db.roles||[]
@@ -1634,12 +1650,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       path(folder)
       if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
     }
-    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
+    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),db.projects.length>0&&!db.rest&&btn('⏸ Pause all work',()=>askRest(!toRest)),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
       h('nav',{className:'tabs'},...['board','timeline','agents','teams','usage','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>{change(k);if(k==='project')point('')}},t(k),navIcon(k==='teams'?'agents':k)))),
       found?.last&&found.last.state!=='installing'&&!(found.changes&&found.last.state==='done')&&h('div',{className:'line attention updated '+found.last.state,role:'status'},h('div',null,found.last.state==='done'?`Workstreams was updated to ${found.last.to}`:found.last.state==='restart'?`Restart DSH to finish the update to ${found.last.to}`:`The update to ${found.last.to} was not installed. Version ${found.version} still runs.`,found.last.state==='failed'?h('small',null,found.last.problem):found.last.titles?.length>0&&news(found.last.titles.slice(0,5),found.last.count)),btn('OK',seen)),
       ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
       waiting.length>0&&h('div',{key:'asks',className:'line attention',role:'status'},h('div',null,plural(waiting.length,'question')+' for you',h('small',null,waiting.slice(0,6).map(({o})=>o.key||title(o)).join(', ')+(waiting.length>6?` and ${waiting.length-6} more`:''))),btn('Show',showAsks)),
       error&&h('div',{role:'alert'},error),!models.length&&h('aside',null,'No model can start work now. Either no fresh quota data has arrived yet, or nothing has more left than you always keep free (Usage → Limits). Settings → Models shows which providers are used.'),
+      db.projects.length>0&&h(Rest,{key:'rest',db,run,open:toRest,show:askRest}),
       db.denied&&h('div',{role:'alert',className:'denied'},h('strong',null,'No session can start in '+db.denied.path),h('p',null,'Windows does not give your account full control of this folder, and DSH needs that to protect your files while agents run commands. Run this line in PowerShell, or choose another folder in Settings. Work then goes on by itself.'),h('pre',null,db.denied.fix),btn('Check again',()=>run('settings',{recheck:true}))),
       !['project','teams','settings'].includes(tab)&&h(Dashboard,{key:'board'+turn,db,models,visit,tab,change,run,busy,create}),
       tab==='settings'&&card('Settings',h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
@@ -1659,7 +1676,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Icon({size}){return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7},h('path',{d:'M6 5h5v14h6M11 12h6'}),...[ [4,5],[19,12],[19,19] ].map(([cx,cy])=>h('circle',{key:cy,cx,cy,r:2})))}
   return {inject:['slots','locale','uiWorkspace'],apply(ctx){
-    openLimits=null
+    resting=undefined;openLimits=null
     openSession=async sid=>{try{await post('open',{sid})}catch{ /* It opens anyway, to read. */ }ctx.uiWorkspace.openSession(sid)}
     ctx.effect(()=>ctx.locale.register(id,'en',{timeline:'Timeline',teams:'Teams',panel:'Workstreams',browse:'Browse…',board:'Board',agents:'Agents',usage:'Usage',history:'History',project:'Projects',settings:'Settings',open:'Open session'}));ctx.effect(()=>ctx.locale.register(id,'sv',{timeline:'Tidslinje',teams:'Team',panel:'Arbetsflöden',browse:'Bläddra…',board:'Tavla',agents:'Agenter',usage:'Användning',history:'Historik',project:'Projekt',settings:'Inställningar',open:'Öppna session'}));t=ctx.locale.bind(id)
     ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Page))

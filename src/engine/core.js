@@ -485,6 +485,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const {step,base}=a;check(Number.isInteger(step)&&step>=-1&&step<=50&&Number.isInteger(base?.at)&&Number.isInteger(base?.projects),'Unknown tour step')
       db.tour={step,base:{at:base.at,projects:base.projects}};return commit()
     }
+    // Everything at once, so that the PC is free for something else. now: sessions stop at once, instead of after their step.
+    if(a.op==='rest'){
+      if(!a.on)return wake()
+      check(a.now===undefined||typeof a.now==='boolean','Choose when to pause');check(a.hours===undefined||Number.isInteger(a.hours)&&a.hours>=1&&a.hours<=168,'Choose 1–168 hours')
+      db.rest={at:db.rest?.at??Date.now(),now:!!a.now,...(a.hours?{until:Date.now()+a.hours*3600000}:a.keep&&db.rest?.until?{until:db.rest.until}:{})};return commit()
+    }
     if(a.op==='settings'){
       check(a.limit===undefined||Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=100,'Choose 1–100 sessions')
       check(a.rounds===undefined||Number.isInteger(a.rounds)&&a.rounds>=0&&a.rounds<=100,'Choose 0–100 extra rounds')
@@ -1094,25 +1100,37 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     return !end?'open':end.kind!=='aborted'?end.kind:end.reason?.kind==='disposed'?'interrupted':'stopped'
   }
   const cutOff=kind=>['open','interrupted','error','quota'].includes(kind)
+  // The owner paused everything (db.rest). A session that stops keeps its place, and goes on where it was. A command that ends
+  // can wake it again, so this is repeated as long as something of it runs.
+  async function lull(o,r,running){
+    if(!r.rested){r.rested=true;(r.waits??=[]).push({at:Date.now(),why:'rest'});o.note=r.role+' is paused with all other work, and goes on where it was.';commit()}
+    (tests.quiet??tests.stop)(r.sid);if(running)await api.cancel({sessionId:r.sid})
+  }
+  const rested=r=>{const w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();delete r.rested}
+  function wake(){
+    if(!db.rest)return
+    for(const {o} of live()){const r=o.runs.at(-1),w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();if(r.rested)later.delete(r.sid)}
+    delete db.rest;retryAt=0;pilotAt=0;commit()
+  }
   // Nothing runs in a session that waits for quota, and DSH may not have it open.
   async function halt(o){
     if(o.dry)return abandon(o,o.live,'blocked','Stopped. What it changed so far is kept in the worktree.')
     mark(o,'stopping');tests.stop(o.live.sid);await api.cancel({sessionId:o.live.sid})
   }
-  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();o.live=null;delete o.testing;delete o.job;delete r.heard;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
+  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();rested(r);o.live=null;delete o.testing;delete o.job;delete r.heard;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
   // Lets a session go on that stopped before its report: DSH went down or the provider failed. The same session
   // continues, because it knows what it already did. unsent: its assignment never arrived, so that is sent again.
   // Without quota it waits in o.dry: at, low (the reading says so), back (the reset), next (no try before this) and
   // ready (there is quota again, but no free place).
   async function revive(p,o,r,kind,unsent){
-    if(o.state==='paused')return abandon(o,r,'paused','Its session was cut off. Continue starts a new one from what is in the worktree.')
+    if(o.state==='paused'&&kind!=='rest')return abandon(o,r,'paused','Its session was cut off. Continue starts a new one from what is in the worktree.')
     const pace=later.get(r.sid)??{at:0,n:0},soon=(ms,n=pace.n)=>later.set(r.sid,{at:Date.now()+ms,n})
     if(reviving||Date.now()<Math.max(calm,pace.at)||held(p,o))return
     const room=()=>working().length<(db.limit||2)&&!full(p,o),limited=kind==='quota'
     if(o.dry?.ready&&!room())return void owed.delete(r.sid)
     reviving=true
     try{
-      const recent=(r.cuts||[]).filter(x=>x.at>Date.now()-6*3600000),dried=recent.filter(x=>x.why==='quota').length,cuts=recent.length-dried
+      const recent=(r.cuts||[]).filter(x=>x.why!=='rest'&&x.at>Date.now()-6*3600000),dried=recent.filter(x=>x.why==='quota').length,cuts=recent.length-dried
       if(unsent?(r.ask.tries||0)>=5:cuts>=3&&!limited&&!o.dry)return abandon(o,r,'blocked',unsent?r.role+' did not accept its assignment. Inspect its session.':r.role+' was cut off three times in six hours. Inspect its session.')
       if(!unsent&&kind==='error'&&!o.dry){
         if(!r.brokeAt){r.brokeAt=Date.now();commit()}
@@ -1143,9 +1161,9 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(unsent)r.ask.tries=(r.ask.tries||0)+1
       else{
         delete r.parked;r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt
-        r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
+        r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error.':kind==='rest'?'the owner paused all work for a while.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
       }
-      refill(o);soon(30000,0);if(dry)beckon();o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
+      refill(o);rested(r);soon(30000,0);if(dry)beckon();o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
       await tell(r)
     }catch(e){
       if(closed)throw e
@@ -1291,6 +1309,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       commit()
     }
     if(o.dry&&(input||state.running)){refill(o);commit()}
+    if(db.rest?.now&&!o.dry&&!input&&o.state!=='stopping'&&(state.running||tests.of(r.sid)||tests.job?.(r.sid)))return lull(o,r,state.running)
     // The full text is only needed until the session has surely started and DSH has saved that.
     if(state.running&&r.ask&&Date.now()-Math.max(r.at,r.cuts?.at(-1)?.at||0)>60000){delete r.ask;commit()}
     // A session may end its turn while its test run waits or goes on. DSH wakes it with the result.
@@ -1310,7 +1329,9 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       // Everything could be read again. That comes first, because a session that was cut off is given up in a paused step.
       if(unwatched(o))mark(o,'running',r.role)
       // It waited for a test run and nobody woke it: DSH was restarted.
-      const ended=whole&&signed.test(reply),step=o.index>=0&&!planning(o)
+      const ended=whole&&signed.test(reply),step=o.index>=0&&!planning(o),unsent=kind==='none'&&!whole&&!!r.ask
+      if(!ended&&db.rest&&(r.rested||unsent||cutOff(kind)))return
+      if(!ended&&r.rested)return revive(p,o,r,unsent?kind:'rest',unsent)
       if(step&&!ended&&kind!=='stopped'&&await waitsForJob(o,r,state.cursor,msg))return
       if(r.parked!==undefined){if(at<=r.parked&&!busyAt.has(r.sid))return revive(p,o,r,cutOff(kind)?kind:'interrupted');delete r.parked}
       if(kind==='none'&&!whole&&r.ask)return revive(p,o,r,kind,true)
@@ -1322,7 +1343,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     if(r.said){reply=(r.said+'\n\n'+reply).trim();delete r.said}
     delete o.testing;delete o.job;delete r.heard;busyAt.delete(r.sid);asleep.delete(r.sid)
-    r.endedAt=Date.now();delete r.ask;later.delete(r.sid)
+    r.endedAt=Date.now();delete r.ask;later.delete(r.sid);rested(r)
     // Evidence for the 5-point step per extra session.
     const after=await route().catch(()=>[]);if(r.quota)r.quota[1]=after.find(x=>x.provider===r.selection.provider&&x.model===r.selection.model)?.left
     r.reply=reply
@@ -1478,7 +1499,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   }
   async function tick(){
     if(closed)return
-    until=Date.now()+patience
+    until=Date.now()+patience;if(db.rest?.until<=Date.now())wake()
     // One session's failure must not hold up the others.
     await Promise.all(live().map(({p,o})=>observe(p,o).then(()=>{
       missed.delete(o.id);if(unwatched(o))mark(o,'running',o.live.role)
@@ -1504,6 +1525,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     for(const {p,o} of all())if(o.milestone&&o.state==='running'&&!o.live&&o.index>=0&&!o.items[o.index])await advance(p,o)
     if(Date.now()<calm)return
     if(Date.now()>=sweepAt){sweepAt=Date.now()+60000;await sweep();if(closed)return}
+    if(db.rest)return
     if(Date.now()>=pilotAt){pilotAt=Date.now()+10000;await pilot();if(closed)return}
     const queue=all().filter(({p,o})=>o.state==='queued'&&!o.live&&!held(p,o)).filter(({p,o})=>{
       const m=full(p,o);if(m)wait(o,`Waiting: ${m.key} runs at most ${m.limit} session${m.limit>1?'s':''} at once.`,false)

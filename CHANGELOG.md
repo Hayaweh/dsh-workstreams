@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.56 - 2026-12-25
+
+### New
+
+- **Pause all work.** One button at the top stops everything at once, for when you need the PC for something else, or lets the running sessions finish their step first. **Resume all work** goes on: each session continues where it was. You can also let it go on by itself after some hours. Other sessions in DSH are not touched.
+
 ## 0.2.55 - 2026-12-25
 
 ### New

@@ -58,6 +58,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 ## Sessions and quota
 
 - The number of sessions at once is a setting, 2 at first.
+- The owner can pause everything (`rest` on the board: `at`, `now`, `until`). With `now`, running turns are cancelled and their commands and test runs stopped, again whenever one wakes up. The sessions keep their places. Without it, they finish their step. Nothing new starts in either case, and a restart of DSH does not end it. On resuming, the same sessions are told to go on, one after the other. This does not count as a failure, and the time is not counted as work.
 - While a milestone takes in the project version (its own Integrator step), none of its objectives start, because each starts from the milestone's branch. The page says so (`joining` in `client.js`), as places may be free meanwhile.
 - A milestone can have its own, lower limit, chosen when its plan is approved and changeable at any time. It then finishes the parts it has begun before it begins others. Lowering a limit never stops a session.
 - [Models and budget](INTERFACES.md#models-and-budget) describes when a session may start.
