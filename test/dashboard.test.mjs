@@ -69,6 +69,13 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
   const merge=up.items;for(const [items,said] of [[[{...step[0],recheck:true}],/Checking the merge/],[step,/Integrator at work/],[[],/Planning/]]){up.items=items;assert.match(words(card('W-1')),said)}
   up.items=merge;up.testing='running';assert.match(words(card('W-1')),/Testing/);delete up.testing
   card('W-1').props.onClick();assert.equal(words(render().find(x=>x.props?.className==='pill')),'Resolving a conflict');fresh();click('board')
+  // Work that goes back and forth shows its round, and a finished one how much the reviews let pass
+  {
+    const part=(role,more={})=>({role,mandate:'m',task:'t',selection,...more}),was=[two.items,two.index,two.state,two.note,two.parent];Object.assign(two,{items:[part('Engineer'),part('Reviewer',{scope:'read only'}),part('Engineer',{round:2}),part('Reviewer',{scope:'read only',round:2})],index:1,state:'running',note:'',parent:undefined})
+    const badge=()=>card('W-3').children.flat(3).flatMap(x=>x?.children||[]).find(x=>/round/.test(x?.props?.className||''));assert.ok(!badge(),'the first round needs no words');two.index=2;assert.equal(words(badge()),'Round 2');assert.ok(!/warn/.test(badge().props.className));two.items[2].round=7;assert.ok(/warn/.test(badge().props.className))
+    two.state='verification';two.index=4;two.gaps=[{key:'a'},{key:'b'},{key:'c',in:'x'}];assert.ok(!badge());assert.match(words(card('W-3')),/2 known gaps/);delete two.gaps;assert.doesNotMatch(words(card('W-3')),/known gap/)
+    ;[two.items,two.index,two.state,two.note,two.parent]=was
+  }
   card('W-3').props.onClick();assert.match(words(render()),/It cannot start before that, also when places are free/);project.objectives=kept;fresh()
 }
 // The role library: each role once, with its teams and what differs between them. Saving sends only what was changed
@@ -472,7 +479,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     project.auto={start:true,plans:false,teams:true,results:false,at:2};assert.deepEqual(state(),['mixed',true,false,true,false,true,false]);assert.ok(has('3 of 6 on'));assert.ok(has('Backlog items at once'))
     await flip('Auto-start approved plans').props.onClick();assert.deepEqual(last(),['auto',false,false,true,false,false,2]);await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',true,true,true,true,true,2])
     project.auto={start:true,plans:true,teams:true,results:true,gaps:true,at:3};assert.equal(state()[0],true);assert.ok(has('All on'));await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',false,false,false,false,false,3])
-    project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));delete project.auto;delete project.pilot;fresh();click('project');press('Project settings')
+    project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));assert.ok(has('No new work starts by itself'));fresh();click('board');{const sign=()=>render().find(x=>x.props?.className==='halted');assert.equal(sign().props.title,project.pilot);const said=project.pilot;delete project.pilot;assert.ok(!sign());project.pilot=said}delete project.auto;delete project.pilot;fresh();click('project');press('Project settings')
   }
   await button('Turn syncing off').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['autosync',false])
   project.sync={...sync,problem:'Edits are in the way.'};click('board');assert.ok(has('Not in sync with '));assert.ok(has('Edits are in the way.'));button('View project').props.onClick();assert.ok(button('Sync now'))

@@ -1,7 +1,8 @@
 import {readFileSync,writeFileSync,renameSync} from 'node:fs'
 import {randomUUID as uid,createHash} from 'node:crypto'
 import {reply,hint,questionHint,answers,buttons,form,decisive,mayNot} from './replies.js'
-import {permissionCard,questionCard,planCard,reportCard,resultCard} from './cards.js'
+import {permissionCard,questionCard,planCard,reportCard,resultCard,gapLine} from './cards.js'
+import {choices,pending,picked} from '../engine/choices.js'
 import {gateway} from './gateway.js'
 
 // The owner's own Discord bot. It posts, and it reads only replies to its messages and messages that mention it.
@@ -24,8 +25,8 @@ export function needs(o,q,a,p,may){
   }
   if(o.state==='staffing'&&a)return {key:`${o.id}:plan:${at}${mark(a)}`,head:'Plan ready to approve',color:orange,...planCard(o,a)}
   if(o.state==='staffing')return {key:`${o.id}:plan:${at}`,head:'Plan ready to approve',text:o.note,color:orange}
-  if(o.state==='verification'&&may)return {key:`${o.id}:ready:${at}${mark(o.tree?.head??'')}`,head:'Ready to accept',color:orange,...resultCard(p,o)}
-  if(o.state==='verification')return {key:`${o.id}:ready:${at}`,head:'Ready to accept',text:o.note||'All assignments are finished.',color:orange}
+  if(o.state==='verification'&&may)return {key:`${o.id}:ready:${at}${mark((o.joined?.head===o.tree?.head?o.joined?.was:o.tree?.head)??'')}`,head:'Ready to accept',color:orange,...resultCard(p,o)}
+  if(o.state==='verification')return {key:`${o.id}:ready:${at}`,head:'Ready to accept',text:(o.note||'All assignments are finished.')+(g=>g?`\n\n**${g===1?'1 known gap':g+' known gaps'}** from the reviews.`:'')(o.gaps?.filter(x=>!x.in).length||0),color:orange}
   if(o.state==='blocked'&&may&&o.asks){
     const x=o.asks,r=o.runs.findLast(r=>r.sid===x.sid),team=a?planCard(o,{...a,team:'**Suggested team**'}):null,said=x.question?`**${x.role} asks**\n${x.question}`:reportCard(r).text||o.note
     return {key:`${o.id}:blocked:${at}${a?mark(a):''}`,head:x.changes?'Changes asked for':team?'Another team suggested':'Needs your decision',color:orange,...(team??(r?.reply?{file:{name:'report.md',text:r.reply}}:{})),text:short([x.changes&&o.note,said,x.misfit&&`It also suggests a different team, but ${x.misfit}. Choose the team in Workstreams.`,team?.text].filter(Boolean).join('\n\n'),3600)}
@@ -42,7 +43,7 @@ export function unsynced(p){
 function finished(p,o){
   const up=o.parent&&p.objectives.find(x=>x.id===o.parent),list=up?p.objectives.filter(x=>x.parent===up.id):[]
   return {key:`${o.id}:done:${o.acceptedAt}`,head:up?'Merged into '+up.key:o.milestone?'Milestone accepted':'Accepted',color:green,
-    text:up?`${list.filter(x=>x.state==='accepted').length} of ${list.length} objectives done`:o.merged?`Merged into ${o.merged.into}`:''}
+    text:up?`${list.filter(x=>x.state==='accepted').length} of ${list.length} objectives done`:[o.merged&&`Merged into ${o.merged.into}`,gapLine(p,o)].filter(Boolean).join('\n')}
 }
 
 // hold: how long something must need the owner before it is posted, so a quick answer posts nothing.
@@ -81,10 +82,15 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
   }
   // The message itself. Its buttons are there only while presses can arrive.
   function compose(p,o,e,tag,whole=true){
-    const q=e.q&&asked.get(e.q),done=answered.get(e.q)||[],a=may()&&o?offer(o):undefined,reads=tag&&o&&cfg.people.some(x=>x.reply)
-    const keys=reads&&line?.ready?buttons(o,e,q,{done,may:may(),a,whole}):[],text=done.length?questionCard(q.role,q.questions,done).text:e.text
+    const q=e.q&&asked.get(e.q),done=answered.get(e.q??e.key)||[],a=may()&&o?offer(o):undefined,reads=tag&&o&&cfg.people.some(x=>x.reply)
+    const keys=reads&&line?.ready?buttons(o,e,q,{done,may:may(),a,whole}):[],text=q&&done.length?questionCard(q.role,q.questions,done).text:keys.some(x=>x.components.some(y=>/^ws:say/.test(y.custom_id)))?turn(o,e.text,done):e.text
     const tip=!whole?'⚠️ This is not all of it, because the bot may not attach files here. Give it Attach Files, or decide in Workstreams.':!reads||keys.length?keys.length&&o.state==='staffing'&&!a&&(o.milestone||o.items[o.index]?.plan)?'_Approve it in Workstreams._':'':q?.permission?'_Reply `allow` to allow this once, or `refuse`._':q?questionHint(q.questions):e.input?'':hint(o,may(),a)
     return {keys,embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:short([o&&`**${title(o)}**`,text].filter(Boolean).join('\n\n'),3900-tip.length)+(tip?'\n\n'+tip:''),color:e.color,footer:{text:p?.name?`Workstreams · ${p.name}`:'Workstreams'}}]}
+  }
+  // Several questions in one report are answered one after another, so the message says which one the buttons are for.
+  function turn(o,said,done){
+    const list=choices(pending(o)),k=done.length;if(list.length<2)return said
+    return `${said}\n\n${done.map((v,i)=>`✅ ${i+1}. ${short(v,200)}\n`).join('')}**Question ${k+1} of ${list.length}:** ${short(list[k].question,500)}`
   }
   const nonce=s=>createHash('sha256').update(s).digest('hex').slice(0,24)
   // Discord drops a repeated nonce, so a retry after a lost answer does not post twice. Only an attention message tags anyone.
@@ -110,7 +116,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     for(const [id,x] of Object.entries(cfg.posts).filter(([,x])=>x.at&&!current.has(x.key)).slice(0,5)){
       const at=x.at;delete x.at;save();await call(`/channels/${at}/messages/${id}`,{method:'PATCH',body:{components:[]}}).catch(()=>{})
     }
-    for(const id of answered.keys())if(!asked.has(id))answered.delete(id)
+    for(const id of answered.keys())if(!asked.has(id)&&!current.has(id))answered.delete(id)
   }
   async function status(){
     const base={token:!!await secret(),attention:cfg.attention||'',progress:cfg.progress||'',projects:cfg.projects,people:cfg.people,problem:sendProblem||readProblem||lineProblem,channels:[]}
@@ -264,13 +270,23 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     const strip=()=>{delete post.at;save();return call(`/channels/${d.channel_id??d.message.channel_id}/messages/${d.message.id}`,{method:'PATCH',body:{components:[]}}).catch(()=>{})}
     if(!o||post.input&&!q||!post.input&&need(o)?.key!==post.key){await whisper('This is already settled or has changed. Nothing was done.');return strip()}
     if((decisive(word)||q?.guarded)&&!decides(user.id))return whisper(mayNot)
-    const done=answered.get(post.q)||[],list=q?.questions,k=Number(step),x=list?.[k]
+    const done=answered.get(post.q??post.key)||[],list=q?.questions,k=Number(step),x=list?.[k]
     // A second press on a question that was just answered must not answer the next one.
     if(list&&(!x||k!==done.length))return whisper('This question was just answered.')
-    if(d.type===3&&['answer','feedback','more'].includes(word))return back({type:9,data:form(word,o,x,k)})
+    if(d.type===3&&['answer','feedback','more'].includes(word))return back({type:9,data:form(word,o,x,k,done)})
     const fields=(d.data.components||[]).flatMap(x=>x.components??[x.component]).filter(Boolean),typed=String(fields.find(x=>x.value!==undefined)?.value??'').trim()
     const files=fields.flatMap(x=>x.type===19?x.values||[]:[]).map(id=>d.data.resolved?.attachments?.[id]).filter(Boolean),hook=`/webhooks/${d.application_id}/${d.token}`
     let text=d.type===5?word+' '+typed:word
+    // Options from a report. The answers to several questions go out together.
+    const own=!post.input&&choices(pending(o))||[]
+    if(word==='say'){
+      const mine=k===done.length&&own[k]?.options[pick-1]?.value;if(!mine)return whisper('This question was just answered.')
+      const all=[...done,mine];if(all.length<own.length){
+        answered.set(post.key,all);const {embeds,keys}=compose(board().projects.find(p=>p.objectives.includes(o)),o,need(o),true);return back({type:7,data:{embeds,components:keys}})
+      }
+      text='answer '+picked(own,all)
+    }else if(word==='agree')text='answer Agreed. Do what you recommend.'
+    else if(word==='answer'&&d.type===5&&!list&&done.length)text='answer '+picked(own,done)+'\n'+typed
     if(list){
       let mine;try{[mine]=answers([x],d.type===5?typed:pick??(d.data.values||[]).join(','))}catch(e){if(!(e instanceof RangeError))throw e;return whisper(e.message)}
       const all=[...done,mine]
@@ -288,7 +304,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     await back({type:5})
     let out;try{out=await reply({text,post,board,asked,needs:need,run,action:change,offer,may:decides(user.id),files,bring,...(give?{give}:{})})}
     catch(e){out=e instanceof RangeError?e.message:'That did not work. Check it in Workstreams.'}
-    if(list&&!asked.has(post.q))answered.delete(post.q)
+    if(list?!asked.has(post.q):need(o)?.key!==post.key)answered.delete(post.q??post.key)
     const who=cfg.people.find(x=>x.id===user.id)?.name
     await call(hook+'/messages/@original',{method:'PATCH',body:{content:short(`**${who}:** ${out}`,1900),allowed_mentions:none}})
     if(post.input?!asked.has(post.q):need(o)?.key!==post.key)await strip()

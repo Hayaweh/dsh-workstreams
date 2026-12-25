@@ -1,6 +1,7 @@
 // What a decision is about, written for Discord: a short text for the message, and the rest as a file next to it.
 // needed: the file belongs to the decision, so without it the message may not offer to approve.
 import {evidence,prose} from '../engine/review.js'
+import {gaps} from '../engine/gaps.js'
 export const cut=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s}
 const line=(s,n)=>cut(String(s??'').trim().split('\n')[0],n),fence='```',model=(s,more)=>s?s.model+(s.reasoningEffort?' · '+s.reasoningEffort:'')+(more?.length?', then '+more.map(x=>x.model).join(', '):''):'no model yet'
 const rights=x=>x.scope==='read only'?'only reads':x.scope==='full access'?'**full access to your PC**':'changes files'
@@ -49,8 +50,13 @@ export function reportCard(r){
   const text=[all&&`**Report of ${r.role}**\n${cut(all,1100)}`,checks&&`**Checks**\n${checks}`,found.length&&`**Findings**\n${found.slice(0,6).map(f=>`${dot[f.severity]} ${cut(f.title,160)}`).join('\n')}${found.length>6?`\n…and ${found.length-6} more`:''}`].filter(Boolean).join('\n\n')
   return {text,...(all.length>1100||found.length?{file:{name:'report.md',text:r.reply}}:{})}
 }
+// How many faults and ideas the reviews let pass, so that nobody accepts them unseen.
+export function gapLine(p,o){
+  const list=gaps(p,o).filter(g=>!g.in),n=k=>list.filter(g=>g.severity===k).length;if(!list.length)return ''
+  return `**${list.length===1?'1 known gap':list.length+' known gaps'}** · ${[n('must')&&`🔴 ${n('must')} must be fixed`,n('should')&&`🟠 ${n('should')} should be fixed`,n('idea')&&`💡 ${n('idea')} ${n('idea')===1?'idea':'ideas'}`].filter(Boolean).join(' · ')}`
+}
 export function resultCard(p,o){
   const list=p.objectives.filter(x=>x.parent===o.id),r=o.milestone?undefined:o.runs.findLast(r=>r.reply&&(r.passed||r.overruled)),card=reportCard(r)
   const done=o.milestone?list.map(x=>`✅ **${x.key}** ${line(x.goal,110)}`).join('\n'):''
-  return {...card,text:cut([o.note||'All assignments are finished.',done,card.text].filter(Boolean).join('\n\n'),3600)}
+  return {...card,text:cut([o.note||'All assignments are finished.',gapLine(p,o),done,card.text].filter(Boolean).join('\n\n'),3600)}
 }

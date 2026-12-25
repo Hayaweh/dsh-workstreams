@@ -178,6 +178,8 @@ try{
   await act('again',f);await turn(f,'v4\nWORK_DONE',true);await turn(f,'ok\nWORK_DONE');await turn(f,'QA finding four\nCHANGES_NEEDED');assert.equal(get(f).state,'blocked');assert.match(get(f).note,/3 extra/)
   // Without a limit it goes on by itself, but stops when a round changes no files.
   await act('again',f,{unlimited:true});assert.ok(get(f).unlimited);await turn(f,'v5\nWORK_DONE',true);await turn(f,'ok\nWORK_DONE');await turn(f,'QA finding five\nCHANGES_NEEDED')
+  // After five rounds of changes somebody looks at all of them first.
+  assert.equal(get(f).live.role,'Adviser');await turn(f,'Rebuild it\nWORK_DONE');
   assert.equal(get(f).live.role,'Engineer');assert.ok(get(f).history.some(x=>/Round 6 starts/.test(x.note)));await turn(f,'I disagree\nWORK_DONE');await turn(f,'ok\nWORK_DONE');await turn(f,'QA finding six\nCHANGES_NEEDED')
   assert.equal(get(f).state,'blocked');assert.match(get(f).note,/changed no files/)
   await act('rounds',f,{unlimited:false});assert.equal(get(f).unlimited,undefined);assert.ok(get(f).review)

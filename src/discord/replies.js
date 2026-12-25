@@ -1,6 +1,7 @@
 // What people may do in Discord, with buttons or by replying. Deciding (approve, accept, merge, allow, continue anyway) needs a right
 // of its own. Deleting, choosing another team and merging changed hook scripts stay in Workstreams.
 import {cut} from './cards.js'
+import {choices,advises,pending} from '../engine/choices.js'
 export const decisive=w=>['approve','accept','merge','allow','refuse','next'].includes(w)
 const many=q=>q.length>1
 
@@ -81,13 +82,17 @@ export function buttons(o,e,q,{done=[],may=false,a,whole=true}={}){
       if(!x.intent)list.push(b(`pick:${k}:skip`,'Skip'))
     }
   }else{
-    const step=nextStep(o),skip=may&&passes(o)
+    const step=nextStep(o),skip=may&&passes(o),asks=pending(o),own=choices(asks),k=done.length,options=own[k]?.options||[],plain=!options.length&&advises(asks)
+    // What a session wrote as options can be picked. Answer… stays for everything else, also with files.
+    for(let i=0;i<options.length;i+=5)first.push({type:1,components:options.slice(i,i+5).map((x,j)=>b(`say:${k}:${i+j+1}`,x.label,1))})
+    if(plain)list.push(b('agree','Agree with the recommendation',1))
     if(may&&a&&!inform)list.push(b('approve',a.op==='decide'?'Use this team':replans(o)?'Approve the steps':'Approve and start',3))
     if(may&&o.state==='verification'&&!inform){if(o.tree?.head)list.push(b('merge','Accept and merge',3));list.push(b('accept',o.tree?.head?'Accept without merging':'Accept',o.tree?.head?2:3))}
-    if(o.open?.length&&!o.asks)list.push(b('answer','Answer…',1))
+    const free=options.length?'Other answer…':'Answer…',light=options.length||plain?2:1
+    if(o.open?.length&&!o.asks)list.push(b('answer',free,light))
     if(o.milestone&&o.state==='staffing'||replans(o))list.push(b('feedback','Revise plan…'))
     if(o.state==='verification'&&!o.parent)list.push(b('feedback','Request changes…'))
-    if(o.asks&&!o.asks.changes&&!silent(o.asks))list.push(b('answer',o.asks.research?'Answer and go on…':o.asks.team?'Keep the team and answer…':'Answer…',o.asks.team?2:1))
+    if(o.asks&&!o.asks.changes&&!silent(o.asks))list.push(b('answer',o.asks.research?'Answer and go on…':o.asks.team?'Keep the team and answer…':free,o.asks.team?2:light))
     if(o.asks?.research)list.push(b('more','Send back…'))
     if(step)list.push(b('continue',step.op==='again'?'Fix and review again':step.op==='recheck'?'Try this step again':step.op==='continue'?'Continue':step.then==='retry'?'Try again':step.op==='decide'?'Go on':'New attempt',list.length?2:1))
     if(skip)list.push(b('next',skip))
@@ -95,12 +100,14 @@ export function buttons(o,e,q,{done=[],may=false,a,whole=true}={}){
   const rows=first;while(list.length)rows.push({type:1,components:list.splice(0,5)})
   return rows
 }
-// The form behind Answer…, Revise plan… and Request changes…. x: the question it answers, if any, and k its number.
-export function form(word,o,x,k){
+// The form behind Answer…, Revise plan… and Request changes…. x: the question of a session it answers, if any, and k its number.
+// The question stands in the form, because Discord covers the message with it. done: the options picked so far.
+export function form(word,o,x,k,done=[]){
+  const asks=x?[x.question,x.detail,(x.options||[]).map((y,i)=>`${i+1}. **${y.label}**${y.description?' · '+y.description:''}`).join('\n')].filter(Boolean).join('\n\n'):word==='answer'?[choices(pending(o))[done.length]&&done.length?done.map((v,i)=>`✅ ${i+1}. ${cut(v,200)}`).join('\n'):'',pending(o)].filter(Boolean).join('\n\n'):'',shown=asks?[{type:10,content:cut(asks,3800)}]:[]
   const field=(i,label,max=4000)=>({type:18,label:cut(label,45),component:{type:4,custom_id:'t'+i,style:2,required:true,max_length:max}})
   const files={type:18,label:'Files (optional)',description:'They go with what you write. Up to 10.',component:{type:19,custom_id:'files',min_values:0,max_values:10,required:false}}
   return {custom_id:'ws:'+word+(x?':'+k:''),title:cut(word==='feedback'?(o.state==='verification'?'Request changes to ':'Revise plan ')+o.key:'Answer '+o.key,45),
-    components:x?[field(0,x.question),files]:[field(0,word==='feedback'?(o.state==='verification'?'What should change?':'What should be different?'):word==='more'?'What is missing?':'Your decision'),files]}
+    components:x?[...shown,field(0,'Your answer'),files]:[...shown,field(0,word==='feedback'?(o.state==='verification'?'What should change?':'What should be different?'):word==='more'?'What is missing?':'Your answer'),files]}
 }
 const help='I understand `status`, `pause`, `continue`, `answer`, `more` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it. With the right to approve, also `approve`, `accept`, `merge`, `next`, `allow` and `refuse`, always as a reply to the message about it.'
 const vague=/^(approved|delete|overrule|yes|no|ok|okay|lgtm)\b/i
@@ -176,7 +183,7 @@ export async function reply({text,post,board,asked,needs,run,action,may=false,of
     if(['answer','more'].includes(word)){
       if(!rest)return word==='more'?'Write what is missing after `more`.':'Write your decision after `answer`.'
       if(rest.length>4000)return 'Keep the answer under 4,000 characters.'
-      if(o.open?.length&&!o.asks&&word==='answer'){const x=o.open[0];await go({op:'reply',sid:x.sid,text:rest,...with1});return `Sent. Every step of ${o.key} that starts from now on gets your answer to ${x.role}.`}
+      if(o.open?.length&&!(o.state==='blocked'&&o.asks)&&word==='answer'){const x=o.open[0];await go({op:'reply',sid:x.sid,text:rest,...with1});return `Sent. Every step of ${o.key} that starts from now on gets your answer to ${x.role}.`}
       if(!o.asks||o.asks.changes)return `${o.key} is not waiting for an answer. It is: ${o.state}.`
       const {role,next,research}=o.asks
       if(research&&word==='answer'){await go({op:'decide',then:'next',text:rest,...with1});return next?`Sent. ${next} goes on with the report and your answer.`:'Sent. The research is finished.'}

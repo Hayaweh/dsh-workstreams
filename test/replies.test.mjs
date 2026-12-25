@@ -3,7 +3,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {engine} from '../src/engine/core.js'
-import {notifier,ref} from '../src/discord/notify.js'
+import {notifier,ref,needs} from '../src/discord/notify.js'
 import {gateway} from '../src/discord/gateway.js'
 import {permissionCard,questionCard,planCard,reportCard} from '../src/discord/cards.js'
 import {answers,nextStep,hint,buttons,reply} from '../src/discord/replies.js'
@@ -121,6 +121,28 @@ try{
   assert.match((await press(post,'ws:pick:0:2'))[0][2].data.content,/just answered/,'a double press does not answer the next one')
   const menu=out[0][2].data.components[0].components[0];assert.deepEqual([menu.type,menu.max_values,menu.options.map(x=>x.label)],[3,3,['S','M','L']]);out=await press(post,'ws:pick:1',{values:['1','2']});assert.match(out[0][2].data.embeds[0].description,/✅ S, M/);assert.deepEqual(labels(out[0][2].data),['Answer…','Skip'])
   out=await press(post,'ws:answer:2');assert.equal(out[0][2].data.custom_id,'ws:answer:2');out=await press(post,'ws:answer:2',{type:5,values:['two\nlines']});assert.match(out[1][2].content,/Sent to Engineer/);assert.deepEqual((await got).answers.map(x=>x.custom??x.selected),[['Red'],['S','M'],'two\nlines'])
+  // --- Options that a session wrote in its report
+  {
+    const asked1=(question,more={})=>reset(1,{state:'blocked',index:0,items:[item('Engineer'),item('Reviewer',{scope:'read only'})],asks:{sid:'s1',role:'Engineer',question},open:undefined,review:undefined,history:[...get(1).history,{at:time}],...more}),kind=x=>x.components.map(y=>[y.type,y.component?.type,y.content])
+    const text='Which look?\n- A (recommended): calm\n- B: loud';asked1(text);get(1).runs=[{sid:'s1',index:0,role:'Engineer',reply:'Done.\nOWNER DECISION\n'+text+'\n\nBLOCKED',at:1,endedAt:2}];await n.tick();post=about(1)
+    assert.deepEqual(labels(post).slice(0,3),['A (recommended): calm','B: loud','Other answer…']);assert.match(post.embeds[0].description,/Which look\?/)
+    // The form shows the question again, because it covers the message
+    out=await press(post,'ws:answer');assert.equal(out[0][2].type,9);assert.deepEqual(kind(out[0][2].data),[[10,undefined,text],[18,4,undefined],[18,19,undefined]]);assert.equal(out[0][2].data.components[1].label,'Your answer');assert.equal(get(1).state,'blocked')
+    out=await press(post,'ws:say:0:2');assert.match(out[1][2].content,/tries again with your answer/);assert.equal(get(1).state,'queued');assert.equal(get(1).decisions.at(-1).text,'Option B: loud');assert.match((await press(post,'ws:say:0:1'))[0][2].data.content,/already settled/)
+    // Only a recommendation: agree with one press
+    asked1('Split it off? I recommend yes.');get(1).runs=[{sid:'s1',index:0,role:'Engineer',reply:'Done.\nOWNER DECISION\nSplit it off? I recommend yes.\n\nBLOCKED',at:1,endedAt:2}];await n.tick();post=about(1);assert.deepEqual(labels(post).slice(0,2),['Agree with the recommendation','Answer…']);await press(post,'ws:agree');assert.equal(get(1).decisions.at(-1).text,'Agreed. Do what you recommend.')
+    // Two questions, one after another, and answered together. An open question in finished work takes the same way.
+    const both='1. Books?\n   - A: out\n   - B: in\n2. Fire?\n   - A: now\n   - B: later';reset(1,{state:'running',index:1,asks:undefined,review:undefined,runs:[{sid:'s1',index:0,role:'Engineer',passed:true,reply:'Done.\nOWNER DECISION\n'+both+'\n\nWORK_DONE',at:1,endedAt:2}],decisions:undefined,open:[{sid:'s1',role:'Engineer',at:1,question:both}],live:{sid:'other',role:'Reviewer'}});await n.tick();post=about(1)
+    assert.match(post.embeds[0].description,/Question 1 of 2:\*\* 1\. Books\?$/);assert.deepEqual(labels(post),['A: out','B: in','Other answer…']);out=await press(post,'ws:say:0:1');assert.equal(out.length,1);assert.equal(out[0][2].type,7);assert.match(out[0][2].data.embeds[0].description,/✅ 1\. A: out[^]*Question 2 of 2:\*\* 2\. Fire\?/);assert.deepEqual(labels(out[0][2].data),['A: now','B: later','Other answer…'])
+    assert.match((await press(post,'ws:say:0:1'))[0][2].data.content,/just answered/);const wide=(await press(post,'ws:answer'))[0][2].data.components[0].content;assert.match(wide,/^✅ 1\. A: out[^]*Books/)
+    await press(post,'ws:say:1:2');assert.equal(get(1).decisions.at(-1).text,'1. Books? → Option A: out\n2. Fire? → Option B: later')
+    // A question of a running session stands in the form too
+    reset(1,{state:'running',open:undefined,runs:[],live:{sid:'sess',role:'Engineer'}});got=ask([q[0]]);await n.tick();post=about(1);const shown=(await press(post,'ws:answer:0'))[0][2].data.components[0];assert.equal(shown.type,10);assert.ok(shown.content.startsWith(q[0].question));assert.match(shown.content,/1\. \*\*Red\*\*/);await press(post,'ws:pick:0:1');await got
+    // How much the reviews let pass, before he accepts
+    const o={id:'z',key:'Z-1',goal:'Z',state:'verification',index:1,items:[item('Reviewer',{scope:'read only'})],runs:[{sid:'r',index:0,role:'Reviewer',passed:true,target:'c',review:{tests:[],findings:[{severity:'should',title:'One',where:'',detail:''},{severity:'idea',title:'Two',where:'',detail:''}]}}],history:[{at:1}],gaps:[{key:'1'},{key:'2'}]},p={objectives:[o]}
+    assert.match(needs(o,undefined,undefined,p,true).text,/\*\*2 known gaps\*\* · 🟠 1 should be fixed · 💡 1 idea/);assert.match(needs(o).text,/2 known gaps/);o.runs[0].review.findings=[];delete o.gaps;assert.doesNotMatch(needs(o,undefined,undefined,p,true).text+needs(o).text,/gap/)
+    console.log('PASS options from a report as buttons, the question in the form, and known gaps')
+  }
   // --- Deciding needs a right of its own
   {
     const desc=m=>m.embeds[0].description,permit=(command,more={})=>{const id='c'+command.length;held.saw({agent,callId:id,name:'pwsh',arguments:{command,...more}});const own=new AbortController();return held.permission({agent,toolName:'pwsh',callId:id,reason:'r',signal:own.signal},()=>new Promise(()=>{}))}

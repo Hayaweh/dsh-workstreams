@@ -23,6 +23,8 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 - Reviewers cannot edit files. They get the exact version under review and report in a [fixed form](INTERFACES.md#review-evidence).
 - Changes go back to the role that did the work, then all reviews run again. After the chosen number of extra rounds the owner decides.
+- After every 5 rounds (a setting, `fresh`, 0 for never) an Adviser comes first: a read-only step marked `advice`, on the model of the reviewer, that reads the findings of all rounds and says how to finish. It judges nothing, so its report is neither a review nor a source of known gaps.
+- A reviewer may suggest another team. If that names only the author of the work and the reviews that were there already, it is a normal round of changes (`ownTeam` in `core.js`).
 - A question for the owner stops the objective until it is answered.
 - What a review lets pass is a known gap: findings marked `should` or `idea`, and a `must` if the owner went on despite it. A newer review by the same role replaces its older one. The milestone lists the gaps of all its parts, and a separate objective lists its own.
 - When the owner accepts the work, he ticks the gaps to fix. They become one objective in the backlog that comes after this work. Faults are ticked at first, ideas are not. Reviewers are told that this makes nothing less strict.
@@ -48,7 +50,9 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 - After each commit, the branch is merged in memory with the place it goes to: the project, or the milestone for its parts. No files change. Other unfinished work is not compared. It can still change, and once it is merged it is part of the project.
 - When something is merged into the project, the other branches are compared again.
-- A conflict is resolved by a session that knows both goals, then the reviews run again. The owner is asked if the goals contradict each other.
+- Documents (Markdown, reStructuredText, AsciiDoc) are combined first, without a session (`blend.js`): lines that both sides added are both kept, what is merged already first, and changes to different sentences or table cells are joined. If both sides changed the same sentence, the conflict stays. Code is never combined this way.
+- If only documents are left in conflict, a session resolves them, but the work is not reviewed again.
+- Any other conflict is resolved by a session that knows both goals, then the reviews run again. The owner is asked if the goals contradict each other.
 - A clean merge does not prove that the result works.
 
 ## Sessions and quota
@@ -68,7 +72,7 @@ Six switches per project, each by itself. Only auto-resolve conflicts is on at f
 - **Auto-approve plans:** plans are approved as they are. Together with auto-start, backlog items without a plan are planned too. Without auto-start, an approved plan waits in the backlog. A plan with a new role, or without a model the owner asked for, always waits for him. So does one with a role that has [full access](#safety).
 - **Auto-approve team revisions:** a team that an agent suggests takes over at once. It still waits for the owner if it has a role that is neither in the library nor in the team, if a role has no model, if it adds a role with full access, or if the agent also asks a question.
 - **Auto-accept results:** finished work is merged. The owner cannot ask for changes first.
-- **Auto-resolve conflicts:** a session combines conflicting work as described under [Conflicts](#conflicts). With the switch off, the conflict waits for the owner. Stored as `autoresolve: false` on the project.
+- **Auto-resolve conflicts:** a session combines conflicting work as described under [Conflicts](#conflicts). With the switch off, every conflict, also in documents, waits for the owner. Stored as `autoresolve: false` on the project.
 - **Auto-create objectives for gaps:** when work is accepted by itself or from Discord, its known gaps become an objective, without the ideas. Gaps found while fixing gaps stay listed only, otherwise this could go on forever. With the switch off, accepted work with faults on its list is marked on the board.
 
 Also:
@@ -129,3 +133,4 @@ Also:
 - The page talks to the plugin over DSH's local web server. Only this computer can reach it.
 - Git hooks run in the project folder during a merge and a push, so that Git LFS and similar tools work. They run outside the sandbox. A merge that changes what they run waits for the owner, and the approval counts for that commit only. Hooks never run for merges and commits in worktrees.
 - From Discord, people you choose can answer, continue, pause, ask for a revised plan and ask for changes to a finished result. A second right, off at first, lets a person also decide: allow a command, approve a plan or team, accept, merge, and go on despite a review. The message then holds what is decided on, with a file when it is long, and offers no approval when not all of it could be shown. An approval counts only for exactly what the message showed. Deleting, choosing another team, and merging changed hook scripts are only possible on the page.
+- Options that a session writes in its question (`- A (recommended): …`) become buttons (`choices.js`). Only lists that are clearly options count; otherwise there is just the form for a written answer. The form repeats the question.

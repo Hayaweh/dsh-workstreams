@@ -444,6 +444,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const takesIn=m=>`${m.key||title(m)} takes in the current project version first, and this one starts from the result. It cannot start before that, also when places are free.`
   // A milestone also runs while only its objectives work, so its card says what its own session does.
   const ownWork=o=>{const x=o.items[o.index];return !o.milestone||!o.live||status(o)!=='Running'?'':!x||x.plan?'Planning':x.merge?'Resolving a conflict':x.recheck?'Checking the merge':o.live.role+' at work'}
+  // Which review round the work is in, for work that goes back and forth.
+  const roundOf=o=>o.milestone||['accepted','backlog','verification','merging'].includes(o.state)?0:o.items.slice(0,o.index+1).findLast(x=>x.round)?.round||0
+  const rounds1=o=>roundOf(o)>1&&h('span',{className:'count round'+(roundOf(o)>5?' warn':''),title:`The work was sent back ${roundOf(o)-1} ${roundOf(o)===2?'time':'times'}`},'Round '+roundOf(o))
   const mood=(p,o)=>allDry(p,o)?'Waiting for quota':joining(p,o)?'Waits for '+(joining(p,o).key||'its milestone'):ownWork(o)||status(o)
   const cardTone=(p,o)=>allDry(p,o)?kinds.quota[1]:shade(o)
   // A goal written as one long paragraph has no title line, so its start stands in and the whole text follows.
@@ -454,11 +457,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function tile({p,o},open,nested){
     const [done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
     return h('button',{key:o.id,className:'tile'+(parched(o)||allDry(p,o)?' dry':''),style:{'--tone':cardTone(p,o)},onClick:open},
-      h('span',{className:'top'},(nested||ownWork(o))&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+mood(p,o)),o.milestone&&h('span',{className:'count'},'Milestone'),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
+      h('span',{className:'top'},(nested||ownWork(o))&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+mood(p,o)),o.milestone&&h('span',{className:'count'},'Milestone'),rounds1(o),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
       ...needs(p,o).filter(dep=>!nested||dep.state!=='accepted').map(dep=>h('small',{key:dep.id},(dep.state==='accepted'?'✓ After: ':'Requires: ')+named(dep,74))),
       o.live&&h('span',null,o.live.role+' · '+o.live.selection.model+(o.live.instead?' instead of '+o.live.instead.model:'')),
-      !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ '+against(o)),!nested&&o.unsifted&&o.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(o.gaps.filter(g=>!g.in).length,'known gap')),
+      !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ '+against(o)),!nested&&(o.unsifted||o.state==='verification')&&o.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(o.gaps.filter(g=>!g.in).length,'known gap')),
       joining(p,o)?h('small',null,takesIn(joining(p,o)).split('. ')[0]):o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note.split('. ')[0]),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
       h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
@@ -500,7 +503,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const more=x.live?said(x):busy.length?busy.map(y=>(y.key||title(y))+' '+said(y)).join(', '):attention(x)?x.note:open.length?'Waits for '+open.map(y=>y.key||title(y)).join(', '):
       joining(p,x)?takesIn(joining(p,x)).split('. ')[0]:x.state==='queued'?x.note:x.state!=='backlog'?'':[p.auto&&(x.hold?'On hold':x.first&&'Next'),x.ready&&'Plan approved'].filter(Boolean).join(' · ')
     return h('button',{key:x.id,className:'piece',style:{'--tone':shade(x,p)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
-      h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone')),more&&h('small',null,more)),
+      h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone'),rounds1(x)),more&&h('small',null,more),x.state==='verification'&&x.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(x.gaps.filter(g=>!g.in).length,'known gap'))),
       h('span',{className:'far'},total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),total>0&&h('small',null,`${done}/${total}`)),
       h('span',{className:'mark'},atOdds(x)&&h('span',{className:'clashTag',title:against(x)},'⚠ '),mood(p,x)))
   }
@@ -950,7 +953,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const {tone}=identity(p.name)
       const total=p.objectives.length,live=p.objectives.filter(getsOn)
       return h('button',{className:'tile projectCard',key:p.id,style:{'--tone':tone},onClick:()=>visit(p)},
-        h('span',{className:'cover'},scene(identity(p.name)),h('strong',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd),total>0&&h('progress',{value:done,max:total,'aria-label':'Accepted objectives'})),
+        h('span',{className:'cover'},scene(identity(p.name)),h('strong',null,p.name,tag(p,p.key)),p.pilot&&h('span',{className:'halted',role:'img',title:p.pilot,'aria-label':p.pilot},'⚠'),h('small',{title:p.cwd},p.cwd),total>0&&h('progress',{value:done,max:total,'aria-label':'Accepted objectives'})),
         h('span',{className:'foot'},h('small',null,live.length?'Running · '+live.map(x=>x.live.role).join(', '):total?`${done} of ${total} accepted`:`${p.memory?.sources.length||0} sources`),h('b',null,(pending(p)?'Review memory':total?'Open project':'Add objective')+' →')))
     }))
     // One card per milestone or separate objective. A search also finds a milestone by its parts.
@@ -972,7 +975,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function headline(p,o,brief){
     const text=goalRest(o),[done,n,unit]=progress(p,o)
     return h('div',{className:'headline',style:{'--tone':cardTone(p,o)}},h('h2',null,title(o)),
-      h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},mood(p,o)),o.milestone&&h('small',null,'Milestone'),n>0&&h('small',null,`${done} of ${n} ${unit} done`),brief&&o.live&&h('small',null,'Now: '+o.live.role+' · '+uses(o.live))),
+      h('div',{className:'state'},tag(p,o.key),h('span',{className:'pill'},mood(p,o)),o.milestone&&h('small',null,'Milestone'),rounds1(o),o.state==='verification'&&o.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(o.gaps.filter(g=>!g.in).length,'known gap')),n>0&&h('small',null,`${done} of ${n} ${unit} done`),brief&&o.live&&h('small',null,'Now: '+o.live.role+' · '+uses(o.live))),
       n>0&&h('progress',{value:done,max:n,'aria-label':'Finished '+unit}),
       o.note&&o.note!==o.live?.role&&h('p',{className:'reason'},o.note,o.dry?.back&&!o.dry.ready&&' The quota resets '+new Date(o.dry.back).toLocaleString([],{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'})+'.'),short1(o)&&openLimits&&row(btn('Change the limits',()=>openLimits())),!brief&&text&&(text.length>500?h('details',{open:['backlog','staffing'].includes(o.state)},h('summary',null,'Full description'),h('p',{className:'goal'},text)):h('p',{className:'goal'},text)))
   }
@@ -1345,7 +1348,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'views',role:'tablist'},...[['','Work'],['settings','Project settings']].map(([k,name])=>h('button',{key:k,role:'tab','aria-selected':(k==='settings')===inside,className:(k==='settings')===inside?'on':'',onClick:()=>show(k)},name,k&&pending(p)&&h('span',{className:'count warn'},'1')))),
       inside?h('div',{key:'settings',className:'panel'},settings):h('div',{key:'work',className:'panel'},
         pending(p)&&h('div',{className:'line attention'},h('div',null,'Check what the planner may read',h('small',null,'Planning waits until you have decided.')),btn('Review excerpts',()=>show('settings'))),
-        p.pilot&&h('aside',{role:'status'},p.pilot),
+        p.pilot&&h('div',{className:'line attention halt',role:'status'},h('div',null,h('strong',null,'⚠ No new work starts by itself'),h('small',null,p.pilot)),btn('Unattended work',()=>show('settings'))),
         ...lots.map(([i,list])=>h('details',{key:i,className:'lot',open:i!==3||lots.length===1,style:{'--tone':colors[i]}},h('summary',null,h('span',{className:'dot'}),names[i],h('span',{className:'count'},list.length)),...list.map(x=>piece(p,x,show)))),
         !top.length&&h('div',{className:'first'},h('h2',null,'Nothing here yet'),h('p',null,'Press New objective or milestone and describe what you want.'+(freely?'':' Nothing starts before you approve a plan.')))))
   }
@@ -1553,7 +1556,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   @container(max-width:760px){.wsb .bills{grid-template-columns:repeat(3,1fr);gap:10px}.wsb .bills>div{padding:10px 12px}.wsb .bills .all{grid-column:1/-1}.wsb .bills strong{font-size:19px}.wsb .usage section{padding:14px}.wsb .plot{gap:2px}.wsb .start{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.wsb .start .bar{grid-column:1/-1;order:2}.wsb .spend :is(th,td){padding-inline:6px}.wsb .level{min-width:44px}}
   `
   const newCSS=`
-  .wsb .choices{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.wsb .choices button{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px;border-radius:99px;font-size:13px}.wsb .choices .count{font-size:11px}
+  .wsb .count.round{white-space:nowrap}.wsb .count.round.warn{color:color-mix(in srgb,#d89433 78%,CanvasText);background:color-mix(in srgb,#d89433 18%,transparent)}.wsb .halted{position:absolute;top:14px;right:16px;display:grid;place-items:center;width:30px;height:30px;border-radius:10px;font-size:16px;color:#ffc65c;background:rgba(24,20,10,.72);box-shadow:0 0 0 1px rgba(255,198,92,.45)}.wsb .halt{border-bottom:0;margin:0 0 16px;padding:10px 14px;border-radius:0 12px 12px 0;background:color-mix(in srgb,#d89433 9%,transparent)}.wsb .choices{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.wsb .choices button{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px;border-radius:99px;font-size:13px}.wsb .choices .count{font-size:11px}
   .wsb .journal{margin-top:14px}.wsb .journal>section{margin:0 0 18px;padding:20px 22px}.wsb .journal h2{display:flex;align-items:center;gap:9px;margin:0 0 12px}.wsb .journal .day{margin:0 0 22px}.wsb .journal .day h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0;padding:8px 0;font-size:14px;font-weight:600}.wsb .journal .day h3 small{font-weight:400}.wsb .journal .later{display:block;margin:6px auto 0}
   .wsb .journal .entry{display:grid;grid-template-columns:9px 58px minmax(0,1fr) 170px 190px 118px auto;gap:14px;align-items:center;box-sizing:border-box;width:100%;margin:0;padding:7px 10px;border:0;border-top:1px solid var(--edge);border-radius:0;background:none;text-align:left;font-size:13.5px}.wsb .journal .entry:hover{background:var(--soft)}.wsb .journal .entry .dot{margin:0}.wsb .journal .entry .key{justify-self:start}.wsb .journal .entry>button:last-child{margin:0;padding:5px 10px;font-size:12.5px}
   .wsb .journal .live{padding:11px 10px}.wsb .journal .mark{color:color-mix(in srgb,var(--tone) 72%,var(--dsw-alias-label-primary))}.wsb .journal .time{text-align:right;font-variant-numeric:tabular-nums}.wsb .journal .time small{display:block}.wsb .journal .time .warn{color:#db982f}.wsb .journal .model{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1642,6 +1645,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       tab==='settings'&&card('Settings',h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
         setting('Sessions at once',h(NumberField,{key:'limit'+(db.limit||2),label:'Sessions at once',value:db.limit||2,min:1,max:100,save:limit=>run('settings',{limit})}),'1 to 100, across all projects. Press Enter to save. The rest wait in the queue. A session that ran out of quota does not count while it waits. A milestone can have a lower limit of its own, on its page. How much quota has to be left is set under Usage → Limits. Many builds or tests at once can slow this computer down and upset timing tests. Lowering this never stops a running session.'),
         setting('Extra review rounds',h(NumberField,{key:'rounds'+(db.rounds??2),label:'Extra review rounds',value:db.rounds??2,min:0,max:100,save:rounds=>run('settings',{rounds})}),'0 to 100. Press Enter to save. When a reviewer asks for changes, the engineer fixes them and the review runs again. After this many extra rounds you decide. With 0 you are always asked.'),
+      setting('Fresh look after so many rounds',h(NumberField,{key:'fresh'+(db.fresh??5),label:'Fresh look after so many rounds',value:db.fresh??5,min:0,max:100,save:fresh=>run('settings',{fresh})}),'0 to 100, 0 for never. An Adviser then reads the findings of all rounds together, finds out why the work keeps coming back, and tells the next session how to finish. It uses the model of the reviewer and changes nothing.'),
         setting('Full test runs at once',h(NumberField,{key:'suites'+(db.suites??1),label:'Full test runs at once',value:db.suites??1,min:1,max:8,save:suites=>run('settings',{suites})}),'1 to 8, across all projects. Press Enter to save. More runs mean less waiting, but they share this computer: with more than one, tests that measure speed can fail although nothing is wrong. Lowering this never stops a run.'),
         setting('Longest full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Longest full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'The next session starts as soon as a run has ended. A run that takes longer than this is stopped, but only when others wait.'),
         h(Sources,{db,run}),h(Home,{home:db.home||'',run,pick}),

@@ -1,11 +1,12 @@
 import {randomUUID as uid} from 'node:crypto'
 import {scan,context} from './memory.js'
-import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
+import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
 import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,regroupPrompt,artist,art3d} from './milestone.js'
 import {account,catalog,supplier} from '../quota/quota.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {aids,aidStep} from './aids.js'
 import {gaps,worth,mending} from './gaps.js'
+import {isDoc} from './blend.js'
 import {readFileSync,writeFileSync,renameSync,realpathSync,statSync} from 'node:fs'
 import {isAbsolute,resolve,dirname,join} from 'node:path'
 import {shelf,sized as sizeOf} from './files.js'
@@ -100,6 +101,12 @@ function handover(runs){
 }
 const extra=o=>(o.items[author(o)]?.round||1)-1
 // The last attempt at the current assignment, if it ended with a report but did not pass.
+// What each round found, the newest whole.
+const story=o=>{
+  const list=o.runs.filter(r=>r.returned&&r.reply).map(r=>`Round ${o.items[r.index]?.round||1}, ${r.role}: `+(r.review?.findings.filter(f=>f.severity==='must').map(f=>`${f.title}${f.where?' ('+f.where+')':''}${f.detail?': '+f.detail.slice(0,500):''}`).join('\n  ')||unteam(r.reply).trim().slice(-900)))
+  const out=[];let room=36000;for(const x of list.reverse()){room-=x.length;if(room<0)break;out.unshift(x)}
+  return out.join('\n')
+}
 function failed(o){
   const r=o.runs.at(-1),x=o.items[o.index]
   if(x&&!x.plan&&r?.index===o.index&&r.role===x.role&&r.reply&&!r.passed&&!r.void)return r
@@ -114,9 +121,14 @@ const judge=o=>reads(o.items[o.index])?stuck(o):undefined
 // How a report has to end. Sessions sometimes put the word in bold.
 const signed=/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,done1=/(^|\n)[^\w\n]*WORK_DONE\W*$/
 // A review that passes work and also lists something that must change contradicts itself. The finding counts.
-const wantsChanges=r=>/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply)||done1.test(r.reply)&&demands(r)
+const wantsChanges=r=>!!r.again||/(^|\n)\W*CHANGES_NEEDED\W*$/.test(r.reply)||done1.test(r.reply)&&demands(r)
+// A review asks for "another team" that is only its own author and its own reviews. That is another round, not a decision.
+const ownTeam=(o,wish)=>{
+  const at=author(o),back=o.items.slice(at+1,o.index+1).filter(reads),has=(x,y)=>x.role.toLowerCase()===y.role.toLowerCase()
+  return reads(o.items[o.index])&&at>=0&&!wish.issue&&!wish.models&&!wish.dropped?.length&&wish.steps.some(x=>!reads(x))&&wish.steps.every(x=>!x.swap&&!x.unmet&&!x.novel&&(reads(x)?back.some(y=>has(x,y)):has(x,o.items[at])))
+}
 // What the agent asks the owner, when it wrote it down as asked.
-const question=reply=>prose(unteam(reply)).trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|BLOCKED|CHANGES_NEEDED)\W*$/,'').split(/(?:^|\n)[^\w\n]*OWNER DECISION\b[^\w\n]*/).slice(1).at(-1)?.trim().slice(0,1200)
+const question=reply=>prose(unteam(reply)).trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|BLOCKED|CHANGES_NEEDED)\W*$/,'').split(/(?:^|\n)[^\w\n]*OWNER DECISION\b[^\w\n]*/).slice(1).at(-1)?.trim().slice(0,2400)
 // Questions in reports that did not stop the work. Each stays open until the owner answers; only the newest of a role counts.
 const askedOf=new WeakMap(),wonder=r=>{if(!r.reply)return;const was=askedOf.get(r);if(was?.reply===r.reply)return was.text;const text=question(r.reply);askedOf.set(r,{reply:r.reply,text});return text}
 function unanswered(p,o){
@@ -136,7 +148,7 @@ function review(o){
   // next: the role that can take over when an editor has nothing to change. done: only the answer to a question is missing, see finish().
   const own=question(r.reply),open=[...(r.over||[]),...(own?[{role:r.role,question:own}]:[])]
   o.asks={sid:r.sid,role:r.role,changes:reads(x)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:(open.length>1?open.map(y=>`**${y.role}:** ${y.question}`).join('\n\n'):open[0]?.question)||r.team?.why||undefined,...(r.over?{done:true}:{}),...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),...(r.misfit?{misfit:r.misfit}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
-  if(reads(x)&&!research(o))o.review={sid:r.sid,role:r.role,fixer:o.items[author(o)]?.role??null}
+  if(reads(x)&&!x.advice&&!research(o))o.review={sid:r.sid,role:r.role,fixer:o.items[author(o)]?.role??null}
 }
 // Each review once, in its latest version.
 const latest=items=>[...new Map(items.map(x=>[[x.role,x.instance,x.task].join('\n'),x])).values()]
@@ -149,12 +161,15 @@ export function suiteBy(o,item){
 const slotted=' Start it with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that.'
 const testRule=(o,item)=>!item?'':suiteBy(o,item)?(isQA(item)?'You are the one who runs the full test suite; the others ran only the tests for what they changed. Run it once on this version.':'This team has no QA. If the changes of this objective can break something elsewhere, run the full test suite once, at the end.')+slotted+' If something fails, repeat only the failed tests, here and on the base version, to see whether this work caused it. Do not run the whole suite again for that. If your rights do not allow a part of it, say which part did not run. ':
   `Do not run a full test suite, whole test lanes or gates, or smoke runs for things you did not touch. That counts even if your assignment, an earlier report, the project or the owner's general rules ask for it: ${o.items.some(isQA)?'QA does that once, when the work is finished, and failures come back':'the last role of the team does that once'}. ${reads(item)?'Judge the change itself. Run a single test only if you doubt something, and never ask for changes because the full suite has not run.':'Run only the tests that cover what you change, while you work and once at the end, and name them in your report.'} The only exception: your assignment is to repair or change that suite itself. Such a run goes through the test_slot tool, with why. `
-const again=(items,round)=>latest(items.filter(x=>reads(x)&&!x.plan)).map(({result,recheck,...x})=>({...x,round:round??(x.round||1)+1}))
+const again=(items,round)=>latest(items.filter(x=>reads(x)&&!x.plan&&!x.advice)).map(({result,recheck,...x})=>({...x,round:round??(x.round||1)+1}))
 // The author fixes the findings, then every review since the author's last turn runs again.
-function sendBack(o,r){
+// After every so many rounds a new session looks at all of them together first: fresh, 0 for never.
+function sendBack(o,r,fresh=0){
   const at=author(o),round=extra(o)+2,{result,...fix}=o.items[at]
   r.returned=true;o.findings={sid:r.sid,role:r.role}
-  o.items.splice(o.index+1,0,{...fix,round},...again(o.items.slice(at+1,o.index+1),round))
+  const by=o.items[o.index],advice=fresh&&(round-1)%fresh===0?[{role:'Adviser',mandate:'Look at all review rounds together and say how to finish.',scope:'read only',tools:by.tools||'',selection:by.selection,...(by.fallbacks?{fallbacks:by.fallbacks}:{}),instance:1,instances:1,round,advice:true,
+    task:`Say how to finish after ${round-1} rounds of changes\nThe same work has now been sent back ${round-1} times. Read the findings of all rounds, not only the last ones, and the code as it is now. Find out why each round brings up something new: a wrong approach, a missing requirement, tests that check too little, a reviewer who asks for more than the objective, or simply much work. Then tell ${fix.role} what to do so that the next round can be the last: which approach, in which order, what has to be proven once and for all, and what to leave alone. Name findings that go beyond the objective: those can be known gaps. Change nothing yourself.`}]:[]
+  o.items.splice(o.index+1,0,...advice,{...fix,round},...again(o.items.slice(at+1,o.index+1),round))
   o.items[o.index++].result='returned'
   return round
 }
@@ -473,6 +488,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='settings'){
       check(a.limit===undefined||Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=100,'Choose 1–100 sessions')
       check(a.rounds===undefined||Number.isInteger(a.rounds)&&a.rounds>=0&&a.rounds<=100,'Choose 0–100 extra rounds')
+      check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
       check(a.pace===undefined||Number.isInteger(a.pace)&&a.pace>=0&&a.pace<=90,'Choose a pacing target of 0–90%')
       check(a.slot===undefined||Number.isInteger(a.slot)&&a.slot>=5&&a.slot<=600,'Choose 5–600 minutes')
       check(a.suites===undefined||Number.isInteger(a.suites)&&a.suites>=1&&a.suites<=8,'Choose 1–8 full test runs')
@@ -495,6 +511,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       }
       if(a.limit!==undefined)db.limit=a.limit
       if(a.rounds!==undefined)db.rounds=a.rounds
+      if(a.fresh!==undefined)db.fresh=a.fresh
       if(a.pace!==undefined)db.pace=a.pace
       if(a.slot!==undefined)db.slot=a.slot
       if(a.suites!==undefined)db.suites=a.suites
@@ -791,9 +808,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(then==='fix'){
         if(a.unlimited===true)o.unlimited=true
         delete o.preflight
-        return enqueue(o,`Owner approved round ${sendBack(o,r)}`+(a.unlimited===true?' and removed the round limit':''))
+        return enqueue(o,`Owner approved round ${sendBack(o,r,db.fresh??5)}`+(a.unlimited===true?' and removed the round limit':''))
       }
-      r.overruled=true;o.items[o.index++].result='overruled';delete o.findings;delete o.preflight
+      r.overruled=true;o.items[o.index++].result='overruled';if(!o.items[o.index-1].advice)delete o.findings;delete o.preflight
       const note='Owner continued despite the findings from '+r.role
       return o.index===o.items.length?complete(p,o,note):enqueue(o,note)
     }
@@ -826,7 +843,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const clash=o.clash?.find(x=>x.id===(a.other||null)&&x.conflict)
       check(!o.unchecked&&clash,o.unchecked?'Could not check for conflicts':'There is no conflict any more')
       check(clash.files.length<=100,'Too many conflicting files. Merge these branches yourself.')
-      return integrate(p,o,other,s,clash)
+      return combined(p,o,await integrate(p,o,other,s,clash))
     }
     if(a.op==='unmerge'){
       check(merging&&['paused','blocked'].includes(o.state),'No merge to cancel')
@@ -840,10 +857,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.op==='merge'||a.merge===true){
         check(o.tree?.head,'There are no changes to merge')
         const {blocked}=await receive(p,0);check(!blocked,blocked)
-        let into
-        try{into=await deliver(p,o,a.scripts)}
-        catch(e){if(e.files){o.scripts={files:e.files.slice(0,50),more:Math.max(0,e.files.length-50),at:e.target};commit()}throw e}
+        const go=()=>deliver(p,o,a.scripts).catch(e=>{if(e.files){o.scripts={files:e.files.slice(0,50),more:Math.max(0,e.files.length-50),at:e.target};commit()}throw e})
+        let into=await go()
         delete o.scripts
+        if(!into){await survey(p,o);commit();if(await settle(p,o,undefined,true)==='joined')into=await go()}
         if(!into){await survey(p,o);commit();check(false,'This conflicts with the current project version. Resolve the conflict first.')}
         o.merged={into,at:Date.now()};o.clash=[];await publish(p,o)
         for(const x of p.objectives)if(!x.parent&&!x.merged)await survey(p,x)
@@ -911,28 +928,50 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     check(false,'Action no longer available')
   }
-  // Starts merging other work into this objective and gives the conflicts to a session.
-  async function integrate(p,o,other,s,clash,auto,more){
+  // Starts merging other work into this objective and gives the conflicts to a session. Returns 'joined' when none are left,
+  // because only documents conflicted and both sides fit next to each other. only: do nothing if a session would be needed.
+  async function integrate(p,o,other,s,clash,auto,more,only){
     await beginMerge(p,o,other,commit)
+    const {left,joined}=await ease(p,o,other?.key||'the project')
+    if(!left.length){
+      const last=o.joined?.head===o.tree.head?o.joined?.was:o.tree.head
+      await endMerge(p,o,other,`${o.key??'Workstreams'}: take in ${other?.key||'the current project version'}`,commit)
+      // was: the work itself is still this version, so a message about it stays valid.
+      o.joined={was:last,head:o.tree.head};await survey(p,o);commit();return 'joined'
+    }
+    if(only){await cancelMerge(p,o);return false}
+    clash={...clash,files:left}
+    // Notes say nothing about whether the work still fits, so a conflict in them alone needs no new review.
+    const notes=left.every(isDoc)
     const name=other?`${other.key?other.key+' ':''}"${other.goal.split('\n')[0].slice(0,120)}"`:'the current project version'
     // Nobody accepts a part by hand, so its reviews must see the merged result.
     // The same goes for a conflict resolved without asking. A milestone has no reviewer of its own, so it borrows one.
-    const done=o.index===o.items.length,own=done&&(o.parent||auto)?again(o.items):[],borrowed=done&&auto?.role&&!own.length&&parts(p,o).every(x=>x.state==='accepted')?[{...auto,result:undefined,instance:1,instances:1,round:1,task:`Check the merge of ${name}: git show HEAD, and git log --oneline HEAD^1..HEAD^2 for what came in. Both sides must keep their intent, and nothing may be lost or doubled. Run targeted checks.`}]:[]
+    const done=o.index===o.items.length&&!notes,own=done&&(o.parent||auto)?again(o.items):[],borrowed=done&&auto?.role&&!own.length&&parts(p,o).every(x=>x.state==='accepted')?[{...auto,result:undefined,instance:1,instances:1,round:1,task:`Check the merge of ${name}: git show HEAD, and git log --oneline HEAD^1..HEAD^2 for what came in. Both sides must keep their intent, and nothing may be lost or doubled. Run targeted checks.`}]:[]
     const rechecks=[...own,...borrowed].map(x=>({...x,recheck:true}))
     o.items.splice(o.index,0,{role:'Integrator',mandate:'Combine two finished changes so that both keep working.',scope:'workspace edits',tools:'',selection:s,...(more?{fallbacks:more}:{}),instance:1,instances:1,merge:{id:clash.id,files:clash.files,...(auto?{auto:true}:{})},
-      task:`Merge ${name} into this objective\nWorkstreams has already started the merge in this worktree. Do not run git merge, reset, checkout or commit. These files conflict:\n${clash.files.join('\n')}\n${other?'The other objective: '+other.goal.slice(0,2000)+'\n':''}"git log --oneline HEAD..MERGE_HEAD" lists what came in. Resolve every conflict so that both changes keep their intent, and remove all conflict markers. "git show :2:<file>" is this objective's version, ":3:" the other one and ":1:" their common base. Godot cannot open scenes that still contain markers, so edit those as text first. Run targeted checks. If the two goals contradict each other, do not choose: report BLOCKED and explain the decision needed.`},...rechecks)
+      task:`Merge ${name} into this objective\nWorkstreams has already started the merge in this worktree. Do not run git merge, reset, checkout or commit. These files conflict:\n${clash.files.join('\n')}\n${other?'The other objective: '+other.goal.slice(0,2000)+'\n':''}"git log --oneline HEAD..MERGE_HEAD" lists what came in. Resolve every conflict so that both changes keep their intent, and remove all conflict markers. ${left.some(isDoc)?'In documents, keep what both sides say and change only what contradicts; do not rewrite or shorten them. ':''}${joined.length?`Workstreams already combined these documents, so leave them alone: ${joined.join(', ')}. `:''}"git show :2:<file>" is this objective's version, ":3:" the other one and ":1:" their common base. Godot cannot open scenes that still contain markers, so edit those as text first. ${notes?'Only documents conflict, so run no tests.':'Run targeted checks.'} If the two goals contradict each other, do not choose: report BLOCKED and explain the decision needed.`},...rechecks)
     delete o.preflight;delete o.unsaved;delete o.unlanded;delete o.acceptedAt;delete o.merged
-    return enqueue(o,auto?`Conflict with ${other?.key??'the current project version'}: resolving it, then checking the result`:'Owner approved resolving the conflict')
+    return enqueue(o,auto?`Conflict with ${other?.key??'the current project version'}: resolving it${rechecks.length?', then checking the result':''}`:'Owner approved resolving the conflict')
   }
-  // Resolves a conflict without asking, unless the owner switched that off. Returns false when the owner must act.
-  async function settle(p,o,other){
-    if(p.autoresolve===false||o.items.filter(x=>x.merge?.auto).length>=5)return false
+  // The owner had a conflict resolved and no session was needed, so the work goes on where it was.
+  function combined(p,o,how){
+    if(how!=='joined')return
+    const note=`The conflict was only in notes. The text of both sides is kept.`
+    if(o.state==='accepted'||o.state==='verification')return mark(o,o.state,note)
+    return o.index===o.items.length?complete(p,o,note):enqueue(o,note)
+  }
+  // Resolves a conflict without asking, unless the owner switched that off. Returns false when the owner must act, and 'joined'
+  // when it is already resolved. only: without a session.
+  async function settle(p,o,other,only=false){
+    if(p.autoresolve===false)return false
     const clash=o.clash?.find(x=>x.id===(other?.id??null)&&x.conflict)
-    const team=[...(o.milestone?parts(p,o).flatMap(x=>x.items):[]),...o.items].filter(x=>!x.merge&&!x.plan&&x.selection)
+    const team=[...(o.milestone?parts(p,o).flatMap(x=>x.items):[]),...o.items].filter(x=>!x.merge&&!x.plan&&!x.advice&&x.selection)
     // The model that did the work also combines it. 3D models cannot be merged as text, so prefer another role.
     const editors=team.filter(x=>!reads(x)),by=editors.filter(x=>!artist(x)).at(-1)??editors.at(-1)
-    if(o.unchecked||!clash||clash.files.length>100||!by)return false
-    try{await integrate(p,o,other,by.selection,clash,team.filter(x=>reads(x)).at(-1)??true,by.fallbacks);return true}
+    if(o.unchecked||!clash||clash.files.length>100)return false
+    // The same conflict again and again needs the owner, but notes are free.
+    only||=!by||o.items.filter(x=>x.merge?.auto).length>=5;if(only&&!clash.files.every(isDoc))return false
+    try{const how=await integrate(p,o,other,by?.selection,clash,team.filter(x=>reads(x)).at(-1)??true,by?.fallbacks,only);return how===undefined?true:how}
     catch(e){if(closed)throw e;return false}
   }
   // Finished work that waits for the owner: keep it mergeable when the project moves on.
@@ -967,10 +1006,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.':''
     const context=`Project: ${p.name}\nBrief: ${o.brief}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${testRule(o,item)}`
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
-    const findings=!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
-      `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.`
-    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model)):'')
-    const ending=reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
+    const advised=item&&!item.advice&&!reads(item)&&o.items[o.index-1]?.advice?'\nThe report of the Adviser is about all rounds so far. Follow it, unless it contradicts the objective.':''
+    const findings=item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}`:!found?'':reads(item)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
+      `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.${advised}`
+    const asking='The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model)):'')
+    const ending=item?.advice?'End with a separate line WORK_DONE when your advice is ready; the next session follows it. If the way to finish needs a decision that only the owner can make, such as stopping with known gaps, splitting the work or changing the goal, end with BLOCKED and ask him.':
+      reads(item)&&author(o)>=0?'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+format:
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
     const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.about?`(${y.role} asked: ${y.about.replace(/\s+/g,' ')}) Answer: `:''}${y.text}${y.files?.length?`\n  Files from the owner with this. Open the ones your work needs and leave them where they are:${named(y.files)}`:''}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
@@ -992,27 +1033,27 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(m&&!o.tree&&!m.live&&!m.items[m.index]){
       let same;try{same=await sync(p,m,commit);delete m.stale}catch(e){m.stale=e instanceof RangeError?e.message:'Git could not update it.'}
       await survey(p,m)
-      if(same===false&&await settle(p,m))return
+      if(same===false){const how=await settle(p,m);if(how==='joined')same=true;else if(how)return}
       if(m.branch&&same===false&&!parts(p,m).some(x=>x.tree))return mark(m,'paused','The branch it continues conflicts with the current project version. Resolve that first, then the objectives start.')
     }
     const cwd=await workspace(p,o,commit,db.home,m)
     let apart=false
     if(o.branch&&!item?.merge&&!o.runs.some(r=>r.index>=0)&&!await sync(p,o,commit,m)){
       apart=true;await survey(p,o)
-      if(item&&await settle(p,o,m))return
-      if(item)return mark(o,'blocked',`The branch it continues conflicts with ${m?m.key:'the current project version'}. Resolve that first, then work starts.`)
+      const how=item&&await settle(p,o,m);if(how==='joined')apart=false;else if(how)return
+      if(item&&apart)return mark(o,'blocked',`The branch it continues conflicts with ${m?m.key:'the current project version'}. Resolve that first, then work starts.`)
     }
     const moved=item&&!o.runs.some(r=>r.index>=0)?await update(p,o,m,commit):undefined
     const continues=o.branch&&o.tree.head?`This continues earlier work from the branch ${o.branch.replace(/^refs\/(heads|remotes)\//,'')}. Its commits are already in this worktree: git log --oneline ${o.tree.base}..HEAD. Check what is there and build on it; do not redo it.${apart?' It still conflicts with the current project version. That is resolved before work starts, so read newer project notes with git show '+(await tipOf(p))+':<path>.':''}\n`:''
     const art=!item||item.merge||reads(item)?'':artist(item)?'You make the 3D art of this objective. Judge it from renders and in-engine views next to the references, not only from numbers, and name the images in your report. ':
       `Do not create or change ${art3d}: only the 3D Artist does that. Running existing import or build steps is fine. If your assignment needs new or changed 3D art, report BLOCKED, describe what is missing and suggest the team that can do it. `
-    const constraints=item?`${art}Owner scope: ${item.scope||'inherit'}. ${item.tools?'Tool restrictions: '+item.tools:''} ${trusted(item)?'The owner gave this role full access to his PC: no sandbox stops a mistake, and he is not asked first. Change the project only in this worktree, never in the project folder or another worktree. Outside the worktree, change only what the assignment needs, and copy a file before you change or delete it. Leave ~/.dsh alone unless the assignment is about it. Never print passwords, keys or tokens. List every change outside the worktree in your report, with its path and how to undo it. ':reads(item)&&o.runs.some(r=>r.access?.sandbox==='danger-full-access')?'An earlier role had full access to the PC. The diff does not show what it changed outside the worktree, so check what its report says about that. ':''}Never exceed DSH permissions. If incompatible, report BLOCKED. Do not run git add, commit, fetch, pull or push, even if the project's instructions ask for it: Workstreams commits your changes when you finish and keeps the repository in sync. Earlier work: git diff ${m?m.tree.branch+'...HEAD':o.tree.base+' HEAD'}. ${moved?`The project changed after this was planned; check what is new: git log --stat ${moved}..${o.tree.base}. `:''}${item.instances>1?`Instance ${item.instance} of ${item.instances}; use prior reports to avoid duplicate work.`:''}\n`:''
+    const constraints=item?`${art}Owner scope: ${item.scope||'inherit'}. ${item.tools?'Tool restrictions: '+item.tools:''} ${trusted(item)?'The owner gave this role full access to his PC: no sandbox stops a mistake, and he is not asked first. Change the project only in this worktree, never in the project folder or another worktree. Outside the worktree, change only what the assignment needs, and copy a file before you change or delete it. Leave ~/.dsh alone unless the assignment is about it. Never print passwords, keys or tokens. List every change outside the worktree in your report, with its path and how to undo it. ':reads(item)&&o.runs.some(r=>r.access?.sandbox==='danger-full-access')?'An earlier role had full access to the PC. The diff does not show what it changed outside the worktree, so check what its report says about that. ':''}Never exceed DSH permissions. If incompatible, report BLOCKED. Do not run git add, commit, fetch, pull or push, even if the project's instructions ask for it: Workstreams commits your changes when you finish and keeps the repository in sync. ${reads(item)?'':'Other teams change the same notes, logs and status pages. Add your own lines there and leave theirs as they are, without rewriting, sorting or counting. '}Earlier work: git diff ${m?m.tree.branch+'...HEAD':o.tree.base+' HEAD'}. ${moved?`The project changed after this was planned; check what is new: git log --stat ${moved}..${o.tree.base}. `:''}${item.instances>1?`Instance ${item.instance} of ${item.instances}; use prior reports to avoid duplicate work.`:''}\n`:''
     const {sid,agent}=await open(p,o,item?.role??'Orchestrator',cwd)
     await agent.model.select({...s})
     const {cursor,access}=await preflight(ctx,sid,item?item.scope:'read only',cwd)
     delete o.preflight
     // target: the version a reviewer has in front of it.
-    const target=item&&!plan&&reads(item)&&author(o)>=0&&(o.tree.head??o.tree.base)
+    const target=item&&!plan&&!item.advice&&reads(item)&&author(o)>=0&&(o.tree.head??o.tree.base)
     const run={sid,...(target?{target}:{}),access,cwd,cursor,selection:s,...(instead?{instead}:{}),role:item?.role??'Orchestrator',at:Date.now(),index:o.index,quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:continues+constraints+prompt}}
     delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role)
     await tell(run)
@@ -1156,7 +1197,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
         const files=await land(p,m,o,commit)
         if(files){
           o.clash=[...(o.clash||[]).filter(c=>c.id!==m.id),{id:m.id,conflict:true,files}]
-          if(!await settle(p,o,m))mark(o,'blocked',`Passed review, but conflicts with work already merged into ${m.key}.`)
+          const how=await settle(p,o,m);if(how==='joined')mark(o,'merging',`Notes of ${m.key} and this objective combined`);else if(!how)mark(o,'blocked',`Passed review, but conflicts with work already merged into ${m.key}.`)
           continue
         }
       }catch(e){
@@ -1171,7 +1212,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     // Every answer comes before the end, also one to a part that was merged while others still went on.
     const asking=list.filter(x=>unanswered(p,x).length)
     if(asking.length){const note=`Everything is merged. Answer the open question in ${asking.map(x=>x.key).join(', ')}, then this is ready to accept.`;if(m.note!==note)mark(m,'running',note);return}
-    await survey(p,m);if(!await settle(p,m))mark(m,'verification',`All ${list.length} objectives passed review and are merged into ${m.tree.branch}.`)
+    await survey(p,m);if([false,'joined'].includes(await settle(p,m)))mark(m,'verification',`All ${list.length} objectives passed review and are merged into ${m.tree.branch}.`)
   }
   function find(session){
     for(const o of db.projects.flatMap(p=>p.objectives))if(o.tree){
@@ -1217,7 +1258,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(now.running||now.pendingInput.length||now.queue?.some(x=>x.placement!=='context'))return true
       // Its report counts, so it does not have to write it again.
       if(reply)r.said=[r.said,reply.replace(/(^|\n)[^\w\n]*BLOCKED\W*$/,'').trim()].filter(Boolean).join('\n\n').slice(-24000)
-      const item=o.items[o.index],judges=reads(item)&&author(o)>=0,help='a line OWNER DECISION, then what you need from the owner (the question, the options and the one you recommend, in plain words and under 120 words), then a last line BLOCKED'
+      const item=o.items[o.index],judges=reads(item)&&!item.advice&&author(o)>=0,help='a line OWNER DECISION, then what you need from the owner (the question, the options and the one you recommend, in plain words and under 120 words), then a last line BLOCKED'
       const text=why==='hour'?'A background command of yours has been running for over an hour, and this objective waits for it. If you still need it, say so in one line. If it hangs, or is a program that never ends by itself, stop it and go on.':
         why==='question'?'You ended with BLOCKED, but did not write what the owner has to do. He cannot know. If you can go on without him, go on now. If another role has to do the work, suggest that team as your assignment describes. Otherwise reply with '+help+'. Your report counts already, so do not repeat it.':
         'Your turn ended without the last line that your assignment asks for, so nobody can tell whether you are finished. If something is left to do, do it now. If you are finished, add what is missing from your report and end with a separate line WORK_DONE'+(judges?' if the work passes, or CHANGES_NEEDED if it must change':'')+'. If you cannot go on, reply with '+help+'. Your last message counts already, so do not repeat it.'
@@ -1307,8 +1348,10 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       return mark(o,'staffing',(planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more+risky(o))
     }
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
-    if(!done1.test(r.reply)||r.target&&demands(r)){
-      const wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id,db.roles),usual,wanted(await route(true)))
+    // Advice passes when it ends in any other way than with a question.
+    if(o.items[o.index].advice?/BLOCKED\W*$/.test(r.reply):!done1.test(r.reply)||r.target&&demands(r)){
+      let wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id,db.roles),usual,wanted(await route(true)))
+      if(wish&&!question(r.reply)&&ownTeam(o,wish)){if(o.items[o.index].advice)return finish(p,o,r);r.again=true;wish=undefined}
       // The owner has to know that a team was asked for, also when it cannot be used as written.
       if(wish?.issue){r.misfit=wish.issue;return mark(o,'blocked',`${r.role} suggests a different team, but ${wish.issue}. Choose the team yourself.`)}
       if(wish){r.team=wish;return mark(o,'blocked',wish.models?`${r.role} suggests another model: ${wish.steps.filter(x=>x.swap||x.unmet).map(x=>x.role+' on '+(x.unmet??x.selection.model)).join(', ')}.`:`${r.role} suggests a different team: ${wish.steps.map(x=>x.role).join(', ')}.`)}
@@ -1316,7 +1359,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(author(o)<0||!wantsChanges(r))return mark(o,'blocked',research(o)&&!question(r.reply)?r.role+' needs your decision on its report.':stopNote(r))
       // Repeating is pointless when the last round changed no files.
       const from=o.findings?o.runs.findIndex(x=>x.sid===o.findings.sid):-1,idle=from>=0&&!o.runs.slice(from+1).some(x=>x.commit),used=extra(o)
-      if(!idle&&(o.unlimited||used<(db.rounds??2)))return mark(o,o.state==='paused'?'paused':'queued',`${r.role} asked for changes. Round ${sendBack(o,r)} starts with ${o.items[o.index].role}.`)
+      if(!idle&&(o.unlimited||used<(db.rounds??2)))return mark(o,o.state==='paused'?'paused':'queued',`${r.role} asked for changes. Round ${sendBack(o,r,db.fresh??5)} starts with ${o.items[o.index].role}.`)
       return mark(o,'blocked',idle?`${r.role} still asks for changes, but the last round changed no files.`:`${r.role} asks for changes${used?` after ${used} extra round${used>1?'s':''}`:''}.`)
     }
     return finish(p,o,r)
@@ -1343,7 +1386,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   // A model for a role that has none yet: what the latest role with this name used, or else the latest of the same kind.
   // Reviewers follow reviewers, not QA.
   const near=(a,b)=>a.role===b.role?2:/review/i.test(a.role)===/review/i.test(b.role)?1:0
-  const usual=x=>all().flatMap(({o})=>o.runs.filter(r=>o.items[r.index]).map(r=>({r,item:o.items[r.index]}))).filter(y=>reads(y.item)===reads(x)&&artist(y.item)===artist(x)&&!y.item.merge&&!y.item.plan).sort((a,b)=>near(b.item,x)-near(a.item,x)||b.r.at-a.r.at).map(x=>x.r.instead??x.r.selection)[0]
+  const usual=x=>all().flatMap(({o})=>o.runs.filter(r=>o.items[r.index]).map(r=>({r,item:o.items[r.index]}))).filter(y=>reads(y.item)===reads(x)&&artist(y.item)===artist(x)&&!y.item.merge&&!y.item.plan&&!y.item.advice).sort((a,b)=>near(b.item,x)-near(a.item,x)||b.r.at-a.r.at).map(x=>x.r.instead??x.r.selection)[0]
   // Does what the owner allowed for a project, each by itself: start approved plans, approve plans, use teams that agents
   // suggest, accept and merge results. The backlog is only planned when the plans may also be approved and started.
   async function pilot(){
@@ -1382,16 +1425,19 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(!start){say('');continue}
       // Plans the owner asked for do not count as work, unless they start by themselves too.
       const drafts=top.filter(o=>o.state==='backlog'&&!o.hold&&(plans||o.ready)),busy=top.filter(o=>['queued','running','stopping'].includes(o.state)&&(plans||o.index>=0)),waiting=top.filter(o=>['blocked','paused','verification',...(plans?['staffing']:[])].includes(o.state))
-      if(!drafts.length){say('');continue}
+      const ready=o=>needs(p,o).every(x=>x.state==='accepted'&&(x.merged||!x.tree?.head))
       let active=0;for(const o of busy)if(!await stalled(p,o))active++
       if(active>=at){say('');continue}
+      if(!drafts.length){
+        const n=plans||top.some(o=>['staffing','queued','running'].includes(o.state)&&o.index<0)?0:top.filter(o=>o.state==='backlog'&&!o.hold&&ready(o)).length
+        say(n?`Nothing new starts: ${n===1?'one item in the backlog has':n+' items in the backlog have'} no approved plan. Plan the next one and choose “Approve, start later”, or turn on “Auto-approve plans” under Unattended work.`:'');continue
+      }
       if(busy.length-active>=5){say(`Nothing new starts: ${busy.length-active} are waiting for quota.`);continue}
       // Otherwise a backlog could be burnt through while nobody looks.
       if(waiting.length>=3){say(`Nothing new starts: ${waiting.length} are waiting for you.`);continue}
       if(working().length>=(db.limit||2))continue
       let queued=false;for(const {p,o} of all())if(o.state==='queued'&&!held(p,o)&&!full(p,o)&&!await starved(p,o)){queued=true;break}
       if(queued)continue
-      const ready=o=>needs(p,o).every(x=>x.state==='accepted'&&(x.merged||!x.tree?.head))
       const open=drafts.filter(ready).sort((a,b)=>(b.first||0)-(a.first||0)||(a.history[0]?.at||0)-(b.history[0]?.at||0))
       if(!open.length){say('Nothing new starts: everything in the backlog waits for other work to be merged.');continue}
       const planners=list=>list.flatMap(x=>x.objectives).flatMap(o=>o.runs).filter(r=>r.index<0).sort((a,b)=>b.at-a.at)[0]?.selection,s=planners([p])??planners(db.projects)

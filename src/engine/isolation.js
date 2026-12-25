@@ -2,8 +2,10 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {dirname,join,relative,isAbsolute,basename} from 'node:path'
 import {realpathSync,lstatSync,existsSync,mkdirSync,readdirSync,readFileSync,statSync} from 'node:fs'
-import {rm,rename,readdir,open} from 'node:fs/promises'
+import {rm,rename,readdir,open,mkdtemp,readFile,writeFile} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
+import {tmpdir} from 'node:os'
+import {blend,isDoc,mergeArgs} from './blend.js'
 
 const exec=promisify(execFile)
 function requireSafe(ok,message){if(!ok)throw new RangeError(message)}
@@ -360,6 +362,40 @@ export async function beginMerge(p,o,other,commit){
   requireSafe(target,'The other branch no longer exists')
   await call(['-C',cwd,'-c','merge.conflictStyle=zdiff3','merge','--no-commit','--no-ff',target],'Git could not start the merge.',120000,[0,1])
   requireSafe(existsSync(join(o.tree.admin,'MERGE_HEAD')),'Git could not start the merge. Check for files in use in '+cwd)
+}
+// Text exactly as it is, or nothing when it is not text. call() above trims its output.
+async function exact(args,ok){
+  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)));let out
+  try{out=(await exec('git',['--no-optional-locks',...args],{env,windowsHide:true,timeout:30000,maxBuffer:64*1024*1024,encoding:'buffer'})).stdout}
+  catch(e){if(!ok(e.code)||!Buffer.isBuffer(e.stdout))throw new RangeError('Could not compare the texts');out=e.stdout}
+  try{return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(out)}catch{}
+}
+/** Right after beginMerge: combines the documents in which both sides only added text or changed different sentences.
+ *  Returns {left,joined}: the files that still conflict, and the documents that are done. Code is never touched. */
+export async function ease(p,o,name='the other version'){
+  const cwd=await workspace(p,o),at=(...args)=>run(['-C',cwd,'--git-dir='+o.tree.admin,'--work-tree='+cwd,...args],'Could not prepare the merge',120000)
+  // One line per version of a file: mode, blob, stage, path.
+  const found=new Map();for(const x of (await at('ls-files','-u','-z')).split('\0').filter(Boolean)){const [,mode,,stage,path]=x.match(/^(\d+) ([0-9a-f]+) (\d)\t([\s\S]*)$/);if(!found.has(path))found.set(path,{});found.get(path)[stage]=mode}
+  const left=[],joined=[],dir=await mkdtemp(join(tmpdir(),'workstreams-merge-'))
+  const merge=async(...texts)=>{const files=texts.map((_,i)=>join(dir,String(i)));await Promise.all(files.map((f,i)=>writeFile(f,texts[i])));return exact(mergeArgs(files),code=>code>0&&code<128)}
+  try{
+    for(const [path,modes] of found){
+      const file=join(cwd,path)
+      if(!isDoc(path)||![1,2,3].every(k=>modes[k]==='100644')||!lstatSync(file,{throwIfNoEntry:false})?.isFile()){left.push(path);continue}
+      const [a,b,c]=await Promise.all([2,1,3].map(k=>exact(['-C',cwd,'--git-dir='+o.tree.admin,'cat-file','blob',`:${k}:${path}`],()=>false)))
+      const r=[a,b,c].some(x=>x===undefined)?undefined:await blend(a,b,c,merge,['this objective',name]);if(!r){left.push(path);continue}
+      const crlf=(await readFile(file,'utf8')).includes('\r\n');await writeFile(file,crlf?r.text.replace(/\r?\n/g,'\r\n'):r.text)
+      if(r.left)left.push(path);else{await at('--literal-pathspecs','add','--',path);joined.push(path)}
+    }
+  }finally{await rm(dir,{recursive:true,force:true}).catch(()=>{})}
+  return {left,joined}
+}
+/** Commits a merge that has no conflicts left. other: the milestone it takes in, or nothing for the project. */
+export async function endMerge(p,o,other,message,commit){
+  const cwd=await workspace(p,o),at=(...args)=>run(['-C',cwd,'--git-dir='+o.tree.admin,'--work-tree='+cwd,...args],'Could not commit the merge. Check Git identity, file locks and disk space.',120000)
+  const joined=await at('rev-parse','MERGE_HEAD');await at('-c','commit.gpgSign=false','commit','-q','--no-verify','-m',message,'-m',`Workstreams-Objective: ${o.key?o.key+' ':''}${o.id}`)
+  if(!other)o.tree.base=joined
+  o.tree.head=await at('rev-parse','HEAD');commit()
 }
 // The worktree was clean before the merge, so this drops only the merge attempt. Ignored files stay.
 export async function cancelMerge(p,o){

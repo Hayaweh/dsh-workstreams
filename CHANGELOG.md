@@ -2,6 +2,25 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.55 - 2026-12-25
+
+### New
+
+- **Options as buttons in Discord.** When a session asks you to choose between A, B and C in its report, the message has a button for each option. Several questions are asked one after another, and **Agree with the recommendation** is there when there is only a recommendation. **Other answer…** stays for your own words and files.
+- **A fresh look at long reviews.** After every 5 rounds of changes, a new **Adviser** session reads the findings of all rounds, finds out why the work keeps coming back, and tells the next session how to finish. You can change the number under Settings, or switch it off with 0.
+
+### Better
+
+- **Conflicts in notes solve themselves.** When both sides only added lines or changed different sentences of a Markdown document, Workstreams combines them and keeps the text of both, without a session. If only documents are left to resolve, the work is not reviewed again. Code is never combined this way.
+- The answer form in Discord shows the question. It used to cover the message, so you could no longer read what you were answering.
+- Cards show the review round, such as **Round 3**.
+- What is ready to accept says how many **known gaps** the reviews let pass, on its card and in Discord.
+- A project gets a warning sign, and its page an explanation, when unattended work is on but nothing can start, for example because no plan in the backlog is approved.
+
+### Fixed
+
+- A reviewer who asked for "another team" with only the roles that were already there stopped the work until you answered. That now counts as a normal round of changes.
+
 ## 0.2.54 - 2026-12-25
 
 ### Better
