@@ -2,6 +2,17 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.59 - 2026-12-25
+
+### New
+
+- **The timeline shows when all work was paused.** Bars stop at the pause and go on after it, and a marked column with its own total shows how long it was. That time counts neither as work nor as waiting for you.
+
+### Fixed
+
+- After a restart of DSH, a session could stand still for good while the page said it was running: a message for it had arrived just then, and nobody started it. It now goes on by itself after a few minutes, and the time in between does not count as work.
+- Paused sessions are no longer listed as working.
+
 ## 0.2.58 - 2026-12-25
 
 ### Better

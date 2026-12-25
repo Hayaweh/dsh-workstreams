@@ -25,11 +25,11 @@ const ctx={
     create:async()=>{if(failCreate-->0)throw Error('not ready');const sessionId='s'+n++,s={cwd,loaded:true,mode:'workspace-write',log:[],ids:new Set()};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
     resolveAgent:async id=>{const s=sessions.get(id);if(!s)return {error:missing()};s.loaded=true;return {}},
     cancel:async({sessionId})=>stop(sessionId,{kind:'aborted',reason:{kind:'user'}}),
-    state:async({sessionId})=>{const s=S(sessionId);return {cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:[]}},
+    state:async({sessionId})=>{const s=S(sessionId);return {cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:s.queue||[]}},
     prompt:async a=>{
       const s=S(a.sessionId);if(drop){drop--;throw Error('timeout')}
       if(s.ids.has(a.requestId))return
-      s.ids.add(a.requestId);started.push([a.sessionId,a.content[0].text]);log(s,'user/message',{source:{kind:'user',rpcId:a.requestId}});log(s,'turn/start');s.running=true
+      s.ids.add(a.requestId);started.push([a.sessionId,a.content[0].text]);log(s,'user/message',{source:{kind:'user',rpcId:a.requestId}});log(s,'turn/start');s.running=true;s.queue=[]
       if(refuse){refuse--;throw Error('answer lost')}
     },
     events:async({address:{sessionId},maxMessages})=>{
@@ -37,7 +37,7 @@ const ctx={
       if(left)cut=0;return {cursor:l.length-1,hasMore:cut>0,records:l.slice(cut).map(event=>({event}))}
     },
     projections:async({sessionId})=>{const s=S(sessionId);return {kind:'sequenced',asOfSeq:s.log.length-1,values:{workingDirectory:s.cwd,permissions:{currentValue:s.mode}}}},
-    wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:{cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:s.loaded?[]:null},reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).slice(-8).map(event=>({event}))}}}
+    wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:{cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:s.loaded?s.queue||[]:null},reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).slice(-8).map(event=>({event}))}}}
   }}
 const say=(id,text,tool)=>log(S(id),'assistant/message',{message:{source:claude,content:[{type:'text',text},...(tool?[{type:'tool-call',id:'c'}]:[])]}})
 function stop(id,reason={kind:'completed'}){const s=S(id);if(s.running)log(s,'turn/end',{reason});s.running=false}
@@ -99,6 +99,16 @@ try{
     await act('resume',d,{selection:claude});await ticks();const one=sid(d);await refuse();assert.match(get(d).note,/“Picture too large” It goes on/);await minutes(2);assert.equal(sid(d),one);k=started.length
     await refuse();await minutes(1);assert.notEqual(sid(d),one);assert.equal(get(d).runs.length,before+2);assert.equal(get(d).state,'running');assert.ok(started.length>k);assert.match(started.find(x=>x[0]===sid(d))[1],/refused its requests: "Picture too large"\. Avoid/)
     assert.ok(get(d).history.some(x=>/refuses the session of .*A new session goes on/.test(x.note)));await refuse();await minutes(2);await refuse();await minutes(1);assert.equal(get(d).state,'blocked');assert.match(get(d).note,/also not in a new session.*“Picture too large”/);assert.equal(get(d).runs.length,before+2)
+  }
+  // A message that arrives while DSH opens the session stays in its queue, and DSH starts nothing. The session is woken after a while.
+  {
+    await act('resume',d,{selection:claude});await ticks();const one=sid(d),s=S(one),jam=()=>{say(one,'Step',true);stop(one,{kind:'interrupted'});s.log.at(-1).time=Date.now();s.queue=[{placement:'queued'}]};jam();k=started.length
+    await ticks();await minutes(2);assert.equal(started.length,k,'a short wait is normal');await minutes(2);assert.equal(started.length,k+1);assert.equal(sid(d),one);assert.match(started.at(-1)[1],/cut off/)
+    const w=get(d).runs.at(-1).waits.at(-1);assert.equal(w.why,'still');assert.ok(w.end-w.at>=4*60000);await ticks();assert.equal(started.length,k+1,'told once')
+    // During a pause of all work it counts as paused at once, and Resume wakes it without another wait
+    jam();await minutes(2);await app.action({op:'rest',on:true,now:true});await ticks();assert.ok(get(d).runs.at(-1).rested);await minutes(30);assert.equal(started.length,k+1)
+    await app.action({op:'rest',on:false});await minutes(1);assert.equal(started.length,k+2);assert.match(started.at(-1)[1],/the owner paused all work/);const all=get(d).runs.at(-1).waits.slice(-2).sort((a,b)=>a.at-b.at);assert.deepEqual(all.map(x=>x.why),['still','rest']);assert.ok(all[0].end<=all[1].at)
+    assert.equal(app.db.rests.length,1);assert.ok(app.db.rests[0].to-app.db.rests[0].from>=30*60000);say(one,'x',true);stop(one,{kind:'aborted',reason:{kind:'user'}});await ticks();assert.equal(get(d).state,'blocked')
   }
   // DSH stopping again and again is counted apart
   {

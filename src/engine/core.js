@@ -1100,12 +1100,21 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     const events=page.records.map(x=>x.event).sort((a,b)=>a.seq-b.seq),last=events.findLast(e=>e.seq>r.cursor&&/^turn\/(start|end)$/.test(e.type))
     // An assignment that DSH saved but never started would be ignored when sent again. That session is told to go on instead.
     if(!last)return page.hasMore&&events[0]?.seq>r.cursor+1||r.ask&&events.some(e=>e.seq>r.cursor&&JSON.stringify(e.data??'').includes(r.ask.id))?'open':'none'
-    const end=last.type==='turn/end'&&last.data.reason
+    const end=last.type==='turn/end'&&last.data.reason;if(jammed.has(r.sid)&&last.time)stood.set(r.sid,last.time)
     if(end?.kind==='error'&&/quota|usage.?limit|rate.?limit|too many requests|\b429\b/i.test(end.error?.code+' '+end.error?.message))return 'quota'
     if(end?.kind==='error')r.fault=fault(end.error)
     return !end?'open':end.kind!=='aborted'?end.kind:end.reason?.kind==='disposed'?'interrupted':'stopped'
   }
   const cutOff=kind=>['open','interrupted','error','quota'].includes(kind)
+  // A message can reach a session just when DSH opens it again, such as the end of a command from before a crash. DSH leaves it
+  // in the queue and starts nothing, so without help the session stands still for good. A short wait is normal.
+  const jammed=new Map(),stood=new Map()
+  // How long it stood still, up to a pause by the owner: that has its own record.
+  function idled(r){
+    const at=stood.get(r.sid)??jammed.get(r.sid);if(!at)return
+    const end=Math.min(Date.now(),...(r.waits||[]).filter(w=>w.why==='rest'&&w.at>at).map(w=>w.at));if(end-at>=60000)(r.waits??=[]).push({at,end,why:'still'})
+    jammed.delete(r.sid);stood.delete(r.sid)
+  }
   // The owner paused everything (db.rest). A session that stops keeps its place, and goes on where it was. A command that ends
   // can wake it again, so this is repeated as long as something of it runs.
   async function lull(o,r,running){
@@ -1116,7 +1125,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   function wake(){
     if(!db.rest)return
     for(const {o} of live()){const r=o.runs.at(-1),w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();if(r.rested)later.delete(r.sid)}
-    delete db.rest;retryAt=0;pilotAt=0;commit()
+    (db.rests??=[]).push({from:db.rest.at,to:Date.now()});db.rests=db.rests.slice(-300);delete db.rest;retryAt=0;pilotAt=0;commit()
   }
   // Nothing runs in a session that waits for quota, and DSH may not have it open.
   async function halt(o){
@@ -1174,10 +1183,10 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       await api.resolveAgent(r.sid);const agent=ctx.agents.get(r.sid);if(!agent)throw Error('Session unavailable')
       unchanged(ctx,r);await agent.model.select({...r.selection})
       const now=await api.state({sessionId:r.sid},AbortSignal.timeout(5000))
-      if(now.running||now.pendingInput.length||now.queue?.some(x=>x.placement!=='context'))return
+      if(now.running||now.pendingInput.length||!jammed.has(r.sid)&&now.queue?.some(x=>x.placement!=='context'))return
       if(unsent)r.ask.tries=(r.ask.tries||0)+1
       else{
-        delete r.parked;r.cursor=now.cursor;(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt;delete r.fault
+        delete r.parked;r.cursor=now.cursor;idled(r);(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt;delete r.fault
         r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error.':kind==='rest'?'the owner paused all work for a while.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
       }
       refill(o);rested(r);soon(30000,0);if(dry)beckon();o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
@@ -1290,7 +1299,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       await api.resolveAgent(r.sid);const agent=ctx.agents.get(r.sid);if(!agent)return false
       unchanged(ctx,r);await agent.model.select({...r.selection})
       const now=await api.state({sessionId:r.sid},AbortSignal.timeout(5000))
-      if(now.running||now.pendingInput.length||now.queue?.some(x=>x.placement!=='context'))return true
+      if(now.running||now.pendingInput.length||!jammed.has(r.sid)&&now.queue?.some(x=>x.placement!=='context'))return true
       // Its report counts, so it does not have to write it again.
       if(reply)r.said=[r.said,reply.replace(/(^|\n)[^\w\n]*BLOCKED\W*$/,'').trim()].filter(Boolean).join('\n\n').slice(-24000)
       const item=o.items[o.index],judges=checks(o)&&!item.advice&&author(o)>=0,help='a line OWNER DECISION, then what you need from the owner (the question, the options and the one you recommend, in plain words and under 120 words), then a last line BLOCKED'
@@ -1326,12 +1335,13 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       commit()
     }
     if(o.dry&&(input||state.running)){refill(o);commit()}
-    if(db.rest?.now&&!o.dry&&!input&&o.state!=='stopping'&&(state.running||tests.of(r.sid)||tests.job?.(r.sid)))return lull(o,r,state.running)
+    const jam=!input&&reason==='idle'&&!state.running&&!!state.queue?.length;if(!jam)jammed.delete(r.sid);else if(!jammed.has(r.sid))jammed.set(r.sid,Date.now())
+    if(db.rest?.now&&!o.dry&&!input&&o.state!=='stopping'&&(state.running||jam&&!r.rested||tests.of(r.sid)||tests.job?.(r.sid)))return lull(o,r,state.running)
     // The full text is only needed until the session has surely started and DSH has saved that.
     if(state.running&&r.ask&&Date.now()-Math.max(r.at,r.cuts?.at(-1)?.at||0)>60000){delete r.ask;commit()}
     // A session may end its turn while its test run waits or goes on. DSH wakes it with the result.
     const testing=tests.of(r.sid),shown=testing==='over'?undefined:testing
-    const idle=!input&&reason==='idle'&&!state.running&&!state.queue?.length
+    const idle=!input&&reason==='idle'&&!state.running&&(!jam||r.rested&&!db.rest||Date.now()-jammed.get(r.sid)>=180000)
     if(o.testing!==shown&&!(idle&&!shown&&o.testing==='command')){if(shown)o.testing=shown;else delete o.testing;delete o.job;commit()}
     if(!idle)return
     if(testing&&o.state!=='stopping'){
