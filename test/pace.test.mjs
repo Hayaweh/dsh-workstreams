@@ -122,6 +122,15 @@ console.log('PASS shares, paying back, unused shares and projects that are turne
   // A dear step on a nearly used subscription waits until enough quiet hours have paid for it, but not for ever
   const t=world({left:12,h:100}),[p]=t.db.projects;t.past(p,'Engineer',30);t.pace.change('anthropic',{mode:'steady',keep:5});t.db.marks.anthropic.push([t.now-2*H,18],[t.now-H,12]);t.pay('',60,t.now-1.5*H,false);t.queued(p,'D1');assert.deepEqual(t.all().list,[]);let n=0;while(!t.all().list.length&&n<100){t.now+=H;n++}assert.ok(n>5&&n<95,n+' hours');if(process.env.SHOW)console.log('dear step after',n,'hours')
 }
+{
+  // A run notes the lowest limit of its model. That can be one of a few hours, which falls faster and refills all the time, so it says nothing about the week
+  const make=five=>{
+    const w=world({left:60,h:84}),[p]=w.db.projects;w.past(p,'Engineer',30);w.pace.change('anthropic',{mode:'steady',keep:5})
+    if(five)for(let h=40;h>1;h-=2.5){const at=w.now-h*H;p.objectives[0].runs.push({sid:'five'+h,role:'Engineer',at,endedAt:at+2*H,index:0,selection:sel,access:{},quota:[90,15]})}
+    return w.pace.view(w.rows())[0]
+  }
+  const {price,line,spare,perHour}=make(false);assert.ok(price>0);assert.deepEqual([make(true)].map(v=>[v.price,v.line,v.spare,v.perHour]),[[price,line,spare,perHour]])
+}
 console.log('PASS continuous pacing lands near its target')
 {
   // Order of work that waits: first what the owner moved up, then what began first; new objectives after all that. Work on other subscriptions keeps its place

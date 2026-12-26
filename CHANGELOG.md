@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.71 - 2026-12-26
+
+### Fixed
+
+- **Pacing and what 1% is worth** now only count the limit of days, such as the weekly one. Readings of a limit that refills every few hours were mixed in, so the numbers on the Quota page could be far off, and work could start too early or wait too long. This is right again at once, without a setting. With less than 2% used since 0.2.63, the page shows no value for 1% yet.
+
 ## 0.2.70 - 2026-12-26
 
 ### Better
