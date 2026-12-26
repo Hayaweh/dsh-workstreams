@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.69 - 2026-12-26
+
+### New
+
+- **Send a message to a session while it works**, with files if you like. The button is at its step, so you do not have to open the session. It reads the message as soon as its current action ends and goes on from there. The page shows when it was read, and later steps get it too.
+
+### Better
+
+- **Quota:** the share between projects now comes before the table of what still fits.
+
 ## 0.2.68 - 2026-12-26
 
 ### Better

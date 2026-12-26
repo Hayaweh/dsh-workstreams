@@ -95,8 +95,8 @@ const ctx={
   sessionController:{
     create:async()=>{const sessionId='s'+n++,s={cwd,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
     resolveAgent:async()=>({}),cancel:async()=>{},
-    state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:[]}),
-    prompt:async a=>{const s=S(a.sessionId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
+    state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:S(sessionId).box||[]}),
+    prompt:async a=>{const s=S(a.sessionId);if(a.mode==='steer'){if(s.deaf)throw Error('busy');(s.box??=[]).push({rpcId:a.requestId,placement:'steering',text:a.content[0].text});s.running=true;return}started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
     events:async({address:{sessionId}})=>({cursor:S(sessionId).log.length-1,hasMore:false,records:S(sessionId).log.map(event=>({event}))}),
     projections:async({sessionId})=>{const s=S(sessionId);return {kind:'sequenced',asOfSeq:s.log.length-1,values:{workingDirectory:s.cwd,permissions:{currentValue:s.mode}}}},
     wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:{cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:[]},reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).map(event=>({event}))}}}
@@ -127,6 +127,20 @@ try{
   assert.equal(get(a).state,'blocked');assert.match(get(a).asks.question,/^Red or blue\?/);await assert.rejects(act('decide',a,{then:'retry',text:'',picks:[2]}),/question changed/)
   await act('decide',a,{then:'retry',text:'Dark',picks:[1]});assert.equal(get(a).decisions.at(-1).text,'Option B: Blue\n\nDark');await ticks();await turn(a,'Good, in plain text\nWORK_DONE');assert.equal(get(a).state,'verification','a plain report still counts');assert.equal(get(a).runs.at(-1).review,undefined)
   console.log('PASS review evidence in the engine, contradictions and plain reports')
+
+  // --- Messages to a session that works
+  {
+    const m=await team('Mail'),r=()=>get(m).live,sid=r().sid;await assert.rejects(act('message',m,{sid,text:' '}),/Write a message/);await assert.rejects(act('message',m,{sid:'other',text:'Hi'}),/has ended meanwhile/)
+    await act('message',m,{sid,text:'Drop the speed test'});assert.equal(S(sid).box.length,1);assert.match(S(sid).box[0].text,/^Message from the owner while you work[\s\S]*Drop the speed test$/);assert.ok(r().mail[0].sent)
+    await ticks();assert.ok(!r().mail[0].read,'it waits for the next step');S(sid).box=[];await ticks();assert.ok(r().mail[0].read);assert.equal(get(m).state,'running')
+    // Not through at once: it is sent again, one time
+    S(sid).deaf=true;const [file]=[app.attach('plan.txt',Buffer.from('x'))];await act('message',m,{sid,text:'',files:[file]});assert.ok(!r().mail[1].sent);S(sid).deaf=false;await ticks();assert.equal(S(sid).box.length,1);assert.match(S(sid).box[0].text,/See the attached files\.\n\nFiles from the owner[\s\S]*plan\.txt \(/);S(sid).box=[]
+    // It ended its turn just before: the message wakes it, and its new report counts
+    S(sid).running=false;log(S(sid),'turn/end',{reason:{kind:'completed'}});await act('message',m,{sid,text:'One more thing'});assert.ok(S(sid).running);await ticks();assert.equal(r().sid,sid);S(sid).box=[]
+    writeFileSync(join(get(m).tree.cwd,'m.txt'),'m\n');await turn(m,'Built\nOWNER DECISION\nRed?\nWORK_DONE');assert.equal(r().role,'Reviewer');assert.match(last(),/Owner decisions[\s\S]*\(to Engineer while it worked\) Drop the speed test/)
+    assert.equal(get(m).open?.length,1,'a message does not answer a question of the same session');await act('reply',m,{sid,text:'Red'});await turn(m,'ok\nWORK_DONE');assert.equal(get(m).state,'verification')
+    console.log('PASS messages to a working session, with files, and for the later steps')
+  }
 
   // --- Quota kept for reviews
   await assert.rejects(app.action({op:'settings',reserve:{key:'openai',keep:95}}),/0–90/);await app.action({op:'settings',reserve:{key:'openai',keep:30}});left.openai=25

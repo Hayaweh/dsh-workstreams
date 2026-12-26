@@ -18,10 +18,12 @@ await import('../src/client.js')
 // A new window: nothing remembered
 const fresh=()=>{state.length=2;window.dshWorkstreams.clear()}
 function render(){
-  offset=0;let links=0;const nodes=[]
+  offset=0;let links=0,boxes=0;const nodes=[]
   function walk(x){if(Array.isArray(x))return x.forEach(walk);if(!x?.type)return
     // Links in a text come and go with it, so their hooks do not take part in the order of the others.
     if(x.type.name==='Place'){const at=offset;offset=900+links++;const y=x.type(x.props);offset=at;return walk(y)}
+    // So does the message box of a step.
+    if(x.type.name==='Mailbox'){const at=offset;offset=2000+20*boxes++;walk(x.type(x.props));offset=at;return}
     if(typeof x.type==='function')return walk(x.type(x.props))
     if(x.props?.hidden)return
     nodes.push(x);x.children.forEach(walk)
@@ -129,7 +131,15 @@ const compose=()=>{render().find(x=>x.props?.className==='create').props.onClick
   const {o,p}=db.projects.flatMap(p=>p.objectives.map(o=>({o,p}))).find(({o})=>o.live),kept=structuredClone(p.objectives),list=p.objectives,run={role:'Engineer',index:0,at:1,sid:'w1',selection:{provider:'local',model:'m'},heard:'Third in line.'}
   const one={id:'w',key:'AL-90',goal:'Wait here',state:'paused',note:'Pauses when this step is done.',testing:'waiting',index:0,items:[{role:'Engineer',task:'t',mandate:'m',scope:'workspace edits',selection:run.selection}],history:[{state:'paused',at:1,note:''}],runs:[run],live:run}
   const all=()=>JSON.stringify(render());p.objectives=[one];fresh();click('project');item('Wait here');assert.match(all(),/Nothing for you to do/);assert.match(all(),/in line for its turn/);assert.match(all(),/Third in line/);assert.ok(render().some(x=>x.type==='button'&&x.children[0]==='Do not pause'));assert.ok(!/has a question for you/.test(all()))
-  one.open=[{sid:'w1',role:'Engineer',at:1,question:'Red or **blue**? I recommend blue.'}];assert.match(all(),/Engineer has a question for you/);assert.match(all(),/Agree with the recommendation/);assert.match(all(),/Waiting to test, then pauses/,'the step still says what it does');assert.ok(render().find(x=>x.type==='button'&&x.children[0]==='Send answer').props.disabled)
+  {
+    // A message to the session, from its step
+    const was=global.fetch,sent=[],find=k=>render().find(x=>x.type==='button'&&x.children[0]===k),words=x=>Array.isArray(x)?x.map(words).join(' '):x?.children?words(x.children):typeof x==='string'?x:'',box=()=>render().find(x=>x.props?.className==='mailbox'),field=()=>render().find(x=>x.props?.['aria-label']==='What should Engineer know or do differently?')
+    global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}};assert.ok(!field());find('Send a message').props.onClick();state.length=2;assert.ok(find('Send').props.disabled);assert.match(words(box()),/It is not interrupted/)
+    field().props.onChange({target:{value:'Drop that test'}});await find('Send').props.onClick();state.length=2;const m=sent.find(x=>x.op==='message');assert.deepEqual([m.sid,m.text,m.files],['w1','Drop that test',[]]);assert.ok(!field(),'it closes after sending');global.fetch=was
+    run.mail=[{id:'m1',at:1,text:'Drop that test',sent:2,files:[{id:'f',name:'plan.txt'}]}];assert.match(words(box()),/reads this when its current action ends.*Drop that test.*plan\.txt.*Send another message/s);one.input=true;assert.match(words(box()),/after your answer/);delete one.input;one.dry={at:1};assert.match(words(box()),/when it goes on/);delete one.dry
+    run.mail[0].read=3;assert.match(words(box()),/Read \d/);one.live=null;state.length=2;assert.ok(!find('Send another message'),'only while it works');assert.match(words(box()),/Drop that test/);one.live=run;delete run.mail;state.length=2
+  }
+  one.open=[{sid:'w1',role:'Engineer',at:1,question:'Red or **blue**? I recommend blue.'}];state.length=2;assert.match(all(),/Engineer has a question for you/);assert.match(all(),/Agree with the recommendation/);assert.match(all(),/Waiting to test, then pauses/,'the step still says what it does');assert.ok(render().find(x=>x.type==='button'&&x.children[0]==='Send answer').props.disabled)
   // One line leads to the list on the board, from every page but the board and the question's own
   const banner=()=>render().filter(x=>x.props?.className==='line attention'&&/question/.test(JSON.stringify(x))),others=db.projects.flatMap(p=>p.objectives).filter(o=>o!==one&&(o.input||o.open?.length)).length;assert.equal(banner().length,others?1:0)
   for(let i=0;i<9;i++)p.objectives.push({...one,id:'w'+i,key:'AL-10'+i,live:null,runs:[]});fresh();click('history');assert.equal(banner().length,1);assert.match(JSON.stringify(banner()),new RegExp(`${10+others} questions for you`));assert.match(JSON.stringify(banner()),new RegExp(`and ${4+others} more`))
