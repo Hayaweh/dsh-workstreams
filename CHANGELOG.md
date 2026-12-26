@@ -10,6 +10,8 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ### Better
 
+- **A session that stopped with an error is told which error it was,** so that it can do the step another way instead of repeating it.
+- **When a conversation holds too much, for example too many pictures or recordings, a new session takes over at once.** Before, the full one was tried three more times and then stopped for you. The new session gets the error and what the old one wrote down.
 - **The backlog on the board has parts:** Fixes for known gaps, Ready to start, Waits for other work and On hold. Objectives made from known gaps were there before, but far down in one long list. Click a heading to fold its part.
 - When you create an objective from known gaps, it opens, so you can request its plan or put it next right away.
 

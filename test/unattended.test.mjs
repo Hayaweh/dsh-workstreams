@@ -90,7 +90,7 @@ try{
 
   // Provider errors: wait, go on, and stop after three
   const [m2,d,e]=await start('Beta',[['Beta one'],['Beta two','0']]);const error={kind:'error',error:{message:'overloaded'}},fail=async()=>{say(sid(d),'Step',true);stop(sid(d),error);await ticks()}
-  let k=started.length;await fail();assert.match(get(d).note,/error from the provider: “overloaded”/);assert.equal(started.length,k);await minutes(2);assert.equal(started.length,k+1);assert.match(started.at(-1)[1],/provider returned an error/)
+  let k=started.length;await fail();assert.match(get(d).note,/error from the provider: “overloaded”/);assert.equal(started.length,k);await minutes(2);assert.equal(started.length,k+1);assert.match(started.at(-1)[1],/provider returned an error: "overloaded"\. If something you did led to it/)
   windows[0].leftPct=4;await fail();await minutes(1);await minutes(6);assert.equal(started.length,k+1);assert.match(get(d).note,/quota again/);windows[0].leftPct=90;await minutes(1);assert.equal(started.length,k+2)
   for(const [i,m] of [[3,6],[4,21]]){await fail();await minutes(1);await minutes(m);assert.equal(started.length,k+i)}await fail();await minutes(1);assert.equal(get(d).state,'blocked');assert.match(get(d).note,/three times.*“overloaded”/)
   // The provider refuses the conversation itself: one more try, then a new session, and only when that is refused too the owner
@@ -99,6 +99,13 @@ try{
     await act('resume',d,{selection:claude});await ticks();const one=sid(d);await refuse();assert.match(get(d).note,/“Picture too large” It goes on/);await minutes(2);assert.equal(sid(d),one);k=started.length
     await refuse();await minutes(1);assert.notEqual(sid(d),one);assert.equal(get(d).runs.length,before+2);assert.equal(get(d).state,'running');assert.ok(started.length>k);assert.match(started.find(x=>x[0]===sid(d))[1],/refused its requests: "Picture too large"\. Avoid/)
     assert.ok(get(d).history.some(x=>/refuses the session of .*A new session goes on/.test(x.note)));await refuse();await minutes(2);await refuse();await minutes(1);assert.equal(get(d).state,'blocked');assert.match(get(d).note,/also not in a new session.*“Picture too large”/);assert.equal(get(d).runs.length,before+2)
+  }
+  // The conversation is too full: no more tries in it. The next session gets the error and the notes, up to three times
+  {
+    const full=async note=>{say(sid(d),note,true);stop(sid(d),{kind:'error',error:{code:'UNKNOWN',message:'Media input exceeds 32 MiB. Start a shorter conversation.'}});await ticks()},before=get(d).runs.length
+    await act('resume',d,{selection:claude});await ticks();const one=sid(d);await full('Clip 1 is a stream');await minutes(1);assert.notEqual(sid(d),one);const text=started.find(x=>x[0]===sid(d))[1];assert.match(text,/held too much: "Media input exceeds 32 MiB/);assert.match(text,/while it worked[^\n]*\n(Step\n\n)*Clip 1 is a stream/)
+    assert.ok(get(d).history.some(x=>/became too full: .* A new session goes on with its notes/.test(x.note)));await full('Clip 2 is wind');await minutes(1);assert.match(started.find(x=>x[0]===sid(d))[1],/Clip 1 is a stream[\s\S]*Clip 2 is wind/)
+    for(let i=0;i<3&&get(d).state!=='blocked';i++){await full('More');await minutes(1)}assert.equal(get(d).state,'blocked');assert.match(get(d).note,/also not in new sessions. Its conversation became too full/);assert.ok(get(d).runs.length<=before+4)
   }
   // A message that arrives while DSH opens the session stays in its queue, and DSH starts nothing. The session is woken after a while.
   {
