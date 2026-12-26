@@ -72,7 +72,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 ### Pacing
 
 - `src/quota/pace.js` decides whether pacing leaves room for a step, and in which order waiting work goes on. It is told the time and the numbers, so `test/pace.test.mjs` runs weeks in a moment. Each subscription has its own mode (`db.pacing`).
-- Dollars at API list prices are the yardstick, because they compare steps of different models. What 1% is worth comes from the last 10 points used (`db.marks` and the readings of each run) and changes by itself when a provider changes its limits.
+- Dollars at API list prices are the yardstick, because they compare steps of different models. What 1% is worth comes from the last 10 points used and changes by itself when a provider changes its limits. Only `db.marks` counts for that and for the even line, because it holds readings of the limit that is paced. The readings of each run (`quota`) are the lowest of all limits, often one of a few hours, and are only for the statistics.
 - Use outside Workstreams is counted: it is in the quota readings, and an automatic budget gets smaller by what other work on this computer spent.
 - Continuous follows an even line from 100% at the start of the week to the target at the reset. What is above the line is to spare. When use falls below it, the line starts again from that point, so the rest is spread evenly and a burst is not paid twice. A forecast from the speed of the last hours was tried first (0.2.63): it held work back late in a week with much left.
 - Running steps are never stopped, so a budget can be exceeded by a step that costs more than expected. The next fixed budget is smaller by that amount. An automatic one is worked out from what is left.

@@ -62,7 +62,8 @@ export function pacer({db,commit,running,reads,tests,money,clock=Date.now}){
   const cfg=id=>({...plain,...db.pacing?.[id]}),rowOf=(rows,id)=>rows.find(r=>r.account===id&&r.week)??rows.find(r=>r.account===id)
   const projects=()=>db.projects,step=o=>o.items[o.index],choice=o=>step(o)?.selection??o.planner,on=()=>Object.values(db.pacing??{}).some(x=>x.mode&&x.mode!=='off')
   const shares=()=>{const list=projects().filter(p=>db.shares?.[p.id]>0).map(p=>[p.id,db.shares[p.id]]);return list.length?Object.fromEntries(list):undefined}
-  // Readings and costs of finished steps. Worked out again only when the logs were read again.
+  // Readings of the week and costs of finished steps. Worked out again only when the logs were read again.
+  // Not the readings a run notes (quota): those are the lowest of all limits, so often one of a few hours that refills all the time.
   function facts(){
     const led=money?.();if(known&&known.led?.sums===led?.sums&&known.size===size()){known.led=led;return known}
     const marks={},costs=new Map(),steps=new Map(),add=(k,x)=>{if(!costs.has(k))costs.set(k,[]);costs.get(k).push(x)}
@@ -70,12 +71,10 @@ export function pacer({db,commit,running,reads,tests,money,clock=Date.now}){
     const runs=projects().flatMap(p=>p.objectives.flatMap(o=>o.runs.map(r=>({p,o,r})))).filter(({r})=>r.selection?.provider).sort((a,b)=>a.r.at-b.r.at),since=clock()-14*24*hour
     for(const {p,o,r} of runs){
       const id=account(r.selection.provider)
-      if(r.at>since&&!/fable/i.test(r.selection.model)){const [a,b]=r.quota??[];if(Number.isFinite(a))(marks[id]??=[]).push([r.at,a]);if(r.endedAt&&Number.isFinite(b))marks[id].push([r.endedAt,b])}
       const x=led?.sessions.get(r.sid);if(!r.endedAt||r.void||!x)continue
       const role=String(r.role).toLowerCase();add([id,p.id,role].join('|'),x);add([id,'',role].join('|'),x);add([id,'',r.access?.sandbox==='read-only'].join('|'),x)
       if(r.at>since&&!/fable/i.test(r.selection.model)){const k=[id,r.selection.model,r.selection.reasoningEffort??'',role].join('|'),s=steps.get(k)??{id,model:r.selection.model,effort:r.selection.reasoningEffort,list:[]};s.role=r.role;s.kind=kindOf(o,r);if(s.kind==='edit'&&tests?.(r))s.kind='review';s.list.push(x);steps.set(k,s)}
     }
-    for(const list of Object.values(marks))list.sort((a,b)=>a[0]-b[0])
     return known={led,marks,costs,steps:[...steps.values()],size:size(),price:{}}
   }
   const size=()=>Object.values(db.marks??{}).reduce((n,x)=>n+x.length,0)
