@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.67 - 2026-12-26
+
+### Better
+
+- **Quota** shows clearly what each subscription is worth at API prices: 1% of it, what is left, and a full quota. That tells you how much work of a model fits into it.
+
 ## 0.2.66 - 2026-12-26
 
 ### Better
