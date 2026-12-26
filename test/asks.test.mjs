@@ -39,3 +39,13 @@ assert.equal(action('Write',{file_path:'a',content:'b'}).details,'file_path: a\n
 // It survives a reload of the plugin
 const one=asks({live:()=>({role:'QA'})}),r={agent,questions:[questions[2]]},got=one.question(r,()=>new Promise((_,no)=>r.signal.addEventListener('abort',()=>no(Error('closed')))));const two=asks({live:()=>({role:'QA'})});assert.equal(two.list().length,1);two.settle({prompt:two.list()[0].id,answers:[{id:'c',custom:'yes'}]});assert.equal((await got).answers[0].custom,'yes');await later();assert.equal(two.list().length,0)
 console.log('PASS permission requests, and a reload in between')
+// --- Over a restart: saved in short, offered again with the same ID, and answered to the engine. Only an answer counts as one
+{
+  const open=new Map(),over=[],a=asks({open,live:()=>({role:'QA'}),over:(...x)=>over.push(x)}),ask1=(kind,request)=>{const own=new AbortController();let card;const got=a[kind]({agent,signal:own.signal,...request},()=>new Promise((res,rej)=>{card=res;own.signal.addEventListener('abort',()=>rej(own.signal.reason))}));return {got,own,answer:v=>card(v),id:[...open.keys()].at(-1)}}
+  let q=ask1('question',{questions}),p=ask1('permission',{toolName:'pwsh',reason:'x'.repeat(900)});assert.deepEqual(a.of('s1').map(({at,...x})=>x),[{id:q.id,questions},{id:p.id,guarded:true,permission:{tool:'pwsh'}}]);assert.deepEqual(a.of('s2'),[]);JSON.stringify(a.of('s1'))
+  const none=ask1('question',{questions});none.answer(undefined);await none.got;assert.deepEqual(over,[],'closed without an answer')
+  q.answer({answers:[]});await q.got;p.own.abort(Error('DSH stops'));await assert.rejects(p.got);assert.deepEqual(over,[['s1',q.id]]);q=ask1('question',{questions:[questions[2]]});a.settle({prompt:q.id,answers:[{id:'c',custom:'x'}]});await q.got;assert.equal(over.length,2)
+  const done=[],x={id:'old',at:1,questions:[questions[0]]};a.restore('s1','QA',x,v=>done.push(v));a.restore('s1','QA',x,()=>assert.fail());assert.equal(a.list()[0].kept,true);assert.deepEqual(a.of('s1'),[],'it is saved already')
+  const b=asks({open,live:()=>undefined});assert.equal(open.size,0,'the next copy of the plugin brings it back itself');b.restore('s1','QA',x,v=>done.push(v));assert.throws(()=>b.settle({prompt:'old',answers:[{id:'a',selected:['Green']}]}),RangeError);b.settle({prompt:'old',answers:[{id:'a',selected:['Red']}]});assert.deepEqual(done,[{answers:[{id:'a',selected:['Red']}]}]);assert.equal(open.size,0);b.restore('s1','QA',x,()=>{});b.drop('old');assert.equal(open.size,0)
+}
+console.log('PASS questions over a restart')

@@ -18,8 +18,11 @@ export function action(tool,args={}){
 }
 
 // live: the running step of a worker session, or nothing for any other session. hand: keeps files for it and says where they are.
-export function asks({live,hand=()=>[],open=shared(),now=Date.now}){
+// over: called when one was answered. One that ends without an answer, as when DSH stops, does not count.
+export function asks({live,hand=()=>[],over=()=>{},open=shared(),now=Date.now}){
   const calls=new Map()
+  // Questions from before a restart belong to the copy of the plugin that brought them back.
+  for(const [id,x] of open)if(x.kept)open.delete(id)
   function saw(exec){
     const sid=String(exec.agent?.id??'');if(!exec.callId||!live(sid))return
     calls.set(exec.callId,{name:exec.name,args:exec.arguments});if(calls.size>200)calls.delete(calls.keys().next().value)
@@ -29,10 +32,10 @@ export function asks({live,hand=()=>[],open=shared(),now=Date.now}){
     const id=randomUUID(),card=new AbortController(),own=request.signal
     try{request.signal=own?AbortSignal.any([own,card.signal]):card.signal}catch{return next()}
     return new Promise((resolve,reject)=>{
-      open.set(id,{id,sid,role:step.role,at:now(),...what(),answer(v){if(!open.delete(id))return false;resolve(v);card.abort(new Error('Answered in Workstreams'));return true}})
+      open.set(id,{id,sid,role:step.role,at:now(),...what(),answer(v){if(!open.delete(id))return false;over(sid,id);resolve(v);card.abort(new Error('Answered in Workstreams'));return true}})
       own?.addEventListener('abort',()=>open.delete(id),{once:true})
       const inDsh=(async()=>next())()
-      inDsh.finally(()=>open.delete(id)).then(resolve,reject)
+      inDsh.then(v=>{if(open.delete(id)&&(Array.isArray(v?.answers)||/^(allowed|rejected)/.test(v)))over(sid,id);resolve(v)},e=>{open.delete(id);reject(e)})
     })
   }
   // An answer can only be text, so files go along as paths that the session opens itself.
@@ -46,6 +49,12 @@ export function asks({live,hand=()=>[],open=shared(),now=Date.now}){
   }
   return {
     open,saw,give,
+    // What a session waits for now, short enough to be saved with the board.
+    of:sid=>[...open.values()].filter(x=>x.sid===sid&&!x.kept).map(({id,at,guarded,questions,permission})=>({id,at,...(guarded?{guarded}:{}),...(questions?{questions}:{}),...(permission?{permission:{tool:permission.tool}}:{})})),
+    // A question that DSH lost in a restart. It has the same ID, so a message about it in Discord still works. DSH has no call
+    // that waits for it any more, so the answer goes to done.
+    restore(sid,role,x,done){if(!open.has(x.id))open.set(x.id,{...x,sid,role,kept:true,answer(v){if(!open.delete(x.id))return false;done(v);return true}})},
+    drop(id){if(open.get(id)?.kept)open.delete(id)},
     question:(request,next)=>hold(request,next,()=>({questions:request.questions,...(request.questions.some(q=>q.intent)?{guarded:true}:{})})),
     permission:(request,next)=>hold(request,next,()=>{const c=calls.get(request.callId);return {guarded:true,permission:{reason:String(request.reason??'').slice(0,2000),...action(request.toolName,c?.name===request.toolName?c.args:undefined)}}}),
     // For the page. answer stays here.

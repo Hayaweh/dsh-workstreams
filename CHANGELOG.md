@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.73 - 2026-12-26
+
+### Better
+
+- **Open questions survive a restart.** When DeepSeek Harness restarts or crashes while a session waits for your answer, the question stays, on the page and in Discord. The session goes on with your answer, and not before. Permission requests cannot be kept, because each belongs to one action. The session asks again if it still needs it.
+
 ## 0.2.72 - 2026-12-26
 
 ### Fixed

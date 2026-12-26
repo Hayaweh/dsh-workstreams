@@ -1189,6 +1189,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const many=x.questions.length>1
     return h('section',{className:'decide ask',role:'alert'},h('h2',null,x.role+(many?` has ${x.questions.length} questions for you`:' has a question for you')),
       h('p',{className:'todo'},h('strong',null,'What to do: '),many?'answer each of them here. ':'answer here. ','The session waits until you do, and goes on by itself.'),
+      x.kept&&h('small',null,'DeepSeek Harness was restarted after this was asked, so it can no longer be answered in the session itself.'),
       ...x.questions.map((q,i)=>{
         const a=v[q.id]||{},on=a.selected||[],pick=l=>set(q,q.multiSelect?{selected:on.includes(l)?on.filter(y=>y!==l):[...on,l]}:{selected:[l],custom:''})
         return h('div',{key:q.id,className:'asked'},(many||q.header)&&h('small',null,[many&&`${i+1} of ${x.questions.length}`,q.header].filter(Boolean).join(' · ')),h('div',{className:'prose'},...prose(q.question)),q.detail&&h('div',{className:'findings prose'},...prose(q.detail)),

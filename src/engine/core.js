@@ -185,7 +185,8 @@ function sendBack(o,r,fresh=0){
 // access: tells whether DSH can work in a worktree folder.
 export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,patience=1000,tests={of(){},stop(){}},money}={}){
   const api=ctx.sessionController
-  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,toldAt=0,gaugeAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause
+  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,toldAt=0,gaugeAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause,fading=new Map(),broken=new Set()
+  let cardsOf={of:()=>[],restore(){},drop(){}}
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   db.home??=home
   // A board from before these settings keeps to the providers it used, and never to one without quota data.
@@ -1116,7 +1117,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   // Messages from the owner to a session that works. DSH hands them over before its next step, without stopping what it does.
   // One without quota, or stopped by a pause of all work, gets them when it goes on.
   async function post(o,r,state){
-    const list=(r.mail||[]).filter(m=>!m.sent);if(!list.length||o.dry||db.rest?.now||o.state==='stopping')return false
+    const list=(r.mail||[]).filter(m=>!m.sent);if(!list.length||o.dry||r.unanswered||r.answers||db.rest?.now||o.state==='stopping')return false
     state??=await api.state({sessionId:r.sid},AbortSignal.timeout(5000))
     if(!state.running){await api.resolveAgent(r.sid);const agent=ctx.agents.get(r.sid);if(!agent)return false;unchanged(ctx,r);await agent.model.select({...r.selection})}
     for(const m of list){
@@ -1179,12 +1180,71 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     for(const {o} of live()){const r=o.runs.at(-1),w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();if(r.rested)later.delete(r.sid)}
     (db.rests??=[]).push({from:db.rest.at,to:Date.now()});db.rests=db.rests.slice(-300);delete db.rest;retryAt=0;pilotAt=0;commit()
   }
+  // DSH forgets what a session asked when it stops. So open requests are saved with the run (cards), and questions are offered again
+  // after a restart (unanswered). The session goes on once they are answered (answers). Permission belongs to one action that is
+  // gone, so the session is told to ask again (unallowed).
+  const letGo=r=>{for(const x of r.unanswered||[])cardsOf.drop(x.id);delete r.unanswered;delete r.cards;fading.delete(r.sid);broken.delete(r.sid)}
+  const back1=(o,r)=>{for(const x of r.unanswered||[])cardsOf.restore(r.sid,r.role,x,v=>gotAnswer(o,r,x,v))}
+  function forget(o,r){
+    letGo(r);delete r.unallowed;if(o.input)o.input=false
+    // An answer that never reached its session is for the one that takes over.
+    if(r.answers){(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:r.answers.map(x=>x.text).join('\n\n'),note:true});delete r.answers}
+  }
+  function loseCards(o,r){
+    const list=r.cards||[],asked=list.filter(x=>x.questions&&!x.guarded),other=list.find(x=>!asked.includes(x));letGo(r)
+    if(o.state!=='stopping'){
+      if(other)r.unallowed=other.permission?.tool??'your plan'
+      if(asked.length){r.unanswered=asked;o.input=true;back1(o,r)}
+    }
+    commit()
+  }
+  function gotAnswer(o,r,x,v){
+    if(closed||o.live!==r||!r.unanswered?.includes(x))return
+    const said=a=>[...a?.selected||[],a?.custom].filter(Boolean).join('\n')
+    ;(r.answers??=[]).push({text:x.questions.map(q=>'You asked: '+q.question+'\nThe owner answered: '+said(v.answers.find(a=>a.id===q.id))).join('\n\n')})
+    r.unanswered=r.unanswered.filter(y=>y!==x)
+    if(!r.unanswered.length){
+      letGo(r);o.input=false;later.delete(r.sid);const at=Date.now(),w=(r.waits??=[]).findLast(y=>!y.why&&!y.end);if(w)w.end=at
+      if(db.rest){if(!r.rested){r.rested=true;r.waits.push({at,why:'rest'})}o.note=r.role+' goes on with your answer when the pause ends.'}
+      else o.note=r.role+' goes on with your answer.'
+    }
+    commit()
+  }
+  /** Connects the open requests of the sessions, see asks.js. What was open when DSH stopped is offered again at once. */
+  function recall(source){
+    cardsOf=source
+    for(const {o} of live()){const r=o.live;if(r.unanswered)back1(o,r);else if(r.cards&&!source.of(r.sid).length)loseCards(o,r)}
+  }
+  function over(sid,id){
+    if(closed)return
+    const r=live().find(({o})=>o.live.sid===sid)?.o.live;if(!r?.cards)return
+    r.cards=r.cards.filter(x=>x.id!==id);if(!r.cards.length)delete r.cards;commit()
+  }
+  const snapped=kind=>['open','interrupted'].includes(kind)
+  async function keepCards(o,r,state){
+    const busy=state.running||state.pendingInput?.length
+    if(r.unanswered){
+      // It goes on already: somebody answered it in its session, or it was never lost.
+      if(busy||o.state==='stopping'){letGo(r);return commit()}
+      if(!broken.has(r.sid)){const kind=await turnOf(r,state.cursor);if(!kind||closed||!r.unanswered)return;if(!snapped(kind)){letGo(r);return commit()}broken.add(r.sid)}
+      return back1(o,r)
+    }
+    const list=cardsOf.of(r.sid)
+    if(list.length){fading.delete(r.sid);if(list.map(x=>x.id).join()!==r.cards?.map(x=>x.id).join()){r.cards=list;commit()}return}
+    if(!r.cards||state.pendingInput?.length)return
+    // While DSH shuts down, its requests are gone already. So they are kept a little longer.
+    if(state.running){if(!fading.has(r.sid))fading.set(r.sid,Date.now());else if(Date.now()-fading.get(r.sid)>15000){letGo(r);commit()}return}
+    const kind=await turnOf(r,state.cursor);if(!kind||closed||!r.cards)return
+    if(snapped(kind)||o.state==='stopping')loseCards(o,r);else{letGo(r);commit()}
+  }
+  const aftermath=r=>(r.answers?'\n\nBefore that you had asked the owner with ask_user_question. The answer came in the meantime. Take it as the result of that call, and do not ask it again.\n\n'+r.answers.map(x=>x.text).join('\n\n'):'')
+    +(r.unallowed?`\n\nYou were waiting for the owner to allow something (${r.unallowed}). That request is gone and nobody answered it. Do not go on as if it had been allowed: ask again in the same way if you still need it.`:'')
   // Nothing runs in a session that waits for quota, and DSH may not have it open.
   async function halt(o){
-    if(o.dry)return abandon(o,o.live,'blocked','Stopped. What it changed so far is kept in the worktree.')
+    if(o.dry||o.live.unanswered)return abandon(o,o.live,'blocked','Stopped. What it changed so far is kept in the worktree.')
     mark(o,'stopping');tests.stop(o.live.sid);await api.cancel({sessionId:o.live.sid})
   }
-  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();rested(r);o.live=null;delete o.testing;delete o.job;delete r.heard;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
+  function abandon(o,r,state,note){tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();rested(r);forget(o,r);o.live=null;delete o.testing;delete o.job;delete r.heard;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
   // Lets a session go on that stopped before its report: DSH went down or the provider failed. The same session
   // continues, because it knows what it already did. unsent: its assignment never arrived, so that is sent again.
   // When the provider refuses the conversation itself, a new session takes over, once per step.
@@ -1198,7 +1258,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(said)r.notes=said.slice(-8000)
   }
   async function revive(p,o,r,kind,unsent){
-    if(o.state==='paused'&&kind!=='rest')return abandon(o,r,'paused','Its session was cut off. Continue starts a new one from what is in the worktree.')
+    if(o.state==='paused'&&kind!=='rest'&&!r.answers)return abandon(o,r,'paused','Its session was cut off. Continue starts a new one from what is in the worktree.')
     const pace=later.get(r.sid)??{at:0,n:0},soon=(ms,n=pace.n)=>later.set(r.sid,{at:Date.now()+ms,n})
     if(reviving||Date.now()<Math.max(calm,pace.at)||held(p,o))return
     const room=()=>working().length<(db.limit||2)&&!full(p,o),limited=kind==='quota'
@@ -1246,7 +1306,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(unsent)r.ask.tries=(r.ask.tries||0)+1
       else{
         const broke=r.fault?.text;delete r.parked;r.cursor=now.cursor;idled(r);(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt;delete r.fault
-        r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error'+(broke?`: ${JSON.stringify(broke)}. If something you did led to it, such as one tool call or too much read at once, do that another way instead of repeating it.`:'.'):kind==='rest'?'the owner paused all work for a while.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'}
+        r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error'+(broke?`: ${JSON.stringify(broke)}. If something you did led to it, such as one tool call or too much read at once, do that another way instead of repeating it.`:'.'):kind==='rest'?'the owner paused all work for a while.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'+aftermath(r)};delete r.answers;delete r.unallowed
       }
       refill(o);rested(r);soon(30000,0);if(dry)beckon();o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
       await tell(r)
@@ -1387,7 +1447,8 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   const unwatched=o=>!!o.live&&o.state==='paused'&&!!o.note?.startsWith('Monitoring')
   async function observe(p,o){
     const r=o.runs.at(-1),{state,reason}=await sight(r)
-    const input=!!state.pendingInput?.length
+    await keepCards(o,r,state);if(closed||o.live!==r)return
+    const input=!!state.pendingInput?.length||!!r.unanswered
     if(input!==!!o.input){
       o.input=input;const waits=r.waits??=[]
       if(input)waits.push({at:Date.now()});else if(waits.length)waits.at(-1).end=Date.now()
@@ -1419,7 +1480,8 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
       if(unwatched(o))mark(o,'running',r.role)
       // It waited for a test run and nobody woke it: DSH was restarted.
       const ended=whole&&signed.test(reply),step=o.index>=0&&!planning(o),unsent=kind==='none'&&!whole&&!!r.ask
-      if(!ended&&db.rest&&(r.rested||unsent||cutOff(kind)))return
+      if(!ended&&db.rest&&(r.rested||unsent||cutOff(kind)||r.answers))return
+      if(!ended&&r.answers)return revive(p,o,r,cutOff(kind)?kind:'interrupted')
       if(!ended&&r.rested)return revive(p,o,r,unsent?kind:'rest',unsent)
       if(step&&!ended&&kind!=='stopped'&&await waitsForJob(o,r,state.cursor,msg))return
       if(r.parked!==undefined){if(at<=r.parked&&!busyAt.has(r.sid))return revive(p,o,r,cutOff(kind)?kind:'interrupted');delete r.parked}
@@ -1432,7 +1494,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     if(r.said){reply=(r.said+'\n\n'+reply).trim();delete r.said}
     delete o.testing;delete o.job;delete r.heard;busyAt.delete(r.sid);asleep.delete(r.sid)
-    r.endedAt=Date.now();delete r.ask;later.delete(r.sid);rested(r)
+    r.endedAt=Date.now();delete r.ask;later.delete(r.sid);rested(r);forget(o,r)
     // Evidence for the 5-point step per extra session.
     const after=await route().catch(()=>[]);if(r.quota)r.quota[1]=after.find(x=>x.provider===r.selection.provider&&x.model===r.selection.model)?.left
     r.reply=reply
@@ -1676,5 +1738,5 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return {op:'decide',then:'team',items:wish.steps.map(full)}
   }
-  return {db,action,offer,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
+  return {db,action,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
 }
