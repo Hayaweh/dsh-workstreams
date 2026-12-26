@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.64 - 2026-12-26
+
+### Better
+
+- **Continuous pacing** looks at the whole week, not at the last hours: how much is left, compared with an even pace down to your target. If there is some to spare, steps start right away, also after a busy night. If not, what is left is spread evenly until the reset.
+- **Usage** shows where an even pace would be now, and a waiting step says when there is room for it.
+- On the first day after a reset there is no forecast any more, because it was far off.
+
 ## 0.2.63 - 2026-12-26
 
 ### New

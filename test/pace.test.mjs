@@ -91,10 +91,16 @@ console.log('PASS automatic budget, other use, early reset and the last hours')
 }
 console.log('PASS shares, paying back and unused shares')
 {
-  // Continuous: a new step only while the forecast stays above the target. 75% for 50 hours is 1.5% an hour
-  const w=world({left:80,h:50}),[a]=w.db.projects;w.past(a,'Engineer',30);w.pace.change('anthropic',{mode:'steady',keep:5});for(let i=0;i<12;i++)w.queued(a,'S'+i);let r=w.all();assert.deepEqual(r.list,['S0','S1','S2'],'3% each: 9% in the next 6 hours');assert.match(r.why.S3,/with this step, Claude is on course (for|to run out).*Target: 5% left/);assert.match(r.why.S4,/S3 goes first/)
-  // They finish. Nothing starts while the last hours were too fast, and work goes on by itself when there is room again
-  w.now+=H;for(const k of r.list)w.end(a.objectives.find(o=>o.key===k),30);assert.deepEqual(w.all().list,[]);let hours=0;while(!w.all().list.length&&hours<30){w.now+=H/2;hours+=.5}assert.ok(hours>1&&hours<8,'after '+hours+' hours')
+  // Continuous: an even line from 100% at the start of the week to the target at the reset. With 50 of 168 hours to go it is at 33%
+  const w=world({left:60,h:50}),[a]=w.db.projects;w.past(a,'Engineer',80);w.pace.change('anthropic',{mode:'steady',keep:5});for(let i=0;i<12;i++)w.queued(a,'S'+i);let r=w.all();assert.deepEqual(r.list,['S0','S1','S2'],'26% to spare, 8% each');near(w.pace.view(w.rows())[0].line,33.3,.1);assert.match(r.why.S3,/an even pace until the reset has room for this step on Claude around \w+,? \d\d:\d\d\./);assert.match(r.why.S4,/S3 goes first/)
+  // Much left late in the week: a burst of the last hours does not hold anything back
+  {const f=world({left:48,h:33}),[p]=f.db.projects;f.past(p,'Engineer',30);f.pace.change('anthropic',{mode:'steady',keep:5});f.db.marks.anthropic.push([f.now-6*H,70],[f.now-H,48]);f.pay('',220,f.now-3*H,false);f.queued(p,'F1');assert.deepEqual(f.all().list,['F1'])
+   // The same burst at the start of a week: the rest is spread evenly, and the burst is not paid a second time. 73% over 164 hours is 0.45% an hour, so 3% take under 7 hours
+   const y=world({left:78,h:164}),[q]=y.db.projects;y.past(q,'Engineer',30);y.pace.change('anthropic',{mode:'steady',keep:5});y.db.marks.anthropic=[[y.now-4*H,2],[y.now-3.9*H,100],[y.now,78]];y.pay('',220,y.now-2*H,false);y.queued(q,'Y1');const {why}=y.round();assert.match(why.Y1,/around Sat,? 1[56]:/);let n=0;while(!y.all().list.length&&n<20){y.now+=H/2;n+=.5}assert.ok(n>5&&n<8,n+' hours')
+   // A refill in the middle of the week counts at once
+   const z=world({left:94,h:60}),[k]=z.db.projects;z.past(k,'Engineer',30);z.pace.change('anthropic',{mode:'steady',keep:5});z.db.marks.anthropic=[[z.now-20*H,30],[z.now-9*H,12],[z.now-H,94]];z.pay('',180,z.now-15*H,false);for(let i=0;i<4;i++)z.queued(k,'Z'+i);assert.equal(z.all().list.length,4)}
+  // A quiet night leaves room for a busy morning
+  w.now+=H;for(const k of r.list)w.end(a.objectives.find(o=>o.key===k),80);assert.deepEqual(w.all().list,[]);w.now+=20*H;assert.ok(w.all().list.length>=1)
   // Over the whole time it lands near the target, with one place or with many
   for(const max of [1,8]){
     const s=world({left:80,h:50}),[p]=s.db.projects;s.past(p,'Engineer',30);s.pace.change('anthropic',{mode:'steady',keep:5});for(let i=0;i<400;i++)s.queued(p,'T'+i);const ends=new Map()

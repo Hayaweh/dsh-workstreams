@@ -1,5 +1,5 @@
 // How fast work may use up a subscription. Dollars are API list prices: a yardstick to compare steps and percent, not a bill.
-// Two ways to hold back: 'steady' looks at the speed of the last hours, 'budget' hands out an amount per timeframe.
+// Two ways to hold back: 'steady' follows an even line to the reset, 'budget' hands out an amount per timeframe.
 import {account} from './quota.js'
 const hour=3600000,quarter=900000
 export const plain={mode:'off',keep:5,last:0,every:24,at:'08:00'}
@@ -92,12 +92,14 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
   }
   const spentBy=(led,id,from,now)=>Object.fromEntries(projects().map(p=>[p.id,between(led?.sums.get(id)?.get(p.id),from,now,led?.through)]))
   const lifted=(c,week,now)=>!!(c.last&&week&&Date.parse(week.resetsAt)-now<=c.last*hour)
-  // Where the subscription ends up if it goes on as in the last hours. more: points a new step adds.
-  function course(id,week,keep,more,now){
-    const left=Math.max(.01,(Date.parse(week.resetsAt)-now)/hour),room=week.left-keep,speed=room/left,{n,out}=due(id),x=price(id),busy=x?sum(out)/x:n
-    // A dear step on a small plan needs a longer look back: it may start when enough quiet hours have paid for it.
-    const look=Math.min(left,Math.max(6,room>0?2*more/speed:6)),used=usedSince(facts().marks[id]??[],now-look*hour,week.left),rate=(used+busy+more)/look
-    return {end:week.left-Math.max(rate*left,busy+more),rate,look}
+  // An even pace: a straight line from 100% at the start of the week down to the target at the reset. What is above it is to spare, however
+  // fast the last hours were. When use falls below it, the line starts again from there: the rest is spread evenly, and nothing is paid twice.
+  function even(id,week,keep,now){
+    const end=Date.parse(week.resetsAt),start=end-(week.days??7)*24*hour,first=[start,100],x=price(id),{n,out}=due(id),busy=x?sum(out)/x:n;let at=first,last=Infinity
+    const line=t=>at[1]<=keep?keep:keep+(at[1]-keep)*Math.max(0,end-t)/Math.max(1,end-at[0])
+    for(const [t,y] of [...(facts().marks[id]??[]).filter(m=>m[0]>=start&&m[0]<now),[now,week.left]]){if(y>last+1)at=first;last=y;if(y<line(t))at=[t,y]}
+    // after: what is left once the running steps are done. when: the moment the line is down at a number.
+    return {line:line(now),after:week.left-busy,when:y=>at[0]+(at[1]-y)/Math.max(.001,at[1]-keep)*(end-at[0])}
   }
   // Whether a project may still get work on this subscription in its timeframe.
   const busy=(p,id)=>p.objectives.some(o=>['queued','running','stopping','merging'].includes(o.state)&&(o.live?account(o.live.selection.provider)===id:false)||['queued','running','merging'].includes(o.state)&&o.items.slice(Math.max(0,o.index)).some(x=>x.selection&&account(x.selection.provider)===id))
@@ -123,10 +125,11 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     return why&&'Waiting for pacing: '+why
   }
   function slow(id,p,item,row,c,now){
-    const x=price(id),more=x?cost(id,p,item)/x:db.each??1,{end}=course(id,row.week,c.keep,more,now)
-    if(end>=c.keep)return {}
+    const x=price(id),more=x?cost(id,p,item)/x:db.each??1,{line,after,when}=even(id,row.week,c.keep,now)
+    if(after-more>=line)return {}
     if(row.week.left-more<c.keep)return {never:true,why:`this step would leave ${row.plan} below ${c.keep}%. It can start after the reset.`}
-    return {why:`with this step, ${row.plan} is on course ${end<0?'to run out before it resets':`for ${Math.floor(end)}% left at its reset`}. Target: ${c.keep}% left.`}
+    if(after-more<c.keep)return {why:`${row.plan} has ${row.week.left}% left, and the running steps are expected to need it.`}
+    return {why:`an even pace until the reset has room for this step on ${row.plan} around ${new Date(Math.ceil(when(after-more)/600000)*600000).toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit'})}.`}
   }
   function dear(id,p,item,row,c,now){
     const {led}=facts();if(!led||now-led.through>30*60000)return {why:'reading what was spent so far.'}
@@ -198,8 +201,8 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
   function view(rows){
     const now=clock(),{led}=facts(),w=shares()
     return [...new Set([...rows.map(r=>r.account),...Object.keys(db.pacing??{})])].map(id=>{
-      const row=rowOf(rows,id),week=row?.week,c=cfg(id),v=c.mode==='budget'&&tally(id,now),run=week&&course(id,week,c.keep,0,now)
-      return {id,plan:row?.plan,...c,...(week?{left:week.left,resetsAt:week.resetsAt,end:Math.round(run.end),perHour:run.rate,look:Math.round(run.look)}:{}),price:price(id),lifted:lifted(c,week,now),read:led?.through,
+      const row=rowOf(rows,id),week=row?.week,c=cfg(id),v=c.mode==='budget'&&tally(id,now),run=week&&even(id,week,c.keep,now)
+      return {id,plan:row?.plan,...c,...(week?{left:week.left,resetsAt:week.resetsAt,line:run.line,spare:run.after-run.line,perHour:usedSince(facts().marks[id]??[],now-24*hour,week.left)/Math.max(1,Math.min(24,(week.days??7)*24-(Date.parse(week.resetsAt)-now)/hour))}:{}),price:price(id),lifted:lifted(c,week,now),read:led?.through,
         ...(v?{budget:{from:v.pool.from,to:v.pool.to,total:v.total,other:v.pool.auto?v.other:0,debt:v.pool.debt||0,spent:sum(v.spent),soon:sum(v.soon),last:v.pool.log?.[0],projects:projects().filter(p=>w?.[p.id]||v.spent[p.id]>.005||v.soon[p.id]).map(p=>({id:p.id,name:p.name,cap:v.cap?.[p.id],spent:v.spent[p.id]||0,soon:v.soon[p.id]||0,owes:v.pool.owed?.[p.id]||0}))}}:{})}
     })
   }

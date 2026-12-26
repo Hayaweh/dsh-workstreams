@@ -26,7 +26,7 @@ export function forecast(plans,provider,model){
 // The limit that pacing works with: the one of days that leaves the least per hour. Limits for some models only do not count.
 export function week(plans,provider,model){
   const now=Date.now(),each=w=>w.leftPct/(Date.parse(w.resetsAt)-now),[w]=(limits(plans,provider,model)||[]).filter(x=>/^\d+d/.test(x.window)&&(!only(x)||x.models)).sort((a,b)=>each(a)-each(b))
-  return w&&{left:w.leftPct,resetsAt:w.resetsAt}
+  return w&&{left:w.leftPct,resetsAt:w.resetsAt,days:parseInt(w.window)}
 }
 /** Where quota comes from: another plugin's service, a tool, or nowhere. */
 export function supplier(ctx){

@@ -83,7 +83,7 @@ What decides whether a session may start now:
 2. More is left than what is **always kept free** (Usage, 5% unless changed), plus 1% for each session already running on the same subscription. Both can be changed, down to 0. A subscription that keeps 0% free gets no extra for running sessions either.
 3. Planning and building also leave alone what is **kept for reviews** (Usage), if that is more than what is always kept free. It can be set for a subscription and for a single model. The higher one counts.
 4. **Pacing** of the subscription (Usage, off at first) leaves room for the step:
-   - **Continuous**: the forecast for the reset, from the speed of the last hours, stays above the target with this step and the running ones counted.
+   - **Continuous**: with this step and the running ones counted, no less is left than on an even line from 100% at the start of the week to the target at the reset.
    - **Budget**: the expected cost of the step still fits in the amount of this timeframe, and in the share of its project if projects share.
 
 The cost of a step is the average of earlier steps of the same role, and what 1% is worth is measured from recent use. Both need DSH's session logs and a known price for the model.
