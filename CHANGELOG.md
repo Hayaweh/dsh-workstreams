@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.72 - 2026-12-26
+
+### Fixed
+
+- **Used in the last day** on Quota was too low after 0.2.71 when less than a day was measured. It now counts only the hours that were.
+
 ## 0.2.71 - 2026-12-26
 
 ### Fixed

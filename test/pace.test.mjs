@@ -131,6 +131,11 @@ console.log('PASS shares, paying back, unused shares and projects that are turne
   }
   const {price,line,spare,perHour}=make(false);assert.ok(price>0);assert.deepEqual([make(true)].map(v=>[v.price,v.line,v.spare,v.perHour]),[[price,line,spare,perHour]])
 }
+{
+  // Use per hour counts the hours that were measured, at most a day
+  const rate=marks=>{const w=world({left:60,h:84});w.pace.change('anthropic',{mode:'steady',keep:5});w.db.marks={anthropic:marks.map(([h,y])=>[w.now-h*H,y])};return w.pace.view(w.rows())[0].perHour}
+  near(rate([[10,80],[4,70],[1,60]]),2);near(rate([[30,90],[24,84],[1,60]]),1);near(rate([[.2,62],[.1,60]]),2,.01,'less than an hour counts as one')
+}
 console.log('PASS continuous pacing lands near its target')
 {
   // Order of work that waits: first what the owner moved up, then what began first; new objectives after all that. Work on other subscriptions keeps its place
