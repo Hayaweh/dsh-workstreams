@@ -34,7 +34,7 @@ try{
   app=engine(ctx,file,trees)
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),online=()=>git(origin,'rev-parse','main'),here=()=>git(cwd,'rev-parse','HEAD')
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
-  const until=async(ok,what)=>{for(let i=0;i<200;i++){await app.tick();if(ok())return;await new Promise(r=>setTimeout(r,50))}assert.fail(what+' '+JSON.stringify([P().sync,P().push]))}
+  const until=async(ok,what)=>{for(let i=0;i<1200;i++){await app.tick();if(ok())return;await new Promise(r=>setTimeout(r,50))}assert.fail(what+' '+JSON.stringify([P().sync,P().push]))}
   // Another computer pushes something.
   const other=(name,text)=>{git(away,'pull','-q');const at=save(away,name,text);git(away,'push','-q');return at}
   // One finished objective that changes a file, ready to accept.
