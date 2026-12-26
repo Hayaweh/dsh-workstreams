@@ -189,6 +189,24 @@ Reviewers end their report with this block and then a last line with `WORK_DONE`
 - A report without the block is still accepted.
 - Findings that do not send the work back are offered to the owner as known gaps when he accepts it.
 
+## Checked gaps
+
+The Gap checker gets the known gaps with numbers. Its report ends with this block and a last line with `WORK_DONE`. It names only what comes off the list:
+
+````
+```gaps
+{"fixed":[{"gap":3,"why":"b.js:4 now closes the file"}],
+ "same":[{"gap":7,"as":2}],
+ "planned":[{"gap":9,"in":"AB-12"}]}
+```
+````
+
+- `fixed` counts only with a reason, `planned` only with an unfinished objective of the project.
+- Of gaps that are the same, the most important one stays.
+- On the board: `sifted` of the objective is `{at,drop,note}`, with `{fixed}`, `{same}` or `{in}` for each key in `drop`.
+
+## Parsed review
+
 On the board, the parsed block is `review` of the run, and `target` is the commit that was under review.
 
 ## Suggested team

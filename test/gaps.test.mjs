@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {engine} from '../src/engine/core.js'
-import {gaps,worth,mending} from '../src/engine/gaps.js'
+import {gaps,worth,mending,stale,sift,sieve} from '../src/engine/gaps.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,existsSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
@@ -19,6 +19,25 @@ import {join} from 'node:path'
   p.objectives.push({id:'y',items:[],runs:[],fixes:{of:'m',keys:['x|r3|0']}});assert.equal(gaps(p,o).find(g=>g.title==='Slow start').in,'y');assert.equal(worth(gaps(p,o)).length,2)
   assert.ok(mending(o,Array.from({length:60},()=>({...all[1],detail:'x'.repeat(1500)}))).length<50000)
   console.log('PASS which gaps count, in which order, and the text for the next objective')
+}
+// What the check takes off the list, and when it is worth a session
+{
+  const F='```'
+  const f=(severity,title)=>({severity,title,where:'a.js:1',detail:'Why '+title}),run=(sid,role,findings,more={})=>({sid,role,index:0,target:'v1',passed:true,review:{findings,tests:[]},...more})
+  const o={id:'m',key:'A-1',goal:'Big',milestone:true,runs:[],items:[]},x={id:'x',key:'A-2',parent:'m',items:[{}],runs:[run('r1','Reviewer',[f('should','Slow'),f('should','No sound'),f('idea','Takes long')]),run('r2','QA',[f('should','Ugly')])]}
+  const y={id:'y',key:'A-3',goal:'Fix 1 known gap from A-0: Old\n\n1. Ugly thing\n   Found by',state:'backlog',fixes:{of:'z',keys:[]},items:[],runs:[]},p={key:'A',objectives:[o,x,y]},keys=stale(p,o).map(g=>g.key);assert.equal(keys.length,4);assert.deepEqual(stale(p,x),[])
+  const names=()=>gaps(p,o).map(g=>g.title),say=v=>'Text\n'+F+'gaps\n'+(typeof v==='string'?v:JSON.stringify(v))+'\n'+F+'\nWORK_DONE',text=sieve(p,o,keys,'abcdef0123456789')
+  assert.match(text,/1\. \[should\] Slow \| a\.js:1 \| Reviewer in A-2 \| Why Slow/);assert.match(text,/- A-3: Fix 1 known gap from A-0: Old It fixes: Ugly thing/);assert.match(text,/git show abcdef012345:/)
+  assert.deepEqual(names(),['Slow','No sound','Ugly','Takes long'])
+  const v=sift(p,o,keys,say({fixed:[{gap:2,why:'Done in b.js:4'},{gap:9,why:'x'},{gap:1}],same:[{gap:1,as:4}],planned:[{gap:3,in:'A-3'},{gap:1,in:'A-99'}]}))
+  assert.deepEqual(v.drop,{'x|r1|1':{fixed:'Done in b.js:4'},'x|r2|0':{in:'y'},'x|r1|2':{same:'x|r1|0'}},'the most important line of a fault stays, and nothing goes without a reason');assert.equal(v.note,'Known gaps checked: 1 already fixed, 1 named twice, 1 planned elsewhere, 1 left.')
+  o.sifted={at:5,...v};assert.deepEqual(names(),['Slow']);assert.equal(gaps(p,o,true).length,4);assert.deepEqual(stale(p,o),[],'once')
+  p.objectives.pop();assert.deepEqual(names(),['Slow','Ugly'],'the objective that covered it was deleted');assert.deepEqual(stale(p,o),[]);x.runs[0].commit='c';x.runs[0].endedAt=9;assert.equal(stale(p,o).length,2,'the work changed since');x.items[0].merge={};assert.deepEqual(stale(p,o),[],'a merge is no new work')
+  for(const bad of ['No block\nWORK_DONE',say('nonsense {'),say([])])assert.deepEqual(sift(p,o,keys,bad).drop,{},bad)
+  assert.deepEqual(sift(p,o,keys,say({fixed:null,same:[{gap:1,as:1},{gap:1,as:2},{gap:2,as:1},null],planned:'x'})).drop,{'x|r1|1':{same:'x|r1|0'}},'no circles')
+  // One finished objective with one report is already right. Two reports may say the same
+  const lone={id:'l',key:'A-4',goal:'Lone',items:[{}],runs:[run('q1','Reviewer',[f('should','A'),f('idea','B')])]},q={objectives:[lone]};assert.deepEqual(stale(q,lone),[]);lone.runs.push(run('q2','QA',[f('idea','C')]));assert.equal(stale(q,lone).length,3)
+  console.log('PASS the check of the list: fixed, named twice, planned elsewhere')
 }
 
 const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'astra'},F='```'
@@ -75,9 +94,15 @@ try{
 
   // --- A milestone collects the gaps of its parts. Accepted without the list in view, it says so
   await act('plan',null,{goal:'Garage',selection:claude,milestone:true});const m=by('Garage').id;await ticks();await turn(m,JSON.stringify({objectives:['Doors','Lamps'].map((goal,i)=>({id:String(i+1),goal,after:[],team:'Pair',tasks:['do','check']}))}));await act('approveMilestone',m,get(m).proposal);await ticks()
-  await work(by('Doors').id,'doors.txt',['should','Squeaks']);await work(by('Lamps').id,'lamps.txt',['idea','Dimmer'],['should','Flickers']);await ticks();assert.deepEqual([get(m).state,get(m).gaps.length,by('Doors').gaps],['verification',3,undefined])
+  await work(by('Doors').id,'doors.txt',['should','Squeaks']);await work(by('Lamps').id,'lamps.txt',['idea','Dimmer'],['should','Flickers']);await ticks()
+  // One session compares the list with the finished work first
+  assert.deepEqual([get(m).state,get(m).live.role,get(m).gaps,S(get(m).live.sid).mode,S(get(m).live.sid).model.model],['running','Gap checker',undefined,'read-only','astra']);assert.match(last(),/1\. \[should\] Squeaks[\s\S]*3\. \[idea\] Dimmer/);assert.match(last(),/Ask the owner nothing/);assert.ok(!/OWNER DECISION|full test suite/.test(last()))
+  await turn(m,`Looked.\n${F}gaps\n{"fixed":[{"gap":2,"why":"lamps.txt"}],"same":[],"planned":[]}\n${F}\nWORK_DONE`);assert.deepEqual([get(m).state,get(m).note,get(m).gaps.length,by('Doors').gaps],['verification','Known gaps checked: 1 already fixed, 2 left.',2,undefined])
   const before=mended().length;await auto({results:true});await ticks(3);assert.deepEqual([get(m).state,get(m).unsifted,mended().length],['accepted',true,before],'nothing is made without a switch')
-  app.close();open();assert.equal(get(m).gaps.length,3);await act('gaps',m,{gaps:[]});assert.equal(get(m).unsifted,undefined)
+  app.close();open();assert.equal(get(m).gaps.length,2);await act('gaps',m,{gaps:[]});assert.equal(get(m).unsifted,undefined)
+  // Skipped by the owner, or switched off
+  {await act('plan',null,{goal:'Shed',selection:claude,milestone:true});const k=by('Shed').id;await ticks();await turn(k,split('Roof'));await act('approveMilestone',k,get(k).proposal);await ticks();put(by('Roof').id,'roof.txt');await turn(by('Roof').id,'Built\nWORK_DONE');left.openai=1;await turn(by('Roof').id,report(['should','Leaks']));await ticks();assert.deepEqual([get(k).state,get(k).items.at(-1).sift?.length,!!get(k).live],['queued',1,false],'it waits for quota');await act('unsift',k);assert.equal(get(k).items.length,0);left.openai=90;await ticks(3);assert.deepEqual([get(k).state,get(k).gaps?.length],['accepted',1]);await act('gaps',k,{gaps:[]})
+    await assert.rejects(app.action({op:'settings',sift:'no'}),/known gaps/);await app.action({op:'settings',sift:false});assert.equal(app.db.sift,false);await app.action({op:'settings',sift:true})}
   // The switch: faults only, once, and not again for the work that fixes them
   await auto({results:true,gaps:true});const b=await begin('Garden');await work(b,'garden.txt',['should','Weeds'],['idea','Pond']);await ticks(3);assert.equal(get(b).state,'accepted');const auto1=mended()[0];assert.deepEqual([auto1.fixes.of,mended().length,get(b).unsifted],[b,before+1,undefined]);assert.match(auto1.goal,/Weeds/);assert.ok(!/Pond/.test(auto1.goal))
   await act('startDraft',auto1.id,{selection:claude});await ticks();await turn(auto1.id,'{}');await act('approve',auto1.id,{items:feature,preset:''});await ticks();await work(auto1.id,'weeds.txt',['should','Roots']);await ticks(3);assert.deepEqual([get(auto1.id).state,get(auto1.id).unsifted,mended().length],['accepted',true,before+1],'this would never end')

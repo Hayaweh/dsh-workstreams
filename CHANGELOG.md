@@ -2,6 +2,17 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.61 - 2026-12-26
+
+### New
+
+- **Known gaps are checked before you get the list.** Reviews write down gaps at different times, so some were already fixed by later work and some were named twice. Now one read-only session compares the list with the finished work first. What is already fixed, named twice or planned in another objective comes off, and you can still see it with the reason. It uses the model of the reviewer. Switch it off under **Settings → Work**, or skip a single check on the page of the objective.
+
+### Better
+
+- **The backlog on the board has parts:** Fixes for known gaps, Ready to start, Waits for other work and On hold. Objectives made from known gaps were there before, but far down in one long list. Click a heading to fold its part.
+- When you create an objective from known gaps, it opens, so you can request its plan or put it next right away.
+
 ## 0.2.60 - 2026-12-26
 
 ### New

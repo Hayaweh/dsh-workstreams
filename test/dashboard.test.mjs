@@ -458,6 +458,9 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const order=()=>render().filter(x=>x.props?.className==='lane').map(l=>[...new Set(JSON.stringify(l).replace(/Requires: [^"]*/g,'').match(/Goal \w\d/g)||[])].map(x=>x.slice(5)).join(' ')),by=v=>render().find(x=>x.props?.['aria-label']==='Order of the lists').props.onChange({target:{value:v}})
   fresh();state[0]=db;click('board');assert.deepEqual(order(),['B3 B1 B2 B4 B0','L1 L2 Q1 Q2','N1 N2','D2 D1'])
   by('new');assert.deepEqual(order(),['B4 B3 B2 B1 B0','Q1 Q2 L1 L2','N2 N1','D2 D1']);by('old');assert.deepEqual(order(),['B0 B1 B2 B3 B4','L2 L1 Q2 Q1','N1 N2','D1 D2']);by('');assert.match(order()[0],/^B3/)
+  // The backlog in parts, with fixes for known gaps first. A list sorted by hand or searched stays whole
+  const parts=()=>render().filter(x=>x.type==='details'&&/^shelf/.test(x.props.className)).map(x=>x.children[0].children[0]+' '+[...new Set(JSON.stringify(x).replace(/Requires: [^"]*/g,'').match(/Goal \w\d/g))].map(y=>y.slice(5)).join(' '))
+  assert.deepEqual(parts(),['Ready to start B3 B1 B2','Waits for other work B4','On hold B0']);project.objectives.unshift(o('B5','backlog',60,{fixes:{of:'D1',keys:[]}}));assert.equal(parts()[0],'Fixes for known gaps B5');by('new');assert.deepEqual(parts(),[]);by('');project.objectives=project.objectives.filter(x=>x.state!=='backlog'||x.id==='B1');assert.deepEqual(parts(),[],'one part needs no heading')
   project.objectives=all;fresh();state[0]=db
 }
 // Known gaps: faults are ticked at first, accepting sends what is ticked, and accepted work offers the rest
@@ -467,12 +470,19 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const mile={id:'gm',key:'AL-80',goal:'Gap mile',milestone:true,state:'verification',index:0,items:[],runs:[],history:[{state:'verification',at:2}],tree:{cwd:'W',base:'0123456789',branch:'m',head:'h'},gaps:[0,2,1].map(i=>({key:'gp|g1|'+i}))}
   global.fetch=async(_,q)=>{posts.push(JSON.parse(q.body));return {ok:true,json:async()=>db}};project.objectives=[mile,part]
   const box=()=>render().filter(x=>x.type==='input'&&x.props.type==='checkbox'),press1=l=>render().find(x=>x.type==='button'&&flat(x)===l).props.onClick(),seen=()=>flat(render()),go=()=>{fresh();state[0]=db;click('board');render().find(x=>x.props?.className==='tile'&&flat(x).includes('Gap mile')).props.onClick()}
-  go();assert.deepEqual(box().map(x=>x.props.checked),[true,true,false]);assert.match(seen(),/Known gaps3/);assert.match(seen(),/AL-81 · Reviewer · a\.js:1/);assert.match(seen(),/Accepting also puts one objective for 2 gaps at the end of the backlog/)
-  box()[1].props.onChange({target:{checked:false}});assert.match(seen(),/one objective for 1 gap at/);await press1('Accept & merge into project');assert.deepEqual([posts.at(-1).op,posts.at(-1).merge,posts.at(-1).gaps],['accept',true,['gp|g1|0']]);state[0]=db
+  go();assert.deepEqual(box().map(x=>x.props.checked),[true,true,false]);assert.match(seen(),/Known gaps3/);assert.match(seen(),/AL-81 · Reviewer · a\.js:1/);assert.match(seen(),/Accepting also puts one objective for 2 gaps in the backlog, under Fixes for known gaps/)
+  box()[1].props.onChange({target:{checked:false}});assert.match(seen(),/one objective for 1 gap in/);await press1('Accept & merge into project');assert.deepEqual([posts.at(-1).op,posts.at(-1).merge,posts.at(-1).gaps],['accept',true,['gp|g1|0']]);state[0]=db
   press1('Tick none');assert.match(seen(),/Accepting creates nothing for these/);await press1('Accept without merging');assert.deepEqual(posts.at(-1).gaps,[]);state[0]=db;press1('Choose all');assert.ok(box().every(x=>x.props.checked))
   // Accepted by itself: the board says so, and one of them has an objective already
   mile.state='accepted';mile.unsifted=true;mile.gaps[0].in='gf';project.objectives.push({id:'gf',key:'AL-82',goal:'Fix it',state:'backlog',index:-1,items:[],runs:[],history:[{state:'backlog',at:3}]});fresh();state[0]=db;click('board');assert.match(seen(),/2 known gaps/);go();assert.equal(box().length,2);assert.match(seen(),/In AL-82/)
-  await press1('Create an objective for 1 gap');assert.deepEqual([posts.at(-1).op,posts.at(-1).gaps],['gaps',['gp|g1|2']]);state[0]=db;await press1('None of these');assert.deepEqual(posts.at(-1).gaps,[]);state[0]=db
+  await press1('Create an objective for 1 gap');assert.deepEqual([posts.at(-1).op,posts.at(-1).gaps],['gaps',['gp|g1|2']]);state[0]=db;
+  // What a check took off the list stays in view with its reason, and a check that waits can be skipped
+  {const kept=mile.gaps;mile.gaps=kept.slice(0,1);mile.sifted={at:3,note:'',drop:{'gp|g1|2':{fixed:'Quiet since `a.js`'},'gp|g1|1':{same:'gp|g1|0'}}};go();assert.match(seen(),/Taken off the list ?2/);assert.match(seen(),/Fixed: Quiet since/);assert.match(seen(),/Same as: Slow start/);mile.gaps=[];go();assert.match(seen(),/Nothing is left to fix/);mile.gaps=kept;delete mile.sifted
+    const was={...mile};Object.assign(mile,{state:'queued',items:[{role:'Gap checker',scope:'read only',task:'T',selection,sift:['gp|g1|0']}]});go();await press1('Skip this check');assert.equal(posts.at(-1).op,'unsift');Object.assign(mile,was);go()
+    fresh();state[0]=db;click('settings');const s=()=>render().find(x=>x.props?.role==='switch'&&/^Check known gaps/.test(x.props['aria-label']));assert.equal(s().props['aria-checked'],true);await s().props.onClick();assert.deepEqual([posts.at(-1).op,posts.at(-1).sift],['settings',false]);go()}
+  // The new objective opens, ready to be planned
+  {const was=global.fetch;global.fetch=async(_,q)=>{if(JSON.parse(q.body).op==='gaps')project.objectives.unshift({id:'gn',key:'AL-83',goal:'Fix one',fixes:{of:'gm',keys:['gp|g1|2']},state:'backlog',index:-1,items:[],runs:[],history:[{state:'backlog',at:4}]});return {ok:true,json:async()=>db}};go();box().at(-1).props.onChange({target:{checked:true}});await render().find(x=>x.type==='button'&&/^Create an objective for/.test(flat(x))).props.onClick();state[0]=db;assert.match(seen(),/AL-83/);assert.ok(render().some(x=>x.type==='button'&&flat(x)==='Request plan'));project.objectives.shift();global.fetch=was;go()}
+  await press1('None of these');assert.deepEqual(posts.at(-1).gaps,[]);state[0]=db
   press1('In AL-82');assert.match(seen(),/Fix it/);project.objectives=all;global.fetch=was;fresh();state[0]=db
 }
 // Git sync: state, problem on every tab, and the switch
