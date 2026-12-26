@@ -4,6 +4,7 @@ import {reply,hint,questionHint,answers,buttons,form,decisive,mayNot} from './re
 import {permissionCard,questionCard,planCard,reportCard,resultCard,gapLine} from './cards.js'
 import {choices,pending,picked} from '../engine/choices.js'
 import {gateway} from './gateway.js'
+import {compose as daily,gather,slots,valid} from './report.js'
 
 // The owner's own Discord bot. It posts, and it reads only replies to its messages and messages that mention it.
 export const ref='WORKSTREAMS_DISCORD_TOKEN'
@@ -51,12 +52,13 @@ function finished(p,o){
 // offer: what the owner can approve for an objective, see engine/core.js. give: answers a question, with files if there are any.
 // attach: puts a file next to the board.
 // run and action change the board; replies older than stale are not carried out.
-export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,board,credentials,run=fn=>fn(),action:change,fetch=globalThis.fetch,connect=gateway,hold=20000,patience=900000,stale=600000,now=Date.now}){
+// off, spent and quotas are for the daily report: when DSH was off, what a period cost (nothing while that is still being read) and what is left.
+export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,board,credentials,run=fn=>fn(),action:change,off=()=>[],spent=()=>undefined,quotas=async()=>[],fetch=globalThis.fetch,connect=gateway,hold=20000,step=1000,patience=900000,stale=600000,now=Date.now}){
   const blank=()=>({projects:{},seen:[],people:[],posts:{},cursors:{}})
-  let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',line,lineAt=0,lineProblem=''
+  let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',reportProblem='',reportAt=0,reportFails=0,line,lineAt=0,lineProblem=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   cfg={...blank(),...cfg}
-  const first=new Map(),told=new Set()
+  const first=new Map(),told=new Set(),started=now()
   const may=()=>cfg.people.some(x=>x.reply&&x.decide),answered=new Map() // answered: per request, the answers given so far
   const open=o=>o.live&&cfg.people.some(x=>x.reply)&&[...asked.values()].find(q=>q.sid===o.live.sid&&(!q.guarded||may()))
   const need=o=>may()?needs(o,open(o),offer(o),board().projects.find(p=>p.objectives.includes(o)),true):needs(o,open(o))
@@ -119,7 +121,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     for(const id of answered.keys())if(!asked.has(id)&&!current.has(id))answered.delete(id)
   }
   async function status(){
-    const base={token:!!await secret(),attention:cfg.attention||'',progress:cfg.progress||'',projects:cfg.projects,people:cfg.people,problem:sendProblem||readProblem||lineProblem,channels:[]}
+    const base={token:!!await secret(),attention:cfg.attention||'',progress:cfg.progress||'',projects:cfg.projects,people:cfg.people,problem:sendProblem||readProblem||reportProblem||lineProblem,channels:[],report:cfg.report?{channel:cfg.report.channel,time:cfg.report.time,zone:cfg.report.zone,next:cfg.report.channel?slots(cfg.report.time,cfg.report.zone,now()).next:undefined}:{}}
     if(!base.token)return base
     try{
       const app=await call('/applications/@me');base.bot=app.name
@@ -153,6 +155,19 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
       }
       const used=channels();for(const c of Object.keys(cfg.cursors))if(!used.includes(c))delete cfg.cursors[c]
       reset();save()
+    }
+    if(a.op==='discordReport'){
+      const old=cfg.report||{},v={channel:a.channel===undefined?old.channel||'':channel(a.channel),time:a.time??old.time??'09:00',zone:a.zone??old.zone??Intl.DateTimeFormat().resolvedOptions().timeZone}
+      if(!valid(v.time,v.zone))throw new RangeError('Choose a time and a time zone')
+      // From now on: a new time earlier today is for tomorrow. Without a channel the next report starts anew.
+      cfg.report={...v,set:now(),...(v.channel&&old.last?{last:old.last}:{})};reportProblem='';reportAt=reportFails=0;save()
+    }
+    if(a.op==='discordReportNow'){
+      if(!cfg.report?.channel)throw new RangeError('Choose a channel first')
+      const to=now(),from=to-86400000;let costs
+      // The logs are read first. The very first time that can take a minute or two.
+      for(let i=0;i<90&&!closed&&!(costs=price(from,to,false));i++)await new Promise(r=>setTimeout(r,step))
+      await deliver(from,to,costs??price(from,to,true),'now'+uid());reportProblem='';reportAt=reportFails=0
     }
     if(a.op==='discordFind'){
       const q=String(a.query??'').trim().slice(0,60);if(!q)throw new RangeError('Enter a name')
@@ -224,6 +239,25 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
       sendProblem=e instanceof RangeError?e.message:'Could not send to Discord'
       nextAt=failed(e,fails++)
     }
+  }
+  const accepted=(from,to)=>board().projects.flatMap(p=>p.objectives.filter(o=>o.state==='accepted'&&o.acceptedAt>from&&o.acceptedAt<=to).map(o=>({o,all:o.milestone?[o,...p.objectives.filter(x=>x.parent===o.id)]:[o]})))
+  const price=(from,to,late)=>spent(from,to,accepted(from,to),late)
+  async function deliver(from,to,costs,key){
+    // Models of one plan can have limits of their own. The plan has as much as its best model.
+    const plans=new Map();for(const x of await quotas().catch(()=>[]))if(typeof x.left==='number'&&!(plans.get(x.plan)?.left>=x.left))plans.set(x.plan,x)
+    const {projects,rest}=board(),rows=gather({projects,off:off(),from,to,need:o=>needs(o,open(o))})
+    await call(`/channels/${cfg.report.channel}/messages`,{body:{embeds:daily({rows,spent:costs,plans:[...plans.values()],from,to,zone:cfg.report.zone,paused:!!rest?.now}),allowed_mentions:{parse:[]},nonce:nonce('report'+key),enforce_nonce:true}})
+  }
+  // Once a day, also when DSH was off at that time: then as soon as it runs again, and for the whole time since the last report.
+  async function report(){
+    const r=cfg.report;if(!r?.channel||now()<reportAt)return
+    const {last:to}=slots(r.time,r.zone,now());if(to<=r.set||to<=(r.last||0))return
+    try{
+      if(!await secret())return
+      const from=Math.max(r.last||to-86400000,to-35*86400000),late=now()-Math.max(to,started)>=900000,costs=price(from,to,late);if(!costs&&!late)return
+      await deliver(from,to,costs,r.channel+to)
+      if(cfg.report===r){r.last=to;save()}reportProblem='';reportFails=0
+    }catch(e){reportProblem='Daily report: '+(e instanceof RangeError?e.message:'it could not be sent');reportAt=failed(e,reportFails++)}
   }
   // Files somebody sent. Only from Discord's own file servers, and without the bot token.
   async function bring(list){
@@ -342,6 +376,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
       await listen()
       // Right after a start the first messages wait a moment, so that they get their buttons.
       if(!line||line.ready||lineProblem||now()-lineAt>=15000)await post()
+      await report()
       await read()
     }finally{busy=false}
   }

@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.60 - 2026-12-26
+
+### New
+
+- **A daily report in Discord.** Under Settings → Discord messages, choose a channel, a time and a time zone. Every day you get one message about the time since the last report: finished milestones, objectives and steps, how long sessions worked, what it cost by project and by model, what waits for you and what quota is left. **Send one now** shows it at once.
+- If DSH was off at that time, the report comes as soon as it runs again.
+
 ## 0.2.59 - 2026-12-25
 
 ### New

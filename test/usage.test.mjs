@@ -47,8 +47,15 @@ try{
     const db=JSON.parse(readFileSync(file,'utf8')),old=db.files['g/renamed'];assert.match(Object.keys(old.rows)[0],/Unowned$/)
     // An index from before the rename is read again. Deleted logs keep their totals.
     db.version=1;old.rows={wrong:[0,0,0,0,0]};writeFileSync(file,JSON.stringify(db));assert.ok(await scan(dir,file,projects,{web:false,shared})>1)
-    const now2=JSON.parse(readFileSync(file,'utf8'));assert.equal(now2.version,3);assert.match(Object.keys(now2.files['g/renamed'].rows)[0],/Unowned$/);assert.equal(priced().total[3],1496);assert.ok(now2.files['g/moved'])
+    const now2=JSON.parse(readFileSync(file,'utf8'));assert.equal(now2.version,4);assert.match(Object.keys(now2.files['g/renamed'].rows)[0],/Unowned$/);assert.equal(priced().total[3],1496);assert.ok(now2.files['g/moved'])
     assert.equal(await scan(dir,file,projects,{web:false,shared}),0)
+  }
+  // The last weeks are also kept in quarters of an hour, for the daily report. An index from before that reads the last days again
+  {
+    const T=Math.floor(Date.now()/900000)*900000-3600000,fine=()=>Object.entries(read().files['g/recent'].fine).map(([k,n])=>[Number(k.split('|')[0])*900000-T,n[0]/1e6]),f=log('recent',frame(head('recent',game,T-50*D),call(T-40*D,'m',M(1),'a'),call(T,'m',M(2),'b'),call(T+899999,'m',M(3),'c'),call(T+900000,'m',M(4),'d')))
+    await scan(dir,file,projects,{web:false,shared});assert.deepEqual(fine(),[[0,5],[900000,4]]);const db=read();db.version=3;for(const s of Object.values(db.files))delete s.fine;writeFileSync(file,JSON.stringify(db));await scan(dir,file,projects,{web:false,shared});assert.deepEqual(fine(),[[0,5],[900000,4]]);assert.ok(read().fine>Date.now()-3*D)
+    const aged=read();aged.files['g/recent'].fine={['1|anthropic/m|0|'+game]:[1,0,0,0,1]};writeFileSync(file,JSON.stringify(aged));appendFileSync(f,frame(call(T,'m',M(1),'e')));await scan(dir,file,projects,{web:false,shared});assert.deepEqual(fine(),[[0,1]],'old ones are dropped');rmSync(dirname(f),{recursive:true})
+    const less=read();delete less.files['g/recent'];writeFileSync(file,JSON.stringify(less))
   }
   // When a session tested, and when it waited for its turn
   {

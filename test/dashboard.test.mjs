@@ -495,6 +495,13 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   project.autosync=false;assert.ok(!has('Not in sync with '));assert.ok(!button('Sync now'));await button('Turn syncing on').props.onClick();assert.equal(sent.at(-1).on,true)
   delete project.autosync;project.sync=kept;if(!kept)delete project.sync;global.fetch=was
 }
+// The daily report in Discord: off until a channel is chosen, then its time and time zone
+{
+  const calls=[],was=global.fetch,s={token:true,bot:'B',attention:'',progress:'',projects:{},people:[],channels:[{id:'1',name:'#a'}],problem:'',report:{}};global.fetch=async(_,q)=>{calls.push(JSON.parse(q.body));return {ok:true,json:async()=>s}}
+  fresh();window.dshWorkstreams.set('discord',s);click('settings');assert.ok(!control('Time zone'));control('Choose a channel');const pick=render().filter(x=>x.type==='select'&&x.props['aria-label']==='Choose a channel').at(-1);await pick.props.onChange({target:{value:'1'}});assert.deepEqual([calls.at(-1).op,calls.at(-1).channel,calls.at(-1).time],['discordReport','1','09:00']);assert.ok(calls.at(-1).zone)
+  s.report={channel:'1',time:'09:00',zone:'Asia/Tokyo',next:Date.UTC(2026,11,27)};fresh();window.dshWorkstreams.set('discord',s);click('settings');assert.match(JSON.stringify(render()),/Next: Sunday,? 27 December at 09:00/);assert.equal(control('Time zone').props.value,'Asia/Tokyo')
+  const n=calls.length;control('Time of the daily report').props.onChange({target:{value:'18:30'}});assert.equal(calls.length,n);control('Time of the daily report').props.onBlur();await new Promise(r=>setTimeout(r));assert.deepEqual([calls.at(-1).time,calls.at(-1).zone,calls.at(-1).channel],['18:30','Asia/Tokyo',undefined]);global.fetch=was
+}
 // Typed numbers: saved once, when done typing, and never when out of range. Pacing target and switches under Usage.
 {
   const sent=[],was=global.fetch;global.fetch=async(_,q)=>{const a=JSON.parse(q.body);if(!['state','models','discord'].includes(a.op))sent.push(a);return {ok:true,json:async()=>a.op==='discord'?{people:[],channels:[]}:db}}

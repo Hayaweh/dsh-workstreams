@@ -11,6 +11,8 @@ import {note} from './test-time.mjs'
 const magic=Buffer.from([0x28,0xb5,0x2f,0xfd])
 export const day=at=>{const d=new Date(at),n=x=>String(x).padStart(2,'0');return `${d.getFullYear()}-${n(d.getMonth()+1)}-${n(d.getDate())}`}
 // Requests with a long prompt can cost more. The known price steps are 100k and 272k prompt tokens.
+// Costs of a report from 9:00 to 9:00 need more than daily totals, so the last weeks are also kept in quarters of an hour.
+export const quarter=900000,recent=35*86400000
 export const size=n=>n>272000?2:n>100000?1:0
 const list=dir=>{try{return readdirSync(dir)}catch{return []}}
 
@@ -57,6 +59,9 @@ function entry(line,s){
     if(!n.some(Boolean))return
     const row=s.rows[[day(e.time),s.model,size(n[0]+n[2]+n[3]),s.cwd].join('|')]??=[0,0,0,0,0]
     n.forEach((x,k)=>{row[k]+=x});row[4]++
+    if(e.time<Date.now()-recent)return
+    const fine=(s.fine??={})[[Math.floor(e.time/quarter),s.model,size(n[0]+n[2]+n[3]),s.cwd].join('|')]??=[0,0,0,0,0]
+    n.forEach((x,k)=>{fine[k]+=x});fine[4]++
   }
 }
 function sessions(dir,db){
@@ -129,9 +134,12 @@ function worktrees(cwd){
 }
 export async function scan(dir,file,projects,{web=true,shared:names=[]}={}){
   shared=sharing(names)
-  let db;try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;db={version:3,files:{}}}
+  let db;try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e;db={version:4,files:{},fine:0}}
   // Version 1 missed renamed folder moves, version 2 had no test times. Read every log that still exists again.
-  if(db.version<3){for(const s of Object.values(db.files))Object.assign(s,{redo:true,bytes:-1});db.version=3}
+  if(db.version<3){for(const s of Object.values(db.files))Object.assign(s,{redo:true,bytes:-1});db.version=4;db.fine=0}
+  // Version 3 had only days. For a first report the last few days are read again.
+  if(db.version<4){const from=day(Date.now()-3*86400000);for(const s of Object.values(db.files))if(Object.keys(s.rows).some(k=>k.slice(0,10)>=from))Object.assign(s,{redo:true,bytes:-1});db.version=4;db.fine=Date.now()-2*86400000}
+  const old=Math.floor((Date.now()-recent)/quarter);for(const s of Object.values(db.files))if(s.fine)for(const k of Object.keys(s.fine))if(Number(k.slice(0,k.indexOf('|')))<old)delete s.fine[k]
   db.skipped=0
   const before=JSON.stringify([db.roots,db.prices]),changed=sessions(dir,db)
   claim(db,projects,worktrees);await prices(db,web)
