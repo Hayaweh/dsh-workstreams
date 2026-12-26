@@ -110,6 +110,8 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
 }
 fresh();click('teams');state.length=12;click('+ New preset');click('+ Role')
 const tab=name=>render().find(x=>x.props?.role==='tab'&&x.children[0]===name).props.onClick()
+// A part of the settings
+const theme=name=>{click('settings');render().find(x=>x.props?.role==='tab'&&x.children[0]===name).props.onClick();state.length=2}
 const control=label=>render().find(x=>x.props?.['aria-label']===label)
 const disabled=()=>render().find(x=>x.children[0]==='Save preset').props.disabled
 assert.equal(render().filter(x=>x.props?.['aria-label']==='Responsibilities').length,1)
@@ -336,7 +338,7 @@ fresh();click('project')
 fresh();click('project');press('Project settings')
 const save=()=>render().find(x=>x.children[0]==='Save acronym').props.disabled
 assert.ok(save());control('2–6 letters or digits').props.onChange({target:{value:'ax'}});assert.ok(!save());control('2–6 letters or digits').props.onChange({target:{value:'a-'}});assert.ok(save())
-db.home='W:\\Trees';fresh();click('settings');offset=0;Page();state.length=offset // drop the board's own state
+db.home='W:\\Trees';fresh();theme('Folders');offset=0;Page();state.length=offset // drop the board's own state
 const keepFolder=()=>render().find(x=>x.children[0]==='Save folder').props.disabled
 assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepFolder());control('Worktree folder').props.onChange({target:{value:'W:\\Other'}});assert.ok(!keepFolder())
 // Milestone: the plan is edited and approved once, then its parts are shown by step
@@ -498,8 +500,8 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
 // The daily report in Discord: off until a channel is chosen, then its time and time zone
 {
   const calls=[],was=global.fetch,s={token:true,bot:'B',attention:'',progress:'',projects:{},people:[],channels:[{id:'1',name:'#a'}],problem:'',report:{}};global.fetch=async(_,q)=>{calls.push(JSON.parse(q.body));return {ok:true,json:async()=>s}}
-  fresh();window.dshWorkstreams.set('discord',s);click('settings');assert.ok(!control('Time zone'));control('Choose a channel');const pick=render().filter(x=>x.type==='select'&&x.props['aria-label']==='Choose a channel').at(-1);await pick.props.onChange({target:{value:'1'}});assert.deepEqual([calls.at(-1).op,calls.at(-1).channel,calls.at(-1).time],['discordReport','1','09:00']);assert.ok(calls.at(-1).zone)
-  s.report={channel:'1',time:'09:00',zone:'Asia/Tokyo',next:Date.UTC(2026,11,27)};fresh();window.dshWorkstreams.set('discord',s);click('settings');assert.match(JSON.stringify(render()),/Next: Sunday,? 27 December at 09:00/);assert.equal(control('Time zone').props.value,'Asia/Tokyo')
+  fresh();window.dshWorkstreams.set('discord',s);theme('Discord');assert.ok(!control('Time zone'));control('Choose a channel');const pick=render().filter(x=>x.type==='select'&&x.props['aria-label']==='Choose a channel').at(-1);await pick.props.onChange({target:{value:'1'}});assert.deepEqual([calls.at(-1).op,calls.at(-1).channel,calls.at(-1).time],['discordReport','1','09:00']);assert.ok(calls.at(-1).zone)
+  s.report={channel:'1',time:'09:00',zone:'Asia/Tokyo',next:Date.UTC(2026,11,27)};fresh();window.dshWorkstreams.set('discord',s);theme('Discord');assert.match(JSON.stringify(render()),/Next: Sunday,? 27 December at 09:00/);assert.equal(control('Time zone').props.value,'Asia/Tokyo')
   const n=calls.length;control('Time of the daily report').props.onChange({target:{value:'18:30'}});assert.equal(calls.length,n);control('Time of the daily report').props.onBlur();await new Promise(r=>setTimeout(r));assert.deepEqual([calls.at(-1).time,calls.at(-1).zone,calls.at(-1).channel],['18:30','Asia/Tokyo',undefined]);global.fetch=was
 }
 // Typed numbers: saved once, when done typing, and never when out of range. Pacing target and switches under Usage.

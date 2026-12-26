@@ -52,8 +52,8 @@ function finished(p,o){
 // offer: what the owner can approve for an objective, see engine/core.js. give: answers a question, with files if there are any.
 // attach: puts a file next to the board.
 // run and action change the board; replies older than stale are not carried out.
-// off, spent and quotas are for the daily report: when DSH was off, what a period cost (nothing while that is still being read) and what is left.
-export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,board,credentials,run=fn=>fn(),action:change,off=()=>[],spent=()=>undefined,quotas=async()=>[],fetch=globalThis.fetch,connect=gateway,hold=20000,step=1000,patience=900000,stale=600000,now=Date.now}){
+// off, spent, tests and quotas are for the daily report: when DSH was off, what a period cost (nothing while that is still being read), when sessions tested, and what is left.
+export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,board,credentials,run=fn=>fn(),action:change,off=()=>[],spent=()=>undefined,tests=()=>({}),quotas=async()=>[],fetch=globalThis.fetch,connect=gateway,hold=20000,step=1000,patience=900000,stale=600000,now=Date.now}){
   const blank=()=>({projects:{},seen:[],people:[],posts:{},cursors:{}})
   let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',reportProblem='',reportAt=0,reportFails=0,line,lineAt=0,lineProblem=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
@@ -165,9 +165,10 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     if(a.op==='discordReportNow'){
       if(!cfg.report?.channel)throw new RangeError('Choose a channel first')
       const to=now(),from=to-86400000;let costs
-      // The logs are read first. The very first time that can take a minute or two.
-      for(let i=0;i<90&&!closed&&!(costs=price(from,to,false));i++)await new Promise(r=>setTimeout(r,step))
-      await deliver(from,to,costs??price(from,to,true),'now'+uid());reportProblem='';reportAt=reportFails=0
+      // The logs are read first. The very first time that can take minutes, and a report without costs is no use.
+      for(let i=0;i<300&&!closed&&!(costs=price(from,to,false));i++)await new Promise(r=>setTimeout(r,step))
+      if(!costs)throw new RangeError('The session logs are still being read. Try again in a few minutes.')
+      await deliver(from,to,costs,'now'+uid());reportProblem='';reportAt=reportFails=0
     }
     if(a.op==='discordFind'){
       const q=String(a.query??'').trim().slice(0,60);if(!q)throw new RangeError('Enter a name')
@@ -245,8 +246,8 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
   async function deliver(from,to,costs,key){
     // Models of one plan can have limits of their own. The plan has as much as its best model.
     const plans=new Map();for(const x of await quotas().catch(()=>[]))if(typeof x.left==='number'&&!(plans.get(x.plan)?.left>=x.left))plans.set(x.plan,x)
-    const {projects,rest}=board(),rows=gather({projects,off:off(),from,to,need:o=>needs(o,open(o))})
-    await call(`/channels/${cfg.report.channel}/messages`,{body:{embeds:daily({rows,spent:costs,plans:[...plans.values()],from,to,zone:cfg.report.zone,paused:!!rest?.now}),allowed_mentions:{parse:[]},nonce:nonce('report'+key),enforce_nonce:true}})
+    const {projects,rest,rests=[]}=board(),breaks=[...rests,...(rest?[{from:rest.at,to}]:[])],rows=gather({projects,off:off(),rests:breaks,tests:tests(),from,to,need:o=>needs(o,open(o))})
+    await call(`/channels/${cfg.report.channel}/messages`,{body:{embeds:daily({rows,spent:costs,plans:[...plans.values()],rests:breaks,from,to,zone:cfg.report.zone,paused:!!rest?.now}),allowed_mentions:{parse:[]},nonce:nonce('report'+key),enforce_nonce:true}})
   }
   // Once a day, also when DSH was off at that time: then as soon as it runs again, and for the whole time since the last report.
   async function report(){

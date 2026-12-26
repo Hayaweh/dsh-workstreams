@@ -6,8 +6,13 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ### New
 
-- **A daily report in Discord.** Under Settings → Discord messages, choose a channel, a time and a time zone. Every day you get one message about the time since the last report: finished milestones, objectives and steps, how long sessions worked, what it cost by project and by model, what waits for you and what quota is left. **Send one now** shows it at once.
+- **A daily report in Discord.** Under **Settings → Discord**, choose a channel, a time and a time zone. Every day you get one message about the time since the last report: finished milestones, objectives and steps, how long sessions worked, what it cost by project and by model, what waits for you and what quota is left. **Send one now** shows it at once.
+- It also shows where the time went: building, reviewing, testing and other long commands, and how long work waited for you, for quota, for a free session or for its turn to test. Spending is split by project, model and kind of work, next to the last 7 days and this month.
 - If DSH was off at that time, the report comes as soon as it runs again.
+
+### Better
+
+- **Tidier settings.** They are now in five parts: Work, Models, Folders, Discord and Updates. Everything about Discord is in one place.
 
 ## 0.2.59 - 2026-12-25
 

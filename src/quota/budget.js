@@ -12,6 +12,8 @@ export function cost(price,step,n){
   const tier=price.tiers.filter(t=>t[0]<=floor[step]).sort((a,b)=>b[0]-a[0])[0],r=tier?tier.slice(1):price.rate
   return (n[0]*r[0]+n[1]*r[1]+n[2]*r[2]+n[3]*r[3])/1e6
 }
+// What a session was for, as on the Timeline.
+export const kindOf=(o,r)=>r.index<0||o.items[r.index]?.plan&&r.role===o.items[r.index].role?'plan':r.access?.sandbox==='read-only'?'review':'edit'
 // Which project a folder belongs to, and which one a session in a shared folder most likely worked on.
 function owners(db,projects){
   const roots=projects.flatMap(p=>{const home=resolve(p.cwd).toLowerCase();return [home,...(db.roots?.[home]??[])].map(top=>[top,p.id])}).sort((a,b)=>b[0].length-a[0].length)
@@ -27,21 +29,23 @@ function owners(db,projects){
 }
 /** Spend between two moments, to a quarter of an hour, and in the same time before if that is known. objectives: all that the given ones used until now. */
 export function period(db,projects,from,to,objectives=[],shared=[]){
-  const {find,guess}=owners(db,projects),a=Math.floor(from/quarter),b=Math.floor(to/quarter),out={total:0,own:{},other:0,models:{},unpriced:0,objectives:{}};let before=0
+  const {find,guess}=owners(db,projects),a=Math.floor(from/quarter),b=Math.floor(to/quarter),out={total:0,own:{},other:0,models:{},kinds:{},unpriced:0,objectives:{},week:0,month:0};let before=0
+  const week=day(to-6*86400000),last=day(to),purpose=new Map(projects.flatMap(p=>p.objectives.flatMap(o=>o.runs.map(r=>[r.sid,kindOf(o,r)]))))
   const mine=new Map(),trees=[];for(const {o,all} of objectives)for(const x of all){if(x.tree)trees.push([resolve(x.tree.cwd).toLowerCase(),o.id]);for(const r of x.runs)mine.set(r.sid,(mine.get(r.sid)||new Set()).add(o.id))}
   const seen=new Map(),used=cwd=>{if(!seen.has(cwd)){const at=cwd?resolve(cwd).toLowerCase():'';seen.set(cwd,trees.filter(([top])=>under(at,top)).map(x=>x[1]))}return seen.get(cwd)}
   for(const [key,s] of Object.entries(db.files)){
-    const sessions=mine.get(key.slice(key.indexOf('/')+1))??[]
-    if(objectives.length)for(const [k,n] of Object.entries(s.rows)){
-      const [,model,step,...rest]=k.split('|'),price=db.prices?.[model],ids=new Set([...sessions,...used(rest.join('|'))]);if(!price||!ids.size)continue
-      const x=cost(price,Number(step),n);for(const id of ids)out.objectives[id]=(out.objectives[id]||0)+x
+    const sid=key.slice(key.indexOf('/')+1),sessions=mine.get(sid)??[],kind=purpose.get(sid)??'other'
+    for(const [k,n] of Object.entries(s.rows)){
+      const [at,model,step,...rest]=k.split('|'),price=db.prices?.[model];if(!price)continue
+      const x=cost(price,Number(step),n);if(at<=last){if(at>=week)out.week+=x;if(at.slice(0,7)===last.slice(0,7))out.month+=x}
+      for(const id of new Set([...sessions,...used(rest.join('|'))]))out.objectives[id]=(out.objectives[id]||0)+x
     }
     for(const [k,n] of Object.entries(s.fine??{})){
       const [at,model,step,...rest]=k.split('|'),q=Number(at),cwd=rest.join('|'),price=db.prices?.[model];if(q>=b||q<a-(b-a))continue
       if(!price){if(q>=a)out.unpriced+=n[4];continue}
       const x=cost(price,Number(step),n);if(q<a){before+=x;continue}
       const id=find(cwd)??(s.paths&&sharing(shared)(cwd)?guess(s):undefined),name=model.slice(model.indexOf('/')+1)
-      out.total+=x;out.models[name]=(out.models[name]||0)+x;if(id)out.own[id]=(out.own[id]||0)+x;else out.other+=x
+      out.total+=x;out.models[name]=(out.models[name]||0)+x;out.kinds[kind]=(out.kinds[kind]||0)+x;if(id)out.own[id]=(out.own[id]||0)+x;else out.other+=x
     }
   }
   return {...out,...((db.fine||0)<=2*from-to?{before}:{})}
@@ -98,7 +102,7 @@ export function budget(dir,file,projects,shared=[]){
     if(through<to){scan();if(!late)return}
     try{
       const at=statSync(file).mtimeMs;if(at!==stamp){cache=JSON.parse(readFileSync(file,'utf8'));stamp=at}
-      return through&&cache.version>3?period(cache,projects(),from,to,objectives,shared):undefined
+      return cache.version>3?period(cache,projects(),from,to,objectives,shared):undefined
     }catch{return}
   }
   // When the sessions of the board ran tests and waited to test. ready: false until older logs have been read once for this.
