@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.62 - 2026-12-26
+
+### Better
+
+- **Filters on the board.** Next to the order of the lists there is a **Filters** menu. Its first entry is **Backlog categories by status**, on at first. The categories now stay in every order and while you search, and your choice is kept after a restart.
+
 ## 0.2.61 - 2026-12-26
 
 ### New

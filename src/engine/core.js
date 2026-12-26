@@ -508,6 +508,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='settings'){
       check(a.limit===undefined||Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=100,'Choose 1–100 sessions')
       check(a.rounds===undefined||Number.isInteger(a.rounds)&&a.rounds>=0&&a.rounds<=100,'Choose 0–100 extra rounds')
+      check(a.shelves===undefined||typeof a.shelves==='boolean','Choose whether the backlog has categories')
       check(a.sift===undefined||typeof a.sift==='boolean','Choose whether known gaps are checked first')
       check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
       check(a.pace===undefined||Number.isInteger(a.pace)&&a.pace>=0&&a.pace<=90,'Choose a pacing target of 0–90%')
@@ -534,6 +535,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.rounds!==undefined)db.rounds=a.rounds
       if(a.fresh!==undefined)db.fresh=a.fresh
       if(a.sift!==undefined)db.sift=a.sift
+      if(a.shelves!==undefined)db.shelves=a.shelves
       if(a.pace!==undefined)db.pace=a.pace
       if(a.slot!==undefined)db.slot=a.slot
       if(a.suites!==undefined)db.suites=a.suites
