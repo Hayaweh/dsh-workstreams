@@ -9,6 +9,7 @@ import {largest} from './engine/files.js'
 import {pulse} from './engine/pulse.js'
 import {updater} from './update.js'
 import {asks} from './engine/asks.js'
+import {changes} from './changed.js'
 import {picks} from './engine/choices.js'
 import {locate,show} from './open.js'
 import {homedir} from 'node:os'
@@ -56,7 +57,7 @@ export function apply(ctx){
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
     const prompts=asks({live:sid=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===sid)return o.live},hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts)
     const discord=notifier({asked:prompts.open,give:prompts.give,attach:app.attach,offer:o=>app.offer(o),file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a),off:()=>alive.off,spent:spend.spent,tests:()=>spend.testing().sessions,quotas:()=>app.route(true)})
-    const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off,update:fresh.state,prompts:prompts.list(),picks:picks(app.db.projects)}),heart=setInterval(alive.beat,30000)
+    const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,off:alive.off,update:fresh.state,prompts:prompts.list(),picks:picks(app.db.projects)}),heart=setInterval(alive.beat,30000),since=changes()
     // DSH hands out services in the name of the plugin that asks. This plugin ends in the middle of an update, so the service itself is used.
     const fresh=updater({file:join(dir,'update.json'),board:join(dir,'board.json'),manager:()=>{const pm=ctx.get('pluginManager');return pm?.[Symbol.for('cordis.original')]??pm},used:()=>app.db.projects.length>0,log:x=>console.info(x)})
     let tail=Promise.resolve(),pending=false,picking=false
@@ -73,7 +74,9 @@ export function apply(ctx){
     // Prepended, so they see a request before DSH's own card does.
     const unasks=[ctx.on('tools/pre-execute',(exec,next)=>{prompts.saw(exec);return next()},true),ctx.on('user-questions/request',(request,next)=>prompts.question(request,next),true),ctx.on('approval/request',(request,next)=>prompts.permission(request,next),true)]
     const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){
-      function reply(body,status=200){res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body))}
+      function reply(body,status=200){res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(typeof body==='string'?body:JSON.stringify(body))}
+      // The header says which board the page has. A page from before 0.2.74 does not send it and gets all of it.
+      const have=req.headers['x-workstreams-have'],full=calm=>have===undefined?board():since(board(),have,calm)
       if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers['x-workstreams']!=='1'||req.method!=='POST'||(req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`))return reply({error:'Local access only'},403)
       try{
         // A file for an objective comes as it is, with its name in a header.
@@ -105,15 +108,17 @@ export function apply(ctx){
         if(a.op==='testing')return reply(spend.testing())
         if(a.op==='updateInstall'){
           // Started from a click, never from a timer of this plugin: DSH counts those as part of the reload that made them, and refuses another.
-          const go=await fresh.prepare(a.auto===true);reply(board());return void setImmediate(go)
+          const go=await fresh.prepare(a.auto===true);reply(full());return void setImmediate(go)
         }
-        if(a.op==='prompt'){prompts.settle(a);return reply(board())}
+        if(a.op==='prompt'){prompts.settle(a);return reply(full())}
         if(a.op==='promptText')return reply(prompts.text(a.prompt))
         if(a.op==='updateIdle')return reply({go:fresh.idle(a.idle)})
         if(/^update/.test(a.op))return reply(await fresh.action(a))
         if(/^discord/.test(a.op))return reply(await discord.action(a))
+        // Reading does not wait for the engine, which can be busy with Git or a slow session for a while.
+        if(a.op==='state'&&have!==undefined)return reply(full(true))
         await serial(async()=>{
-          if(a.op!=='state'){fresh.touch();await app.action(a);return reply(board())}
+          if(a.op!=='state'){fresh.touch();await app.action(a);return reply(full())}
           // The page asks every few seconds. It gets the board again only when something in it changed.
           const tag=createHash('sha256').update(JSON.stringify(board())).digest('hex').slice(0,16)
           reply(a.seen===tag?{same:true}:{...board(),tag})

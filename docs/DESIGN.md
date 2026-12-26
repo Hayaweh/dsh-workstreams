@@ -98,6 +98,14 @@ Also:
 - Nothing new starts while three items wait for the owner. Otherwise a failing backlog would be burnt through while nobody looks.
 - A prerequisite must be merged before what waits for it starts.
 
+## What the page loads
+
+- A board grows by its reports, which never change again. The page says which board it has (header `x-workstreams-have`), and gets the objectives that changed since then, with only the IDs of the others (`changed.js`). `joinBoard` in `client.js` puts the board together again. When something does not fit, the page asks for all of it. A page from before 0.2.74 does not send the header and gets the whole board.
+- What changed goes into one field (`changed`), because the board has fields of its own with common names.
+- Reading the board does not wait for the engine, which can be busy with Git or a slow session. Clicks do wait for it, so that two changes never mix.
+- Teams and Project keep what was typed in them, so they stay on the page behind the other tabs. They are drawn only while they are shown, and not before the first visit. So the styles of the whole page belong to `Page`, not to a part of it.
+- Making a formatter for dates or prices is slow. Use `written`, which makes each kind once.
+
 ## After a restart or crash
 
 - Every prompt has an ID that is saved before it is sent. DSH ignores a repeated ID, so no assignment is carried out twice.

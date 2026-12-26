@@ -144,8 +144,17 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
           kind===0?h('g',null,path('M310 160C266 127 413 120 305 105C455 116 327 137 402 160Z','#d4e5ff'),path('M322 160C273 125 419 120 305 105C442 117 318 137 389 160Z','#303e60'),path('M353 160C304 124 413 122 305 105','none',{stroke:light,strokeWidth:2,strokeDasharray:'9 7'})):path('M98 123L401 110 271 136 340 142 122 160Z',sky,{opacity:.8})))
   }
   async function post(op,data={}){
-    const r=await fetch('/local-workstreams',{method:'POST',headers:{'Content-Type':'application/json','x-workstreams':'1'},body:JSON.stringify({op,...data})})
-    const v=await r.json();if(!r.ok)throw Error(v.error);return v
+    const r=await fetch('/local-workstreams',{method:'POST',headers:{'Content-Type':'application/json','x-workstreams':'1','x-workstreams-have':kept.get('board')?.tag??''},body:JSON.stringify({op,...data})})
+    const v=await r.json();if(!r.ok)throw Error(v.error);if(!v.changed)return v
+    const got=joinBoard(v,kept.get('board'));if(got)return got
+    // What this page had does not fit, so it asks for all of it.
+    kept.delete('board');return post('state')
+  }
+  // Puts a board together from what changed and what the page has, see changed.js.
+  function joinBoard({changed:{since,objectives:sent},...v},old){
+    const [id,at]=(old?.tag||'').split('.'),fits=id===v.tag.split('.')[0]&&Number(at)>=since,had=new Map(fits?old.projects.flatMap(p=>p.objectives.map(o=>[o.id,o])):[])
+    const projects=v.projects.map(p=>({...p,objectives:p.objectives.map(x=>sent[x]??had.get(x))}))
+    return projects.every(p=>p.objectives.every(Boolean))?{...v,projects}:null
   }
   async function upload(file){
     const r=await fetch('/local-workstreams',{method:'POST',headers:{'x-workstreams':'1','x-file-name':encodeURIComponent(file.name||'file')},body:file}),v=await r.json()
@@ -356,7 +365,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
         h('div',{className:'teamBar actions'},draft.replace&&btn(confirm===true?'Confirm removal, its roles stay in the library':'Remove preset',async()=>{if(confirm!==true)return ask(true);if(await run('removePreset',{project:draft.project,name:draft.name,replace:true}))edit(null)},'danger'),h('small',{role:'status'},issue),
           h('button',{className:'primary',disabled:!!issue,onClick:async()=>{if(await run('savePreset',draft)){edit(null);search('');filterBy('')}}},'Save preset')))
     }
-    return h('fieldset',{disabled:busy,className:'projects teams',style:{border:0,minWidth:0,padding:0}},h('style',null,teamCSS),draft?editor():one?roleEditor():part==='roles'?roleList():part==='models'?h(RoleStats,{db,tabs:parts1}):library())
+    return h('fieldset',{disabled:busy,className:'projects teams',style:{border:0,minWidth:0,padding:0}},draft?editor():one?roleEditor():part==='roles'?roleList():part==='models'?h(RoleStats,{db,tabs:parts1}):library())
   }
   // Steps that have not started, of an objective or of a milestone's parts.
   const ahead=x=>x.index<0||['accepted','staffing','backlog'].includes(x.state)?[]:x.items.map((item,index)=>({x,item,index})).slice(x.index+(x.live?1:0))
@@ -588,7 +597,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const seconds=Math.max(0,Math.floor(((r.endedAt||Date.now())-r.at-dryFor(r,r.endedAt||Date.now()))/1000))
     return `${stamp(r.at)} · ${Math.floor(seconds/60)}m ${seconds%60}s`
   }
-  const usd=n=>n>0&&n<.01?'<$0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'})
+  const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}),usd=n=>n>0&&n<.01?'<$0.01':dollars.format(n)
   // Counts up from the last value shown.
   function Counter({value,show:text=usd}){
     const [shown,show]=S(value)
@@ -825,8 +834,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=k==='off'?downFor(from,Math.min(end,now)):k==='rest'?minus(naps,downs).reduce((n,d)=>n+Math.max(0,Math.min(d.to,end,now)-Math.max(d.from,from)),0):spent(current,[k]);return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
       h('div',{className:'longest'},longest('Longest steps',top(k=>roles1.includes(k))),longest('Longest tests and commands',top(k=>['test','cmd'].includes(k))),longest('Longest waits',top(k=>halts.includes(k)))))
   }
-  const clock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),dayOf=at=>new Date(at).setHours(0,0,0,0)
-  const dayName=d=>{const n=Math.round((dayOf(Date.now())-d)/day);return n<1?'Today':n<2?'Yesterday':new Date(d).toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}
+  const hm={hour:'numeric',minute:'2-digit'},longDay={weekday:'long',day:'numeric',month:'long'},clock=at=>written(at,hm),dayOf=at=>new Date(at).setHours(0,0,0,0)
+  const dayName=d=>{const n=Math.round((dayOf(Date.now())-d)/day);return n<1?'Today':n<2?'Yesterday':written(d,longDay)}
   const hue={good:colors[3],back:colors[2],bad:'#e0574a',now:colors[1],none:colors[0]},plural=(n,one,more)=>n+' '+(n===1?one:more||one+'s')
   const dryFor=(r,to)=>(r.waits||[]).reduce((n,w)=>n+(w.why==='quota'||w.why==='rest'||w.why==='still'?Math.max(0,(w.end??to)-w.at-downFor(w.at,w.end??to)):0),downFor(r.at,to))
   // Without the time it waited for quota or DSH was off.
@@ -954,7 +963,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const projects=db.projects.filter(p=>!filter||p.id===filter)
     const all=projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at)
     const rows=all.filter(({p,o})=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-    const portfolio=h('div',{className:'grid portfolio'},...projects.map(p=>{
+    const portfolio=tab==='board'&&h('div',{className:'grid portfolio'},...projects.map(p=>{
       const done=p.objectives.filter(x=>x.state==='accepted').length
       const {tone}=identity(p.name)
       const total=p.objectives.length,live=p.objectives.filter(getsOn)
@@ -969,7 +978,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const views=[['shelves','Backlog categories by status','Fixes for known gaps, ready to start, waits for other work, on hold.']],active=views.filter(([key])=>db[key]!==false).length
     const filters=h('details',{className:'menu',onBlur:e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false},onKeyDown:e=>{if(e.key==='Escape')e.currentTarget.open=false}},h('summary',null,'Filters',active>0&&h('span',{className:'count'},active)),
       h('div',{className:'autos'},...views.map(([key,name,help])=>flip(key,name,help,db[key]!==false,()=>run('settings',{[key]:db[key]===false})))))
-    const board=h('div',{className:'lanes','data-tour':'lanes'},...['Backlog','In progress','Needs attention','Accepted'].map((title,i)=>{
+    const board=tab==='board'&&h('div',{className:'lanes','data-tour':'lanes'},...['Backlog','In progress','Needs attention','Accepted'].map((title,i)=>{
       const items=cards.filter(x=>place(x.p,x.o)===i).sort(sorting?(a,b)=>(age(a)-age(b))*(sorting==='new'?-1:1):inTurn(i))
       return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?(i||db.shelves===false?(list,card)=>list.map(card):shelve)(items,x=>group(x,o=>visit(x.p,o),query.trim()?hits:undefined),!!query.trim()):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
     }))
@@ -1773,6 +1782,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const waiting=tab==='board'?[]:db.projects.flatMap(p=>p.objectives.filter(asksYou)).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0),[toRest,askRest]=S(false)
     resting=db.rest;ownerPicks=db.picks;openLimits=()=>change('quota')
     const showAsks=()=>{kept.delete('board filter');kept.delete('board query');kept.set('counter open',{v:'Need attention',base:'""'});again(turn+1);change('board')}
+    // Teams and Project stay in place while another tab is open, with what was typed there. Nobody sees them then, so they are not
+    // drawn again, and not at all before the first visit.
+    const [drawn]=S(()=>({})),behind=(key,on,draw)=>on?drawn[key]=draw():drawn[key]??null
     // An update turns this page off and on again. It is opened again by itself, see apply.
     single1=db.roles||[]
     const found=db.update,[read,setRead]=S(''),fresh=found?.changes?.length>0&&read!==found.version?found.changes:null,seen=()=>{setRead(found.version);post('updateSeen').then(()=>post('state')).then(update).catch(e=>fail(e.message))}
@@ -1781,7 +1793,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const refresh=()=>post('models',{all:true}).then(list=>{drained=list.filter(m=>m.empty);store(list.filter(m=>!m.empty))}).catch(e=>fail(e.message))
     // Anything that is not a board would break the page, also the next time it is opened.
     const update=v=>{if(!v?.projects)throw Error('Unexpected answer. Nothing on this page was changed.');board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now})}
-    E(()=>{let live=true;let quiet=0;const load=first=>post('state',first?{}:{seen:kept.get('board')?.tag}).then(v=>{if(!live)return;if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>{if(!(Date.now()-kept.get('reopen')<60000))fail(e.message)});load(true);refresh();const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])
+    E(()=>{let live=true;let quiet=0;const load=first=>post('state').then(v=>{if(!live)return;if(first&&v.same)board(kept.get('board'));else if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>{if(!(Date.now()-kept.get('reopen')<60000))fail(e.message)});load(true);refresh();const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])
     async function run(op,data){
       lock(true);fail('');const p=db.projects.find(x=>x.id===data?.project),o=p?.objectives.find(x=>x.id===data.id)
       try{const v=await post(op,{...data,prev:p?.rev||0,orev:o?.rev||0});update(v);return v}catch(e){fail(e.message);await post('state').then(update).catch(()=>{});return false}finally{lock(false)}
@@ -1795,7 +1807,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       path(folder)
       if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
     }
-    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),db.projects.length>0&&!db.rest&&btn('⏸ Pause all work',()=>askRest(!toRest)),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
+    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS+teamCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),db.projects.length>0&&!db.rest&&btn('⏸ Pause all work',()=>askRest(!toRest)),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
       h('nav',{className:'tabs'},...['board','timeline','agents','teams','quota','costs','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>{change(k);if(k==='project')point('')}},t(k),navIcon(k==='teams'?'agents':k)))),
       found?.last&&found.last.state!=='installing'&&!(found.changes&&found.last.state==='done')&&h('div',{className:'line attention updated '+found.last.state,role:'status'},h('div',null,found.last.state==='done'?`Workstreams was updated to ${found.last.to}`:found.last.state==='restart'?`Restart DSH to finish the update to ${found.last.to}`:`The update to ${found.last.to} was not installed. Version ${found.version} still runs.`,found.last.state==='failed'?h('small',null,found.last.problem):found.last.titles?.length>0&&news(found.last.titles.slice(0,5),found.last.count)),btn('OK',seen)),
       ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
@@ -1806,11 +1818,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       !['project','teams','settings'].includes(tab)&&h(Dashboard,{key:'board'+turn,db,models,visit,tab,change,run,busy,create}),
       tab==='settings'&&h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
         h(Settings,{db,run,pick,found,upgrade,installing,force:steps[touring?.step]?.part})),
-      h('div',{hidden:tab!=='teams'},h(Teams,{db,models,run,busy})),
-      h('div',{hidden:tab!=='project','data-keep':p?.id},h('fieldset',{disabled:busy,className:'projects',style:{border:0,minWidth:0,padding:0}},
+      h('div',{hidden:tab!=='teams'},behind('teams',tab==='teams',()=>h(Teams,{db,models,run,busy}))),
+      h('div',{hidden:tab!=='project','data-keep':p?.id},behind('project',tab==='project',()=>h('fieldset',{disabled:busy,className:'projects',style:{border:0,minWidth:0,padding:0}},
       (!deep||adding)&&h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name)),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),
       (adding||!p)&&h('section',{className:'addForm','data-tour':'add'},h('h2',null,'Add project'),h('div',{className:'grid'},input('Project name',name,setName),input('Acronym, e.g. WEB (optional)',acro,v=>setAcro(v.toUpperCase())),input('Absolute folder path',cwd,path)),row(btn(t('browse'),browse),btn('Add project',async()=>{if(await run('project',{name,cwd,key:acro})){focus('');point('');setName('');setAcro('');path('');add(false)}},'primary'))),
-      p?h(Project,{key:p.id,target,show:point,create,p,db,models,run}):card('Start with a project',h('p',null,'Add the folder of a project that uses Git. Nothing runs until you ask for a plan.'),!touring&&btn('Take the tour',()=>go(0)))))))
+      p?h(Project,{key:p.id,target,show:point,create,p,db,models,run}):card('Start with a project',h('p',null,'Add the folder of a project that uses Git. Nothing runs until you ask for a plan.'),!touring&&btn('Take the tour',()=>go(0))))))))
   }
   function Icon({size}){return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7},h('path',{d:'M6 5h5v14h6M11 12h6'}),...[ [4,5],[19,12],[19,19] ].map(([cx,cy])=>h('circle',{key:cy,cx,cy,r:2})))}
   return {inject:['slots','locale','uiWorkspace'],apply(ctx){

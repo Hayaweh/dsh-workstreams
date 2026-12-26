@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.74 - 2026-12-26
+
+### Better
+
+- **The page is faster.** The tabs open in about two thirds of the time, and typing in the search field is several times faster. You notice it most while your computer is busy.
+- **Much less work in the background.** The page used to load the whole board again whenever anything on it changed, with every old report. Now it gets only what changed.
+
 ## 0.2.73 - 2026-12-26
 
 ### Better
