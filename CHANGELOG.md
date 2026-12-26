@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.70 - 2026-12-26
+
+### Better
+
+- **Role statistics:** Teams now shows on one page how the work went, per role and per model, for one project or all of them. It joins "How each role does" from Agents and "Models at work".
+
 ## 0.2.69 - 2026-12-26
 
 ### New

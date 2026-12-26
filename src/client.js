@@ -286,7 +286,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     const scope=x=>db.projects.find(p=>p.id===x.project)?.name||'Global'
     const [part,turn]=K('team part','teams'),[one,shape]=K('role draft',null),book=roleBook(db.presets,db.roles||[],db.projects)
     const start=(x,replace=false)=>{ask(false);focus(0);edit({...x,replace})}
-    const parts1=h('div',{className:'segments',role:'group','aria-label':'Library'},...[['teams','Teams',db.presets.length],['roles','Roles',book.length],['models','Models at work']].map(([k,label,n])=>h('button',{key:k,'aria-pressed':part===k,className:part===k?'on':'',onClick:()=>{ask(false);turn(k)}},label,n!==undefined&&h('span',{className:'count'},n))))
+    const parts1=h('div',{className:'segments',role:'group','aria-label':'Library'},...[['teams','Teams',db.presets.length],['roles','Roles',book.length],['models','Role statistics']].map(([k,label,n])=>h('button',{key:k,'aria-pressed':part===k,className:part===k?'on':'',onClick:()=>{ask(false);turn(k)}},label,n!==undefined&&h('span',{className:'count'},n))))
     const projects=db.projects.map(p=>[p.id,p.name])
     const visible=db.presets.filter(x=>(!filter||filter===(x.project||'global'))&&[x.name,...x.roles.map(r=>r.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
     function library(){
@@ -356,7 +356,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
         h('div',{className:'teamBar actions'},draft.replace&&btn(confirm===true?'Confirm removal, its roles stay in the library':'Remove preset',async()=>{if(confirm!==true)return ask(true);if(await run('removePreset',{project:draft.project,name:draft.name,replace:true}))edit(null)},'danger'),h('small',{role:'status'},issue),
           h('button',{className:'primary',disabled:!!issue,onClick:async()=>{if(await run('savePreset',draft)){edit(null);search('');filterBy('')}}},'Save preset')))
     }
-    return h('fieldset',{disabled:busy,className:'projects teams',style:{border:0,minWidth:0,padding:0}},h('style',null,teamCSS),draft?editor():one?roleEditor():part==='roles'?roleList():part==='models'?h('div',null,parts1,h('div',{className:'usage'},h(Reviews,{db}),h(Starts,{db}))):library())
+    return h('fieldset',{disabled:busy,className:'projects teams',style:{border:0,minWidth:0,padding:0}},h('style',null,teamCSS),draft?editor():one?roleEditor():part==='roles'?roleList():part==='models'?h(RoleStats,{db,tabs:parts1}):library())
   }
   // Steps that have not started, of an objective or of a milestone's parts.
   const ahead=x=>x.index<0||['accepted','staffing','backlog'].includes(x.state)?[]:x.items.map((item,index)=>({x,item,index})).slice(x.index+(x.live?1:0))
@@ -844,7 +844,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // One bar per role and model. Building and reviewing apart, because sending work back is a reviewer's job.
   function Roles({runs}){
-    const [open,setOpen]=K('roles open',false),groups=[['Building',true,{good:'No changes asked',back:'Sent back by a review',bad:'Did not finish',none:'Not reviewed yet'}],['Reviewing and research',false,{good:'Passed',back:'Asked for changes',bad:'Did not finish'}]]
+    const groups=[['Building',true,{good:'No changes asked',back:'Sent back by a review',bad:'Did not finish',none:'Not reviewed yet'}],['Reviewing and research',false,{good:'Passed',back:'Asked for changes',bad:'Did not finish'}]]
     const draw=([name,build,words])=>{
       const roles=new Map();for(const {o,r} of runs)if(!planned(o,r)&&!r.regrouped&&builds(r)===build){
         const models=roles.get(r.role)||new Map(),k=withEffort(r.selection),x=models.get(k)||{n:0,good:0,back:0,bad:0,none:0,times:[]};roles.set(r.role,models.set(k,x))
@@ -861,7 +861,14 @@ const Waits=({p,ids,set,skip=new Set()})=>{
           h('div',{className:'usual'},time?lasted(time):'–',h('span',null,h('i',{style:{width:(most?time/most*100:0)+'%'}}))))}),
         few.length>0&&h('div',{className:'few'},h('small',null,'Too few to compare'),...few.map(({role,model,x})=>h('span',{key:role+model,title:model},role+' · '+model.split(' · ')[0],...used.filter(k=>x[k]).map(k=>h('i',{key:k,title:words[k],style:{'--tone':hue[k]}},x[k]))))))
     }
-    return h('details',{className:'roles',open,onToggle:e=>setOpen(e.currentTarget.open)},h('summary',null,'How each role does'),open&&h('div',null,...groups.map(draw)),open&&h('small',null,'Numbers are finished sessions. The usual time is the middle one of those that did their job.'))
+    return h('section',{className:'roles'},...groups.map(draw),runs.length?h('aside',null,'Numbers are finished sessions. The usual time is the middle one of those that did their job.'):empty('No finished sessions yet.'))
+  }
+  // How the work went: by role, then by model. One project or all of them.
+  function RoleStats({db,tabs}){
+    const [pid,only]=K('stats project',''),one=db.projects.some(p=>p.id===pid)?pid:'',some=one?{...db,projects:db.projects.filter(p=>p.id===one)}:db
+    const runs=some.projects.flatMap(p=>p.objectives.flatMap(o=>o.runs.map(r=>({p,o,r})))).filter(({o,r})=>!planned(o,r)&&result(o,r)[1]!=='now')
+    return h('div',{className:'usage'},h('div',{className:'statHead'},tabs,db.projects.length>1&&h('select',{'aria-label':'Statistics of',value:one,onChange:e=>only(e.target.value)},h('option',{value:''},'All projects'),...db.projects.map(p=>h('option',{key:p.id,value:p.id},p.name)))),
+      h('div',{className:'statHead'},h('h2',null,'Per role')),h(Roles,{runs}),h('div',{className:'statHead'},h('h2',null,'Per model')),h(Reviews,{db:some}),h(Starts,{db:some}))
   }
   // Who works now, what waits, and how earlier sessions ended.
   function Agents({all,query,visit}){
@@ -878,14 +885,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('span',{className:'mark'},live?status(o):end[0]),h('small',{className:'model'},withEffort(r.selection)),
         h('span',{className:'time'},time>=1000?lasted(time):'–',h('small',{className:norm&&time>2*norm?'warn':''},live?norm?'usually '+lasted(norm):'since '+clock(r.at):clock(r.at))),sessionButton(r))
     }
-    const judged=runs.filter(x=>!planned(x.o,x.r)&&x.end[1]!=='now'&&match(x.p,x.o,x.r))
     return h('div',{className:'journal'},
       askers.length>0&&h('section',null,h('h2',null,'Waiting for your answer',h('span',{className:'count'},askers.length)),...askers.map(x=>line(x,true)),h('aside',null,'These sessions asked you something and stand still until you answer. They keep their place meanwhile.')),
       h('section',null,h('h2',null,now.length&&now.every(x=>x.r.rested)?'Paused with all work':'Working now',h('span',{className:'count'},now.length)),...now.map(x=>line(x,true)),!now.length&&empty(words?'Nobody who matches is working.':'Nobody is working right now.')),
       dry.length>0&&h('section',null,h('h2',null,'Waiting for quota',h('span',{className:'count'},dry.length)),...dry.map(x=>line(x,true)),h('aside',null,'Cut off when their model ran out. The same sessions go on by themselves, and take no place until then.')),
       wait.length>0&&h('section',null,h('h2',null,'Waiting to start',h('span',{className:'count'},wait.length)),...wait.slice(0,12).map(({p,o})=>h('div',{key:o.id,className:'entry',style:{'--tone':hue.none}},h('span',{className:'dot'}),tag(p,o.key),h('button',{className:'what',onClick:()=>visit(p,o)},h('strong',null,o.items[o.index]?.role||'Planning'),h('span',null,title(o))),
         h('small',{className:'why'},/^Wait/.test(o.note||'')?o.note:needs(p,o).some(x=>x.state!=='accepted')?'Waits for '+needs(p,o).filter(x=>x.state!=='accepted').map(x=>x.key||title(x)).join(', '):'Waiting for its turn'))),wait.length>12&&h('small',null,'And '+(wait.length-12)+' more.')),
-      judged.length>0&&h(Roles,{runs:judged}),
       h('section',null,h('h2',null,'Finished sessions'),choices([['all','All'],['good','Went well'],['back','Asked for changes'],['bad','Did not finish']].map(([k,name])=>[k,name,of(k).length]),show,k=>{more(30);setShow(k)}),
         ...byDay(shown.slice(0,most),x=>x.r.at).map(([d,list])=>h('div',{key:d,className:'day'},h('h3',null,dayName(d)),...list.map(x=>line(x)))),
         !shown.length&&empty(runs.length?'No session matches.':'No sessions yet. Start with a project and request a plan.'),shown.length>most&&btn(`Show ${Math.min(50,shown.length-most)} more`,()=>more(most+50),'later')))
@@ -1718,7 +1723,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .journal div.entry>.what{display:flex;gap:10px;align-items:baseline;margin:0;padding:0;border:0;background:none;text-align:left;min-width:0}.wsb .journal div.entry>.what:hover span{text-decoration:underline;text-underline-offset:3px}.wsb .journal .what strong{flex:none;font-weight:600}.wsb .journal .what>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--quiet)}.wsb .journal .why{grid-column:4/-1}
   .wsb .journal .event>.entry{grid-template-columns:9px 58px minmax(0,1fr) auto 62px 10px;padding:10px}.wsb .journal .event .what{display:grid;gap:2px;min-width:0}.wsb .journal .event .what strong{font-weight:550}.wsb .journal .event .what .count{flex:none;display:inline-block;margin-left:9px;color:inherit;font-size:11px}.wsb .journal .turn{font-style:normal;color:var(--quiet);transition:transform .15s}.wsb .journal .open .turn{transform:rotate(90deg)}.wsb .journal .event.open{background:var(--soft)}
   .wsb .steps1{padding:2px 10px 14px 91px}.wsb .line1{display:grid;grid-template-columns:62px minmax(0,1fr) auto auto;gap:14px;align-items:center;min-height:34px;border-top:1px solid var(--edge);font-size:13px}.wsb .line1 button{margin:3px 0;padding:4px 10px;font-size:12.5px}
-  .wsb .journal .roles{margin:0 0 18px;padding:18px 22px}.wsb .roles .group{margin:18px 0 26px}.wsb .roles .head,.wsb .roles .score{display:grid;grid-template-columns:210px minmax(0,1fr) 118px 118px;gap:20px;align-items:center}.wsb .roles .head{padding:0 0 8px}.wsb .roles .head h3{margin:0;font-size:14px;font-weight:600}.wsb .roles .head>small{grid-column:4}
+  .wsb .statHead{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:22px 0 10px}.wsb .statHead:first-child{margin-top:0}.wsb .statHead h2{margin:0;font-size:18px}.wsb .statHead select{flex:0 1 220px;min-width:0;margin:0 0 0 auto}.wsb .roles .group{margin:18px 0 26px}.wsb .roles .head,.wsb .roles .score{display:grid;grid-template-columns:210px minmax(0,1fr) 118px 118px;gap:20px;align-items:center}.wsb .roles .head{padding:0 0 8px}.wsb .roles .head h3{margin:0;font-size:14px;font-weight:600}.wsb .roles .head>small{grid-column:4}
   .wsb .roles .keys{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--quiet)}.wsb .roles .keys span{display:flex;align-items:center;gap:7px}.wsb .roles .keys i{width:10px;height:10px;border-radius:3px;background:var(--tone)}
   .wsb .roles .score{padding:5px 0}.wsb .roles .score.first{border-top:1px solid var(--edge);padding-top:10px;margin-top:5px}.wsb .roles .who strong{display:block;font-weight:600}.wsb .roles .who small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .wsb .roles .bar{display:flex;gap:3px;height:26px}.wsb .roles .bar i{display:grid;place-items:center;flex:1 1 0;min-width:24px;border-radius:5px;background:color-mix(in srgb,var(--tone) 62%,transparent);color:var(--dsw-alias-label-primary);font-size:12.5px;font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}

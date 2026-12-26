@@ -178,7 +178,7 @@ control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert
   pick('Asked for changes');assert.equal(has('Big job').length,2);pick('Did not finish');assert.match(flat(has('Big job')),/Blocked/);assert.equal(has('Big job').length,1);pick('All')
   control('Find objective, role or model').props.onChange({target:{value:'qa'}});assert.equal(has('Big job').length,3);assert.equal(has('Slow job').length,0);control('Find objective, role or model').props.onChange({target:{value:''}})
   // Per role: work that a review sent back is not counted as good
-  assert.ok(!render().some(x=>/^score/.test(x.props?.className||'')),'closed at first');render().find(x=>x.props?.className==='roles').props.onToggle({currentTarget:{open:true}})
+  assert.ok(!render().some(x=>/^score/.test(x.props?.className||'')),'the statistics are under Teams');click('teams');click('Role statistics');control('Statistics of').props.onChange({target:{value:'ag'}})
   const score=role=>render().find(x=>/^score/.test(x.props?.className||'')&&flat(x).includes(role)),bar=role=>score(role).children[1].props['aria-label']
   assert.equal(bar('Engineer'),'Engineer: 60 no changes asked, 1 sent back by a review');assert.match(flat(score('Engineer')),/98%.*10 min/);assert.equal(score('QA'),undefined);assert.match(flat(render().find(x=>x.props?.className==='few')),/QA · \S+ +2 +1/,'too few for a bar')
   o.state='running';assert.match(bar('Engineer'),/59 no changes asked, 1 sent back by a review, 1 not reviewed yet/);o.state='accepted'
@@ -654,11 +654,11 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const all=()=>JSON.stringify(render()),chips=()=>render().filter(x=>x.props?.className==='proofChip').map(x=>x.children[0])
   assert.deepEqual(chips().slice(0,4),['Checked abcdef1234','1 passed, 1 failed','1 to fix','Must fix']);assert.ok(render().filter(x=>/prose/.test(x.props?.className||'')).every(x=>!/"commit|`/.test(text(x))));assert.match(all(),/did not use the fixed form/);assert.match(all(),/<b>x<\/b>/)
   v.commit='999999999';assert.match(chips()[0],/another version/);v.commit='abcdef123456'
-  fresh();click('teams');click('Models at work');const rows=render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample'));assert.equal(rows.length,1);assert.match(rows[0],/1 in the fixed form/);assert.match(rows[0],/1 \(50%\)1\.01\.02\.0/)
+  fresh();click('teams');click('Role statistics');const rows=render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample'));assert.equal(rows.length,1);assert.match(rows[0],/1 in the fixed form/);assert.match(rows[0],/1 \(50%\)1\.01\.02\.0/)
   // Research at the start is not a review, and a team shows the effort of each role
   {
     const deep={...selection,reasoningEffort:'high'},study={...project.objectives[0],id:'study',state:'accepted',live:null,items:[{role:'Researcher',scope:'read only',task:'T',mandate:'M',selection:deep},{role:'Engineer',scope:'workspace edits',task:'T',mandate:'M',selection}],index:2,runs:[{sid:'st',role:'Researcher',index:0,selection:deep,at:1,endedAt:2,reply:'Found\nWORK_DONE',passed:true}]}
-    db.projects[0].objectives.push(study);fresh();click('teams');click('Models at work');assert.equal(render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample · high')).length,0);db.projects[0].objectives.pop()
+    db.projects[0].objectives.push(study);fresh();click('teams');click('Role statistics');assert.equal(render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample · high')).length,0);db.projects[0].objectives.pop()
     db.presets.push({id:'x',name:'Deep',roles:[{role:'Architect',mandate:'M',scope:'read only',selection:deep}]});fresh();click('teams');{const all=render();assert.ok(all.some(x=>x.props?.className==='using'&&/high/.test(JSON.stringify(x))&&/Read only/.test(JSON.stringify(x))))};db.presets.pop();fresh()
   }
   // Quota kept for reviews, per subscription and per model
