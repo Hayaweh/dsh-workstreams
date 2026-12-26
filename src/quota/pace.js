@@ -1,6 +1,7 @@
 // How fast work may use up a subscription. Dollars are API list prices: a yardstick to compare steps and percent, not a bill.
 // Two ways to hold back: 'steady' follows an even line to the reset, 'budget' hands out an amount per timeframe.
 import {account} from './quota.js'
+import {kindOf} from './budget.js'
 const hour=3600000,quarter=900000
 export const plain={mode:'off',keep:5,last:0,every:24,at:'08:00'}
 export const everies=[1,2,3,4,6,8,12,24]
@@ -55,8 +56,8 @@ export function settle(total,shares,owed,spent){
   return {over,owed:next,cap}
 }
 
-/** running: sessions at work as {p,o}. reads: whether an assignment only reads. money: what budget.js knows, see ledger() there. */
-export function pacer({db,commit,running,reads,money,clock=Date.now}){
+/** running: sessions at work as {p,o}. reads: whether an assignment only reads. tests: whether it is QA. money: what budget.js knows, see ledger() there. */
+export function pacer({db,commit,running,reads,tests,money,clock=Date.now}){
   const line=new Map(),cuts=new Map();let noting=false,known
   const cfg=id=>({...plain,...db.pacing?.[id]}),rowOf=(rows,id)=>rows.find(r=>r.account===id&&r.week)??rows.find(r=>r.account===id)
   const projects=()=>db.projects,step=o=>o.items[o.index],choice=o=>step(o)?.selection??o.planner,on=()=>Object.values(db.pacing??{}).some(x=>x.mode&&x.mode!=='off')
@@ -64,17 +65,18 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
   // Readings and costs of finished steps. Worked out again only when the logs were read again.
   function facts(){
     const led=money?.();if(known&&known.led?.sums===led?.sums&&known.size===size()){known.led=led;return known}
-    const marks={},costs=new Map(),add=(k,x)=>{if(!costs.has(k))costs.set(k,[]);costs.get(k).push(x)}
+    const marks={},costs=new Map(),steps=new Map(),add=(k,x)=>{if(!costs.has(k))costs.set(k,[]);costs.get(k).push(x)}
     for(const [id,list] of Object.entries(db.marks??{}))marks[id]=[...list]
-    const runs=projects().flatMap(p=>p.objectives.flatMap(o=>o.runs.map(r=>({p,r})))).filter(({r})=>r.selection?.provider).sort((a,b)=>a.r.at-b.r.at),since=clock()-14*24*hour
-    for(const {p,r} of runs){
+    const runs=projects().flatMap(p=>p.objectives.flatMap(o=>o.runs.map(r=>({p,o,r})))).filter(({r})=>r.selection?.provider).sort((a,b)=>a.r.at-b.r.at),since=clock()-14*24*hour
+    for(const {p,o,r} of runs){
       const id=account(r.selection.provider)
       if(r.at>since&&!/fable/i.test(r.selection.model)){const [a,b]=r.quota??[];if(Number.isFinite(a))(marks[id]??=[]).push([r.at,a]);if(r.endedAt&&Number.isFinite(b))marks[id].push([r.endedAt,b])}
       const x=led?.sessions.get(r.sid);if(!r.endedAt||r.void||!x)continue
       const role=String(r.role).toLowerCase();add([id,p.id,role].join('|'),x);add([id,'',role].join('|'),x);add([id,'',r.access?.sandbox==='read-only'].join('|'),x)
+      if(r.at>since&&!/fable/i.test(r.selection.model)){const k=[id,r.selection.model,r.selection.reasoningEffort??'',role].join('|'),s=steps.get(k)??{id,model:r.selection.model,effort:r.selection.reasoningEffort,list:[]};s.role=r.role;s.kind=kindOf(o,r);if(s.kind==='edit'&&tests?.(r))s.kind='review';s.list.push(x);steps.set(k,s)}
     }
     for(const list of Object.values(marks))list.sort((a,b)=>a[0]-b[0])
-    return known={led,marks,costs,size:size(),price:{}}
+    return known={led,marks,costs,steps:[...steps.values()],size:size(),price:{}}
   }
   const size=()=>Object.values(db.marks??{}).reduce((n,x)=>n+x.length,0)
   const totalOf=(led,id)=>led?.totals.get(id),price=id=>{const f=facts();if(!(id in f.price))f.price[id]=priceOf(f.marks[id]??[],totalOf(f.led,id),f.led?.through);return f.price[id]}
@@ -90,6 +92,8 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     for(const {p,o} of running())if(account(o.live.selection.provider)===id){n++;const c=cost(id,p,o.items[o.live.index]);if(c)out[p.id]=(out[p.id]||0)+Math.max(c-(led?.sessions.get(o.live.sid)||0),c*.2)}
     return {n,out}
   }
+  // What the last steps of each model and role cost: up to 30 each, not older than two weeks. mid: half of them cost less.
+  const stepsOf=id=>facts().steps.filter(s=>s.id===id&&s.list.length>=3).map(({role,kind,model,effort,list})=>{const l=list.slice(-30),up=[...l].sort((a,b)=>a-b);return {role,kind,model,effort,n:l.length,avg:l.reduce((a,b)=>a+b,0)/l.length,mid:up[up.length>>1],max:up.at(-1)}}).filter(s=>s.avg>0)
   const spentBy=(led,id,from,now)=>Object.fromEntries(projects().map(p=>[p.id,between(led?.sums.get(id)?.get(p.id),from,now,led?.through)]))
   const lifted=(c,week,now)=>!!(c.last&&week&&Date.parse(week.resetsAt)-now<=c.last*hour)
   // An even pace: a straight line from 100% at the start of the week down to the target at the reset. What is above it is to spare, however
@@ -203,7 +207,7 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     const now=clock(),{led}=facts(),w=shares()
     return [...new Set([...rows.map(r=>r.account),...Object.keys(db.pacing??{})])].map(id=>{
       const row=rowOf(rows,id),week=row?.week,c=cfg(id),v=c.mode==='budget'&&tally(id,now),run=week&&even(id,week,c.keep,now)
-      return {id,plan:row?.plan,...c,...(week?{left:week.left,resetsAt:week.resetsAt,line:run.line,spare:run.after-run.line,perHour:usedSince(facts().marks[id]??[],now-24*hour,week.left)/Math.max(1,Math.min(24,(week.days??7)*24-(Date.parse(week.resetsAt)-now)/hour))}:{}),price:price(id),lifted:lifted(c,week,now),read:led?.through,
+      return {id,plan:row?.plan,...c,...(week?{left:week.left,resetsAt:week.resetsAt,line:run.line,spare:run.after-run.line,perHour:usedSince(facts().marks[id]??[],now-24*hour,week.left)/Math.max(1,Math.min(24,(week.days??7)*24-(Date.parse(week.resetsAt)-now)/hour))}:{}),price:price(id),steps:stepsOf(id),lifted:lifted(c,week,now),read:led?.through,
         ...(v?{budget:{from:v.pool.from,to:v.pool.to,total:v.total,other:v.pool.auto?v.other:0,debt:v.pool.debt||0,spent:sum(v.spent),soon:sum(v.soon),last:v.pool.log?.[0],projects:projects().filter(p=>w?.[p.id]||v.spent[p.id]>.005||v.soon[p.id]).map(p=>({id:p.id,name:p.name,cap:v.cap?.[p.id],spent:v.spent[p.id]||0,soon:v.soon[p.id]||0,owes:v.pool.owed?.[p.id]||0}))}}:{})}
     })
   }

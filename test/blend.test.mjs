@@ -4,7 +4,7 @@ import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {blend,isDoc,mergeArgs} from '../src/engine/blend.js'
-import {choices,picked,pending,advises} from '../src/engine/choices.js'
+import {picks,answered,choices,picked,pending,advises} from '../src/engine/choices.js'
 
 const dir=mkdtempSync(join(tmpdir(),'workstreams-blend-'))
 const merge=async(...x)=>{const files=x.map((s,i)=>{const f=join(dir,String(i));writeFileSync(f,s);return f});const r=spawnSync('git',mergeArgs(files));assert.ok(r.status>=0&&r.status<128,String(r.stderr));return r.stdout.toString('utf8')}
@@ -44,3 +44,11 @@ try{
   assert.equal(pending({state:'blocked',asks:{question:'Q?'}}),'Q?');for(const more of [{changes:true},{team:['QA']}])assert.equal(pending({state:'blocked',asks:{question:'Q?',...more}}),undefined);assert.equal(pending({state:'running',open:[{question:'O?'}]}),'O?')
   console.log('PASS options in a report')
 }finally{rmSync(dir,{recursive:true,force:true})}
+{
+  // For the page: what can be picked, and the answer that is made of it
+  const two='Two choices:\n\n1. **Books:** no use yet.\n   - **A:** leave out.\n   - **B:** keep.\n2. **Fire:** rare.\n   - **A (recommended):** first goal.\n   - **B:** later.\n\nThe rest is clear.',o={asks:{sid:'x',question:two},open:[{sid:'y',question:'What now?'}]},got=picks([{objectives:[o,{}]}])
+  assert.deepEqual(Object.keys(got),['x']);assert.equal(got.x.rest,'The rest is clear.');assert.deepEqual(got.x.list[1].options.map(y=>[y.text,y.good]),[['A: first goal.',true],['B: later.',false]])
+  assert.match(answered(two,[0,1]),/^1\. .*Option A: leave out\.\n2\. .*Option B: later\.$/);assert.match(answered(two,[null,0],' And hurry. '),/^2\. .*Option A: first goal\.\n\nAnd hurry\.$/)
+  for(const bad of [[5,0],[0,0,0],['x',0],[undefined,0]])assert.equal(answered(two,bad),undefined);assert.equal(answered('What now?',[0]),undefined);assert.equal(answered(two,[null,null],'Mine'),'Mine')
+  console.log('PASS options to pick on the page')
+}

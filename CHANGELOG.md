@@ -2,6 +2,19 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.68 - 2026-12-26
+
+### Better
+
+- **What still fits:** Quota now shows how many more steps of each role fit into what is left, for each model, and what one step costs. So you can compare the same role on different subscriptions.
+
+- **Questions with options** show them as options you can pick, as Discord already did. You can add something in your own words, or answer differently.
+
+### Fixed
+
+- Work that waits for pacing was blue and said "Queued" on the board. It now says "Waiting for quota" in the same colour as other work that waits for quota.
+- QA may use what is kept for reviews, also when it has rights to write. Before, it was held back like building.
+
 ## 0.2.67 - 2026-12-26
 
 ### Better

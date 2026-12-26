@@ -115,7 +115,7 @@ try{
   await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:10,rounds:3})
   assert.ok(!(await app.route()).some(x=>x.provider==='paid'),'a provider without quota data is left out once a source exists')
   source=false;assert.deepEqual(await app.route(),[],'also when that source is gone');source=true
-  const team=(goal,a=claude,b=gpt)=>act('plan',null,{goal,selection:a}).then(async()=>{const id=by(goal).id;await ticks();await turn(id,'{}');await act('approve',id,{items:crew(a,b).map(x=>({...x,task:'do it'})),preset:''});await ticks();return id})
+  const team=(goal,a=claude,b=gpt,more=[])=>act('plan',null,{goal,selection:a}).then(async()=>{const id=by(goal).id;await ticks();await turn(id,'{}');await act('approve',id,{items:[...crew(a,b),...more].map(x=>({...x,task:'do it'})),preset:''});await ticks();return id})
 
   const a=await team('One');assert.doesNotMatch(last(),/```review/,'only reviewers get the form')
   writeFileSync(join(get(a).tree.cwd,'a.txt'),'b\n');await turn(a,'Built\nWORK_DONE');const head=git(get(a).tree.cwd,'rev-parse','HEAD')
@@ -123,15 +123,15 @@ try{
   // Passed, although it lists something that must change: the finding counts
   await turn(a,`Fine\n${block({commit:head.slice(0,12),tests:[{name:'unit',result:'pass'}],findings:[{severity:'must',title:'No brakes',where:'a.txt:1',detail:'none'}]})}\nWORK_DONE`)
   assert.equal(get(a).live.role,'Engineer');assert.match(last(),/No brakes/);assert.match(get(a).history.at(-2).note,/asked for changes/);assert.equal(get(a).runs.at(-2).review.commit,head.slice(0,12))
-  writeFileSync(join(get(a).tree.cwd,'a.txt'),'c\n');await turn(a,'Fixed\nWORK_DONE');await turn(a,`OWNER DECISION is not here\n${block({commit:'1234567',tests:[],findings:[]})}\nOWNER DECISION\nRed or blue?\nBLOCKED`)
-  assert.equal(get(a).state,'blocked');assert.equal(get(a).asks.question,'Red or blue?')
-  await act('decide',a,{then:'retry',text:'Blue'});await ticks();await turn(a,'Good, in plain text\nWORK_DONE');assert.equal(get(a).state,'verification','a plain report still counts');assert.equal(get(a).runs.at(-1).review,undefined)
+  writeFileSync(join(get(a).tree.cwd,'a.txt'),'c\n');await turn(a,'Fixed\nWORK_DONE');await turn(a,`OWNER DECISION is not here\n${block({commit:'1234567',tests:[],findings:[]})}\nOWNER DECISION\nRed or blue?\n- A (recommended): Red\n- B: Blue\nBLOCKED`)
+  assert.equal(get(a).state,'blocked');assert.match(get(a).asks.question,/^Red or blue\?/);await assert.rejects(act('decide',a,{then:'retry',text:'',picks:[2]}),/question changed/)
+  await act('decide',a,{then:'retry',text:'Dark',picks:[1]});assert.equal(get(a).decisions.at(-1).text,'Option B: Blue\n\nDark');await ticks();await turn(a,'Good, in plain text\nWORK_DONE');assert.equal(get(a).state,'verification','a plain report still counts');assert.equal(get(a).runs.at(-1).review,undefined)
   console.log('PASS review evidence in the engine, contradictions and plain reports')
 
   // --- Quota kept for reviews
   await assert.rejects(app.action({op:'settings',reserve:{key:'openai',keep:95}}),/0–90/);await app.action({op:'settings',reserve:{key:'openai',keep:30}});left.openai=25
   await act('plan',null,{goal:'Two',selection:gpt});const b=by('Two').id;await ticks();assert.equal(get(b).state,'queued');assert.match(get(b).note,/25% left, and a new session needs more than 30%\. Of that, 30% is kept for reviews/)
-  const c=await team('Three');writeFileSync(join(get(c).tree.cwd,'b.txt'),'b\n');await turn(c,'Built\nWORK_DONE');assert.equal(get(c).live.role,'Reviewer','a review may use what is kept');await turn(c,'ok\nWORK_DONE')
+  const c=await team('Three',claude,gpt,[{role:'QA',mandate:'Test',scope:'workspace edits',selection:gpt}]);writeFileSync(join(get(c).tree.cwd,'b.txt'),'b\n');await turn(c,'Built\nWORK_DONE');assert.equal(get(c).live.role,'Reviewer','a review may use what is kept');await turn(c,'ok\nWORK_DONE');assert.equal(get(c).live?.role,'QA','QA too, also with rights to write');await turn(c,'ok\nWORK_DONE')
   await app.action({op:'settings',reserve:{key:'openai/astra',keep:20}});await app.action({op:'settings',reserve:{key:'openai',keep:0}});assert.deepEqual(app.db.reserves,{'openai/astra':20});await ticks();assert.ok(get(b).live,'the lower limit for one model applies')
   await turn(b,'{}');await act('hold',b).catch(()=>{});await act('delete',b).catch(()=>{});await act('preview',b);await act('delete',b)
   await act('accept',a,{merge:true});await act('accept',c,{merge:true})

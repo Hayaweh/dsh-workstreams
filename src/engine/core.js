@@ -7,6 +7,7 @@ import {account,catalog,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {aids,aidStep} from './aids.js'
+import {answered} from './choices.js'
 import {gaps,worth,mending,stale,sieve,sift} from './gaps.js'
 import {isDoc} from './blend.js'
 import {readFileSync,writeFileSync,renameSync,realpathSync,statSync} from 'node:fs'
@@ -379,14 +380,14 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // What the page needs to explain and change the choices above.
   const supply=()=>({source:supplier(ctx)?.kind??'none',unmetered:unmetered(),providers:ctx.llm.listProviders().map(x=>x.id)})
-  const pace=pacer({db,commit,money,running:()=>working(),reads:x=>reads(x)&&!x.plan})
+  const pace=pacer({db,commit,money,running:()=>working(),reads:x=>reads(x)&&!x.plan,tests:isQA})
   // Why a session cannot start now because of quota, or '' when it can. item: the assignment, or undefined for planning.
   // Quota readings lag, so every session already on the same subscription raises the bar. In 59 runs one session used 1% at most.
   function shortage(p,s,item,rows,o){
     const row=rows.find(x=>x.provider===s.provider&&x.model===s.model),id=account(s.provider)
     if(!row)return `Waiting: ${s.model} is not available now. Its provider is off under Settings → Models, or gives no quota reading.`
     if(row.left===null)return row.empty?`Waiting for a quota reading: ${row.plan} has none from the last 15 minutes. It starts by itself when there is one.`:''
-    const kept=reads(item)&&!item.plan?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),free=keepFree(id),base=Math.max(free,kept),n=working().filter(x=>account(x.o.live.selection.provider)===id).length,extra=n*perSession(id),need=base+extra
+    const kept=(reads(item)||isQA(item))&&!item.plan?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),free=keepFree(id),base=Math.max(free,kept),n=working().filter(x=>account(x.o.live.selection.provider)===id).length,extra=n*perSession(id),need=base+extra
     if(!(row.left>need)){
       const why=[base&&`${base}% is ${kept>free?'kept for reviews':'always kept free'}`,extra&&`${extra}% is for the ${n>1?n+' sessions':'session'} already running on it`].filter(Boolean).join(', and ')
       return `Waiting for quota: ${row.plan} has ${row.left}% left, and a new session needs more than ${need}%. ${why?`Of that, ${why}. `:''}It starts by itself when there is enough, at the latest after the quota resets.`
@@ -688,6 +689,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     if(a.op==='reply'){
       const r=o.runs.find(x=>x.sid===a.sid),q=o.open?.find(x=>x.sid===a.sid);check(r&&q,'This question is already settled')
+      if(a.picks){const said=answered(q.question,a.picks,a.text);check(said!==undefined,'The question changed. Look at it again.');a={...a,text:said}}
       const said=a.text?.trim()?text(a.text):'Agreed. Do what you recommend.',more=given(a)
       r.settled=true;(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said,...more,about:q.question.slice(0,1200)});o.rev=(o.rev||0)+1;return commit()
     }
@@ -795,6 +797,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     if(['again','overrule','decide'].includes(a.op)){
       const r=a.op==='decide'?stuck(o):judge(o);check(r,a.op==='decide'?'There is nothing to decide here any more':'There is no failed review to decide on')
+      if(a.op==='decide'&&a.picks){const said=answered(o.asks?.question,a.picks,a.text);check(said!==undefined,'The question changed. Look at it again.');a={...a,text:said}}
       const then=a.op==='decide'?a.then:a.op==='again'?'fix':'next',more=given(a),to=a.op==='decide'&&a.selection?selection(a.selection,await route(true)):null,said=[a.text?.trim()?text(a.text):more.files?'See the attached files.':'',to?`The owner has ${r.role} do this step again on ${to.model}. The session before ran on ${r.selection.model}.`:''].filter(Boolean).join('\n\n'),editor=!checks(o)
       check(['retry','fix','next','team'].includes(then),'Choose what happens next')
       check(!to||then==='retry'&&!o.items[o.index]?.merge,'Another model can only do this step again')
