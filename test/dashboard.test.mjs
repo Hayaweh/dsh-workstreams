@@ -16,19 +16,24 @@ const react={createElement:(type,props,...children)=>({type,props,children}),use
 global.window={__ModuleLoader__:{load:m=>m.factory(()=>react).apply({locale:{bind:()=>k=>k},effect(){},slots:{inject:(k,f)=>f(),register:(o,c)=>{if(o.name==='main')Page=c}},uiWorkspace:{openSession:s=>opened=s}})}}
 await import('../src/client.js')
 // A new window: nothing remembered
-const fresh=()=>{state.length=2;window.dshWorkstreams.clear()}
+const fresh=()=>{state.length=2;window.dshWorkstreams.clear();window.dshWorkstreams.set('timeline wide',90000)}
+let steady=false,copy
 function render(){
-  offset=0;let links=0,boxes=0;const nodes=[]
+  // The page never changes a board: what is new comes in new objects. The tests change theirs, so each picture gets a copy.
+  const own=state[0];state[0]=steady&&copy?.of===own?copy.db:{...own,projects:own.projects.map(p=>({...p,objectives:p.objectives.map(o=>({...o}))}))};copy={of:own,db:state[0]}
+  offset=0;let links=0,boxes=0,rolls=0;const nodes=[]
   function walk(x){if(Array.isArray(x))return x.forEach(walk);if(!x?.type)return
     // Links in a text come and go with it, so their hooks do not take part in the order of the others.
     if(x.type.name==='Place'){const at=offset;offset=900+links++;const y=x.type(x.props);offset=at;return walk(y)}
     // So does the message box of a step.
     if(x.type.name==='Mailbox'){const at=offset;offset=2000+20*boxes++;walk(x.type(x.props));offset=at;return}
+    // And the lists that draw only what is near the screen.
+    if(x.type.name==='Rolls'){const at=offset;offset=6000+4*rolls++;Object.assign(x,x.type(x.props));offset=at}
     if(typeof x.type==='function')return walk(x.type(x.props))
     if(x.props?.hidden)return
     nodes.push(x);x.children.forEach(walk)
   }
-  walk(Page());return nodes
+  try{walk(Page())}finally{state[0]=own}return nodes
 }
 // Another tab is another component, so its hooks start anew. What the page remembers is kept.
 const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|timeline|agents|teams|quota|costs|history|projects|settings)$/.test(label))state.length=2}
@@ -600,7 +605,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   label('Reviewer · 5 min').props.onClick();assert.ok(shown());chart().props.onClick(spot({}));assert.ok(shown(),'a click on a bar is not empty space');chart().props.onClick(spot(null));assert.ok(!shown())
   label('Reviewer · 5 min').props.onClick();let stopped=0;chart().props.onKeyDown({key:'Escape',preventDefault(){stopped++}});assert.ok(!shown());chart().props.onKeyDown({key:'Escape',preventDefault(){stopped++}});assert.equal(stopped,1)
   // Collapsing a milestone hides its parts, counts them and shows when they worked
-  const lanes=()=>render().filter(x=>/^tlRow( part)?( alt)?$/.test(x.props?.className||'')).map(x=>x.props.className.replace('tlRow','')+JSON.stringify(x).match(/T-\d/)[0]),busy=()=>render().filter(x=>x.props?.className==='bar busy').length
+  const lanes=()=>render().filter(x=>/^tlRow( part)?( alt)?$/.test(x.props?.className||'')).map(x=>x.props.className.replace('tlRow','')+JSON.stringify(x).match(/T-\d/)[0]),busy=()=>render().filter(x=>x.props?.className==='busy').length
   const news=()=>{state[0]={...db}} // a new board from the plugin
   part.runs=[run(0,80,70,{passed:true})];news();assert.deepEqual(lanes(),['T-1',' altT-3',' partT-4',' altT-2','T-5']);assert.equal(busy(),0)
   label('Engineer · 10 min').props.onClick();assert.ok(shown());label('Hide the objectives of T-3').props.onClick();assert.ok(!shown(),'hidden steps are not left selected')
@@ -616,7 +621,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const find=label=>render().find(x=>x.props?.['aria-label']===label);find('Reviewer · 5 min').props.onClick();assert.match(JSON.stringify(render()),/Reviewing · Asked for changes/)
   const range=()=>JSON.stringify(render().find(x=>x.props?.className==='tlBar')),first=range();click('1 hour');assert.notEqual(range(),first);assert.ok(!find('Engineer · 40 min'),'outside the shown hour');find('Earlier').props.onClick();find('Earlier').props.onClick();find('Earlier').props.onClick();find('Earlier').props.onClick();assert.ok(find('Engineer · 40 min'));click('Now');assert.ok(!find('Engineer · 40 min'))
   // Moving the view does not work everything out again, and a new board does
-  const strip=()=>render().find(x=>x.props?.className==='strip'),drawn=strip();click('1 hour');find('Earlier').props.onClick();assert.equal(strip(),drawn);news();assert.notEqual(strip(),drawn);state[0]=db
+  const strip=()=>render().find(x=>x.props?.className==='strip'),drawn=strip();steady=true;click('1 hour');find('Earlier').props.onClick();assert.equal(strip(),drawn);news();assert.notEqual(strip(),drawn);steady=false;state[0]=db
   // While DSH was off nothing worked or waited, also when a step began before and ended after it
   {
     const {live:_,...rest}=one,cut=obj('9',{state:'running',index:1,live:{sid:'t140',role:'Reviewer',selection:sel},runs:[run(0,600,50,{passed:true,waits:[{at:at(590),end:at(570)},{at:at(560),end:at(90),why:'quota'}]}),run(1,40)],history:[{state:'running',at:at(600)},{state:'queued',at:at(50)},{state:'running',at:at(40)}]})

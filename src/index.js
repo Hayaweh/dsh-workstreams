@@ -105,7 +105,7 @@ export function apply(ctx){
           const found=locate(a.path,app.db.projects.flatMap(p=>p.objectives.flatMap(o=>o.tree?.cwd?[[o.tree.cwd,p.cwd]]:[])))
           await show(found);return reply(found)
         }
-        if(a.op==='testing')return reply(spend.testing())
+        if(a.op==='testing'){const v=spend.testing(),tag=createHash('sha1').update(JSON.stringify(v)).digest('base64');return reply(a.have===tag?{same:true}:{...v,tag})}
         if(a.op==='updateInstall'){
           // Started from a click, never from a timer of this plugin: DSH counts those as part of the reload that made them, and refuses another.
           const go=await fresh.prepare(a.auto===true);reply(full());return void setImmediate(go)

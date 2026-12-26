@@ -165,3 +165,27 @@ Also:
 - From Discord, people you choose can answer, continue, pause, ask for a revised plan and ask for changes to a finished result. A second right, off at first, lets a person also decide: allow a command, approve a plan or team, accept, merge, and go on despite a review. The message then holds what is decided on, with a file when it is long, and offers no approval when not all of it could be shown. An approval counts only for exactly what the message showed. Deleting, choosing another team, and merging changed hook scripts are only possible on the page.
 - The daily report (`report.js`) covers the time from the last report to the moment it was due, so nothing is counted twice or lost when DSH was off or the time changes. It waits until the session logs were read after that moment, for at most 15 minutes. Costs come in quarters of an hour (`fine` in the usage index, kept for 35 days), because daily totals do not fit a report from 9:00 to 9:00. The cost behind an objective is everything it used until now; that of a milestone includes its objectives.
 - Options that a session writes in its question (`- A (recommended): …`) become buttons (`choices.js`). Only lists that are clearly options count; otherwise there is just the form for a written answer. The form repeats the question.
+
+## Speed of the page
+
+Everything the owner does on the page, and every new answer from the plugin, gets 16 ms: one picture at 60 Hz. This holds for a board with thousands of objectives. What takes longer is cut into pieces.
+
+- **Only what is near the screen is drawn.** A list that can grow uses `Rolls`: it draws the items near the screen and keeps the space of the others free. It learns the height of an item once it has been drawn. `test/size.test.mjs` counts what each tab draws on a small and on a large board. The two must be about equal.
+- **What was worked out is kept with the object it came from** (`noted`). The page never changes an objective: news brings new objects for what changed and leaves the others as they are. So the bars, days, search words and results of accepted work are worked out once.
+- **One look for one objective is a lookup, not a search.** `bookOf` has the objectives of a project by ID and by milestone.
+- **Many small shapes are one drawing.** In the Timeline only a bar with a word on it, a very wide one and one that is running are elements. The others of a row are one SVG, and `speckAt` finds the one under the mouse.
+- **What covers all work waits until the chart stands still** (`chores`): the overview, the sums and the longest steps. It runs in pieces of 4 ms (`inPieces`), and so does the preparation of the other tabs (`warmUp`).
+- **A large redraw is interruptible** (`calmly`): another tab, new data. The search field shows a letter at once and the result right after it.
+
+Measured on a Ryzen 9 7950X in a window of 2560 x 1330, the longest piece of work in ms. At nine times the size only the first opening of a tab and a search are still a little over it. The larger board has 1,458 objectives and 8,028 sessions:
+
+| | 162 objectives | 1,458 objectives | 0.2.74, 1,458 objectives |
+| --- | ---: | ---: | ---: |
+| Open the Board, usual / first time | 11 / 12 | 11 / 24 | 167 |
+| Open the Timeline, usual / first time | 8 / 14 | 9 / 20 | 192 |
+| Hover, Timeline | 2 | 3 | 30 |
+| Zoom, Timeline | 5 | 10 | 187 |
+| Drag, Timeline | 3 | 3 | 62 |
+| Select a bar | 9 | 14 | 208 |
+| Search | 10 | 18 | 149 |
+| New data, Timeline | 8 | 10 | 218 |

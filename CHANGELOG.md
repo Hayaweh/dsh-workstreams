@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.75 - 2026-12-26
+
+### Better
+
+- **The page keeps up with your screen.** Clicking, hovering, scrolling, searching, and zooming and moving in the Timeline now take less than one picture of a 60 Hz screen. The Timeline gained the most: zooming needs about a fifth of the time.
+- **A large board is as quick as a small one.** The page draws what is near the screen, and the rest when you get there. With nine times as many objectives and sessions it stays about as fast, where zooming used to stand still for a fifth of a second.
+
 ## 0.2.74 - 2026-12-26
 
 ### Better

@@ -9,6 +9,17 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     const [v,set]=S(()=>{const k=kept.get(key);if(k&&k.base===base())return k.v;kept.delete(key);return first()})
     return [v,n=>{const b=base();if(JSON.stringify(n)===b)kept.delete(key);else kept.set(key,{v:n,base:b});set(()=>n)}]
   }
+  // What was worked out from an objective, or from a whole list, is kept with it. The page never changes them: news brings new ones
+  // for what changed and leaves the others as they are (joinBoard). on: what else the result depends on.
+  const notes=new WeakMap(),noted=(x,name,make,on='')=>{let had=notes.get(x);if(!had)notes.set(x,had={});const old=had[name];if(old&&old.on===on)return old.v;const v=make();had[name]={v,on};return v}
+  // Long work in pieces of a few milliseconds, so that the page never stands still for it.
+  function inPieces(job,then,wait=60){
+    if(typeof requestAnimationFrame==='undefined'){for(const _ of job);then?.();return()=>{}}
+    let timer=setTimeout(go,wait);return()=>{clearTimeout(timer);timer=0}
+    function go(){const till=performance.now()+4;do if(job.next().done)return then?.();while(performance.now()<till);if(timer)timer=setTimeout(go)}
+  }
+  // A large redraw in slices, so a click or a key in between is never held up.
+  const calmly=f=>R.startTransition?R.startTransition(f):f(),lagging=v=>R.useDeferredValue?R.useDeferredValue(v):v
   // Every collapsible section with a name that stays the same between visits.
   function sections(root){
     const seen=new Map(),names=new Map()
@@ -20,6 +31,37 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     }
     return names
   }
+  const unfold=root=>{for(const [x,name] of sections(root)){const open=kept.get('open '+name);if(open!==undefined&&x.open!==open)x.open=open}}
+  // Only what is near the screen is drawn, so a list costs the same at any length. The space of the rest is left free.
+  // Each item has a key. size: the usual height of one, until it has been on the screen.
+  const lookers=new Set()
+  function Rolls({id,items,draw,size}){
+    const L=R.useLayoutEffect||E,[,again]=S(0),[me]=S(()=>kept.get('rolls '+id)??{high:new Map(),top:0,room:0})
+    // The items at most this far from the screen, and the height of what is above and below them.
+    const near=far=>{
+      const room=me.room||window.innerHeight;if(!room)return [0,items.length,0,0]
+      let at=0,a=0,b=0,above=0,below=0;for(let i=0;i<items.length;i++){const n=me.high.get(items[i].key)??items[i].size??size;if(at+n>me.top-far&&at<me.top+room+far){if(!b){a=i;above=at}b=i+1;below=at+n}at+=n}
+      return [a,b,above,at-below]
+    }
+    // The first picture has what is on the screen, the next one some more around it. So a new page or another search is there at once.
+    let [from,to,above,below]=near(me.far??=20);if(me.far>20&&me.keys){const had=new Set(me.keys);let news=0;for(let i=from;i<to;i++)if(!had.has(items[i].key))news++;if(news>12&&news>(to-from)/2){me.far=20;[from,to,above,below]=near(20)}}
+    const drawn=items.slice(from,to);me.near=near;if(me.draw!==draw){me.draw=draw;me.made=new Map()}
+    L(()=>{
+      const el=me.el,top=el?.closest('.wsb');if(!top)return
+      const learn=()=>{const all=[...el.children],keys=me.keys;if(all.length!==keys.length+2)return;const y=all.map(x=>x.getBoundingClientRect().top);keys.forEach((k,i)=>me.high.set(k,y[i+2]-y[i+1]))}
+      const look=()=>{const a=el.getBoundingClientRect();if(!a.width)return;const b=top.getBoundingClientRect();me.top=b.top-a.top;me.room=b.height;const [x,y]=me.near(me.far>20?150:0);if(y&&(x<me.from||y>me.to))again(n=>n+1)}
+      const both=()=>{if(el.getBoundingClientRect().width)learn();look()},seen=me.seen=new ResizeObserver(both);for(const x of [top,el.closest('article'),el])if(x)seen.observe(x)
+      kept.set('rolls '+id,me);lookers.add(both);top.addEventListener('scroll',look,{passive:true})
+      return()=>{seen.disconnect();lookers.delete(both);top.removeEventListener('scroll',look);clearTimeout(me.more);me.more=me.draw=me.made=me.near=me.seen=me.keys=undefined;me.far=20}
+    },[])
+    L(()=>{
+      me.from=from;me.to=to;me.keys=drawn.map(x=>x.key);if(!me.seen)return;for(const x of me.el.children)me.seen.observe(x)
+      if(me.far===20)me.more??=setTimeout(()=>{me.more=undefined;me.far=500;again(n=>n+1)},90)
+    })
+    L(()=>{const top=me.el?.closest('.wsb');if(top)unfold(top)},[from,to])
+    const space=(key,height)=>h('div',{key,'aria-hidden':true,style:{height,overflowAnchor:'none'}})
+    return h('div',{className:'rolls',ref:el=>{me.el=el}},space(' above',above),...drawn.map(x=>{let y=me.made.get(x);if(!y)me.made.set(x,y=draw(x));return y}),space(' below',below))
+  }
   let root,spot
   const tops=new Map()
   // Runs before the first paint, so returning does not flicker.
@@ -30,8 +72,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
       const toggled=e=>{if(e.target.tagName==='DETAILS'&&!e.target.classList.contains('menu')&&el.contains(e.target))kept.set('open '+sections(el).get(e.target),e.target.open)}
       el.addEventListener('toggle',toggled,true);return()=>el.removeEventListener('toggle',toggled,true)
     },[])
-    L(()=>{if(root)for(const [x,name] of sections(root)){const open=kept.get('open '+name);if(open!==undefined&&x.open!==open)x.open=open}},[ready,place])
-    L(()=>{if(root)root.scrollTop=place.endsWith(',')&&tops.get(place)||0},[place])
+    L(()=>{if(root)unfold(root)},[ready,place])
+    L(()=>{if(root)root.scrollTop=place.endsWith(',')&&tops.get(place)||0;for(const look of lookers)look()},[place])
     L(()=>{
       const el=root;if(!el||!ready)return
       const last=kept.get('scroll');let goal=last?.place===place?last.top:0,tries=0
@@ -75,8 +117,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   @container(min-width:1850px){.wsb .overview{grid-template-columns:350px minmax(0,1fr)}}`
   const timeCSS=`
   .wsb .tlBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:14px 0 10px}.wsb .tlBar strong{margin-right:auto;font-size:14px;font-variant-numeric:tabular-nums}.wsb .tlBar button{margin:0;padding:6px 11px;font-size:13px}.wsb .tlBar button.on{border-color:#568ee9}
-  .wsb .mini{position:relative;height:30px;margin:0 0 12px;border-radius:8px;background:var(--soft);overflow:hidden;cursor:pointer;touch-action:none}.wsb .mini .strip{position:absolute;inset:0;contain:strict}.wsb .mini i{position:absolute;top:9px;height:12px;min-width:1px;background:var(--tone);opacity:.75}.wsb .mini i.wait{top:23px;height:4px}.wsb .mini span{position:absolute;top:0;bottom:0;min-width:10px;box-sizing:border-box;border:2px solid #568ee9;border-radius:7px;background:color-mix(in srgb,#568ee9 14%,transparent)}
-  .wsb .tl{position:relative;user-select:none;touch-action:pan-y;border:1px solid var(--edge);border-radius:12px;overflow:clip;outline-offset:3px}.wsb .tlRow{display:grid;grid-template-columns:clamp(190px,24%,340px) minmax(0,1fr);align-items:stretch;position:relative}
+  .wsb .mini{position:relative;height:30px;margin:0 0 12px;border-radius:8px;background:var(--soft);overflow:hidden;cursor:pointer;touch-action:none}.wsb .mini .strip{position:absolute;inset:0;width:100%;height:100%;contain:strict}.wsb .mini path{opacity:.75}.wsb .track .specks{position:absolute;left:0;top:calc(50% - 24px);width:100%;height:48px;pointer-events:none}.wsb .mini span{position:absolute;top:0;bottom:0;min-width:10px;box-sizing:border-box;border:2px solid #568ee9;border-radius:7px;background:color-mix(in srgb,#568ee9 14%,transparent)}
+  .wsb .tl{position:relative;user-select:none;touch-action:pan-y;border:1px solid var(--edge);border-radius:12px;overflow:clip;outline-offset:3px}.wsb .tile,.wsb .group,.wsb .kids{contain:inline-size}.wsb .tlRow{display:grid;grid-template-columns:clamp(190px,24%,340px) minmax(0,1fr);align-items:stretch;position:relative}
   .wsb .tlRow>.who{min-width:0;margin:0;border:0;border-radius:0;background:none;text-align:left;padding:6px 12px 6px 30px;display:grid;gap:1px;align-content:center;font-size:13px}.wsb .who>span{display:flex;gap:7px;align-items:center;min-width:0}.wsb .who b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsb .who small{color:var(--quiet);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsb .tlRow.part>.who{padding-left:48px}
   .wsb .tlRow.alt{background:color-mix(in srgb,currentColor 5%,transparent)}.wsb .tlRow:not(.axis):not(.tlGrid):not(.group):hover{background:color-mix(in srgb,#568ee9 13%,transparent)}
   .wsb .tlRow>.fold{position:absolute;z-index:1;left:5px;top:6px;width:22px;height:22px;margin:0;padding:0;border:0;border-radius:6px;background:none;color:var(--quiet);display:grid;place-items:center}.wsb .tlRow>.fold:hover{background:var(--soft);color:inherit}.wsb .fold svg{transition:transform .15s}.wsb .fold[aria-expanded=true] svg{transform:rotate(90deg)}.wsb button.who:hover b{text-decoration:underline}
@@ -431,7 +473,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   const asksYou=o=>!!(o.input||o.open?.length)
   const attention=o=>o.input||o.open?.length>0||['blocked','paused','staffing','verification'].includes(o.state)&&!pausing(o)
   // Standalone objectives wait for at most one other; parts of a milestone can wait for several.
-  const needs=(p,o)=>[].concat(o.after||[]).map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean)
+  const bookOf=p=>noted(p.objectives,'book',()=>{const ids=new Map(),kids=new Map();for(const o of p.objectives){if(!ids.has(o.id))ids.set(o.id,o);if(o.parent)kids.has(o.parent)?kids.get(o.parent).push(o):kids.set(o.parent,[o])}return {ids,kids}})
+  const needs=(p,o)=>o.after?.length?[].concat(o.after).map(id=>bookOf(p).ids.get(id)).filter(Boolean):[]
 // Everything has to be finished before this one starts. Finished and merged work is not offered: it holds nothing up.
 const Waits=({p,ids,set,skip=new Set()})=>{
   const chosen=needs(p,{after:ids}),open=p.objectives.filter(x=>!x.parent&&!skip.has(x.id)&&!chosen.includes(x)&&!(x.state==='accepted'&&(x.merged||!x.tree?.head)))
@@ -439,7 +482,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     ...chosen.map(x=>h('div',{key:x.id,className:'line'},h('div',null,(x.state==='accepted'?'✓ After: ':'Requires: ')+named(x,85),h('small',null,status(x))),h('button',{'aria-label':'Remove prerequisite '+(x.key||title(x)),onClick:()=>set(ids.filter(id=>id!==x.id))},'Remove'))),
     open.length>0&&select(chosen.length?'Add another prerequisite':'No prerequisite',open.map(x=>[x.id,named(x,85)]),'',id=>id&&set([...chosen.map(x=>x.id),id])))
 }
-  const parts=(p,o)=>o.milestone?p.objectives.filter(x=>x.parent===o.id):[]
+  const parts=(p,o)=>o.milestone?[...bookOf(p).kids.get(o.id)||[]]:[]
   const progress=(p,o)=>{const k=parts(p,o);return k.length?[k.filter(x=>x.state==='accepted').length,k.length,'objectives']:[Math.max(0,o.index),o.items.length,'assignments']}
   // Takes one of the places. A session that waits for quota does not.
   // going: takes a place. getsOn: also gets on by itself. One that asks the owner something stands still until the answer.
@@ -461,7 +504,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const parched=o=>thirsty(o)||short1(o),allDry=(p,o)=>{const on=parts(p,o).filter(x=>x.live||x.state==='queued');return on.length>0&&!o.live&&o.state==='running'&&place(p,o)===1&&on.every(parched)}
   const shade=(o,p)=>parched(o)||p&&allDry(p,o)?kinds.quota[1]:colors[p?place(p,o):lane(o)]
   // The milestone this one waits for: it takes in the current project version, and its objectives start from the result.
-  const joining=(p,o)=>{const m=o.parent&&o.state==='queued'&&!o.live&&p.objectives.find(x=>x.id===o.parent);return m&&m.items[m.index]&&!['paused','blocked'].includes(m.state)?m:null}
+  const joining=(p,o)=>{const m=o.parent&&o.state==='queued'&&!o.live&&bookOf(p).ids.get(o.parent);return m&&m.items[m.index]&&!['paused','blocked'].includes(m.state)?m:null}
   const takesIn=m=>`${m.key||title(m)} takes in the current project version first, and this one starts from the result. It cannot start before that, also when places are free.`
   // A milestone also runs while only its objectives work, so its card says what its own session does.
   const ownWork=o=>{const x=o.items[o.index];return !o.milestone||!o.live||status(o)!=='Running'?'':!x||x.plan?'Planning':x.merge?'Resolving a conflict':x.recheck?'Checking the merge':x.sift?'Checking the known gaps':o.live.role+' at work'}
@@ -476,7 +519,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const tag=(p,key)=>key&&h('span',{className:'key',style:{'--tone':identity(p.name).tone}},key)
   // One objective as a card on the board. nested: inside the card of its milestone.
   function tile({p,o},open,nested){
-    const [done,total,unit]=progress(p,o),up=o.parent&&p.objectives.find(x=>x.id===o.parent)
+    const [done,total,unit]=progress(p,o),up=o.parent&&bookOf(p).ids.get(o.parent)
     return h('button',{key:o.id,className:'tile'+(parched(o)||allDry(p,o)?' dry':''),style:{'--tone':cardTone(p,o)},onClick:open},
       h('span',{className:'top'},(nested||ownWork(o))&&h('span',{className:'dot',style:{margin:0}}),tag(p,o.key),h('small',null,(nested?'':p.name+' · ')+mood(p,o)),o.milestone&&h('span',{className:'count'},'Milestone'),rounds1(o),nested&&atOdds(o)&&h('span',{className:'clashTag',title:against(o)},'⚠')),h('strong',null,title(o)),
       up&&!nested&&h('small',null,'Part of '+named(up,60)),
@@ -488,14 +531,14 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
       attention(o)&&gist(o)&&h('span',null,gist(o)))
   }
-  const orphan=(p,o)=>!o.parent||!p.objectives.some(x=>x.id===o.parent)
+  const orphan=(p,o)=>!o.parent||!bookOf(p).ids.has(o.parent)
   // Where a card belongs: a milestone needs the owner as soon as one of its objectives does.
   // What waits for a free session, next one first, in the same order as the engine takes it.
   const inLine=projects=>projects.flatMap(p=>p.objectives.map(o=>({p,o}))).filter(({o})=>o.state==='queued'&&!o.live).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
   // Running objectives with an earlier place: their next steps come before this one.
   const overtake=(projects,o)=>projects.flatMap(p=>p.objectives).filter(x=>x.live&&(x.queuedAt||0)<(o.queuedAt||0)).length
   // Why something in the queue could not start now, also with a free session.
-  const snag=(p,o)=>{const m=o.parent&&p.objectives.find(x=>x.id===o.parent),full=/^Waiting: (\S+) runs at most/.exec(o.note||'');return m&&(['paused','blocked'].includes(m.state)||m.items[m.index])?'Waits for '+(m.key||title(m)):/^Waiting for (quota|pacing):/.test(o.note||'')?'Waiting for quota':full?full[1]+' has enough sessions':/^(Waiting: |Could not start)/.test(o.note||'')?'Cannot start yet':''}
+  const snag=(p,o)=>{const m=o.parent&&bookOf(p).ids.get(o.parent),full=/^Waiting: (\S+) runs at most/.exec(o.note||'');return m&&(['paused','blocked'].includes(m.state)||m.items[m.index])?'Waits for '+(m.key||title(m)):/^Waiting for (quota|pacing):/.test(o.note||'')?'Waiting for quota':full?full[1]+' has enough sessions':/^(Waiting: |Could not start)/.test(o.note||'')?'Cannot start yet':''}
   const place=(p,o)=>parts(p,o).some(attention)?2:lane(o)
   // The order of a list, next one first. Backlog: as it starts by itself. In progress: what works, longest first, then the queue.
   // Needs attention: what waits longest. Accepted: the latest. lane: the number of the list.
@@ -507,13 +550,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         i===1?busy.length?[0,least(own.filter(x=>x.runs.length),x=>x.runs[0].at)]:line.length?[1,least(line,x=>x.queuedAt||0)]:[2,lately(o)]:
         i===2?[least(own.filter(attention),lately)]:[-(o.acceptedAt||lately(o))]
     }
-    return (a,b)=>{const x=key(a),y=key(b);for(let n=0;n<x.length;n++)if(x[n]!==y[n])return x[n]<y[n]?-1:1;return 0}
+    const keys=new Map(),keyOf=x=>{let k=keys.get(x);if(!k)keys.set(x,k=key(x));return k}
+    return (a,b)=>{const x=keyOf(a),y=keyOf(b);for(let n=0;n<x.length;n++)if(x[n]!==y[n])return x[n]<y[n]?-1:1;return 0}
   }
   // The backlog in parts, so that new and ready work is not lost in a long list. Each keeps the order of the list.
   const shelves=[['Fixes for known gaps',({o})=>o.fixes],['Ready to start',({p,o})=>!o.hold&&needs(p,o).every(x=>x.state==='accepted')],['Waits for other work',({o})=>!o.hold],['On hold',()=>true]]
+  const cardList=(id,items,card)=>h(Rolls,{key:'list',id:'board '+id,items:items.map(x=>({key:x.o.id,x})),draw:({x})=>card(x),size:140})
   function shelve(items,card,found){
-    const lots=shelves.map(()=>[]);for(const x of items)lots[shelves.findIndex(([,fits])=>fits(x))].push(x)
-    return lots.filter(x=>x.length).length<2?items.map(card):lots.flatMap((list,i)=>list.length?[h('details',{key:shelves[i][0]+(found?' found':''),className:'shelf'+(i?'':' mend'),open:true},h('summary',null,shelves[i][0],h('span',{className:'count'},list.length)),...list.map(card))]:[])
+    const lots=noted(items,'shelves',()=>{const lots=shelves.map(()=>[]);for(const x of items)lots[shelves.findIndex(([,fits])=>fits(x))].push(x);return lots})
+    return lots.filter(x=>x.length).length<2?[cardList('backlog',items,card)]:lots.flatMap((list,i)=>list.length?[h('details',{key:shelves[i][0]+(found?' found':''),className:'shelf'+(i?'':' mend'),open:true},h('summary',null,shelves[i][0],h('span',{className:'count'},list.length)),cardList(shelves[i][0],list,card))]:[])
   }
   // A milestone and its objectives as one card. Working ones and those that need the owner are shown in full,
   // the rest in a list that opens. found: objectives a search is looking for.
@@ -588,6 +633,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   let downs=[]
   // When the owner paused all work, also now. That is neither work nor waiting for him.
   let naps=[]
+  // Both as text. A time off that goes on has no end in it, so this stays the same until something happens.
+  let timeKey=''
   const downFor=(from,to)=>downs.reduce((n,x)=>n+Math.max(0,Math.min(x.to,to)-Math.max(x.from,from)),0)
   // The times off that interrupted a session of this objective.
   const wasOff=x=>'DSH was off until '+stamp(x.to)+' ('+lasted(x.to-x.from)+'). The work went on after that.'
@@ -663,7 +710,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const roles1=['plan','edit','review'],works=[...roles1,'test','cmd'],halts=['you','quota','slot','line'],minute=60000,hour=60*minute,day=24*hour
   const lasted=ms=>{const m=Math.round(ms/minute);return ms<minute?Math.max(1,Math.round(ms/1000))+' s':m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d'+(Math.floor(m%1440/60)?' '+Math.floor(m%1440/60)+' h':'')}
   // How a session ended: the words, and good, back (sent back) or bad.
-  const result=(o,r)=>o.live?.sid===r.sid?[r.rested?'Paused':'Working now','now']:r.void?[r.fault?'Ended by an error':'Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:planned(o,r)?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
+  const result=(o,r)=>{const all=noted(o,'ends',()=>new Map());let x=all.get(r);if(!x)all.set(r,x=resultOf(o,r));return x}
+  const resultOf=(o,r)=>o.live?.sid===r.sid?[r.rested?'Paused':'Working now','now']:r.void?[r.fault?'Ended by an error':'Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:planned(o,r)?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
   // A stretch of time without what lies in the times off.
   const apart=(from,to)=>downs.reduce((list,d)=>list.flatMap(([a,b])=>d.to<=a||d.from>=b?[[a,b]]:[[a,d.from],[d.to,b]].filter(([x,y])=>y>x)),[[from,to]])
   // Stretches without what lies in other stretches, and overlapping ones as one.
@@ -714,9 +762,47 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     // time: how long it really went on.
     return [...all.map(x=>({...x,time:x.to-x.from-downFor(x.from,x.to)-minus(joined(x.gaps||[]),downs).reduce((n,g)=>n+Math.max(0,Math.min(g.to,x.to)-Math.max(g.from,x.from)),0)})),...off.map(x=>({...x,time:x.to-x.from}))].map(x=>({...x,id:[o.id,x.kind,x.from].join()}))
   }
+  // The bars of one objective. Those of accepted work stay the same until its times or the times off change.
+  function barsOf(p,o,now,tests){
+    const old=notes.get(o)?.bars,on=[timeKey,...needs(p,o),...o.runs.map(r=>tests?.[r.sid])];if(old&&old.on.length===on.length&&old.on.every((x,i)=>x===on[i]))return old.v
+    const bars=segments(p,o,now,tests).map(b=>({...b,o})),v={o,bars,from:Infinity,to:0};for(const b of bars){v.from=Math.min(v.from,b.from);v.to=Math.max(v.to,b.to)}
+    if(o.state==='accepted'&&!o.live)noted(o,'bars',()=>v,on);return v
+  }
+  // From when to when an objective has bars at most, without working them out.
+  function spanOf(o,now){
+    const x=noted(o,'span',()=>{const h=o.history,ends=['backlog','accepted'].includes(h.at(-1)?.state)&&!o.live;return {from:Math.min(h.find(e=>e.state!=='backlog')?.at??Infinity,...o.runs.map(r=>r.at)),to:ends?Math.max(h.at(-1).at,...o.runs.map(r=>r.endedAt??r.at)):0}})
+    return {from:x.from,to:x.to||now}
+  }
+  // The rows of the chart: the oldest first, and what belongs to a milestone below it. bars are worked out when they are needed.
+  function treeOf(db,rows){
+    const list=rows.map(({p,o})=>({p,o,...spanOf(o,0),get bars(){return this.got??=barsOf(p,o,this.now,this.tests).bars}})),start=x=>x.o.runs[0]?.at??x.o.history[0].at,order=a=>a.sort((a,b)=>start(a)-start(b)),own=new Map(db.projects.map(p=>[p,[]]));for(const x of list){x.open=!x.to;own.get(x.p)?.push(x)}
+    const tree=[...own].map(([p,xs])=>{const ids=new Map(xs.map(x=>[x.o.id,x])),kids=new Map(),tops=[];for(const x of xs){const up=x.o.parent&&ids.get(x.o.parent);if(!up)tops.push(x);else if(kids.has(up))kids.get(up).push(x);else kids.set(up,[x])}return {p,tops:order(tops).map(x=>[x,order(kids.get(x)||[])])}})
+    let first=Infinity,last=0;for(const x of list)if(x.open||x.to>x.from){first=Math.min(first,x.from);last=Math.max(last,x.to)}
+    return {list,tree,first,last,ids:new Map(list.map(x=>[x.o.id,x]))}
+  }
+  // The test times come as a new list each time. What did not change stays the same object.
+  const sameTests=(old,v)=>{for(const [k,b] of Object.entries(v.sessions)){const a=old?.sessions[k];if(a&&a.length===b.length&&a.every((x,i)=>x.length===b[i].length&&x.every((y,n)=>y===b[i][n])))v.sessions[k]=a}return v}
+  // Time per kind of bar between two moments. What lies inside a bar counts for its own kind only.
+  function sumsOf(list,from,end){
+    const out={};for(const b of list){const n=Math.min(b.to,end)-Math.max(b.from,from);if(n>0){out[b.kind]=(out[b.kind]||0)+n;if(b.inside)out[b.under]=(out[b.under]||0)-n}}
+    return out
+  }
+  // All work so far as a few shapes, one for each kind. An element for each step would be thousands of them.
+  function* stripOf(list,first,now,pieces,waits,give){
+    const wide=2000,names=Object.keys(kinds),bands=[new Uint8Array(wide+1),new Uint8Array(wide+1)],at=x=>Math.max(0,Math.min(wide,(x-first)/Math.max(1,now-first)*wide)),least=(now-first)/500
+    for(const x of list){
+      for(const b of x.bars){
+        if(b.kind==='span'||b.kind==='other'||['test','cmd','line'].includes(b.kind)&&b.to-b.from<=least)continue
+        const m=bands[+waits(b.kind)],n=names.indexOf(b.kind)+1;for(const y of pieces(b))m.fill(n,Math.floor(at(y.from)),Math.max(Math.floor(at(y.from))+1,Math.round(at(y.to))))
+      }
+      yield
+    }
+    const paths=new Map();bands.forEach((m,low)=>{for(let i=0;i<wide;i++)if(m[i]){const a=i,k=names[m[i]-1];while(i<wide&&m[i+1]===m[a])i++;paths.set(k,(paths.get(k)||'')+(low?`M${a} 23H${i+1}V27H${a}Z`:`M${a} 9H${i+1}V21H${a}Z`))}})
+    give(h('svg',{className:'strip',viewBox:'0 0 '+wide+' 30',preserveAspectRatio:'none','aria-hidden':true},...[...paths].map(([k,d])=>h('path',{key:k,d,fill:kinds[k][1]}))))
+  }
   // Round local times, also across a change to or from summer time.
   // Making a formatter is slow, so each kind is made once. The timeline writes dozens of times for every step of the mouse.
-  const timeForms={},written=(at,form)=>(timeForms[JSON.stringify(form)]??=new Intl.DateTimeFormat([],form)).format(at)
+  const timeForms=new Map(),named2=new WeakMap(),written=(at,form)=>{let f=named2.get(form);if(!f){const k=JSON.stringify(form);f=timeForms.get(k);if(!f)timeForms.set(k,f=new Intl.DateTimeFormat([],form));named2.set(form,f)}return f.format(at)}
   function ticks(from,end,most){
     const step=[1,2,5,10,15,30,60,120,180,360,720].find(m=>(end-from)/(m*minute)<=most),out=[],d=new Date(from)
     const days=step?0:[1,2,7,14,28,56,112].find(n=>(end-from)/(n*day)<=most)??365
@@ -732,21 +818,24 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
   function Timeline({db,rows,visit,searching}){
     // span 0: a fitting start. end null: follows the present.
-    const [view,setView]=K('timeline',{span:0,end:null}),[picked,pick]=S(''),[tests,learn]=S(kept.get('testing')??null),[folded,fold]=K('timeline folded',{}),[wide,measure]=S(900),[me]=S(()=>({}))
+    const [view,setView]=K('timeline',{span:0,end:null}),[picked,pick]=S(''),[tests,learn]=S(kept.get('testing')??null),[folded,fold]=K('timeline folded',{}),[wide,measure]=S(()=>kept.get('timeline wide')||(root?.clientWidth?Math.round((root.clientWidth-110)*.76):900)),[me]=S(()=>({...kept.get('timeline done')})),[,again]=S(0)
     // Milestones start collapsed, except during a search, which must not hide what it found. What the owner opened or closed by hand stays that way.
     const closed=o=>folded[o.id]??!searching
-    E(()=>{let live=true,timer;const read=()=>post('testing').then(v=>{if(live&&v.sessions){kept.set('testing',v);learn(v)}return v.scanning&&!v.ready?3000:30000},()=>30000).then(ms=>{if(live)timer=setTimeout(read,ms)});read();return()=>{live=false;clearTimeout(timer)}},[])
-    // Moving through time draws the chart for every step of the mouse. What does not depend on the view is worked out once, and again after a while for what still runs.
-    let past=me.past;if(!past||past.db!==db||past.tests!==tests||Date.now()-past.now>4000||past.rows.length!==rows.length||rows.some((x,i)=>x.o!==past.rows[i].o)){
-      const now=Date.now(),list=rows.map(({p,o})=>({p,o,bars:segments(p,o,now,tests?.sessions).map(b=>({...b,p,o}))})).filter(x=>x.bars.length),bars=list.flatMap(x=>x.bars)
-      let first=now,last=0;for(const b of bars){first=Math.min(first,b.from);last=Math.max(last,b.to)}
-      past=me.past={db,tests,rows,now,list,bars,first,last}
+    E(()=>{let live=true,timer;const read=()=>post('testing',{have:kept.get('testing')?.tag}).then(v=>{const old=kept.get('testing');if(v.same)v=old;else if(live&&v.sessions){v=sameTests(old,v);kept.set('testing',v);if(!old||v.ready!==old.ready||Object.keys(v.sessions).length!==Object.keys(old.sessions).length||Object.entries(v.sessions).some(([k,x])=>x!==old.sessions[k]))learn(v)}return v.scanning&&!v.ready?3000:30000},()=>30000).then(ms=>{if(live)timer=setTimeout(read,ms)});read();return()=>{live=false;clearTimeout(timer)}},[])
+    // Work that covers everything, for the last view that was drawn. Hooks come before the return for an empty chart.
+    E(()=>{const now=[me.past,me.view?.span,me.view?.end];if(!me.chores||now.every((x,i)=>x===me.did?.[i]))return;me.did=now;me.stop?.();me.stop=inPieces(me.chores(),()=>again(n=>n+1),me.sums?200:30)})
+    E(()=>()=>me.stop?.(),[])
+    // Moving through time draws the chart for every step of the mouse. What does not depend on the view is worked out once, and again after a while for what still runs, but not while the view moves.
+    let past=me.past;if(!past||past.db!==db||past.tests!==tests||Date.now()-past.now>4000&&!(Date.now()-me.moves<150)||past.rows!==rows&&(past.rows.length!==rows.length||rows.some((x,i)=>x.o!==past.rows[i].o))){
+      const now=Date.now(),all=noted(rows,'tree',()=>treeOf(db,rows)),new1=all.tests!==tests?.sessions||all.key!==timeKey,open=all.list.some(x=>x.open&&x.from<now);all.tests=tests?.sessions;all.key=timeKey
+      for(const x of all.list)if(x.open||new1){if(x.open)x.to=now;x.now=now;x.tests=all.tests;x.got=undefined}
+      past=me.past={db,tests,rows,now,list:all.first<now?all.list:[],tree:all.tree,ids:all.ids,first:Math.min(now,all.first),last:open?now:all.last}
     }
-    const {now,list,bars,first,last}=past
+    const {now,list,first,last,tree}=past
     // One listener set for as long as the chart is on the page. React cannot stop the page from zooming on Ctrl + wheel.
     me.ref??=el=>{
       me.off?.();me.off=undefined;if(!el)return
-      const box=()=>el.querySelector('.track').getBoundingClientRect(),share=e=>{const b=box();return clamp((e.clientX-b.left)/b.width,0,1)}
+      const box=()=>el.querySelector('.axis .track').getBoundingClientRect(),share=e=>{const b=box();return clamp((e.clientX-b.left)/b.width,0,1)}
       const wheel=e=>{
         const zoom=e.ctrlKey||e.metaKey;if(!zoom&&!e.shiftKey&&Math.abs(e.deltaX)<=Math.abs(e.deltaY))return
         e.preventDefault();const px=(e.shiftKey&&!e.deltaX?e.deltaY:zoom?e.deltaY:e.deltaX)*(e.deltaMode?16:1)
@@ -759,22 +848,24 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         const up=()=>{for(const [k,f] of [['pointermove',move],['pointerup',up],['pointercancel',up]])window.removeEventListener(k,f);el.classList.remove('moving');setTimeout(()=>{me.moved=false})}
         for(const [k,f] of [['pointermove',move],['pointerup',up],['pointercancel',up]])window.addEventListener(k,f)
       }
-      const seen=new ResizeObserver(()=>measure(box().width||900));seen.observe(el)
+      const seen=new ResizeObserver(()=>{const w=box().width||900;kept.set('timeline wide',w);measure(w)});seen.observe(el)
       el.addEventListener('wheel',wheel,{passive:false});el.addEventListener('pointerdown',down)
       me.off=()=>{seen.disconnect();el.removeEventListener('wheel',wheel);el.removeEventListener('pointerdown',down)}
     }
+    // The finished chart is there at once on the next visit.
+    kept.set('timeline done',{past,mini:me.mini,drawn:me.drawn,sums:me.sums})
     if(!list.length)return empty('Nothing to show yet. Steps appear here once an objective is planned.')
     const total=Math.max(now-first,hour),fit=s=>clamp(s,2*minute,total*1.06),edge=s=>now+s*.03
-    const place=(s,e)=>({span:s,end:Math.min(edge(s),Math.max(e??edge(s),first+s*.97))})
+    // In whole pixels. So while the view follows the present, nothing moves until there is something to see.
+    const place=(s,e)=>{const px=s/wide;return {span:s,end:Math.round(Math.min(edge(s),Math.max(e??edge(s),first+s*.97))/px)*px}}
     const at=me.next??view,span=fit(at.span||(total<=2*day?total*1.06:day)),{end}=me.view=place(span,at.end??(!at.span&&last<now-span?last+span*.03:null)),from=end-span
     me.show=(s,e)=>{s=fit(s);const v=me.view;me.view=place(s,e);if(v.span===me.view.span&&v.end===me.view.end)return
       // A mouse can move several times per picture on the screen, and only the last one needs drawing.
-      me.next={span:s,end:me.view.end>=edge(s)-s*.002?null:me.view.end};const draw=()=>{const v=me.next;me.next=me.frame=undefined;if(v)setView(v)}
+      me.moves=Date.now();me.next={span:s,end:me.view.end>=edge(s)-s*.002?null:me.view.end};const draw=()=>{const v=me.next;me.next=me.frame=undefined;if(v)setView(v)}
       if(typeof requestAnimationFrame==='undefined')draw();else me.frame??=requestAnimationFrame(draw)}
     me.zoom=(f,x=.5)=>{const v=me.view,at=v.end-v.span*(1-x),s=fit(v.span*f);me.show(s,at+s*(1-x))}
     me.pan=x=>me.show(me.view.span,me.view.end+me.view.span*x)
-    const inside=b=>Math.max(0,Math.min(b.to,end)-Math.max(b.from,from)),seen=b=>b.to>from&&b.from<end
-    const spent=(list,ks)=>list.reduce((n,b)=>n+(ks.includes(b.kind)?inside(b):0)-(b.inside&&ks.includes(b.under)?inside(b):0),0)
+    const seen=b=>b.to>from&&b.from<end,shows1=x=>x.to>from&&x.from<end,sum=(all,ks)=>ks.reduce((n,k)=>n+(all[k]||0),0)
     const x=at=>(at-from)/span*100,marks=ticks(from,end,Math.max(3,wide/85))
     const when=(a,b)=>{const A=new Date(a),B=new Date(b),d=x=>written(x,{weekday:'short',day:'numeric',month:'short'}),t=x=>written(x,{hour:'2-digit',minute:'2-digit'});return d(A)+' '+t(A)+' – '+(d(A)===d(B)?'':d(B)+' ')+t(B)}
     const waits=k=>!works.includes(k)&&k!=='span'
@@ -783,35 +874,63 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const spot=b=>{const a=Math.max(b.from,from-span*.01);return {left:x(a)+'%',width:(Math.min(b.to,end+span*.01)-a)/span*100+'%','--tone':kinds[b.kind][1]}}
     // Bars stop where DSH was off and go on after it. One faint column through the chart shows that time.
     const pieces=b=>b.kind==='off'||b.kind==='rest'?[]:minus(apart(b.from,b.to).map(([from,to])=>({from,to})),b.gaps||[]).map(({from,to},i)=>({...b,from,to,i})),band=[...downs.map(d=>({...d,k:'off',word:'Off'})),...minus(naps,downs).map(d=>({...d,k:'rest',word:'Paused'}))].filter(seen),broad=d=>(Math.min(d.to,end)-Math.max(d.from,from))/span*wide
+    const order1=['edit','plan','review','cmd','test'],rank=k=>(order1.indexOf(k)+9)%9,joined1=list=>{
+      const px=span/wide,by=new Map();for(const b of list)by.has(b.kind)?by.get(b.kind).push(b):by.set(b.kind,[b])
+      return [...by].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([kind,bars])=>{const out=[];for(const b of bars.sort((a,b)=>a.from-b.from)){const y=out.at(-1);if(y&&b.from<=y.to+px)y.to=Math.max(y.to,b.to);else out.push({kind,from:b.from,to:b.to})}return out})
+    }
     function bar(b,own){
       const style=spot(b),width=parseFloat(style.width),text=b.label+' · '+lasted(b.time),slim=width*wide/100<44
       // The label moves up when something is drawn inside the bar.
       const filled=!slim&&roles1.includes(b.kind)&&own.some(y=>y.inside&&y.kind!=='off'&&y.kind!=='rest'&&y.from<b.to&&y.to>b.from&&fits(y))
       return h('button',{key:b.id+b.i,className:['bar',b.kind==='span'?'span':waits(b.kind)&&'wait',b.inside&&'inside',roles1.includes(b.kind)||waits(b.kind)||b.kind==='span'?'':'part1',filled&&'filled',b.bad&&'bad',b.live&&'live',slim&&'slim',picked===b.id&&'on'].filter(Boolean).join(' '),style,title:text+(b.result?' · '+b.result:''),'aria-label':b.i?undefined:text,'aria-hidden':b.i?true:undefined,tabIndex:b.kind==='span'||b.i?-1:undefined,onClick:()=>{if(!me.moved)pick(picked===b.id?'':b.id)}},!slim&&roles1.includes(b.kind)&&b.label)
     }
-    const start=x=>x.o.runs[0]?.at??x.o.history[0].at,order=a=>a.sort((a,b)=>start(a)-start(b))
-    const chosen=bars.find(b=>b.id===picked)
-    let lane=0
-    // A collapsed milestone counts its parts and shows when they worked.
-    const line=(x,parts=[],part)=>{
-      const shut=parts.length>0&&closed(x.o),own=x.bars.filter(seen),inner=shut?parts.flatMap(y=>y.bars).filter(seen):[],shown=[...own,...inner];if(!shown.length)return
-      const work=spent(shown,works),wait=spent(shown,halts),test=spent(shown,['test'])
-      const toggle=()=>{if(!shut&&chosen?.o.parent===x.o.id)pick('');fold({...folded,[x.o.id]:!shut})}
-      return h('div',{key:x.o.id,className:'tlRow'+(part?' part':'')+(lane++%2?' alt':'')},
-        parts.length>0&&h('button',{className:'fold','aria-expanded':!shut,'aria-label':(shut?'Show':'Hide')+' the objectives of '+(x.o.key||title(x.o)),title:shut?'Show objectives':'Hide objectives',onClick:toggle},h('svg',{width:12,height:12,viewBox:'0 0 12 12',fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round'},h('path',{d:'M4 2l4 4-4 4'}))),
-        h('button',{className:'who',title:title(x.o),onClick:()=>visit(x.p,x.o)},h('span',null,tag(x.p,x.o.key),h('b',null,title(x.o))),h('small',null,[shut&&parts.length+(parts.length>1?' objectives':' objective'),work&&'Work '+lasted(work)+(test>=minute?' ('+lasted(test)+' testing)':''),wait&&'waited '+lasted(wait)].filter(Boolean).map(s=>s.replaceAll(' ','\u00a0')).join(' · ')||status(x.o))),h('div',{className:'track'},own.filter(fits).flatMap(pieces).filter(b=>seen(b)&&fits(b)).map(b=>bar(b,own)),inner.filter(b=>(works.includes(b.kind)||b.inside&&b.kind!=='off')&&fits(b)).flatMap(pieces).filter(seen).map(b=>h('i',{key:b.id+b.i,'aria-hidden':true,className:'bar busy'+(waits(b.kind)?' halt':''),style:spot(b)}))))
+    const mine=picked&&past.ids.get(picked.split(',')[0]),chosen=mine&&mine.bars.find(b=>b.id===picked)
+    // A bar without a word is a speck: all of a line are one drawing, however many there are. A click finds the one under the mouse.
+    const narrow=b=>!b.live&&(Math.min(b.to,end)-Math.max(b.from,from))/span*wide<(roles1.includes(b.kind)?44:120),level1=(b,heap)=>heap?[18,12]:b.inside?[27,9]:waits(b.kind)?[19,10]:b.kind==='span'?[21,6]:[12,24]
+    function specksOf(own,heap){
+      const shapes=new Map(),add=(k,fill,y,high,b,opacity,className)=>{const a=Math.max(-9,x(b.from)*wide/100),n=Math.max(3,Math.min(wide+9,x(b.to)*wide/100)-a),r=Math.min(high>20?5:3,n/2,high/2),c=(x,y)=>`a${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${(x*r).toFixed(1)} ${(y*r).toFixed(1)}`,w=(n-2*r).toFixed(1),v=(high-2*r).toFixed(1);if(!shapes.has(k))shapes.set(k,{k,fill,opacity,className,d:[]});shapes.get(k).d.push(`M${(a+r).toFixed(1)} ${y}h${w}${c(1,1)}v${v}${c(-1,1)}h-${w}${c(-1,-1)}v-${v}${c(1,-1)}z`)}
+      for(const [list,many] of [[own,false],[heap,true]])for(const b of list){const [y,high]=level1(b,many),faint=b.kind==='span'?.35:waits(b.kind)&&!many&&!b.inside?.85:undefined;add(b.kind+y,waits(b.kind)?'url(#wsWait-'+b.kind+')':kinds[b.kind][1],y,high,b,faint,many?'busy':undefined);if(b.bad)add('bad','#f0a33c',32,4,b)}
+      return shapes.size?h('svg',{key:'specks',className:'specks',viewBox:'0 0 '+wide+' 48',preserveAspectRatio:'none','aria-hidden':true},...[...shapes.values()].map(({k,d,...more})=>h('path',{key:k,d:[...new Set(d)].join(''),...more}))):null
     }
-    let named1=false
-    const groups=db.projects.map(p=>{
-      const own=list.filter(x=>x.p===p),up=x=>x.o.parent&&own.find(y=>y.o.id===x.o.parent)
-      lane=0
-      const lines=order(own.filter(x=>!up(x))).flatMap(x=>{const parts=order(own.filter(y=>up(y)===x));return [line(x,parts),...closed(x.o)?[]:parts.map(y=>line(y,[],true))]}).filter(Boolean)
-      const top=!named1&&lines.length>0;named1||=top
-      return lines.length>0&&[h('div',{key:p.id,className:'tlRow group',style:{'--tone':identity(p.name).tone}},h('div',{className:'who'},h('span',{className:'dot',style:{'--tone':identity(p.name).tone}}),p.name),h('div',{className:'track'},top&&band.map(d=>h('span',{key:d.k+d.from,className:'nap',title:kinds[d.k][0]+' · '+lasted(d.to-d.from)+' · '+when(d.from,d.to),style:{left:x(Math.max(d.from,from))+'%',width:broad(d)/wide*100+'%'}},broad(d)>(d.k==='rest'?140:118)?d.word+' · '+lasted(d.to-d.from):broad(d)>(d.k==='rest'?54:34)?d.word:'')))),...lines]
-    }).filter(Boolean)
-    const current=bars.filter(b=>b.kind!=='span'&&seen(b))
-    const top=test=>current.filter(b=>test(b.kind)).sort((a,b)=>b.time-a.time).slice(0,5)
+    const stripes=h('svg',{width:0,height:0,style:{position:'absolute'},'aria-hidden':true},h('defs',null,...Object.keys(kinds).filter(waits).map(k=>h('pattern',{key:k,id:'wsWait-'+k,patternUnits:'userSpaceOnUse',width:9,height:9,patternTransform:'rotate(25)'},h('rect',{width:9,height:9,fill:kinds[k][1],opacity:.55}),h('rect',{width:5,height:9,fill:kinds[k][1]})))))
+    const speckAt=(row,e)=>{
+      const b=e.currentTarget.getBoundingClientRect(),at=from+(e.clientX-b.left)/b.width*span,near=3/wide*span,y=e.clientY-b.top-b.height/2+24
+      return row.bars.filter(b=>{if(b.id===picked||b.to<at-near||b.from>at+near||!seen(b)||!fits(b)||!narrow(b)||b.kind==='off'||b.kind==='rest')return;const [a,high]=level1(b);return y>=a-2&&y<=a+high+2}).sort((a,b)=>!!b.inside-!!a.inside||a.to-a.from-(b.to-b.from))[0]
+    }
+    const hint=(row,e)=>{const el=e.target.closest('.bar')||e.currentTarget,b=e.buttons?null:speckAt(row,e);if(me.tip&&(me.tip.el!==el||!b)){me.tip.el.title=me.tip.was;me.tip=null}if(b){me.tip??={el,was:el.title};el.title=b.label+' · '+lasted(b.time)+(b.result?' · '+b.result:'')}}
+    // A collapsed milestone counts its parts and shows when they worked.
+    const line=({x,parts,part,shut,alt})=>{
+      const own=x.bars.filter(seen),inner=shut?parts.flatMap(y=>y.to>from&&y.from<end?y.bars.filter(seen):[]):[],all=sumsOf([...own,...inner],from,end)
+      const work=sum(all,works),wait=sum(all,halts),test=all.test||0
+      // Its steps can be many at the same time. Those of one kind that touch on the screen are one bar.
+      const heap=shut?joined1(inner.filter(b=>(works.includes(b.kind)||b.inside&&b.kind!=='off')&&fits(b)).flatMap(pieces).filter(seen)):[]
+      const steps=own.filter(fits).flatMap(pieces).filter(b=>seen(b)&&fits(b)),speck=b=>narrow(b)&&b.id!==picked
+      const toggle=()=>{if(!shut&&chosen?.o.parent===x.o.id)pick('');fold({...folded,[x.o.id]:!shut})}
+      return h('div',{key:x.o.id,className:'tlRow'+(part?' part':'')+(alt?' alt':'')},
+        parts.length>0&&h('button',{className:'fold','aria-expanded':!shut,'aria-label':(shut?'Show':'Hide')+' the objectives of '+(x.o.key||title(x.o)),title:shut?'Show objectives':'Hide objectives',onClick:toggle},h('svg',{width:12,height:12,viewBox:'0 0 12 12',fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round'},h('path',{d:'M4 2l4 4-4 4'}))),
+        h('button',{className:'who',title:title(x.o),onClick:()=>visit(x.p,x.o)},h('span',null,tag(x.p,x.o.key),h('b',null,title(x.o))),h('small',null,[shut&&parts.length+(parts.length>1?' objectives':' objective'),work&&'Work '+lasted(work)+(test>=minute?' ('+lasted(test)+' testing)':''),wait&&'waited '+lasted(wait)].filter(Boolean).map(s=>s.replaceAll(' ','\u00a0')).join(' · ')||status(x.o))),h('div',{className:'track',onPointerMove:e=>hint(x,e),onClickCapture:e=>{const b=!me.moved&&speckAt(x,e);if(b){e.stopPropagation();pick(b.id)}}},steps.filter(b=>!speck(b)).map(b=>bar(b,own)),specksOf(steps.filter(speck),heap)))
+    }
+    const groups=[];for(const {p,tops} of tree){
+      let lane=0;const rows=[],put=(x,parts,part)=>{const shut=parts.length>0&&closed(x.o);if(shows1(x)||shut&&parts.some(shows1))rows.push({key:x.o.id,x,parts,part,shut,alt:lane++%2===1})}
+      for(const [x,parts] of tops){put(x,parts);if(parts.length&&!closed(x.o))for(const y of parts)put(y,[],true)}
+      if(rows.length)groups.push({key:'project '+p.id,p,top:!groups.length,size:36},...rows)
+    }
+    const heading=({p,top})=>h('div',{key:p.id,className:'tlRow group',style:{'--tone':identity(p.name).tone}},h('div',{className:'who'},h('span',{className:'dot',style:{'--tone':identity(p.name).tone}}),p.name),h('div',{className:'track'},top&&band.map(d=>h('span',{key:d.k+d.from,className:'nap',title:kinds[d.k][0]+' · '+lasted(d.to-d.from)+' · '+when(d.from,d.to),style:{left:x(Math.max(d.from,from))+'%',width:broad(d)/wide*100+'%'}},broad(d)>(d.k==='rest'?140:118)?d.word+' · '+lasted(d.to-d.from):broad(d)>(d.k==='rest'?54:34)?d.word:''))))
     const longest=(name,found)=>h('div',null,h('h2',{className:'heading'},name),found.length?found.map(b=>h('button',{key:b.id,onClick:()=>{const n=b.to-b.from;pick(b.id);if(b.o.parent)fold({...folded,[b.o.parent]:false});me.show(Math.max(n*1.6,10*minute),b.to+Math.max(n*.3,5*minute))}},h('span',{className:'dot',style:{'--tone':kinds[b.kind][1]}}),h('span',null,(b.o.key||title(b.o))+' · '+b.label),h('b',null,lasted(b.time)))):empty('None in this period'))
+    // What covers all work follows in pieces, once the chart stands still: the strip above it, the sums and the longest steps below it.
+    function* chores(){
+      if(me.drawn!==past){yield* stripOf(list,first,now,pieces,waits,x=>{me.mini=x;me.drawn=past});yield}
+      const all={},best=[[],[],[]],sorts=[roles1,['test','cmd'],halts]
+      for(const x of list)if(x.to>from&&x.from<end){
+        const part=sumsOf(x.bars,from,end);for(const k in part)all[k]=(all[k]||0)+part[k]
+        for(const b of x.bars)if(seen(b)){const i=sorts.findIndex(ks=>ks.includes(b.kind)),top=best[i];if(top&&(top.length<5||b.time>top[4].time)){let n=top.length;while(n&&top[n-1].time<b.time)n--;top.splice(n,0,b);if(top.length>5)top.pop()}}
+        yield
+      }
+      me.sums={all,best}
+    }
+    if(typeof requestAnimationFrame==='undefined')for(const _ of chores());
+    me.chores=chores
+    const {all:sums1,best}=me.sums||{all:{},best:[[],[],[]]}
     const jump=e=>{
       const el=e.currentTarget,b=el.getBoundingClientRect(),at=v=>first+clamp((v.clientX-b.left)/b.width,0,1)*(now-first),t=at(e),v=me.view,grip=t>v.end-v.span&&t<v.end?v.end-t:v.span/2
       const move=n=>me.show(me.view.span,at(n)+grip),up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up)}
@@ -823,16 +942,16 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     return h('div',null,
       h('div',{className:'tlBar'},h('strong',null,when(from,Math.min(end,now))),h('button',{'aria-label':'Earlier',onClick:()=>me.pan(-.5)},'←'),h('button',{'aria-label':'Later',onClick:()=>me.pan(.5)},'→'),h('button',{'aria-label':'Zoom out',onClick:()=>me.zoom(1.5)},'−'),h('button',{'aria-label':'Zoom in',onClick:()=>me.zoom(.67)},'+'),
         ...[['1 hour',hour],['6 hours',6*hour],['1 day',day],['1 week',7*day]].filter(([,s])=>s<total).map(x=>preset(...x)),preset('All',total*1.06),h('button',{disabled:end>=edge(span)-span*.002,onClick:()=>me.show(span)},'Now')),
-      h('div',{className:'mini',title:'All work so far. Drag to move through time.',onPointerDown:jump},past.mini??=h('div',{className:'strip'},...bars.filter(b=>b.kind!=='span'&&b.kind!=='other'&&(!['test','cmd','line'].includes(b.kind)||b.to-b.from>(now-first)/500)).flatMap(pieces).map(b=>h('i',{key:b.id+b.i,className:waits(b.kind)?'wait':'',style:{left:small(b.from)+'%',width:small(b.to)-small(b.from)+'%','--tone':kinds[b.kind][1]}}))),h('span',{style:{left:Math.min(small(from),99)+'%',width:small(end)-small(from)+'%'}})),
+      h('div',{className:'mini',title:'All work so far. Drag to move through time.',onPointerDown:jump},me.mini||h('svg',{className:'strip','aria-hidden':true}),h('span',{style:{left:Math.min(small(from),99)+'%',width:small(end)-small(from)+'%'}})),
       h('div',{className:'tl',ref:me.ref,tabIndex:0,role:'group','aria-label':'Timeline. Arrow keys move, plus and minus zoom.',onKeyDown:keys,onClick:e=>{if(picked&&!me.moved&&!e.target.closest('button'))pick('')}},
         h('div',{className:'tlRow axis'},h('span'),h('div',{className:'track'},marks.map(m=>h('span',{key:m.at,className:m.day?'day':'',style:{left:x(m.at)+'%'}},m.label)))),
         h('div',{className:'tlRow tlGrid','aria-hidden':true},h('span'),h('div',null,band.map(d=>h('b',{key:d.k+d.from,className:d.k,style:{left:x(Math.max(d.from,from))+'%',width:broad(d)/wide*100+'%'}})),marks.map(m=>h('i',{key:m.at,className:m.day?'day':'',style:{left:x(m.at)+'%'}})),h('i',{key:'now',className:'now',style:{left:x(now)+'%'}}))),
-        groups.length?groups:empty('Nothing happened in this period.')),
+        stripes,groups.length?h(Rolls,{id:'timeline',items:groups,draw:x=>x.p?heading(x):line(x),size:51}):empty('Nothing happened in this period.')),
       h('aside',null,'Drag to move through time, or use Shift + mouse wheel. Ctrl + mouse wheel zooms. Select a bar for details, and empty space to close them. An orange edge marks a step that did not pass.'),
       tests&&!tests.ready&&h('p',{role:'status'},'Reading the test times of earlier sessions. This is needed once and can take some minutes.'),
-      chosen&&h('section',null,h('h2',null,named(chosen.o)),h('strong',null,chosen.label+' · '+lasted(chosen.time)),h('p',null,[kinds[chosen.kind][0],chosen.result,when(chosen.from,chosen.to),chosen.r&&uses(chosen.r)].filter(Boolean).join(' · ')),row(btn('View objective',()=>visit(chosen.p,chosen.o)),chosen.r&&sessionButton(chosen.r))),
-      h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=k==='off'?downFor(from,Math.min(end,now)):k==='rest'?minus(naps,downs).reduce((n,d)=>n+Math.max(0,Math.min(d.to,end,now)-Math.max(d.from,from)),0):spent(current,[k]);return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
-      h('div',{className:'longest'},longest('Longest steps',top(k=>roles1.includes(k))),longest('Longest tests and commands',top(k=>['test','cmd'].includes(k))),longest('Longest waits',top(k=>halts.includes(k)))))
+      chosen&&h('section',null,h('h2',null,named(chosen.o)),h('strong',null,chosen.label+' · '+lasted(chosen.time)),h('p',null,[kinds[chosen.kind][0],chosen.result,when(chosen.from,chosen.to),chosen.r&&uses(chosen.r)].filter(Boolean).join(' · ')),row(btn('View objective',()=>visit(mine.p,mine.o)),chosen.r&&sessionButton(chosen.r))),
+      h('div',{className:'legend'},...Object.entries(kinds).filter(([k])=>k!=='span').map(([k,[name,tone]])=>{const n=k==='off'?downFor(from,Math.min(end,now)):k==='rest'?minus(naps,downs).reduce((n,d)=>n+Math.max(0,Math.min(d.to,end,now)-Math.max(d.from,from)),0):sums1[k]||0;return h('span',{key:k,className:n>0?'':'off'},h('i',{className:waits(k)?'wait':'',style:{'--tone':tone}}),name,h('b',null,n>0?lasted(n):'–'))})),
+      h('div',{className:'longest'},longest('Longest steps',best[0]),longest('Longest tests and commands',best[1]),longest('Longest waits',best[2])))
   }
   const hm={hour:'numeric',minute:'2-digit'},longDay={weekday:'long',day:'numeric',month:'long'},clock=at=>written(at,hm),dayOf=at=>new Date(at).setHours(0,0,0,0)
   const dayName=d=>{const n=Math.round((dayOf(Date.now())-d)/day);return n<1?'Today':n<2?'Yesterday':written(d,longDay)}
@@ -882,9 +1001,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // Who works now, what waits, and how earlier sessions ended.
   function Agents({all,query,visit}){
     const [show,setShow]=K('agents show','all'),[most,more]=S(30),words=query.trim().toLowerCase(),match=(p,o,r)=>!words||[p.name,o.key,title(o),r?.role,r?.selection?.model].join(' ').toLowerCase().includes(words)
-    const runs=all.flatMap(({p,o})=>o.runs.map(r=>({p,o,r,end:result(o,r)}))).sort((a,b)=>b.r.at-a.r.at)
+    const runs=noted(all,'runs',()=>all.flatMap(({p,o})=>o.runs.map(r=>({p,o,r,end:result(o,r)}))).sort((a,b)=>b.r.at-a.r.at))
     // The middle of the last finished sessions with the same role in the same project.
-    const usual=({p,r})=>{const same=runs.filter(x=>x.p===p&&x.r.role===r.role&&x.end[1]==='good'&&x.r.endedAt).slice(0,15);return same.length>2?middle(same.map(x=>took(x.o,x.r))):0}
+    const usuals=noted(runs,'usual',()=>{const m=new Map();for(const x of runs)if(x.end[1]==='good'&&x.r.endedAt){const k=x.p.id+' '+x.r.role,l=m.get(k);if(!l)m.set(k,[x]);else if(l.length<15)l.push(x)}for(const [k,l] of m)m.set(k,l.length>2?middle(l.map(x=>took(x.o,x.r))):0);return m}),usual=({p,r})=>usuals.get(p.id+' '+r.role)||0
     const open=runs.filter(x=>x.end[1]==='now'&&match(x.p,x.o,x.r)).sort((a,b)=>a.r.at-b.r.at),askers=open.filter(x=>x.o.input),now=open.filter(x=>getsOn(x.o)),dry=open.filter(x=>x.o.dry&&!x.o.input),wait=all.filter(({p,o})=>o.state==='queued'&&!o.live&&match(p,o,o.items[o.index])).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
     const past=runs.filter(x=>x.end[1]!=='now'&&match(x.p,x.o,x.r)),of=k=>past.filter(x=>k==='all'||x.end[1]===k),shown=of(show)
     const line=({p,o,r,end},live)=>{
@@ -896,7 +1015,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     }
     return h('div',{className:'journal'},
       askers.length>0&&h('section',null,h('h2',null,'Waiting for your answer',h('span',{className:'count'},askers.length)),...askers.map(x=>line(x,true)),h('aside',null,'These sessions asked you something and stand still until you answer. They keep their place meanwhile.')),
-      h('section',null,h('h2',null,now.length&&now.every(x=>x.r.rested)?'Paused with all work':'Working now',h('span',{className:'count'},now.length)),...now.map(x=>line(x,true)),!now.length&&empty(words?'Nobody who matches is working.':'Nobody is working right now.')),
+      h('section',null,h('h2',null,now.length&&now.every(x=>x.r.rested)?'Paused with all work':'Working now',h('span',{className:'count'},now.length)),h(Rolls,{id:'agents now',items:now.map(x=>({key:x.r.sid,x})),draw:({x})=>line(x,true),size:58}),!now.length&&empty(words?'Nobody who matches is working.':'Nobody is working right now.')),
       dry.length>0&&h('section',null,h('h2',null,'Waiting for quota',h('span',{className:'count'},dry.length)),...dry.map(x=>line(x,true)),h('aside',null,'Cut off when their model ran out. The same sessions go on by themselves, and take no place until then.')),
       wait.length>0&&h('section',null,h('h2',null,'Waiting to start',h('span',{className:'count'},wait.length)),...wait.slice(0,12).map(({p,o})=>h('div',{key:o.id,className:'entry',style:{'--tone':hue.none}},h('span',{className:'dot'}),tag(p,o.key),h('button',{className:'what',onClick:()=>visit(p,o)},h('strong',null,o.items[o.index]?.role||'Planning'),h('span',null,title(o))),
         h('small',{className:'why'},/^Wait/.test(o.note||'')?o.note:needs(p,o).some(x=>x.state!=='accepted')?'Waits for '+needs(p,o).filter(x=>x.state!=='accepted').map(x=>x.key||title(x)).join(', '):'Waiting for its turn'))),wait.length>12&&h('small',null,'And '+(wait.length-12)+' more.')),
@@ -904,20 +1023,36 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         ...byDay(shown.slice(0,most),x=>x.r.at).map(([d,list])=>h('div',{key:d,className:'day'},h('h3',null,dayName(d)),...list.map(x=>line(x)))),
         !shown.length&&empty(runs.length?'No session matches.':'No sessions yet. Start with a project and request a plan.'),shown.length>most&&btn(`Show ${Math.min(50,shown.length-most)} more`,()=>more(most+50),'later')))
   }
+  // What came of an objective on one day. last: on its latest day.
+  function dayAct({o,ev,runs},last){
+    const e=ev.at(-1)??{},s=o.live&&last?'running':e.state,back=runs.filter(r=>result(o,r)[1]==='back'&&!r.regrouped),n=re=>ev.filter(x=>re.test(x.note||'')).length,stuck=ev.filter(x=>x.state==='blocked').length,you=n(/^Owner /)
+    const end=ev.some(x=>x.state==='accepted')?[(ev.find(x=>x.state==='accepted').note||'').match(/^Merged into [^.]+/)?.[0]||'Accepted','good']:({blocked:['Blocked','bad'],paused:['Paused','bad'],verification:['Ready to accept','back'],staffing:[o.milestone?'Plan ready':'Team ready','back'],backlog:['Saved to the backlog','none'],waiting:['Waits for other work','none']})[s]||(last?[status(o),'now']:['Went on','now'])
+    const names=[...new Set(back.map(r=>r.role))].join(' and '),said=[runs.length&&plural(runs.length,'session')+', '+lasted(runs.reduce((a,r)=>a+took(o,r),0)),back.length&&names+' asked for changes'+(back.length>1?' '+back.length+' times':''),stuck>(s==='blocked'?1:0)&&'blocked '+(stuck>1?stuck+' times':'once'),you&&'you decided '+(you>1?you+' times':'once'),n(/^Conflict with/)&&'conflict resolved by a session',o.milestone&&ev.some(x=>/^Plan approved/.test(x.note||''))&&'plan approved'].filter(Boolean)
+    return {end,said,needed:stuck>0||ev.some(x=>['paused','staffing','verification'].includes(x.state))||you>0}
+  }
+  // The days of accepted work stay as they are.
+  function daysOf1(o){
+    const make=()=>{
+      const cells=new Map(),cell=at=>{const d=dayOf(at);if(!cells.has(d))cells.set(d,{o,k:o.id+d,d,at,ev:[],runs:[]});const c=cells.get(d);c.at=Math.max(c.at,at);return c}
+      for(const e of o.history)cell(e.at).ev.push(e);for(const r of o.runs)cell(r.at).runs.push(r)
+      const end=Math.max(...cells.keys());return [...cells.values()].map(c=>({...c,...dayAct(c,end===c.d)}))
+    }
+    return o.live||o.state!=='accepted'?make():noted(o,'days',make,timeKey)
+  }
+  const wordsOf=(p,o)=>noted(o,'words',()=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase(),p.name)
+  // What the pages need of old work, prepared while nothing else happens.
+  function* warmUp(db){
+    const now=Date.now(),tests=kept.get('testing')?.sessions;yield
+    for(const p of db.projects)for(const o of p.objectives){
+      wordsOf(p,o);yield;if(o.state!=='accepted'||o.live)continue
+      for(const r of o.runs)result(o,r);yield;daysOf1(o);yield;barsOf(p,o,now,tests);yield
+    }
+  }
   // One line per objective and day: what came of it. The steps are one click away.
   function History({rows,visit}){
     const [show,setShow]=K('history show','all'),[most,more]=S(40),[open,toggle]=S('')
-    const act=({o,at,ev,runs},last)=>{
-      const e=ev.at(-1)??{},s=o.live&&last?'running':e.state,back=runs.filter(r=>result(o,r)[1]==='back'&&!r.regrouped),n=re=>ev.filter(x=>re.test(x.note||'')).length,stuck=ev.filter(x=>x.state==='blocked').length,you=n(/^Owner /)
-      const end=ev.some(x=>x.state==='accepted')?[(ev.find(x=>x.state==='accepted').note||'').match(/^Merged into [^.]+/)?.[0]||'Accepted','good']:({blocked:['Blocked','bad'],paused:['Paused','bad'],verification:['Ready to accept','back'],staffing:[o.milestone?'Plan ready':'Team ready','back'],backlog:['Saved to the backlog','none'],waiting:['Waits for other work','none']})[s]||(last?[status(o),'now']:['Went on','now'])
-      const names=[...new Set(back.map(r=>r.role))].join(' and '),said=[runs.length&&plural(runs.length,'session')+', '+lasted(runs.reduce((a,r)=>a+took(o,r),0)),back.length&&names+' asked for changes'+(back.length>1?' '+back.length+' times':''),stuck>(s==='blocked'?1:0)&&'blocked '+(stuck>1?stuck+' times':'once'),you&&'you decided '+(you>1?you+' times':'once'),n(/^Conflict with/)&&'conflict resolved by a session',o.milestone&&ev.some(x=>/^Plan approved/.test(x.note||''))&&'plan approved'].filter(Boolean)
-      return {end,said,needed:stuck>0||ev.some(x=>['paused','staffing','verification'].includes(x.state))||you>0}
-    }
-    // Everything per objective and day. Only the days in view are drawn.
-    const cells=new Map(),cell=(x,at)=>{const d=dayOf(at),k=x.o.id+d;if(!cells.has(k))cells.set(k,{...x,k,d,at,ev:[],runs:[]});const c=cells.get(k);c.at=Math.max(c.at,at);return c}
-    for(const x of rows){for(const e of x.o.history)cell(x,e.at).ev.push(e);for(const r of x.o.runs)cell(x,r.at).runs.push(r)}
-    const ends=new Map();for(const c of cells.values())ends.set(c.o.id,Math.max(ends.get(c.o.id)||0,c.d))
-    const list=[...cells.values()].map(c=>({...c,...act(c,ends.get(c.o.id)===c.d)})),is={all:()=>true,done:c=>c.end[1]==='good',you:c=>c.needed},all=byDay(list,c=>c.d),shown=byDay(list.filter(is[show]),c=>c.d)
+    const home=new Map(),list=[];for(const {p,o} of rows){home.set(o,p);for(const c of daysOf1(o))list.push(c)}
+    const is={all:()=>true,done:c=>c.end[1]==='good',you:c=>c.needed},all=byDay(list,c=>c.d),shown=byDay(list.filter(is[show]),c=>c.d)
     // Whole days, until there is enough to read.
     let days=0;for(let n=0;days<shown.length&&n<most;days++)n+=shown[days][1].length
     const steps=({p,o,d,ev,runs})=>[...runs.map(r=>({at:r.at,r})),...cutOff(o).filter(x=>dayOf(x.from)===d).map(x=>({at:x.from,e:{note:wasOff(x)}})),...ev.filter(e=>e.note&&!(e.state==='running'&&runs.some(r=>r.role===e.note))).map(e=>({at:e.at,e}))].sort((a,b)=>a.at-b.at)
@@ -925,10 +1060,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       ...shown.slice(0,days).map(([d,cs])=>{
         const whole=all.find(x=>x[0]===d)[1],runs=whole.flatMap(c=>c.runs.map(r=>took(c.o,r))),done=whole.filter(is.done).length
         return h('div',{key:d,className:'day'},h('h3',null,dayName(d),h('small',null,[plural(done,'objective')+' finished',runs.length&&plural(runs.length,'session')+', '+lasted(runs.reduce((a,b)=>a+b,0))+' of work',whole.some(is.you)&&whole.filter(is.you).length+' needed you'].filter(Boolean).join(' · '))),
-          ...cs.sort((a,b)=>b.at-a.at).map(c=>h('div',{key:c.k,className:'event'+(open===c.k?' open':''),style:{'--tone':hue[c.end[1]]}},
-            h('button',{className:'entry','aria-expanded':open===c.k,onClick:()=>toggle(open===c.k?'':c.k)},h('span',{className:'dot'}),tag(c.p,c.o.key),h('span',{className:'what'},h('strong',null,title(c.o),c.o.milestone&&h('span',{className:'count'},'Milestone')),c.said.length>0&&h('small',null,c.said.join(' · '))),h('span',{className:'mark'},c.end[0]),h('small',{className:'time'},clock(c.at)),h('i',{className:'turn','aria-hidden':true},'›')),
+          h(Rolls,{id:'history '+d,items:cs.sort((a,b)=>b.at-a.at).map(c=>({key:c.k,c})),size:58,draw:({c})=>h('div',{key:c.k,className:'event'+(open===c.k?' open':''),style:{'--tone':hue[c.end[1]]}},
+            h('button',{className:'entry','aria-expanded':open===c.k,onClick:()=>toggle(open===c.k?'':c.k)},h('span',{className:'dot'}),tag(home.get(c.o),c.o.key),h('span',{className:'what'},h('strong',null,title(c.o),c.o.milestone&&h('span',{className:'count'},'Milestone')),c.said.length>0&&h('small',null,c.said.join(' · '))),h('span',{className:'mark'},c.end[0]),h('small',{className:'time'},clock(c.at)),h('i',{className:'turn','aria-hidden':true},'›')),
             open===c.k&&h('div',{className:'steps1'},...steps(c).map(({at,r,e},i)=>{const end=r&&result(c.o,r);return h('div',{key:i,className:'line1',style:{'--tone':r?hue[end[1]]:hue.none}},h('small',null,clock(at)),r?h('div',null,h('strong',null,r.role),' ',h('small',null,withEffort(r.selection)+(took(c.o,r)>=1000?' · '+lasted(took(c.o,r)):''))):h('div',null,inline(e.note)),r&&h('span',{className:'mark'},end[0]),r&&sessionButton(r))}),
-              row(btn(c.o.milestone?'Go to milestone':'Go to objective',()=>visit(c.p,c.o)))))))
+              row(btn(c.o.milestone?'Go to milestone':'Go to objective',()=>visit(home.get(c.o),c.o)))))}))
       }),!shown.length&&empty(rows.length?'Nothing here matches.':'No activity yet.'),shown.length>days&&btn('Show earlier days',()=>more(shown.slice(0,days).reduce((n,x)=>n+x[1].length,60)),'later')))
   }
   // The five numbers, in the order in which work passes them. Each opens the list behind it, and a line there leads to the page of that item.
@@ -939,15 +1074,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const move=({p,o},to)=>run('queue',{project:p.id,id:o.id,...to}),beside=(x,up)=>x&&{[up?'before':'after']:x.o.id}
     const signs=[0,4,1,2,3],lists=[
       ['Projects',projects.map(p=>{const n=f=>p.objectives.filter(f).length,live=n(getsOn),you=n(attention);return {p,name:p.name,said:[p.objectives.length?n(o=>o.state==='accepted')+' of '+p.objectives.length+' accepted':'No objectives yet',you&&you+' need'+(you===1?'s':'')+' you'],mark:live?plural(live,'live session'):'',tone:live?'now':'none'}})],
-      ['Queued',mine.map(x=>{const {p,o}=x,item=o.items[o.index],why=snag(p,o);return {p,o,nth:line.indexOf(x)+1,said:[item?.role??(o.milestone?'Plans the milestone':'Plans the work'),withEffort(item?.selection??o.planner)],mark:x===next?'Next':why,tone:x===next?'now':why?'back':'none',time:ago(since(o))}})],
-      ['Live sessions',of(getsOn).sort((a,b)=>a.o.live.at-b.o.live.at).map(({p,o})=>({p,o,said:[o.live.role,withEffort(o.live.selection)],mark:status(o),tone:'now',time:o.live.at?ago(o.live.at):''}))],
+      ['Queued',mine,x=>{const {p,o}=x,item=o.items[o.index],why=snag(p,o);return {p,o,nth:line.indexOf(x)+1,said:[item?.role??(o.milestone?'Plans the milestone':'Plans the work'),withEffort(item?.selection??o.planner)],mark:x===next?'Next':why,tone:x===next?'now':why?'back':'none',time:ago(since(o))}}],
+      ['Live sessions',of(getsOn).sort((a,b)=>a.o.live.at-b.o.live.at),({p,o})=>({p,o,said:[o.live.role,withEffort(o.live.selection)],mark:status(o),tone:'now',time:o.live.at?ago(o.live.at):''})],
       // Questions come first, then what waits longest.
-      ['Need attention',of(attention).sort((a,b)=>asksYou(b.o)-asksYou(a.o)||since(a.o)-since(b.o)).map(({p,o})=>({p,o,said:[o.input?asksNow(o):gist(o)],mark:status(o),tone:!asksYou(o)&&['blocked','paused'].includes(o.state)?'bad':'back',time:ago(since(o))}))],
-      ['Accepted',of(o=>o.state==='accepted').sort((a,b)=>doneAt(b.o)-doneAt(a.o)).map(({p,o})=>({p,o,said:[(o.note||'').match(/^Merged into [^.]+/)?.[0]],mark:dayName(dayOf(doneAt(o))),tone:'good',time:clock(doneAt(o))}))]]
-    const list=lists.find(x=>x[0]===open&&x[1].length)?.[1]
+      ['Need attention',of(attention).sort((a,b)=>asksYou(b.o)-asksYou(a.o)||since(a.o)-since(b.o)),({p,o})=>({p,o,said:[o.input?asksNow(o):gist(o)],mark:status(o),tone:!asksYou(o)&&['blocked','paused'].includes(o.state)?'bad':'back',time:ago(since(o))})],
+      ['Accepted',of(o=>o.state==='accepted').sort((a,b)=>doneAt(b.o)-doneAt(a.o)),({p,o})=>({p,o,said:[(o.note||'').match(/^Merged into [^.]+/)?.[0]],mark:dayName(dayOf(doneAt(o))),tone:'good',time:clock(doneAt(o))})]]
+    const [,list,lineOf=x=>x]=lists.find(x=>x[0]===open&&x[1].length)||[]
     return h('div',null,h('div',{className:'metrics'},...lists.map(([label,items],i)=>h('button',{className:'metric'+(list&&label===open?' on':''),key:label,disabled:!items.length,'aria-expanded':!!list&&label===open,onClick:()=>{more(10);setOpen(label===open?'':label)}},symbol(signs[i]),label,label==='Need attention'&&all.some(x=>asksYou(x.o))&&h('small',{className:'asks'},plural(all.filter(x=>asksYou(x.o)).length,'question')),h('b',null,items.length)))),
-      list&&h('div',{className:'journal counted'},h('section',{'aria-label':open},open==='Queued'&&h('aside',null,'The top one gets the next free session. Drag the rows to change the order.'+(before?` ${plural(before,'running objective')} ${before>1?'come':'comes'} first, for the steps still to do. “To the top” goes before ${before>1?'those':'that one'} too.`:'')),...list.slice(0,most).map(({p,o,name,said,mark,tone,time,nth},i)=>{
-        const up=o?.parent&&p.objectives.find(x=>x.id===o.parent)
+      list&&h('div',{className:'journal counted'},h('section',{'aria-label':open},open==='Queued'&&h('aside',null,'The top one gets the next free session. Drag the rows to change the order.'+(before?` ${plural(before,'running objective')} ${before>1?'come':'comes'} first, for the steps still to do. “To the top” goes before ${before>1?'those':'that one'} too.`:'')),...list.slice(0,most).map(lineOf).map(({p,o,name,said,mark,tone,time,nth},i)=>{
+        const up=o?.parent&&bookOf(p).ids.get(o.parent)
         const entry=h('button',{className:'entry',onClick:()=>visit(p,o)},h('span',{className:'dot'}),tag(p,o?o.key:p.key),h('span',{className:'what'},h('strong',null,name||title(o),o?.milestone&&h('span',{className:'count'},'Milestone')),h('small',null,[...said,up&&!said.join().endsWith(' '+up.key)&&'part of '+(up.key||title(up))].filter(Boolean).join(' · '))),h('span',{className:'mark'},mark),h('small',{className:'time'},time),h('i',{className:'turn','aria-hidden':true},'›')),style={'--tone':hue[tone]}
         if(!nth)return h('div',{className:'event',key:o?.id||p.id,style},entry)
         const x=list[i],from=list.findIndex(y=>y.o.id===held),drop=e=>{e.preventDefault();hold('');aim('');if(from>=0&&from!==i)move(list[from],beside(x,from>i))}
@@ -961,8 +1096,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function Dashboard({db,models,visit,tab,change,run,busy,create}){
     const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),[sorting,sortBy]=K('board order',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
     const projects=db.projects.filter(p=>!filter||p.id===filter)
-    const all=projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at)
-    const rows=all.filter(({p,o})=>[p.name,o.key,o.goal,o.note,...o.items.map(x=>x.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    const all=noted(db,'all',()=>projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at),filter),words=lagging(query).trim().toLowerCase()
+    const rows=words?all.filter(({p,o})=>wordsOf(p,o).includes(words)):all
     const portfolio=tab==='board'&&h('div',{className:'grid portfolio'},...projects.map(p=>{
       const done=p.objectives.filter(x=>x.state==='accepted').length
       const {tone}=identity(p.name)
@@ -972,15 +1107,18 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('span',{className:'foot'},h('small',null,live.length?(db.rest?.now?'Paused · ':'Running · ')+live.map(x=>x.live.role).join(', '):total?`${done} of ${total} accepted`:`${p.memory?.sources.length||0} sources`),h('b',null,(pending(p)?'Review memory':total?'Open project':'Add objective')+' →')))
     }))
     // One card per milestone or separate objective. A search also finds a milestone by its parts.
-    const hits=new Set(rows.map(x=>x.o)),age=({o})=>o.acceptedAt||(o.state==='accepted'?lately(o):born(o))
-    const cards=all.filter(({p,o})=>orphan(p,o)&&(hits.has(o)||parts(p,o).some(x=>hits.has(x))))
+    const lanesOf=()=>noted(db,'lanes',()=>{
+      const hits=words&&new Set(rows.map(x=>x.o)),lanes=[[],[],[],[]];for(const x of all)if(orphan(x.p,x.o)&&(!hits||hits.has(x.o)||parts(x.p,x.o).some(y=>hits.has(y))))lanes[place(x.p,x.o)].push(x)
+      return {hits,lanes:lanes.map((list,i)=>list.sort(sorting?(a,b)=>(age(a)-age(b))*(sorting==='new'?-1:1):inTurn(i)))}
+    },[filter,sorting,words].join('\n'))
+    const age=({o})=>o.acceptedAt||(o.state==='accepted'?lately(o):born(o))
     // What changes how the lists look. Saved with the settings, so a choice survives a restart.
     const views=[['shelves','Backlog categories by status','Fixes for known gaps, ready to start, waits for other work, on hold.']],active=views.filter(([key])=>db[key]!==false).length
     const filters=h('details',{className:'menu',onBlur:e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false},onKeyDown:e=>{if(e.key==='Escape')e.currentTarget.open=false}},h('summary',null,'Filters',active>0&&h('span',{className:'count'},active)),
       h('div',{className:'autos'},...views.map(([key,name,help])=>flip(key,name,help,db[key]!==false,()=>run('settings',{[key]:db[key]===false})))))
     const board=tab==='board'&&h('div',{className:'lanes','data-tour':'lanes'},...['Backlog','In progress','Needs attention','Accepted'].map((title,i)=>{
-      const items=cards.filter(x=>place(x.p,x.o)===i).sort(sorting?(a,b)=>(age(a)-age(b))*(sorting==='new'?-1:1):inTurn(i))
-      return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?(i||db.shelves===false?(list,card)=>list.map(card):shelve)(items,x=>group(x,o=>visit(x.p,o),query.trim()?hits:undefined),!!query.trim()):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
+      const {hits,lanes}=lanesOf(),items=lanes[i]
+      return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?(i||db.shelves===false?(list,card)=>[cardList(i||'backlog',list,card)]:shelve)(items,x=>group(x,o=>visit(x.p,o),hits||undefined),!!words):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
     }))
     return h('div',null,!['quota','costs'].includes(tab)&&row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
       tab==='timeline'&&h(Timeline,{db,rows,visit,searching:!!query.trim()}),
@@ -1393,7 +1531,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       inside?h('div',{key:'settings',className:'panel'},settings):h('div',{key:'work',className:'panel'},
         pending(p)&&h('div',{className:'line attention'},h('div',null,'Check what the planner may read',h('small',null,'Planning waits until you have decided.')),btn('Review excerpts',()=>show('settings'))),
         p.pilot&&h('div',{className:'line attention halt',role:'status'},h('div',null,h('strong',null,'⚠ No new work starts by itself'),h('small',null,p.pilot)),btn('Unattended work',()=>show('settings'))),
-        ...lots.map(([i,list])=>h('details',{key:i,className:'lot',open:i!==3||lots.length===1,style:{'--tone':colors[i]}},h('summary',null,h('span',{className:'dot'}),names[i],h('span',{className:'count'},list.length)),...list.map(x=>piece(p,x,show)))),
+        ...lots.map(([i,list])=>h('details',{key:i,className:'lot',open:i!==3||lots.length===1,style:{'--tone':colors[i]}},h('summary',null,h('span',{className:'dot'}),names[i],h('span',{className:'count'},list.length)),h(Rolls,{id:p.id+i,items:list.map(x=>({key:x.id,x})),draw:({x})=>piece(p,x,show),size:48}))),
         !top.length&&h('div',{className:'first'},h('h2',null,'Nothing here yet'),h('p',null,'Press New objective or milestone and describe what you want.'+(freely?'':' Nothing starts before you approve a plan.')))))
   }
   // Pausing everything, for when the PC is needed for something else.
@@ -1688,7 +1826,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .task .head>aside,.wsb .task .head>p{margin:14px 0 0}.wsb .task .waiting{color:var(--quiet);font-size:13px}.wsb .task button.crumb,.wsb .task button.link{border:0;background:none;padding:0;margin:0;color:var(--quiet);font-size:13px;text-align:left}.wsb .task button.crumb{display:block;margin:0 0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wsb .task button.link{color:inherit;text-decoration:underline;text-underline-offset:3px}.wsb .task button.crumb:hover{color:inherit;text-decoration:underline}
   .wsb .task .views{display:flex;flex-wrap:wrap;gap:2px 22px;border-bottom:1px solid var(--edge);margin:22px 0 18px}.wsb .task .views button{display:flex;align-items:center;gap:7px;margin:0 0 -1px;padding:9px 2px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--quiet);font-size:14px;font-weight:550}.wsb .task .views button:hover,.wsb .task .views .on{color:inherit}.wsb .task .views .on{border-bottom-color:#6292ef}.wsb .task .views .count.warn{padding:0 7px;border-radius:7px;color:#db982f}.wsb .panel[hidden]{display:none}
   .wsb .task .stages{display:grid;gap:26px;margin:0}.wsb .task .stage h3{display:flex;align-items:center;gap:10px;margin:0 0 6px;font-size:13px;color:inherit}.wsb .task .stage .count{font-weight:500;color:var(--quiet)}
-  .wsb .task .piece{display:grid;grid-template-columns:9px 58px minmax(0,1fr) 132px 128px;gap:14px;align-items:center;width:100%;margin:0;padding:11px 12px;border:0;border-top:1px solid var(--edge);border-radius:0;background:none;text-align:left;font-size:14px}.wsb .task .piece:last-child{border-bottom:1px solid var(--edge)}.wsb .task .piece:hover{background:var(--soft)}.wsb .task .piece .dot{margin:0}.wsb .task .piece .key{justify-self:start}.wsb .task .piece .what{display:grid;gap:2px;min-width:0}.wsb .task .piece strong{font-weight:550}.wsb .task .piece .far{display:flex;align-items:center;gap:9px}.wsb .task .piece progress{flex:1;min-width:0;height:4px}.wsb .task .piece small,.wsb .task .time{font-variant-numeric:tabular-nums}.wsb .task .piece.slim{grid-template-columns:9px 58px minmax(0,1fr) auto;padding:9px 4px}
+  .wsb .task .piece{display:grid;grid-template-columns:9px 58px minmax(0,1fr) 132px 128px;gap:14px;align-items:center;width:100%;margin:0;padding:11px 12px;border:0;border-top:1px solid var(--edge);border-radius:0;background:none;text-align:left;font-size:14px}.wsb .task .piece:is(:last-child,.rolls>:nth-last-child(2)){border-bottom:1px solid var(--edge)}.wsb .task .piece:hover{background:var(--soft)}.wsb .task .piece .dot{margin:0}.wsb .task .piece .key{justify-self:start}.wsb .task .piece .what{display:grid;gap:2px;min-width:0}.wsb .task .piece strong{font-weight:550}.wsb .task .piece .far{display:flex;align-items:center;gap:9px}.wsb .task .piece progress{flex:1;min-width:0;height:4px}.wsb .task .piece small,.wsb .task .time{font-variant-numeric:tabular-nums}.wsb .task .piece.slim{grid-template-columns:9px 58px minmax(0,1fr) auto;padding:9px 4px}
   .wsb .task .mark{font-size:13px;color:color-mix(in srgb,var(--tone) 70%,var(--dsw-alias-label-primary))}.wsb .task .mark small{color:inherit}
   .wsb .desk .task .step{margin:0;padding:0;border:0;border-top:1px solid var(--edge);border-radius:0;box-shadow:none;background:none}.wsb .desk .task .step:last-of-type{border-bottom:1px solid var(--edge)}.wsb .desk .task .step>summary{display:grid;grid-template-columns:9px minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,1fr) 78px 12px;gap:14px;align-items:center;margin:0;padding:12px;font-size:14px;letter-spacing:0}.wsb .desk .task .step>summary:hover{background:var(--soft)}.wsb .task .step .dot{margin:0}.wsb .task .step strong{font-weight:550}.wsb .task .step .time{text-align:right}.wsb .desk .task .step[open]{background:var(--soft)}.wsb .task .step.off>summary>:is(strong,.mark){color:var(--quiet);font-weight:450}
   .wsb .task .task1,.wsb .task .report{margin:0 12px 0 35px;padding:14px 0;border-top:1px solid var(--edge)}.wsb .task .task1 h4{margin:0 0 4px;font-size:12px;color:var(--quiet)}.wsb .task .task1 .prose{max-width:95ch}.wsb .desk .task details.task1{border-width:1px 0 0;border-radius:0;box-shadow:none;background:none}.wsb .desk .task details.task1>summary{margin:0;font-size:13px;color:var(--quiet)}.wsb .task .report .by{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px}.wsb .task .report .by button{margin:0;padding:5px 10px}.wsb .task .report .prose{max-width:100ch}
@@ -1768,18 +1906,18 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [seat1,change]=K('tab','board'),tab=seat1==='usage'?'quota':seat1,[target,point]=K('objective','')
     const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[moved,setTour]=S(null)
     // Offered by itself on an empty board. step -1: ended, so only the button brings it back.
-    downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[],...db.projects.flatMap(p=>p.objectives.flatMap(o=>o.runs.flatMap(r=>(r.waits||[]).filter(w=>w.why==='rest').map(w=>({from:w.at,to:w.end??Date.now()})))))]);prompted=db.prompts||[]
+    downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[],...noted(db,'rests',()=>db.projects.flatMap(p=>p.objectives.flatMap(o=>noted(o,'rests',()=>o.runs.flatMap(r=>(r.waits||[]).filter(w=>w.why==='rest')))))).map(w=>({from:w.at,to:w.end??Date.now()}))]);timeKey=JSON.stringify([downs,naps.map(x=>x.to>Date.now()-1000?[x.from]:[x.from,x.to])]);prompted=db.prompts||[]
     const loaded=db.rev>=0,tour=moved??db.tour,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
     const go=n=>{
       const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];setTour(v);post('tour',v).then(update).catch(()=>{})
       if(x?.tab)change(x.tab);if(x?.open)add(true)
       if(x?.tab==='project'){const o=x.spot==='now'&&since(db,base)[0];if(o)focus(db.projects.find(y=>y.objectives.includes(o)).id);point(o?o.id:x.to||'')}
     }
-    useReturn(db.projects.length>0,[tab,p?.id,target].join())
+    useReturn(db.projects.length>0,[tab,p?.id,target].join());E(()=>inPieces(warmUp(db),undefined,400),[db])
     const create=id=>{if(id)focus(id);point('new');add(false);change('project')},deep=p&&(target==='new'||p.objectives.some(x=>x.id===target))
-    const visit=(project,o)=>{focus(project.id);point(o?.id||'');add(false);change('project')}
+    const visit=(project,o)=>calmly(()=>{focus(project.id);point(o?.id||'');add(false);change('project')})
     // One line that leads to the list on the board. The board has that list already, and an open page shows its own question.
-    const waiting=tab==='board'?[]:db.projects.flatMap(p=>p.objectives.filter(asksYou)).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0),[toRest,askRest]=S(false)
+    const waiting=tab==='board'?[]:noted(db,'asks',()=>db.projects.flatMap(p=>p.objectives.filter(asksYou))).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0),[toRest,askRest]=S(false)
     resting=db.rest;ownerPicks=db.picks;openLimits=()=>change('quota')
     const showAsks=()=>{kept.delete('board filter');kept.delete('board query');kept.set('counter open',{v:'Need attention',base:'""'});again(turn+1);change('board')}
     // Teams and Project stay in place while another tab is open, with what was typed there. Nobody sees them then, so they are not
@@ -1792,7 +1930,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     E(()=>{if(installing&&found?.last&&found.last.state!=='installing'){setInstalling(false);kept.delete('reopen')}},[found?.last?.at,found?.last?.state])
     const refresh=()=>post('models',{all:true}).then(list=>{drained=list.filter(m=>m.empty);store(list.filter(m=>!m.empty))}).catch(e=>fail(e.message))
     // Anything that is not a board would break the page, also the next time it is opened.
-    const update=v=>{if(!v?.projects)throw Error('Unexpected answer. Nothing on this page was changed.');board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now})}
+    const update=v=>{if(!v?.projects)throw Error('Unexpected answer. Nothing on this page was changed.');calmly(()=>board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now}))}
     E(()=>{let live=true;let quiet=0;const load=first=>post('state').then(v=>{if(!live)return;if(first&&v.same)board(kept.get('board'));else if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>{if(!(Date.now()-kept.get('reopen')<60000))fail(e.message)});load(true);refresh();const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])
     async function run(op,data){
       lock(true);fail('');const p=db.projects.find(x=>x.id===data?.project),o=p?.objectives.find(x=>x.id===data.id)
@@ -1808,7 +1946,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
     }
     return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS+teamCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),db.projects.length>0&&!db.rest&&btn('⏸ Pause all work',()=>askRest(!toRest)),btn('Refresh quotas',refresh),btn('Tour',()=>go(0)),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
-      h('nav',{className:'tabs'},...['board','timeline','agents','teams','quota','costs','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>{change(k);if(k==='project')point('')}},t(k),navIcon(k==='teams'?'agents':k)))),
+      h('nav',{className:'tabs'},...['board','timeline','agents','teams','quota','costs','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>calmly(()=>{change(k);if(k==='project')point('')})},t(k),navIcon(k==='teams'?'agents':k)))),
       found?.last&&found.last.state!=='installing'&&!(found.changes&&found.last.state==='done')&&h('div',{className:'line attention updated '+found.last.state,role:'status'},h('div',null,found.last.state==='done'?`Workstreams was updated to ${found.last.to}`:found.last.state==='restart'?`Restart DSH to finish the update to ${found.last.to}`:`The update to ${found.last.to} was not installed. Version ${found.version} still runs.`,found.last.state==='failed'?h('small',null,found.last.problem):found.last.titles?.length>0&&news(found.last.titles.slice(0,5),found.last.count)),btn('OK',seen)),
       ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
       waiting.length>0&&h('div',{key:'asks',className:'line attention',role:'status'},h('div',null,plural(waiting.length,'question')+' for you',h('small',null,waiting.slice(0,6).map(({o})=>o.key||title(o)).join(', ')+(waiting.length>6?` and ${waiting.length-6} more`:''))),btn('Show',showAsks)),
