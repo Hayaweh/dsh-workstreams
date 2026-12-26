@@ -29,7 +29,7 @@ function render(){
   walk(Page());return nodes
 }
 // Another tab is another component, so its hooks start anew. What the page remembers is kept.
-const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|timeline|agents|teams|usage|history|projects|settings)$/.test(label))state.length=2}
+const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|timeline|agents|teams|quota|costs|history|projects|settings)$/.test(label))state.length=2}
 assert.equal(render().filter(x=>x.props?.className==='lane').length,4)
 assert.ok(JSON.stringify(render()).includes('Requires: Task 0'))
 {
@@ -37,7 +37,7 @@ assert.ok(JSON.stringify(render()).includes('Requires: Task 0'))
   click('agents');click('open');await new Promise(r=>setTimeout(r));assert.equal(opened,'one');assert.deepEqual([asked[0].op,asked[0].sid],['open','one'],'an archived session is brought back first')
   opened='';global.fetch=async()=>{throw Error('offline')};click('open');await new Promise(r=>setTimeout(r));assert.equal(opened,'one','opens anyway');global.fetch=was
 }
-fresh();click('usage');assert.match(JSON.stringify(render()),/60/)
+fresh();click('quota');assert.match(JSON.stringify(render()),/60/)
 fresh();click('history');assert.equal(render().filter(x=>x.props?.className==='event').length,7)
 fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 1')).props.onClick()
 assert.match(JSON.stringify(render()),/Accept the prerequisite/)
@@ -244,22 +244,22 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
   }
   fresh();delete db.update
 }
-fresh();click('usage');assert.match(JSON.stringify(render()),/Reading your session history/)
+fresh();click('costs');assert.match(JSON.stringify(render()),/Reading your session history/)
 // Two parts of the page with the same style name spoil each other: the daily report once squeezed the chart of the last 30 days
 {const css=(await import('node:fs')).readFileSync(new URL('../src/client.js',import.meta.url),'utf8');for(const [name,n] of [['daily',0],['parts',2]])assert.equal(css.split('.wsb .'+name+'{').length-1,n,name)}
 // Quota per subscription with its forecast, and the cost of each day
 {
-  const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),was=state[1],all=()=>words(render().find(x=>x.props?.className==='usage')),soon=new Date(Date.now()+2*864e5).toISOString(),row=(left,pace,more)=>({...selection,left,account:'local',plan:'My plan',efforts:[],...(pace?{pace:{window:'7d',used:100-left,resetsAt:soon,left:pace}}:{}),...more})
-  state[1]=[row(60,20),row(60,20,{model:'second'}),row(9,undefined,{model:'third'})];assert.match(all(),/My plan60% left/);assert.match(all(),/On course for 20% left at the reset/);assert.match(all(),/sample, second/);assert.match(all(),/third: 9% left/);assert.ok(!/Runs out/.test(all()))
+  const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),was=state[1],all=()=>{state.length=2;return words(render().find(x=>x.props?.className==='usage'))},soon=new Date(Date.now()+2*864e5).toISOString(),row=(left,pace,more)=>({...selection,left,account:'local',plan:'My plan',efforts:[],...(pace?{pace:{window:'7d',used:100-left,resetsAt:soon,left:pace}}:{}),...more})
+  fresh();click('quota');state[1]=[row(60,20),row(60,20,{model:'second'}),row(9,undefined,{model:'third'})];assert.match(all(),/My plan60% left/);assert.match(all(),/On course for 20% left at the reset/);assert.match(all(),/sample, second/);assert.match(all(),/third9% left/);assert.ok(!/Runs out/.test(all()))
   // What is always kept free, and what that means right now
   {
     const o=db.projects[0].objectives[0],was={...o},set=()=>render().find(x=>x.props?.['aria-label']==='Always keep free: My plan').props;Object.assign(o,{live:{role:'R',sid:'f',at:1,selection:{provider:'local',model:'m'}}});delete o.dry
     assert.equal(Number(set().value),5);assert.match(all(),/running now: a new session starts above \d+%/);db.floors={local:0};db.each=7;assert.match(all(),/running now: a new session starts above 0%/,'nothing is added where nothing is kept free');db.reserves={local:20};assert.match(all(),/planning and building start above 20%, reviews above 0%/);delete db.floors;delete db.each;delete db.reserves;for(const k in o)delete o[k];Object.assign(o,was)
   }
-  state[1]=[row(60,-12)];assert.match(all(),/Runs out before the reset, around/);assert.match(all(),/back above 5% around/);state[1]=[row(60)];assert.match(all(),/No forecast yet/)
+  state[1]=[row(60,-12)];assert.match(all(),/Runs out before the reset, around/);assert.match(all(),/Back above 5% if unused/);state[1]=[row(60)];assert.match(all(),/No forecast yet/)
   db.metered=true;const run=db.projects[0].objectives.find(o=>o.runs.length).runs[0],at=run.at,from=run.selection;Object.assign(run,{at:Date.now(),selection:{provider:'codex-runtime',model:'x'}});assert.match(all(),/ChatGPT5% or less left, or no fresh reading/);Object.assign(run,{at,selection:from});delete db.metered;state[1]=was
-  window.dshWorkstreams.set('usage',{since:'2026-08-16',total:[30,30,30,30],projects:[{id:'a',name:'Alpha',cost:[20,20,20,20],guessed:0}],other:{cost:[10,10,10,10],folders:[]},providers:[],unpriced:[],skipped:0,days:[{day:'2026-12-22',own:{},other:0},{day:'2026-12-23',own:{a:20},other:10}]})
-  state.length=2;const cols=render().filter(x=>/^col/.test(x.props?.className||''));assert.equal(cols.length,2);assert.match(cols[1].props.title,/\$30\.00\nAlpha \$20\.00\nEverything else \$10\.00/);assert.match(all(),/\$30\.00 per active day/);window.dshWorkstreams.delete('usage');fresh();click('usage');render()
+  fresh();click('costs');window.dshWorkstreams.set('usage',{since:'2026-08-16',total:[30,30,30,30],projects:[{id:'a',name:'Alpha',cost:[20,20,20,20],guessed:0}],other:{cost:[10,10,10,10],folders:[]},providers:[],unpriced:[],skipped:0,days:[{day:'2026-12-22',own:{},other:0},{day:'2026-12-23',own:{a:20},other:10}]})
+  state.length=2;const cols=render().filter(x=>/^col/.test(x.props?.className||''));assert.equal(cols.length,2);assert.match(cols[1].props.title,/\$30\.00\nAlpha \$20\.00\nEverything else \$10\.00/);assert.match(all(),/\$30\.00 per active day/);window.dshWorkstreams.delete('usage');fresh();click('costs');render()
 }
 const at=state.findIndex((x,i)=>i>1&&x===null),spend={since:'2026-08-16',total:[1,2,3,1234.5],projects:[{id:'a',name:'Alpha',cost:[0,0,3,1200],guessed:5}],other:{cost:[1,2,0,34.5],folders:[{name:'X',cost:[0,0,0,34.5]}]},providers:[{name:'Anthropic',cost:[1,2,3,1234.5],models:[{name:'opus',cost:[1,2,3,1234.5],source:'list'}]}],unpriced:[{name:'local/q',calls:2}],skipped:0}
 const slot=state.map((x,i)=>x===null?i:-1).filter(i=>i>1);assert.ok(slot.length)
@@ -526,13 +526,13 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   fresh();click('settings');type('Sessions at once','1');type('Sessions at once','12');assert.equal(sent.length,0);leave('Sessions at once');assert.deepEqual([sent.length,sent[0].limit],[1,12])
   for(const bad of ['0','101','2.5','']){type('Sessions at once',bad);leave('Sessions at once')}assert.equal(sent.length,1);assert.match(JSON.stringify(render()),/whole number from/)
   type('Extra review rounds','20');leave('Extra review rounds');assert.equal(sent.at(-1).rounds,20)
-  fresh();click('usage');{
+  fresh();click('quota');{
     const old=state[1];state[1]=[{...selection,left:60,account:'local',plan:'My plan',efforts:[]}];const last=()=>sent.at(-1).pacing,mode=name=>render().find(x=>x.props?.['aria-label']==='Pacing: My plan').children.flat().find(x=>x.children[0]===name)
-    assert.equal(mode('Off').props['aria-pressed'],true);mode('Continuous').props.onClick();assert.deepEqual(last(),{account:'local',mode:'steady'});db.pacing={local:{mode:'steady',keep:5}};fresh();click('usage');type('Target at the reset: My plan','15');leave('Target at the reset: My plan');assert.deepEqual(last(),{account:'local',keep:15})
-    db.pacing.local.mode='budget';fresh();click('usage');assert.equal(control('Amount: My plan').props.value,'auto');control('Amount: My plan').props.onChange({target:{value:'fixed'}});assert.deepEqual(last(),{account:'local',amount:100});control('New budget: My plan').props.onChange({target:{value:'6'}});assert.equal(last().every,6);type('Time: My plan','07:30');leave('Time: My plan');assert.equal(last().at,'07:30')
-    db.pacing.local.amount=80;const id=db.projects[0].id;db.shares={[id]:1};fresh();click('usage');render();window.dshWorkstreams.set('paces',[{id:'local',price:12,perHour:1.5,line:40.2,spare:14.6,left:60,mode:'budget',resetsAt:new Date(Date.now()+9e7).toISOString(),budget:{from:1,to:Date.now()+9e6,total:80,spent:50,soon:10,other:0,last:{over:7},projects:[{id,name:'Alpha',cap:80,spent:50,soon:10,owes:4}]}}]);state.length=2
+    assert.equal(mode('Off').props['aria-pressed'],true);mode('Continuous').props.onClick();assert.deepEqual(last(),{account:'local',mode:'steady'});db.pacing={local:{mode:'steady',keep:5}};fresh();click('quota');type('Target at the reset: My plan','15');leave('Target at the reset: My plan');assert.deepEqual(last(),{account:'local',keep:15})
+    db.pacing.local.mode='budget';fresh();click('quota');assert.equal(control('Amount: My plan').props.value,'auto');control('Amount: My plan').props.onChange({target:{value:'fixed'}});assert.deepEqual(last(),{account:'local',amount:100});control('New budget: My plan').props.onChange({target:{value:'6'}});assert.equal(last().every,6);type('Time: My plan','07:30');leave('Time: My plan');assert.equal(last().at,'07:30')
+    db.pacing.local.amount=80;const id=db.projects[0].id;db.shares={[id]:1};fresh();click('quota');render();window.dshWorkstreams.set('paces',[{id:'local',price:12,perHour:1.5,line:40.2,spare:14.6,left:60,mode:'budget',resetsAt:new Date(Date.now()+9e7).toISOString(),budget:{from:1,to:Date.now()+9e6,total:80,spent:50,soon:10,other:0,last:{over:7},projects:[{id,name:'Alpha',cap:80,spent:50,soon:10,owes:4}]}}]);state.length=2
     const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),said=words(render().find(x=>x.props?.className==='usage'))
-    assert.match(said,/\$20\.00 left of \$80\.00 · \$50\.00 used, \$10\.00 expected for running steps/);assert.match(said,/Alpha\$60\.00 of \$80\.00, \$4\.00 paid back to the others/);assert.match(said,/exceeded by \$7\.00/);assert.match(said,/1% is worth about \$12\.00/);db.pacing.local.mode='steady';delete db.pacing.local.amount;window.dshWorkstreams.get('paces')[0].mode='steady';state.length=2;const calm=words(render().find(x=>x.props?.className==='usage'));assert.match(calm,/14% to spare\. Steps start as long as they fit/);assert.match(calm,/An even pace would have 40% left now/)
+    assert.match(said,/\$20\.00 left of \$80\.00 · \$50\.00 used, \$10\.00 expected for running steps/);assert.match(said,/Alpha\$60\.00 of \$80\.00, \$4\.00 paid back to the others/);assert.match(said,/exceeded by \$7\.00/);assert.match(said,/1% is worth about \$12\.00/);db.pacing.local.mode='steady';delete db.pacing.local.amount;window.dshWorkstreams.get('paces')[0].mode='steady';state.length=2;const calm=words(render().find(x=>x.props?.className==='usage'));assert.match(calm,/14% to spareCompared with an even pace/);assert.match(calm,/Even pace now40%/)
     // Only the projects that are on share. The last one stays on; a new one gets an average share
     {db.projects.push({id:'try',name:'Trial',objectives:[],presets:[]});state.length=2;const look=()=>words(render().find(x=>x.props?.className==='usage'));assert.match(look(),/Trial\s*Starts nothing on paced subscriptions/);assert.equal(control('Trial').props['aria-checked'],false);assert.ok(!control('Share of Trial'))
       const n=sent.length;control(db.projects[0].name).props.onClick();assert.equal(sent.length,n,'the last one stays on');control('Trial').props.onClick();assert.deepEqual(sent.at(-1).shares,{[id]:1,try:1});db.shares={[id]:70,try:30};state.length=2;assert.match(look(),/= 70%/);control('Trial').props.onClick();assert.deepEqual(sent.at(-1).shares,{[id]:70});db.projects.pop()}
@@ -637,16 +637,16 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const all=()=>JSON.stringify(render()),chips=()=>render().filter(x=>x.props?.className==='proofChip').map(x=>x.children[0])
   assert.deepEqual(chips().slice(0,4),['Checked abcdef1234','1 passed, 1 failed','1 to fix','Must fix']);assert.ok(render().filter(x=>/prose/.test(x.props?.className||'')).every(x=>!/"commit|`/.test(text(x))));assert.match(all(),/did not use the fixed form/);assert.match(all(),/<b>x<\/b>/)
   v.commit='999999999';assert.match(chips()[0],/another version/);v.commit='abcdef123456'
-  fresh();click('usage');const rows=render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample'));assert.equal(rows.length,1);assert.match(rows[0],/1 in the fixed form/);assert.match(rows[0],/1 \(50%\)1\.01\.02\.0/)
+  fresh();click('teams');click('Models at work');const rows=render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample'));assert.equal(rows.length,1);assert.match(rows[0],/1 in the fixed form/);assert.match(rows[0],/1 \(50%\)1\.01\.02\.0/)
   // Research at the start is not a review, and a team shows the effort of each role
   {
     const deep={...selection,reasoningEffort:'high'},study={...project.objectives[0],id:'study',state:'accepted',live:null,items:[{role:'Researcher',scope:'read only',task:'T',mandate:'M',selection:deep},{role:'Engineer',scope:'workspace edits',task:'T',mandate:'M',selection}],index:2,runs:[{sid:'st',role:'Researcher',index:0,selection:deep,at:1,endedAt:2,reply:'Found\nWORK_DONE',passed:true}]}
-    db.projects[0].objectives.push(study);fresh();click('usage');assert.equal(render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample · high')).length,0);db.projects[0].objectives.pop()
+    db.projects[0].objectives.push(study);fresh();click('teams');click('Models at work');assert.equal(render().filter(x=>x.type==='tr').map(text).filter(x=>x.startsWith('sample · high')).length,0);db.projects[0].objectives.pop()
     db.presets.push({id:'x',name:'Deep',roles:[{role:'Architect',mandate:'M',scope:'read only',selection:deep}]});fresh();click('teams');{const all=render();assert.ok(all.some(x=>x.props?.className==='using'&&/high/.test(JSON.stringify(x))&&/Read only/.test(JSON.stringify(x))))};db.presets.pop();fresh()
   }
   // Quota kept for reviews, per subscription and per model
   const sent=[],old=global.fetch;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
-  state[1]=[{...selection,left:60,efforts:[],account:'local',plan:'My plan'},{provider:'free',model:'open',left:null,efforts:[],account:'free',plan:'free'}];db.reserves={'local/sample':20};fresh();click('usage')
+  state[1]=[{...selection,left:60,efforts:[],account:'local',plan:'My plan'},{provider:'free',model:'open',left:null,efforts:[],account:'free',plan:'free'}];db.reserves={'local/sample':20};fresh();click('quota')
   assert.ok(render().some(x=>x.props?.['aria-label']==='Keep for reviews: My plan'));assert.equal(render().find(x=>x.props?.['aria-label']==='Keep for reviews: sample').props.value,'20');assert.ok(!render().some(x=>x.props?.['aria-label']==='Keep for reviews: free'));assert.match(all(),/No quota data/)
   delete db.reserves;await render().find(x=>x.props?.['aria-label']==='Keep more for reviews on one model').props.onChange({target:{value:'local/sample'}});assert.deepEqual(sent.find(x=>x.op==='settings').reserve,{key:'local/sample',keep:20})
   {// Requesting a plan opens the new item

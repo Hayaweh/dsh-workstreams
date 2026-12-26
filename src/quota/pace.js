@@ -117,7 +117,7 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
   function short(p,s,item,row,o){
     const id=account(s.provider),c=cfg(id),now=clock(),week=row.week,w=shares();if(c.mode==='off')return ''
     // A project without a share gets nothing of a paced subscription. It is not in line, so it never holds up the others.
-    if(w&&!w[p.id])return `Waiting for pacing: ${p.name} is turned off for paced subscriptions, like ${row.plan}. Turn it on under Usage → Limits and pacing → Share between projects.`
+    if(w&&!w[p.id])return `Waiting for pacing: ${p.name} is turned off for paced subscriptions, like ${row.plan}. Turn it on under Quota → Share between projects.`
     if(c.mode==='steady'&&!week||lifted(c,week,now))return ''
     const key=id+(c.mode==='budget'&&w?'/'+p.id:''),first=line.get(key)
     if(first&&first.id!==o?.id&&now-first.at<90000)return `Waiting for pacing: ${first.key} goes first on ${row.plan}.`
@@ -138,7 +138,7 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     const v=tally(id,now);if(!v)return {why:Number.isFinite(c.amount)?'the first budget is being set.':`not enough use of ${row.plan} yet to know what 1% is worth. A fixed amount works right away.`}
     const x=cost(id,p,item)??0,room=Math.min(v.free,v.room?v.room(p.id):Infinity);if(x<=room&&room>0)return {}
     const w=shares(),all=Number.isFinite(c.amount)?c.amount:v.total,most=w?all*w[p.id]/sum(w):all
-    if(x>most&&v.pool.total>0)return {never:true,why:`a step like this costs about ${dollars(x)}, more than the whole budget${w?' of '+p.name:''} of ${dollars(most)}. Raise it or take a longer timeframe under Usage → Limits and pacing.`}
+    if(x>most&&v.pool.total>0)return {never:true,why:`a step like this costs about ${dollars(x)}, more than the whole budget${w?' of '+p.name:''} of ${dollars(most)}. Raise it or take a longer timeframe on the Quota page.`}
     return {why:`${w?p.name+' has':'there is'} ${dollars(Math.max(0,room))} of the ${row.plan} budget left, and this step costs about ${dollars(x)}. New budget: ${new Date(v.pool.to).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}.`}
   }
   /** Work that waits for the same paced subscription, in the order it may go on: what the owner moved up, then what began first. */

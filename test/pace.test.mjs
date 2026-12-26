@@ -60,7 +60,7 @@ function world({left=80,h=50}={}){
   // What is not used is gone
   w.now+=H;w.end(a.objectives.find(o=>o.key==='A4'),1);for(const k of ['A5','A6'])a.objectives.find(o=>o.key===k).state='accepted';w.now=new Date(2026,11,28,8,1).getTime();w.reset=w.now+90*H;w.round();assert.equal(Math.round(w.db.pools.anthropic.total),100)
   // A step dearer than the whole budget never starts, and says what to do
-  w.pace.change('anthropic',{amount:20});assert.equal(Math.round(w.db.pools.anthropic.total),20,'the running budget follows');w.queued(b,'B1');r=w.all();assert.deepEqual(r.list,[]);assert.match(r.why.B1,/costs about \$3\d, more than the whole budget of \$20\. Raise it or take a longer timeframe under Usage → Limits and pacing/);w.now+=48*H;w.reset+=48*H;assert.deepEqual(w.all().list,[],'not in the next one either')
+  w.pace.change('anthropic',{amount:20});assert.equal(Math.round(w.db.pools.anthropic.total),20,'the running budget follows');w.queued(b,'B1');r=w.all();assert.deepEqual(r.list,[]);assert.match(r.why.B1,/costs about \$3\d, more than the whole budget of \$20\. Raise it or take a longer timeframe on the Quota page/);w.now+=48*H;w.reset+=48*H;assert.deepEqual(w.all().list,[],'not in the next one either')
   // It does not hold up the others for ever
   w.past(b,'Reviewer',5);w.queued(b,'B2','Reviewer');assert.deepEqual(w.all().list,['B2'])
   w.pace.change('anthropic',{mode:'off'});assert.deepEqual(w.all().list,['B1']);assert.equal(w.db.pools.anthropic,undefined)
@@ -93,7 +93,7 @@ console.log('PASS automatic budget, other use, early reset and the last hours')
   // A project that is turned off starts nothing on a paced subscription, in any mode, and holds nobody up. Elsewhere it goes on
   for(const mode of [{mode:'budget',amount:100},{mode:'steady',keep:5},{mode:'steady',keep:5,last:72}]){
     const w=world(),[a,b]=w.db.projects;w.past(a,'Engineer',30);w.db.shares={b:1};w.queued(a,'A1','Engineer',{raised:true});w.queued(b,'B1');assert.deepEqual(w.all().list.sort(),['A1','B1'],'not paced');for(const p of [a,b])for(const o of p.objectives)if(o.live)w.end(o,30)
-    w.pace.change('anthropic',mode);w.queued(a,'A2','Engineer',{raised:true});w.queued(b,'B2');const r=w.all();assert.deepEqual(r.list,['B2'],JSON.stringify(mode));assert.match(r.why.A2,/A is turned off for paced subscriptions, like Claude\. Turn it on under Usage/)
+    w.pace.change('anthropic',mode);w.queued(a,'A2','Engineer',{raised:true});w.queued(b,'B2');const r=w.all();assert.deepEqual(r.list,['B2'],JSON.stringify(mode));assert.match(r.why.A2,/A is turned off for paced subscriptions, like Claude\. Turn it on under Quota/)
   }
 }
 console.log('PASS shares, paying back, unused shares and projects that are turned off')

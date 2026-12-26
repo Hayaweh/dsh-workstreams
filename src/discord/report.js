@@ -104,7 +104,7 @@ export function compose({rows,spent,plans=[],rests=[],from,to,zone,paused}){
         ...(busy.length>1?[field('By project',fill(busy.map(x=>`**${short(x.name,60)}** worked ${hours(x.work)}, of it ${hours(x.time.test)} testing · waited ${hours(x.wait)}`),most),false)]:[]),
         ...(long.length?[field('Longest tests and commands',fill(long.map(x=>`**${x.o.key}** ${short(x.what,70).replace(/([\\*_~`|])/g,'\\$1')} · ${hours(x.time)}`),most),false)]:[])]})
     }
-    if(!spent&&busy.length)out.push({title:'Spending · not known',color:orange,description:'The session logs could not be read in time. Usage on the Workstreams page shows it when they are.',fields:[]})
+    if(!spent&&busy.length)out.push({title:'Spending · not known',color:orange,description:'The session logs could not be read in time. Costs on the Workstreams page shows it when they are.',fields:[]})
     if(spent?.total>0){
       const list=x=>Object.entries(x).filter(([,n])=>n>=.01).sort((a,b)=>b[1]-a[1]),names=new Map(rows.map(x=>[x.id,x.name])),of=(all,name=k=>k)=>fill(all.map(([k,n])=>`${name(k)}: **${money(n)}** · ${part(n,spent.total)}`),most)||'–'
       const more=spent.before>0?Math.round((spent.total/spent.before-1)*100):null

@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.66 - 2026-12-26
+
+### Better
+
+- **Usage is now two pages.** **Quota** shows what is left of each subscription and when work may start on it. **Costs** shows what the work would cost at API prices.
+- **One card per subscription** under Quota: what is left, how much is to spare, its limits and its pacing. The bar is plain again; the numbers stand in a list below it.
+- **Models at work,** the comparison of your reviewers, is now under **Teams**, where you choose the models.
+
 ## 0.2.65 - 2026-12-26
 
 ### Better
