@@ -31,7 +31,7 @@ try{
   const setup=at=>{for(const [k,v] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']])git(at,'config',k,v)}
   const put=(at,name,text)=>writeFileSync(join(at,name),text),save=(at,name,text)=>{put(at,name,text);git(at,'add',name);git(at,'commit','-qm',name);return git(at,'rev-parse','HEAD')}
   execFileSync('git',['init','-q','--bare','-b','main',origin]);mkdirSync(cwd);git(cwd,'init','-q','-b','main');setup(cwd);save(cwd,'a.txt','1\n');save(cwd,'mine.txt','old\n')
-  app=engine(ctx,file,trees)
+  app=engine(ctx,file,trees,{access:async()=>true})
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),online=()=>git(origin,'rev-parse','main'),here=()=>git(cwd,'rev-parse','HEAD')
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
   const until=async(ok,what)=>{for(let i=0;i<1200;i++){await app.tick();if(ok())return;await new Promise(r=>setTimeout(r,50))}assert.fail(what+' '+JSON.stringify([P().sync,P().push]))}
@@ -70,7 +70,7 @@ try{
   const job=P().push,clock=Date.now;delete P().push;git(cwd,'update-ref','refs/remotes/origin/main','HEAD');const later=ms=>{const now=Date.now();Date.now=()=>now+ms}
   try{later(61000);await app.tick();assert.equal(P().sync.ahead,0);assert.ok(P().sync.offline);assert.match(P().sync.problem,/Could not reach origin/);renameSync(origin+'-off',origin);later(301000);await app.tick();assert.equal(P().sync.problem,undefined);assert.equal(P().sync.offline,undefined);assert.ok(P().sync.ahead>0)}finally{Date.now=clock}
   renameSync(origin,origin+'-off');P().push=job;await act('autosync',null,{on:true})
-  renameSync(origin+'-off',origin);app.close();app=engine(ctx,file,trees);assert.notEqual(online(),here());P().push.next=0;await until(()=>get(id).merged.push>1,'sent after restart');assert.equal(online(),here());assert.equal(P().sync.problem,undefined)
+  renameSync(origin+'-off',origin);app.close();app=engine(ctx,file,trees,{access:async()=>true});assert.notEqual(online(),here());P().push.next=0;await until(()=>get(id).merged.push>1,'sent after restart');assert.equal(online(),here());assert.equal(P().sync.problem,undefined)
 
   // Edits in the way: nothing changes, the owner is told, and accepting waits
   ;[id]=await work('w5.txt','x');other('mine.txt','online\n');let was=here();await assert.rejects(act('accept',id,{merge:true}),/local edits in the project folder are in the way/)
@@ -85,7 +85,7 @@ try{
 
   // Refused by the remote: said once, not repeated. A push by hand clears it.
   put(join(origin,'hooks'),'update','#!/bin/sh\nexit 1\n');[id]=await work('w6.txt','x');await act('accept',id,{merge:true});await until(()=>P().push?.hold,'refused');assert.match(P().sync.problem,/did not accept the push: hook declined/)
-  rmSync(join(origin,'hooks','update'));git(cwd,'push','-q');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().push,undefined);assert.ok(get(id).merged.push>1);assert.equal(P().sync.problem,undefined)
+  rmSync(join(origin,'hooks','update'));git(cwd,'push','-q');app.close();app=engine(ctx,file,trees,{access:async()=>true});await app.tick();assert.equal(P().push,undefined);assert.ok(get(id).merged.push>1);assert.equal(P().sync.problem,undefined)
   // A push hook that fails stops the push
   put(join(cwd,'.git','hooks'),'pre-push','#!/bin/sh\nexit 1\n');save(cwd,'e.txt','e');await act('sync');await until(()=>P().push?.hold,'hook');assert.match(P().sync.problem,/hook may have stopped it/);rmSync(join(cwd,'.git','hooks','pre-push'));await act('sync');await until(()=>online()===here(),'after hook')
   // Another branch opened in the project folder is left alone
@@ -101,7 +101,7 @@ try{
   await act('accept',id,{merge:true,scripts:get(id).scripts.at});assert.equal(get(id).state,'accepted');assert.equal(get(id).scripts,undefined);assert.equal(readFileSync(join(cwd,'ran.log'),'utf8'),'new\n')
   await act('auto',null,{...upTo(0),at:1});[id]=await work('w9.txt','x');await act('auto',null,{...upTo(3),at:1});await until(()=>get(id).state==='accepted','other work still merges by itself');rmSync(join(cwd,'.git','hooks','post-merge'));await act('auto',null,{...upTo(0),at:1});await until(()=>online()===here(),'pushed');console.log('PASS changed hook scripts wait for the owner')
   // Passwords in the address are never shown, and a fork setup is left to the owner
-  git(cwd,'remote','set-url','origin','https://me:secret@example.invalid/x.git');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().sync.url,'https://example.invalid/x.git');assert.ok(!readFileSync(file,'utf8').includes('secret'))
-  git(cwd,'config','remote.pushDefault','fork');app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(P().sync,undefined)
+  git(cwd,'remote','set-url','origin','https://me:secret@example.invalid/x.git');app.close();app=engine(ctx,file,trees,{access:async()=>true});await app.tick();assert.equal(P().sync.url,'https://example.invalid/x.git');assert.ok(!readFileSync(file,'utf8').includes('secret'))
+  git(cwd,'config','remote.pushDefault','fork');app.close();app=engine(ctx,file,trees,{access:async()=>true});await app.tick();assert.equal(P().sync,undefined)
   console.log('PASS refused pushes, hooks, other branches, switched off and hidden passwords')
 }finally{app?.close();await new Promise(r=>setTimeout(r,300));rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

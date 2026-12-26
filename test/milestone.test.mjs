@@ -58,7 +58,7 @@ try{
   const put=(at,name,text)=>writeFileSync(join(at,name),text),read=(at,name)=>readFileSync(join(at,name),'utf8')
   const save=(at,name,text)=>{put(at,name,text);git(at,'add','-A');git(at,'commit','-qm',name);return git(at,'rev-parse','HEAD')}
   save(cwd,'car.txt','body\n')
-  app=engine(ctx,file,trees)
+  app=engine(ctx,file,trees,{access:async()=>true})
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
   const ticks=async(n=6)=>{for(let i=0;i<n;i++)await app.tick()}
@@ -120,7 +120,7 @@ try{
 
   // Restart while the owner has it paused: nothing new starts before a click
   await turn(c,'Built\nWORK_DONE',at=>put(at,'fov.txt','f\n'));assert.ok(get(c).live)
-  await act('pause',m);app.close();app=engine(ctx,file,trees);assert.equal(get(m).state,'paused');await turn(c,'Good\nWORK_DONE')
+  await act('pause',m);app.close();app=engine(ctx,file,trees,{access:async()=>true});assert.equal(get(m).state,'paused');await turn(c,'Good\nWORK_DONE')
   assert.equal(get(c).state,'merging');await act('decide',b,{then:'retry',text:'Red seats.'});await ticks();assert.equal(get(b).state,'queued');assert.ok(!get(b).live)
   await act('continue',m);await act('pause',m);await ticks();assert.equal(get(c).state,'merging');assert.ok(!get(b).live)
   await act('continue',m);await ticks();assert.equal(get(c).state,'accepted');assert.ok(get(b).live)

@@ -69,6 +69,17 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - Work that waits for a session stands in one queue for all projects, in the order in which it was approved. An objective keeps its place for its later steps, so what runs is finished before something new begins. The owner can change the order. The top is before the next steps of running objectives too, otherwise it could wait for hours. An item that cannot start keeps its place and lets the next one go. Without quota it moves to the top, see below.
 - Sessions of accepted work are archived. Opening one from the page brings it back, because DSH takes no message in an archived session. It is archived again an hour after its last use, unless it is pinned or still working.
 
+### Pacing
+
+- `src/quota/pace.js` decides whether pacing leaves room for a step, and in which order waiting work goes on. It is told the time and the numbers, so `test/pace.test.mjs` runs weeks in a moment. Each subscription has its own mode (`db.pacing`).
+- Dollars at API list prices are the yardstick, because they compare steps of different models. What 1% is worth comes from the last 10 points used (`db.marks` and the readings of each run) and changes by itself when a provider changes its limits.
+- Use outside Workstreams is counted: it is in the quota readings, and an automatic budget gets smaller by what other work on this computer spent.
+- Running steps are never stopped, so a budget can be exceeded by a step that costs more than expected. The next fixed budget is smaller by that amount. An automatic one is worked out from what is left.
+- Projects that share: the part that was spent too much makes the next budget smaller, so every project already loses its share of it. `settle` moves the rest: who caused more than that pays the difference to the others. What cannot be paid from one budget stays for the next. Spending less than allowed earns nothing.
+- The share of a project without work is released in step with the time that has passed, so that it still finds some when it comes back.
+- The first step in line that does not fit holds its place, and nothing overtakes it. A step that costs more than the whole budget of its project cannot start at all. It says so, and the others pass it.
+- With shares and no timeframe, the project furthest behind its share of the last 24 hours goes first.
+
 ## Unattended work
 
 Six switches per project, each by itself. Only auto-resolve conflicts is on at first. One more turns all of them on or off.

@@ -30,7 +30,7 @@ try{
   const base=git('rev-parse','HEAD').toString().trim()
   assert.equal(quota([plan],'anthropic','fable'),18);assert.equal(quota([plan],'anthropic','opus'),50)
   assert.equal(quota([{...plan,stale:true}],'anthropic','fable'),null)
-  let app=engine(ctx,file,trees),id,project
+  let app=engine(ctx,file,trees,{access:async()=>true}),id,project
   const act=(op,data={})=>{const p=app.db.projects.find(x=>x.id===project);return app.action({op,project,id,prev:p?.rev||0,orev:p?.objectives.find(x=>x.id===id)?.rev||0,...data})}
   await act('project',{name:'Trial',cwd});project=app.db.projects[0].id
   await act('brief',{brief:'Important decisions'})
@@ -74,7 +74,7 @@ try{
   plan.windows[1].leftPct=3;await app.tick();assert.equal(obj().state,'queued');assert.match(obj().note,/Waiting/);await act('pause');assert.equal(prompts.length,1)
   sandbox='workspace-write';plan.windows[1].leftPct=9;await act('resume',{selection});await app.tick();busy=true;await app.tick()
   sandbox='read-only';writeFileSync(join(work,'engineer.txt'),'done')
-  await act('pause');app.close();app=engine(ctx,file,trees);assert.equal(obj().state,'paused');busy=false;message='tests passed\nWORK_DONE';await app.tick();await app.tick();assert.equal(prompts.length,2)
+  await act('pause');app.close();app=engine(ctx,file,trees,{access:async()=>true});assert.equal(obj().state,'paused');busy=false;message='tests passed\nWORK_DONE';await app.tick();await app.tick();assert.equal(prompts.length,2)
   assert.match(prompts[1],/Do not run git add/);const first=obj().runs[1].commit
   assert.equal(git('log','-1','--format=%s',obj().tree.branch).toString().trim(),'Engineer: Engineer')
   assert.equal(git('rev-parse',first+'^').toString().trim(),base);assert.equal(git('show',first+':engineer.txt').toString(),'done')
@@ -130,7 +130,7 @@ try{
   const held=join(work,'cache','held');mkdirSync(held)
   const holder=spawn(process.execPath,['-e','console.log(1);setInterval(()=>{},1000)'],{cwd:held,stdio:['ignore','pipe','ignore']})
   try{await once(holder.stdout,'data');await assert.rejects(act('cleanup',{confirm:work}),/in use/)}finally{holder.kill();await once(holder,'exit')}
-  assert.ok(obj().tree.removing);app.close();app=engine(ctx,file,trees)
+  assert.ok(obj().tree.removing);app.close();app=engine(ctx,file,trees,{access:async()=>true})
   await act('inspect');await act('cleanup',{confirm:work});assert.ok(!existsSync(work));assert.ok(obj().tree.removed)
   assert.equal(readFileSync(join(outside,'precious'),'utf8'),'keep');assert.equal(git('worktree','list').toString().trim().split('\n').length,1)
   git('rev-parse','--verify',obj().tree.branch);assert.equal(readFileSync(join(cwd,'sample'),'utf8'),'dirty')
@@ -141,14 +141,14 @@ try{
   const ready=id
   await act('backlog',{goal:'Dependent',after:ready});id=obj().id
   assert.equal(new Set(app.db.projects[0].objectives.map(o=>o.key)).size,app.db.projects[0].objectives.length)
-  app.close();app=engine(ctx,file,trees);await app.tick();assert.equal(prompts.length,4)
+  app.close();app=engine(ctx,file,trees,{access:async()=>true});await app.tick();assert.equal(prompts.length,4)
   await assert.rejects(act('startDraft',{selection}),/prerequisite/)
   id=ready;await act('startDraft',{selection});await assert.rejects(act('startDraft',{selection}))
   const asked=[];ctx.sessionController.prompt=async a=>{asked.push(a.requestId);throw Error('timeout')}
   const started=()=>app.db.projects[0].objectives.find(x=>x.id===ready)
   message='';await app.tick();assert.equal(started().state,'running');assert.ok(started().live)
   await assert.rejects(act('removeProject',{confirm:'Trial'}),/active session/)
-  app.close();app=engine(ctx,file,trees);{const now=Date.now;let on=0;Date.now=()=>now()+on;for(let i=0;i<8;i++){await app.tick();on+=31000;plan.windows.forEach(w=>{w.resetsAt=new Date(now()+9e8).toISOString()})}Date.now=now}
+  app.close();app=engine(ctx,file,trees,{access:async()=>true});{const now=Date.now;let on=0;Date.now=()=>now()+on;for(let i=0;i<8;i++){await app.tick();on+=31000;plan.windows.forEach(w=>{w.resetsAt=new Date(now()+9e8).toISOString()})}Date.now=now}
   assert.equal(started().state,'blocked');assert.match(started().note,/did not accept/);assert.equal(asked.length,6);assert.equal(new Set(asked).size,1,'always the same request, which DSH accepts once')
   assert.equal(obj().state,'backlog');console.log('PASS persistent backlog, prerequisite gate and no duplicate start')
   {
@@ -161,7 +161,7 @@ try{
     ctx.sessionController.state=async()=>{throw Object.assign(Error('gone'),{code:'session/not-found'})}
     const sids=p.objectives.flatMap(o=>o.runs.map(r=>r.sid));filed.length=0
     await act('removeProject',{confirm:'Trial'});assert.ok(sids.length&&sids.every(x=>filed.includes(x)))
-    app.close();app=engine(ctx,file,trees);assert.deepEqual(app.db.projects.map(x=>x.name),['Other']);assert.deepEqual(app.db.presets.map(x=>x.name),['Default'])
+    app.close();app=engine(ctx,file,trees,{access:async()=>true});assert.deepEqual(app.db.projects.map(x=>x.name),['Other']);assert.deepEqual(app.db.presets.map(x=>x.name),['Default'])
     assert.match(basename(tree.cwd),/^TRI-\d+$/);assert.equal(tree.branch,'workstreams/'+basename(tree.cwd))
     assert.ok(!existsSync(tree.cwd));git('rev-parse','--verify',tree.branch);assert.equal(git('worktree','list').toString().trim().split('\n').length,1)
     assert.equal(readFileSync(join(cwd,'sample'),'utf8'),'dirty');assert.ok(existsSync(other))

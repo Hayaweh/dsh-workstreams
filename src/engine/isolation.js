@@ -25,10 +25,16 @@ const run=async(...a)=>(await call(...a)).out
 // -C, never a spawn cwd: Windows would look for git.exe in a folder the worker can write to.
 const git=(cwd,...args)=>run(['-C',cwd,...args],'Git check failed. Verify the repository, HEAD and worktree registration. No direct checkout fallback.')
 const real=realpathSync.native
-async function root(cwd){
-  requireSafe(real(cwd)===cwd&&real(await git(cwd,'rev-parse','--show-toplevel'))===cwd,'Choose the Git checkout root, not a subdirectory.')
-  return real(await git(cwd,'rev-parse','--path-format=absolute','--git-common-dir'))
+// One call for all answers: starting a program is what takes time, above all on a busy computer.
+async function checkout(cwd,...more){
+  requireSafe(real(cwd)===cwd,'Choose the Git checkout root, not a subdirectory.')
+  const [top,common,...rest]=(await git(cwd,'rev-parse','--show-toplevel','--path-format=absolute','--git-common-dir',...more)).split('\n')
+  requireSafe(top&&common&&rest.length===more.filter(x=>x!=='--symbolic-full-name').length&&real(top)===cwd,'Choose the Git checkout root, not a subdirectory.')
+  return [real(common),...rest]
 }
+const root=async cwd=>(await checkout(cwd))[0]
+// A worktree: the repository it belongs to, its own folder in there, and the branch that is open.
+const seat=async cwd=>{const [common,admin,ref]=await checkout(cwd,'--absolute-git-dir','--symbolic-full-name','HEAD');return {common,admin:real(admin),ref}}
 /** Creates the shared worktree folder if needed and returns its real path. */
 export async function folder(path){
   let near=path;while(!existsSync(near)&&dirname(near)!==near)near=dirname(near)
@@ -91,8 +97,8 @@ export async function workspace(p,o,commit,home,m){
   }
   const tree=o.tree
   requireSafe(tree.cwd===cwd&&tree.branch===branch&&tree.common===common&&!tree.removed&&!tree.removing&&lstatSync(cwd,{throwIfNoEntry:false})?.isDirectory(),'Worktree missing or replaced. Inspect it manually.')
-  requireSafe(await root(cwd)===common&&await git(cwd,'symbolic-ref','HEAD')==='refs/heads/'+branch,'Unexpected worktree repository or branch')
-  const admin=real(await git(cwd,'rev-parse','--absolute-git-dir'))
+  const {admin,...now}=await seat(cwd)
+  requireSafe(now.common===common&&now.ref==='refs/heads/'+branch,'Unexpected worktree repository or branch')
   requireSafe(dirname(admin)===join(common,'worktrees')&&(!tree.admin||tree.admin===admin),'Worktree registration changed')
   if(tree.preparing){
     requireSafe(await git(cwd,'rev-parse','HEAD')===(tree.head??tree.base)&&!await status(cwd),'Incomplete worktree setup. Inspect before continuing.')
@@ -174,8 +180,8 @@ export async function losses(p,list,api){
     own.push(tree.branch)
     if(tree.removed||tree.removing||!existsSync(tree.cwd))continue
     const common=await root(p.cwd),cwd=tree.cwd
-    requireSafe(tree.common===common&&await root(cwd)===common&&await git(cwd,'symbolic-ref','HEAD')==='refs/heads/'+tree.branch,'Unexpected worktree repository or branch: '+cwd)
-    const admin=real(await git(cwd,'rev-parse','--absolute-git-dir'))
+    const {admin,...now}=await seat(cwd)
+    requireSafe(tree.common===common&&now.common===common&&now.ref==='refs/heads/'+tree.branch,'Unexpected worktree repository or branch: '+cwd)
     requireSafe(dirname(admin)===join(common,'worktrees')&&(!tree.admin||tree.admin===admin),'Worktree registration changed: '+cwd)
     requireSafe(!existsSync(join(admin,'locked'))&&!existsSync(join(admin,'modules')),'Worktree is locked or has submodules. Remove it yourself: '+cwd)
     tree.admin=admin // Missing if setup was interrupted. discard() needs it.
@@ -441,14 +447,16 @@ async function selfRunning(cwd,own,target){
 }
 /** Where the branch open in the project folder is kept online, or undefined if nowhere. No network. */
 export async function link(cwd){
-  const ask=async(...args)=>(await call(['-C',cwd,...args],'Could not read the Git settings.',30000,[0,1])).out,config=k=>ask('config','--get',k)
+  const ask=async(...args)=>(await call(['-C',cwd,...args],'Could not read the Git settings.',30000,[0,1])).out
   await root(cwd)
   const branch=await ask('symbolic-ref','--short','-q','HEAD');if(!branch)return
-  const set=await config(`branch.${branch}.remote`),remote=set||'origin',url=await config(`remote.${remote}.url`)
+  // The last value of a setting counts, as it does for Git itself.
+  const all=new Map((await ask('config','-z','--get-regexp','^(branch|remote)\\.')).split('\0').filter(Boolean).map(x=>{const i=x.indexOf('\n');return i<0?[x,'']:[x.slice(0,i),x.slice(i+1)]})),config=k=>all.get(k)||''
+  const set=config(`branch.${branch}.remote`),remote=set||'origin',url=config(`remote.${remote}.url`)
   // A separate place to push to is a fork setup. That is the owner's to handle.
-  const other=await config(`branch.${branch}.pushRemote`)||await config('remote.pushDefault')
+  const other=config(`branch.${branch}.pushremote`)||config('remote.pushdefault')
   if(!url||other&&other!==remote||!/^[\w.-]+$/.test(remote))return
-  const ref=set&&await config(`branch.${branch}.merge`)||'refs/heads/'+branch;if(!ref.startsWith('refs/heads/'))return
+  const ref=set&&config(`branch.${branch}.merge`)||'refs/heads/'+branch;if(!ref.startsWith('refs/heads/'))return
   const track=`refs/remotes/${remote}/${ref.slice(11)}`,known=await tip(cwd,track)
   const [ahead,behind]=known?(await git(cwd,'rev-list','--left-right','--count','HEAD...'+track)).split('\t').map(Number):[0,0]
   return {branch,remote,ref,track,known:!!known,ahead,behind,head:await tip(cwd,'HEAD'),url:url.replace(/\/\/[^/@]*@/,'//')}

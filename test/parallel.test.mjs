@@ -38,7 +38,7 @@ try{
   git(cwd,'init','-q');git(cwd,'config','user.name','Test');git(cwd,'config','user.email','test@example.invalid');git(cwd,'config','commit.gpgSign','false');git(cwd,'config','core.autocrlf','false')
   const put=(at,name,text)=>writeFileSync(join(at,name),text)
   put(cwd,'shared.txt','1\n2\n3\n4\n5\n6\n7\n');git(cwd,'add','-A');git(cwd,'commit','-qm','base');const base=git(cwd,'rev-parse','HEAD')
-  app=engine(ctx,file,trees)
+  app=engine(ctx,file,trees,{access:async()=>true})
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id)
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
   await app.action({op:'project',name:'Trial',cwd})
@@ -70,15 +70,17 @@ try{
    s.asks=false;await app.tick();assert.ok(r.waits[0].end>=r.waits[0].at);s.asks=true;await app.tick();assert.equal(r.waits.length,2)
    s.asks=false;done(id,'nope');await app.tick();await act('remove',id).catch(()=>{});await app.action({op:'settings',limit:1})}
 
-  // Pacing: only in projects that have it on, by the forecast at the reset, and never for windows of a few hours
-  {const w=plans[1].windows[0];w.projectedLeftAtResetPct=-17;await act('pacing',null,{on:true});await assert.rejects(app.action({op:'settings',pace:91}),/0–90/)
-   const id=await add('Paced',gpt);await app.action({op:'settings',limit:100});await app.tick();assert.equal(get(id).state,'queued');assert.match(get(id).note,/^Waiting for pacing: ChatGPT is on course to run out before it resets\. Target: 5% left/)
-   w.projectedLeftAtResetPct=4;await app.action({op:'settings',limit:100});await app.tick();assert.match(get(id).note,/for 4% left at its reset/);assert.equal(get(id).state,'queued')
+  // Pacing: per subscription, only when it is on, and never for windows of a few hours
+  {const w=plans[1].windows[0],set=x=>app.action({op:'settings',pacing:{account:'openai',...x}}),keep=w.leftPct
+   for(const [bad,why] of [[{keep:91},/0–90/],[{mode:'fast'},/continuous/],[{every:5},/how often/],[{at:'25:00'},/time of day/],[{amount:0},/automatic/],[{last:99},/0–72/],[{account:'../x'},/subscription/]])await assert.rejects(set(bad),why);await assert.rejects(app.action({op:'settings',shares:{nobody:1}}),/share/);assert.equal(app.db.pacing,undefined)
+   await set({mode:'steady',keep});const id=await add('Paced',gpt);await app.action({op:'settings',limit:100});await app.tick();assert.equal(get(id).state,'queued');assert.match(get(id).note,/^Waiting for pacing: this step would leave ChatGPT below 50%/)
    const other=await add('Unpaced plan');await app.tick();assert.ok(get(other).live,'the other subscription has room')
    w.window='5h';await app.action({op:'settings',limit:100});await app.tick();assert.ok(get(id).live,'a short window is not paced');done(id,'nope');done(other,'nope');await app.tick()
-   w.window='7d';const low=await add('Lower target',gpt);await app.tick();assert.equal(get(low).state,'queued');await app.action({op:'settings',pace:4});await app.tick();assert.ok(get(low).live);assert.equal(app.db.pace,4);done(low,'nope');await app.tick()
-   w.projectedLeftAtResetPct=-17;const off=await add('Switched off',gpt);await app.tick();assert.equal(get(off).state,'queued');await act('pacing',null,{on:false});assert.equal('pace' in P(),false);await app.tick();assert.ok(get(off).live);done(off,'nope');await app.tick()
-   delete w.projectedLeftAtResetPct;await app.action({op:'settings',limit:1});console.log('PASS pacing per project, target, short windows and off switch')}
+   w.window='7d';const low=await add('Lower target',gpt);await app.tick();assert.equal(get(low).state,'queued');await set({keep:4});await app.tick();assert.ok(get(low).live);assert.equal(app.db.pacing.openai.keep,4);done(low,'nope');await app.tick()
+   // A budget needs the session logs. Without them nothing starts on it, and the page gets its state
+   await set({mode:'budget',amount:50});const off=await add('Switched off',gpt);await app.tick();assert.equal(get(off).state,'queued');assert.match(get(off).note,/pacing: reading what was spent/);assert.deepEqual((await app.paces()).find(x=>x.id==='openai').mode,'budget');await app.action({op:'settings',shares:{[P().id]:3}});assert.deepEqual(app.db.shares,{[P().id]:3})
+   await set({mode:'off',amount:null});assert.equal('amount' in app.db.pacing.openai,false);await app.action({op:'settings',shares:null});await app.tick();assert.ok(get(off).live);assert.equal(app.db.shares,undefined);done(off,'nope');await app.tick();delete app.db.pacing
+   await app.action({op:'settings',limit:1});console.log('PASS pacing per subscription, target, short windows and off')}
 
   // Same file in two objectives, not merged yet: nothing to report
   assert.deepEqual([get(a).clash,get(b).clash],[[],[]])
@@ -110,7 +112,7 @@ try{
   // Restart with two running and one queued
   await act('resume',e,{selection:gpt});await app.tick();assert.ok(get(e).live);await app.action({op:'settings',limit:2})
   await act('resume',d,{selection:claude});await app.tick();const sent=prompts.length
-  app.close();app=engine(ctx,file,trees)
+  app.close();app=engine(ctx,file,trees,{access:async()=>true})
   assert.deepEqual([a,e,d].map(x=>get(x).state),['running','running','queued']);await app.tick();assert.equal(prompts.length,sent);assert.equal(app.db.limit,2)
   done(e);await app.tick();assert.equal(get(e).state,'verification')
   console.log('PASS isolated failures, stop, and restart without replay')
@@ -125,7 +127,7 @@ try{
     stay(app.find,own,null);stay(app.find,own,s.cwd);assert.throws(()=>stay(app.find,own,cwd),/stay in their worktree/);stay(app.find,{id:'other',header:{cwd}},cwd)
     const tree=get(a).tree,real=tree.cwd;tree.cwd+='-gone';assert.throws(()=>stay(app.find,own,null),/is gone/);tree.cwd=real
     stuck=r.sid;await act('accept',a);assert.equal(get(a).state,'accepted');assert.deepEqual(get(a).unfiled,[r.sid]);assert.match(get(a).note,/still busy/)
-    stuck='';app.close();app=engine(ctx,file,trees);await app.tick();assert.ok(archived.has(r.sid));assert.equal(get(a).unfiled,undefined)
+    stuck='';app.close();app=engine(ctx,file,trees,{access:async()=>true});await app.tick();assert.ok(archived.has(r.sid));assert.equal(get(a).unfiled,undefined)
   }
   await act('accept',b);assert.equal(get(b).note,'Sessions archived');assert.ok(get(b).runs.every(r=>archived.has(r.sid)))
   // Once one of them is merged, the other conflicts with the project
@@ -188,7 +190,7 @@ try{
   // A reviewer that is stuck, an engineer that is blocked, a stopped review and a pause
   f=await crew('Stuck');await turn(f,'No idea\nBLOCKED');assert.equal(get(f).state,'blocked');assert.equal(get(f).review,undefined);await assert.rejects(act('again',f),/no failed review/)
   await act('resume',f,{selection:claude});await turn(f,'v1\nWORK_DONE',true);await turn(f,'No editor open\nBLOCKED');assert.equal(get(f).state,'blocked');assert.equal(get(f).items.length,3);assert.ok(get(f).review)
-  app.close();app=engine(ctx,file,trees);assert.ok(get(f).review) // survives a restart
+  app.close();app=engine(ctx,file,trees,{access:async()=>true});assert.ok(get(f).review) // survives a restart
   await act('overrule',f);await app.tick();assert.ok(get(f).live);assert.match(prompts.at(-1)[1],/owner chose to continue despite this report\] No editor open/)
   sessions.get(get(f).live.sid).reply='partial\nCHANGES_NEEDED';await act('cancel',f);await app.tick();assert.equal(get(f).state,'blocked');assert.equal(get(f).review,undefined)
   await act('resume',f,{selection:claude});await app.tick();await act('pause',f);done(f,'Late finding\nCHANGES_NEEDED');await app.tick()
@@ -199,7 +201,7 @@ try{
   await app.action({op:'settings',rounds:2});f=await crew('Decide')
   ;[who,text]=await turn(f,'Two rules clash.\n**OWNER DECISION**\nKeep v2 or convert it? I recommend converting.\nBLOCKED',true);assert.match(text,/a line OWNER DECISION/);assert.ok(!/An earlier attempt|Owner decisions/.test(text))
   assert.equal(get(f).state,'blocked');assert.deepEqual({...get(f).asks,sid:0},{sid:0,role:'Engineer',changes:false,question:'Keep v2 or convert it? I recommend converting.',next:'Reviewer'});assert.equal(get(f).review,undefined)
-  app.close();app=engine(ctx,file,trees);assert.ok(get(f).asks,'survives a restart')
+  app.close();app=engine(ctx,file,trees,{access:async()=>true});assert.ok(get(f).asks,'survives a restart')
   await assert.rejects(act('decide',f,{then:'retry',text:'  '}),/Write your decision/);await assert.rejects(act('decide',f,{then:'fix',text:'x'}),/Only a review/);await assert.rejects(act('decide',f,{then:'accept',text:'x'}),/what happens next/);assert.equal(get(f).decisions,undefined,'a refused choice records nothing')
   await act('decide',f,{then:'retry',text:'Convert it.'});assert.equal(get(f).state,'queued');assert.equal(get(f).asks,undefined);await assert.rejects(act('decide',f,{then:'retry',text:'again'}),/nothing to decide/)
   await act('pause',f);assert.equal(get(f).asks,undefined,'an answered question does not come back');await act('resume',f,{selection:claude})
@@ -245,13 +247,13 @@ try{
     await set(join(temp,'new','home'));assert.equal(app.db.home,join(temp,'new','home'));assert.ok(existsSync(app.db.home))
     assert.equal(await workspace(q,o,()=>{},app.db.home),was)
     const fresh={id:o.id.replace(/^.{8}/,'00000000'),key:'TRI-900',runs:[]};assert.equal(await workspace(q,fresh,()=>{},app.db.home),join(temp,'new','home','TRI-900'));assert.equal(fresh.tree.home,app.db.home)
-    app.close();app=engine(ctx,file,trees);assert.equal(app.db.home,join(temp,'new','home'))
+    app.close();app=engine(ctx,file,trees,{access:async()=>true});assert.equal(app.db.home,join(temp,'new','home'))
   }
   app.close();{
     const old=JSON.parse(readFileSync(file,'utf8')),p=old.projects.find(x=>x.name==='Trial'&&x.key==='TRI'),n=p.objectives.length,keep=p.objectives.at(-1)
     for(const x of old.projects){delete x.key;delete x.last;for(const o of x.objectives)delete o.key}
     keep.tree={...keep.tree,home:undefined,cwd:join(temp,'ws-'+keep.id),branch:'workstreams/'+keep.id};writeFileSync(file,JSON.stringify(old))
-    app=engine(ctx,file,trees);const q=app.db.projects.find(x=>x.id===p.id),o=q.objectives.at(-1)
+    app=engine(ctx,file,trees,{access:async()=>true});const q=app.db.projects.find(x=>x.id===p.id),o=q.objectives.at(-1)
     assert.deepEqual([q.objectives.at(-1).key.split('-')[1],q.objectives[0].key.split('-')[1],q.last],['1',String(n),n]);assert.equal(new Set(app.db.projects.map(x=>x.key)).size,2)
     // Old work keeps its long folder; new work uses the ID.
     assert.equal(place(q,o).cwd,o.tree.cwd);assert.equal(place(q,{id:o.id,key:'GR-7'},trees).cwd,join(trees,'GR-7'));assert.throws(()=>place(q,{id:o.id,key:'../x'},trees),/Invalid/)

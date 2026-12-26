@@ -4,6 +4,7 @@ import {scan,context} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
 import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,regroupPrompt,artist,art3d} from './milestone.js'
 import {account,catalog,supplier} from '../quota/quota.js'
+import {pacer,plain,everies} from '../quota/pace.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {aids,aidStep} from './aids.js'
 import {gaps,worth,mending,stale,sieve,sift} from './gaps.js'
@@ -181,9 +182,9 @@ function sendBack(o,r,fresh=0){
 // home: where new worktrees go until the owner chooses another folder.
 // settle: how long after a start nothing new begins, so that DSH and its providers are ready.
 // access: tells whether DSH can work in a worktree folder.
-export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,patience=1000,tests={of(){},stop(){}}}={}){
+export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=false,patience=1000,tests={of(){},stop(){}},money}={}){
   const api=ctx.sessionController
-  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,toldAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause
+  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,toldAt=0,gaugeAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause
   try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   db.home??=home
   // A board from before these settings keeps to the providers it used, and never to one without quota data.
@@ -197,6 +198,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Conflicts were one setting for all projects.
   if(db.autoresolve===false)for(const p of db.projects)p.autoresolve=false
   delete db.autoresolve
+  // Pacing was one target, switched on per project. Now every subscription has its own.
+  if(db.projects.some(p=>p.pace))db.pacing??=Object.fromEntries(['anthropic','openai'].map(id=>[id,{...plain,mode:'steady',keep:db.pace??5}]))
+  delete db.pace;for(const p of db.projects)delete p.pace
   for(const p of db.projects)if(p.auto?.level){const {level,at}=p.auto;p.auto={start:true,plans:level>1,teams:false,results:level>2,at}}
   // Every team has its own color: the owner's choice, or the first one that is used least. The page has the same list.
   // The role library: every role of a team, and in db.roles those without one. Roles with the same name are one role.
@@ -375,10 +379,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // What the page needs to explain and change the choices above.
   const supply=()=>({source:supplier(ctx)?.kind??'none',unmetered:unmetered(),providers:ctx.llm.listProviders().map(x=>x.id)})
+  const pace=pacer({db,commit,money,running:()=>working(),reads:x=>reads(x)&&!x.plan})
   // Why a session cannot start now because of quota, or '' when it can. item: the assignment, or undefined for planning.
   // Quota readings lag, so every session already on the same subscription raises the bar. In 59 runs one session used 1% at most.
-  function shortage(p,s,item,rows){
-    const row=rows.find(x=>x.provider===s.provider&&x.model===s.model),id=account(s.provider),target=db.pace??5
+  function shortage(p,s,item,rows,o){
+    const row=rows.find(x=>x.provider===s.provider&&x.model===s.model),id=account(s.provider)
     if(!row)return `Waiting: ${s.model} is not available now. Its provider is off under Settings → Models, or gives no quota reading.`
     if(row.left===null)return row.empty?`Waiting for a quota reading: ${row.plan} has none from the last 15 minutes. It starts by itself when there is one.`:''
     const kept=reads(item)&&!item.plan?0:Math.max(0,db.reserves?.[id]||0,db.reserves?.[id+'/'+s.model]||0),free=keepFree(id),base=Math.max(free,kept),n=working().filter(x=>account(x.o.live.selection.provider)===id).length,extra=n*perSession(id),need=base+extra
@@ -386,18 +391,17 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const why=[base&&`${base}% is ${kept>free?'kept for reviews':'always kept free'}`,extra&&`${extra}% is for the ${n>1?n+' sessions':'session'} already running on it`].filter(Boolean).join(', and ')
       return `Waiting for quota: ${row.plan} has ${row.left}% left, and a new session needs more than ${need}%. ${why?`Of that, ${why}. `:''}It starts by itself when there is enough, at the latest after the quota resets.`
     }
-    if(p?.pace&&row.pace?.left<target)return `Waiting for pacing: ${row.plan} is on course ${row.pace.left<0?'to run out before it resets':`for ${row.pace.left}% left at its reset`}. Target: ${target}% left.`
-    return ''
+    return p?pace.short(p,s,item,row,o):''
   }
   // The model a session starts on: its own, or the first of its fallback models that can start. {s}, with instead: its own
   // model when another one takes over, or {why} when none can. A reading that is missing for a few minutes is no reason to change.
-  function choose(p,s,item,rows){
-    const why=shortage(p,s,item,rows),more=item?.fallbacks||[],id=s.provider+'/'+s.model,row=rows.find(x=>sameModel(x,s))
+  function choose(p,s,item,rows,o){
+    const why=shortage(p,s,item,rows,o),more=item?.fallbacks||[],id=s.provider+'/'+s.model,row=rows.find(x=>sameModel(x,s))
     const unread=!!why&&(row?row.left===null:!db.providers||db.providers.includes(s.provider))
     if(!unread)blind.delete(id);else if(!blind.has(id))blind.set(id,Date.now())
     if(!why)return {s}
     if(!more.length||unread&&Date.now()-blind.get(id)<300000)return {why}
-    const other=more.map(x=>{const m=rows.find(y=>sameModel(y,x));return {x,why:m&&x.reasoningEffort&&!m.efforts.includes(x.reasoningEffort)?'Waiting: '+x.model+' has no such effort.':shortage(p,x,item,rows)}}),good=other.find(y=>!y.why)
+    const other=more.map(x=>{const m=rows.find(y=>sameModel(y,x));return {x,why:m&&x.reasoningEffort&&!m.efforts.includes(x.reasoningEffort)?'Waiting: '+x.model+' has no such effort.':shortage(p,x,item,rows,o)}}),good=other.find(y=>!y.why)
     if(good)return {s:good.x,instead:s}
     return {why:([why,...other.map(y=>y.why)].find(y=>y.startsWith('Waiting for quota'))??why)+(more.length>1?` None of its ${more.length} fallback models can start either.`:' Its fallback model cannot start either.')}
   }
@@ -511,7 +515,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.shelves===undefined||typeof a.shelves==='boolean','Choose whether the backlog has categories')
       check(a.sift===undefined||typeof a.sift==='boolean','Choose whether known gaps are checked first')
       check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
-      check(a.pace===undefined||Number.isInteger(a.pace)&&a.pace>=0&&a.pace<=90,'Choose a pacing target of 0–90%')
+      if(a.pacing!==undefined){
+        const x=a.pacing??{},whole=(n,from,to)=>n===undefined||Number.isInteger(n)&&n>=from&&n<=to;check(typeof x.account==='string'&&/^[\w.:-]{1,120}$/.test(x.account),'Choose a subscription')
+        check(x.mode===undefined||['off','steady','budget'].includes(x.mode),'Choose off, continuous or a budget');check(whole(x.keep,0,90),'Choose a target of 0–90%');check(whole(x.last,0,72),'Choose 0–72 hours')
+        check(x.every===undefined||everies.includes(x.every),'Choose how often there is a new budget');check(x.at===undefined||/^([01]\d|2[0-3]):[0-5]\d$/.test(x.at),'Choose a time of day');check(x.amount===null||whole(x.amount,1,100000),'Choose $1–100,000, or automatic')
+      }
+      check(a.shares===undefined||a.shares===null||typeof a.shares==='object'&&Object.entries(a.shares).every(([id,n])=>db.projects.some(p=>p.id===id)&&Number.isInteger(n)&&n>=0&&n<=1000)&&Object.values(a.shares).some(n=>n>0),'Give at least one project a share of 1–1000')
       check(a.slot===undefined||Number.isInteger(a.slot)&&a.slot>=5&&a.slot<=600,'Choose 5–600 minutes')
       check(a.suites===undefined||Number.isInteger(a.suites)&&a.suites>=1&&a.suites<=8,'Choose 1–8 full test runs')
       check(a.cleanup===undefined||Number.isInteger(a.cleanup)&&a.cleanup>=0&&a.cleanup<=8760,'Choose 1–8760 hours, or 0 to keep worktrees')
@@ -536,7 +545,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.fresh!==undefined)db.fresh=a.fresh
       if(a.sift!==undefined)db.sift=a.sift
       if(a.shelves!==undefined)db.shelves=a.shelves
-      if(a.pace!==undefined)db.pace=a.pace
+      if(a.pacing!==undefined){const {account:id,...x}=a.pacing;pace.change(id,Object.fromEntries(['mode','keep','last','every','at','amount'].filter(k=>x[k]!==undefined).map(k=>[k,x[k]])));retryAt=0}
+      if(a.shares!==undefined){if(a.shares)db.shares=Object.fromEntries(Object.entries(a.shares).filter(([,n])=>n>0));else delete db.shares;retryAt=0}
       if(a.slot!==undefined)db.slot=a.slot
       if(a.suites!==undefined)db.suites=a.suites
       if(a.cleanup!==undefined){db.cleanup=a.cleanup;spared.clear()}
@@ -579,12 +589,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     const p=db.projects.find(x=>x.id===a.project);check(p,'Select a project')
     // Other sessions' progress must not reject the owner's click, so only the item being changed is compared.
-    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','pacing','auto'].includes(a.op)
+    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto'].includes(a.op)
     check(onProject?a.prev===(p.rev||0):target&&a.orev===(target.rev||0),'This changed while you were looking. Check it and try again.')
     if(onProject)p.rev=(p.rev||0)+1
     // Existing IDs stay, because folders and branches carry them.
     if(a.op==='key'){p.key=projectKey(a.key,p);return commit()}
-    if(a.op==='pacing'){if(a.on===true)p.pace=true;else delete p.pace;return commit()}
     if(a.op==='auto'){
       const {start,plans,teams,results,gaps=false}=a;check(a.conflicts===undefined||typeof a.conflicts==='boolean','Choose who resolves conflicts');check([start,plans,teams,results,gaps].every(x=>typeof x==='boolean'),'Choose what happens without you');check(Number.isInteger(a.at)&&a.at>=1&&a.at<=10,'Choose 1–10 at once')
       if(start||plans||teams||results||gaps)p.auto={start,plans,teams,results,gaps,at:a.at};else delete p.auto
@@ -1469,7 +1478,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     let rows;const quotas=async()=>rows??=await route(true)
     // Work that cannot go on until a model has quota again. It takes no place from work that needs another model.
     const step=o=>({s:o.items[o.index]?.selection??o.planner,item:o.items[o.index]})
-    const starved=async(p,o)=>!!o.dry||o.state==='queued'&&!o.live&&!held(p,o)&&!!choose(p,step(o).s,step(o).item,await quotas()).why
+    const starved=async(p,o)=>!!o.dry||o.state==='queued'&&!o.live&&!held(p,o)&&!!choose(p,step(o).s,step(o).item,await quotas(),o).why
     const stalled=async(p,o)=>{
       const list=parts(p,o);if(!list.length||o.live||o.items[o.index])return starved(p,o)
       let dry=false
@@ -1553,7 +1562,7 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
   }
   async function tick(){
     if(closed)return
-    until=Date.now()+patience;if(db.rest?.until<=Date.now())wake()
+    pace.note(false);until=Date.now()+patience;if(db.rest?.until<=Date.now())wake()
     // One session's failure must not hold up the others.
     await Promise.all(live().map(({p,o})=>observe(p,o).then(()=>{
       missed.delete(o.id);if(unwatched(o))mark(o,'running',o.live.role)
@@ -1579,22 +1588,23 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     for(const {p,o} of all())if(o.milestone&&o.state==='running'&&!o.live&&o.index>=0&&!o.items[o.index])await advance(p,o)
     if(Date.now()<calm)return
     if(Date.now()>=sweepAt){sweepAt=Date.now()+60000;await sweep();if(closed)return}
+    if(Date.now()>=gaugeAt&&(pace.on()||live().length)){gaugeAt=Date.now()+60000;const rows=await route(true);if(closed)return;pace.gauge(rows)}
     if(db.rest)return
     if(Date.now()>=pilotAt){pilotAt=Date.now()+10000;await pilot();if(closed)return}
-    const queue=all().filter(({p,o})=>o.state==='queued'&&!o.live&&!held(p,o)).filter(({p,o})=>{
+    const queue=pace.order(all().filter(({p,o})=>o.state==='queued'&&!o.live&&!held(p,o)).filter(({p,o})=>{
       const m=full(p,o);if(m)wait(o,`Waiting: ${m.key} runs at most ${m.limit} session${m.limit>1?'s':''} at once.`,false)
       else if(/^Waiting: \S+ runs at most/.test(o.note||''))wait(o,'Waiting for a free session.',false)
       return !m
-    }).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
+    }).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0)))
     let rows
-    const begun=o=>o.runs.some(r=>r.index>=0),able=(p,o)=>(later.get(o.id)?.at||0)<=Date.now()&&!choose(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows).why
+    const begun=o=>o.runs.some(r=>r.index>=0),able=(p,o)=>(later.get(o.id)?.at||0)<=Date.now()&&!choose(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows,o).why
     if(closed||!queue.length)return
     // All places are taken. The page still says what could not start anyway, and stops saying it once there is quota.
     if(working().length>=(db.limit||2)){
       if(Date.now()<toldAt)return
-      toldAt=Date.now()+30000;rows=await route(true);if(closed)return
+      toldAt=Date.now()+30000;rows=await route(true);if(closed)return;pace.note(true)
       for(const {p,o} of queue)if((later.get(o.id)?.at||0)<=Date.now()){
-        const {why}=choose(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows)
+        const {why}=choose(p,o.items[o.index]?.selection??o.planner,o.items[o.index],rows,o)
         if(why)wait(o,why);else if(/^Waiting for (quota|pacing):/.test(o.note||''))wait(o,'Waiting for a free session.',false)
       }
       return
@@ -1602,10 +1612,10 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     if(Date.now()<retryAt)return
     // A session that has quota again goes before new ones, also when it has not noticed yet.
     if(live().some(x=>x.o.dry)){const o=foremost(await route(true,true));if(o)return beckon(o)}
-    rows=await route(true)
+    rows=await route(true);pace.note(true)
     for(const {p,o} of queue){
       if((later.get(o.id)?.at||0)>Date.now())continue
-      const item=o.items[o.index],pick=choose(p,item?.selection??o.planner,item,rows),short=pick.why
+      const item=o.items[o.index],pick=choose(p,item?.selection??o.planner,item,rows,o),short=pick.why
       if(short){if(short.startsWith('Waiting for quota'))thirst(o);wait(o,short);continue}
       // With few sessions, a milestone finishes the parts it began before it begins others, unless the owner moved this one up.
       if(parent(p,o)?.limit&&!begun(o)&&!o.raised&&queue.some(x=>x.o.parent===o.parent&&begun(x.o)&&able(x.p,x.o)))continue
@@ -1639,5 +1649,5 @@ ${drafted?.length?`Your earlier plan for these changes: ${JSON.stringify(drafted
     }
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return {op:'decide',then:'team',items:wish.steps.map(full)}
   }
-  return {db,action,offer,hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
+  return {db,action,offer,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
 }

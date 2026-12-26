@@ -35,7 +35,7 @@ try{
   save(cwd,'car.txt','body\n')
   // A project with a code graph and a symbol index, both ignored by Git
   writeFileSync(join(cwd,'.git','info','exclude'),'graphify-out/\n.codegraph/\n');for(const [dir,name] of [['game/graphify-out','graph.json'],['.codegraph','codegraph.db']]){mkdirSync(join(cwd,dir),{recursive:true});put(join(cwd,dir),name,'x')}
-  app=engine(ctx,file,trees)
+  app=engine(ctx,file,trees,{access:async()=>true})
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
   const ticks=async(n=6)=>{for(let i=0;i<n;i++)await app.tick()}

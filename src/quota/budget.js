@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url'
 import {resolve} from 'node:path'
 import {day,under,sharing,quarter} from './usage-scan.mjs'
 import {tested} from './test-time.mjs'
+import {account} from './quota.js'
 
 const names={anthropic:'Anthropic',openai:'OpenAI','codex-runtime':'OpenAI','kimi-coding':'Moonshot (Kimi)',moonshotai:'Moonshot (Kimi)',kimi:'Moonshot (Kimi)',unsloth:'Local models','lm-studio':'Local models',ollama:'Local models'}
 // Prompt sizes are stored in steps: up to 100k, up to 272k, above.
@@ -77,8 +78,21 @@ export function summarize(db,projects,now=Date.now(),shared=[]){
     providers:[...providers.values()].map(p=>({...p,models:[...p.models.values()].sort(most)})).sort(most),
     days:[...days].map(([day,x])=>({day,...x})),unpriced:[...unpriced].map(([name,calls])=>({name,calls})),skipped:db.skipped||0}
 }
+/** For pacing: sums per subscription, project ('' for the rest) and quarter of an hour, and what each session cost so far. */
+export function sums(db,projects,shared=[]){
+  const {find,guess}=owners(db,projects),out={sums:new Map(),totals:new Map(),sessions:new Map()},add=(m,q,x)=>m.set(q,(m.get(q)||0)+x),of=(m,k)=>{if(!m.has(k))m.set(k,new Map());return m.get(k)}
+  for(const [key,s] of Object.entries(db.files)){
+    const sid=key.slice(key.indexOf('/')+1)
+    for(const [k,n] of Object.entries(s.rows)){const [,model,step]=k.split('|'),price=db.prices?.[model];if(price)add(out.sessions,sid,cost(price,Number(step),n))}
+    for(const [k,n] of Object.entries(s.fine??{})){
+      const [at,model,step,...rest]=k.split('|'),cwd=rest.join('|'),price=db.prices?.[model];if(!price)continue
+      const x=cost(price,Number(step),n),id=account(model.split('/')[0]),q=Number(at);add(of(out.totals,id),q,x);add(of(of(out.sums,id),find(cwd)??(s.paths&&sharing(shared)(cwd)?guess(s):undefined)??''),q,x)
+    }
+  }
+  return out
+}
 export function budget(dir,file,projects,shared=[]){
-  let child,scannedAt=0,through=0,failed=false,closed=false,cache,stamp
+  let summed,child,scannedAt=0,through=0,failed=false,closed=false,cache,stamp
   const script=fileURLToPath(new URL('./usage-scan.mjs',import.meta.url))
   function scan(){
     if(child||closed||Date.now()-scannedAt<9000)return
@@ -105,6 +119,17 @@ export function budget(dir,file,projects,shared=[]){
       return cache.version>3?period(cache,projects(),from,to,objectives,shared):undefined
     }catch{return}
   }
+  // through: how far the logs were read. Nothing before they were read once since the start.
+  function ledger(){
+    if(Date.now()-through>120000)scan()
+    if(!through)return
+    try{
+      const at=statSync(file).mtimeMs;if(at!==stamp){cache=JSON.parse(readFileSync(file,'utf8'));stamp=at}
+      if(!(cache.version>3))return
+      const key=stamp+projects().map(p=>p.id+p.cwd).join();if(summed?.key!==key)summed={key,...sums(cache,projects(),shared)}
+      return {...summed,through}
+    }catch{return}
+  }
   // When the sessions of the board ran tests and waited to test. ready: false until older logs have been read once for this.
   function testing(){
     scan()
@@ -117,5 +142,5 @@ export function budget(dir,file,projects,shared=[]){
       return {...state,ready:true}
     }catch{return state}
   }
-  return {read,scan,spent,testing,close(){closed=true;child?.kill()}}
+  return {read,scan,spent,testing,ledger,close(){closed=true;child?.kill()}}
 }

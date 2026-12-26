@@ -48,7 +48,7 @@ Both return the same object, or the same as a JSON string:
 | `windows[].window` | yes | Name of the limit. Names that start with days, such as `7d`, take part in pacing. |
 | `windows[].leftPct` | yes | What is left, 0 to 100. |
 | `windows[].resetsAt` | yes | When it refills, as an ISO date in the future. |
-| `windows[].projectedLeftAtResetPct` | no | What will be left at the reset if use goes on like now. Can be negative. Needed for pacing. |
+| `windows[].projectedLeftAtResetPct` | no | What will be left at the reset if use goes on like now. Can be negative. Shown until Workstreams has measured the speed itself. |
 | `windows[].models` | no | The limit covers only models whose ID contains one of these words. |
 
 A model's quota is the lowest of all windows that cover it. A provider without valid windows cannot start work. `read()` is called often, so return a cached value.
@@ -82,7 +82,11 @@ What decides whether a session may start now:
 1. The provider is on under **Settings → Models**.
 2. More is left than what is **always kept free** (Usage, 5% unless changed), plus 1% for each session already running on the same subscription. Both can be changed, down to 0. A subscription that keeps 0% free gets no extra for running sessions either.
 3. Planning and building also leave alone what is **kept for reviews** (Usage), if that is more than what is always kept free. It can be set for a subscription and for a single model. The higher one counts.
-4. With **pacing** on for the project, the forecast at the reset is above the target.
+4. **Pacing** of the subscription (Usage, off at first) leaves room for the step:
+   - **Continuous**: the forecast for the reset, from the speed of the last hours, stays above the target with this step and the running ones counted.
+   - **Budget**: the expected cost of the step still fits in the amount of this timeframe, and in the share of its project if projects share.
+
+The cost of a step is the average of earlier steps of the same role, and what 1% is worth is measured from recent use. Both need DSH's session logs and a known price for the model.
 
 If not, the objective waits and says why. It takes no place meanwhile: with automatic starts, the next backlog item whose first session can start goes ahead. At most five items per project wait like this before new starts stop.
 

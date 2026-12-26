@@ -51,7 +51,7 @@ export function apply(ctx){
   mkdirSync(dir,{recursive:true,mode:0o700})
   const own=machine(ctx,dir)
   ctx.effect(()=>{
-    const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner paused all work.')}}})
+    const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner paused all work.')}},money:()=>spend.ledger()})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
     const prompts=asks({live:sid=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===sid)return o.live},hand:(sid,list)=>app.hand(sid,list)})
     const discord=notifier({asked:prompts.open,give:prompts.give,attach:app.attach,offer:o=>app.offer(o),file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a),off:()=>alive.off,spent:spend.spent,tests:()=>spend.testing().sessions,quotas:()=>app.route(true)})
@@ -95,6 +95,7 @@ export function apply(ctx){
         if(a.op==='supply')return reply(app.supply())
         if(a.op==='open')return reply(await app.peek(a.sid))
         if(a.op==='branches')return reply(await app.sources(a.project))
+        if(a.op==='paces')return reply(await app.paces())
         if(a.op==='usage')return reply(spend.read())
         if(a.op==='show'){
           const found=locate(a.path,app.db.projects.flatMap(p=>p.objectives.flatMap(o=>o.tree?.cwd?[[o.tree.cwd,p.cwd]]:[])))

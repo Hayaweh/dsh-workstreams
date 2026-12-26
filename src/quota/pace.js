@@ -1,0 +1,207 @@
+// How fast work may use up a subscription. Dollars are API list prices: a yardstick to compare steps and percent, not a bill.
+// Two ways to hold back: 'steady' looks at the speed of the last hours, 'budget' hands out an amount per timeframe.
+import {account} from './quota.js'
+const hour=3600000,quarter=900000
+export const plain={mode:'off',keep:5,last:0,every:24,at:'08:00'}
+export const everies=[1,2,3,4,6,8,12,24]
+const sum=x=>Object.values(x).reduce((a,b)=>a+b,0),dollars=n=>'$'+(n<10?Math.max(0,n).toFixed(1):Math.round(n).toLocaleString('en-US'))
+
+/** Spend between two moments, from sums per quarter of an hour. until: how far the logs were read; that quarter is still filling. */
+export function between(sums,from,to,until=Infinity){
+  let n=0
+  for(let q=Math.floor(from/quarter);q*quarter<to;q++){
+    const x=sums?.get(q);if(!x)continue
+    const a=q*quarter,b=Math.max(a+1,Math.min(a+quarter,until)),part=(Math.min(b,to)-Math.max(a,from))/(b-a)
+    if(part>0)n+=x*Math.min(1,part)
+  }
+  return n
+}
+/** What 1% was worth over the newest 10 points used, or undefined with less than 2. marks: [time, percent left], oldest first. */
+export function priceOf(marks,sums,until=Infinity){
+  let drop=0,money=0
+  for(let i=marks.length-1;i>0&&drop<10;i--){
+    const [a,x]=marks[i-1],[b,y]=marks[i];if(b>until||y>x+1)continue
+    drop+=x-y;money+=between(sums,a,b,until)
+  }
+  return drop>=2&&money>0?money/drop:undefined
+}
+/** Points used since a moment, counted from the last reset if that was later. */
+export function usedSince(marks,from,left){
+  let start=0;for(let i=1;i<marks.length;i++)if(marks[i][1]>marks[i-1][1]+1)start=i
+  const list=marks.slice(start);if(!list.length)return 0
+  return Math.max(0,(list.findLast(m=>m[0]<=from)??list[0])[1]-left)
+}
+/** The timeframe a moment is in. They start at a time of day and repeat every so many hours, also over a clock change. */
+export function frame(now,every,at){
+  const [h,m]=at.split(':').map(Number),d=new Date(now),day=n=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,h,m).getTime(),first=day(0)>now?-1:0
+  const start=day(first),from=start+Math.floor((now-start)/(every*hour))*every*hour
+  return {from,to:Math.min(from+every*hour,day(first+1))}
+}
+/** What each project may spend: its share, minus what it owes. Nobody goes below 0; what is still owed then stays in rest. */
+export function grants(total,shares,owed={}){
+  const all=sum(shares),raw=Object.entries(shares).map(([id,w])=>[id,w/all*total-(owed[id]||0)])
+  const short=raw.reduce((n,[,x])=>n+Math.max(0,-x),0),rich=raw.reduce((n,[,x])=>n+Math.max(0,x),0),cap={},rest={}
+  for(const [id,x] of raw){const cut=x>0&&rich?short*x/rich:0;cap[id]=Math.max(0,x-Math.min(x,cut));rest[id]=x<0?-x:-cut}
+  return {cap,rest}
+}
+/** Who owes whom after a timeframe. What was spent too much makes the next budget smaller, so every project already loses its share of
+ *  that. Who caused more than that pays the difference to the others. Spending less than allowed earns nothing. */
+export function settle(total,shares,owed,spent){
+  const {cap,rest}=grants(total,shares,owed),all=sum(shares),over=Math.max(0,sum(spent)-total)
+  const above=Object.fromEntries(Object.keys(spent).map(id=>[id,Math.max(0,spent[id]-(cap[id]||0))])),part=over/Math.max(over,sum(above),1e-9)
+  // What a project without a share spent too much is nobody's to pay back.
+  const mine=Object.keys(shares).reduce((n,id)=>n+(above[id]||0)*part,0),next={}
+  for(const id of Object.keys(shares)){const x=rest[id]+(above[id]||0)*part-shares[id]/all*mine;if(Math.abs(x)>=.005)next[id]=x}
+  return {over,owed:next,cap}
+}
+
+/** running: sessions at work as {p,o}. reads: whether an assignment only reads. money: what budget.js knows, see ledger() there. */
+export function pacer({db,commit,running,reads,money,clock=Date.now}){
+  const line=new Map(),cuts=new Map();let noting=false,known
+  const cfg=id=>({...plain,...db.pacing?.[id]}),rowOf=(rows,id)=>rows.find(r=>r.account===id&&r.week)??rows.find(r=>r.account===id)
+  const projects=()=>db.projects,step=o=>o.items[o.index],choice=o=>step(o)?.selection??o.planner,on=()=>Object.values(db.pacing??{}).some(x=>x.mode&&x.mode!=='off')
+  const shares=()=>{const list=projects().filter(p=>db.shares?.[p.id]>0).map(p=>[p.id,db.shares[p.id]]);return list.length?Object.fromEntries(list):undefined}
+  // Readings and costs of finished steps. Worked out again only when the logs were read again.
+  function facts(){
+    const led=money?.();if(known&&known.led?.sums===led?.sums&&known.size===size()){known.led=led;return known}
+    const marks={},costs=new Map(),add=(k,x)=>{if(!costs.has(k))costs.set(k,[]);costs.get(k).push(x)}
+    for(const [id,list] of Object.entries(db.marks??{}))marks[id]=[...list]
+    const runs=projects().flatMap(p=>p.objectives.flatMap(o=>o.runs.map(r=>({p,r})))).filter(({r})=>r.selection?.provider).sort((a,b)=>a.r.at-b.r.at),since=clock()-14*24*hour
+    for(const {p,r} of runs){
+      const id=account(r.selection.provider)
+      if(r.at>since&&!/fable/i.test(r.selection.model)){const [a,b]=r.quota??[];if(Number.isFinite(a))(marks[id]??=[]).push([r.at,a]);if(r.endedAt&&Number.isFinite(b))marks[id].push([r.endedAt,b])}
+      const x=led?.sessions.get(r.sid);if(!r.endedAt||r.void||!x)continue
+      const role=String(r.role).toLowerCase();add([id,p.id,role].join('|'),x);add([id,'',role].join('|'),x);add([id,'',r.access?.sandbox==='read-only'].join('|'),x)
+    }
+    for(const list of Object.values(marks))list.sort((a,b)=>a[0]-b[0])
+    return known={led,marks,costs,size:size(),price:{}}
+  }
+  const size=()=>Object.values(db.marks??{}).reduce((n,x)=>n+x.length,0)
+  const totalOf=(led,id)=>led?.totals.get(id),price=id=>{const f=facts();if(!(id in f.price))f.price[id]=priceOf(f.marks[id]??[],totalOf(f.led,id),f.led?.through);return f.price[id]}
+  // The average of the last steps like this one: same project and role, then the role anywhere, then any that reads or builds.
+  function cost(id,p,item){
+    const {costs}=facts(),role=String(item?.role??'Orchestrator').toLowerCase()
+    for(const k of [[id,p.id,role],[id,'',role],[id,'',!item||reads(item)]]){const list=costs.get(k.join('|'));if(list?.length>=3){const l=list.slice(-30);return l.reduce((a,b)=>a+b,0)/l.length}}
+    return price(id)
+  }
+  // What running sessions are still expected to spend, per project. One that is over its estimate still counts for something.
+  function due(id){
+    const {led}=facts(),out={};let n=0
+    for(const {p,o} of running())if(account(o.live.selection.provider)===id){n++;const c=cost(id,p,o.items[o.live.index]);if(c)out[p.id]=(out[p.id]||0)+Math.max(c-(led?.sessions.get(o.live.sid)||0),c*.2)}
+    return {n,out}
+  }
+  const spentBy=(led,id,from,now)=>Object.fromEntries(projects().map(p=>[p.id,between(led?.sums.get(id)?.get(p.id),from,now,led?.through)]))
+  const lifted=(c,week,now)=>!!(c.last&&week&&Date.parse(week.resetsAt)-now<=c.last*hour)
+  // Where the subscription ends up if it goes on as in the last hours. more: points a new step adds.
+  function course(id,week,keep,more,now){
+    const left=Math.max(.01,(Date.parse(week.resetsAt)-now)/hour),room=week.left-keep,speed=room/left,{n,out}=due(id),x=price(id),busy=x?sum(out)/x:n
+    // A dear step on a small plan needs a longer look back: it may start when enough quiet hours have paid for it.
+    const look=Math.min(left,Math.max(6,room>0?2*more/speed:6)),used=usedSince(facts().marks[id]??[],now-look*hour,week.left),rate=(used+busy+more)/look
+    return {end:week.left-Math.max(rate*left,busy+more),rate,look}
+  }
+  // Whether a project may still get work on this subscription in its timeframe.
+  const busy=(p,id)=>p.objectives.some(o=>['queued','running','stopping','merging'].includes(o.state)&&(o.live?account(o.live.selection.provider)===id:false)||['queued','running','merging'].includes(o.state)&&o.items.slice(Math.max(0,o.index)).some(x=>x.selection&&account(x.selection.provider)===id))
+  // How the budget stands. Use by anything else on this computer makes an automatic budget smaller, because it uses the same quota.
+  function tally(id,now){
+    const pool=db.pools?.[id];if(!pool?.from)return
+    const {led}=facts(),spent=spentBy(led,id,pool.from,now),mine=sum(spent),other=Math.max(0,between(totalOf(led,id),pool.from,now,led?.through)-mine),total=pool.auto?Math.max(0,pool.total-other):pool.total,soon=due(id).out,w=shares()
+    const v={pool,spent,other,total,soon,free:total-mine-sum(soon)};if(!w)return v
+    const {cap}=grants(total,w,pool.owed),at=id=>(spent[id]||0)+(soon[id]||0),above=id=>Math.max(0,at(id)-(cap[id]||0)),passed=Math.min(1,(now-pool.from)/(pool.to-pool.from))
+    // A share nobody asks for is released bit by bit, so that a project that comes back later still finds some of it.
+    const spare=projects().reduce((n,p)=>n+(busy(p,id)?0:Math.max(0,(cap[p.id]||0)-at(p.id))*passed),0)
+    return {...v,cap,room:pid=>(cap[pid]||0)-at(pid)+spare-(busy(projects().find(p=>p.id===pid),id)?0:Math.max(0,(cap[pid]||0)-at(pid))*passed)-projects().reduce((n,p)=>{const rest=sum(w)-(w[p.id]||0);return n+(p.id===pid||!rest?0:above(p.id)*(w[pid]||0)/rest)},0)}
+  }
+  /** Why a step has to wait for pacing, or ''. o: the objective it belongs to. */
+  function short(p,s,item,row,o){
+    const id=account(s.provider),c=cfg(id),now=clock(),week=row.week
+    if(c.mode==='off'||c.mode==='steady'&&!week||lifted(c,week,now))return ''
+    const key=id+(c.mode==='budget'&&shares()?'/'+p.id:''),first=line.get(key)
+    if(first&&first.id!==o?.id&&now-first.at<90000)return `Waiting for pacing: ${first.key} goes first on ${row.plan}.`
+    // never: it cannot start before the owner changes something or the next reset. It does not hold up the others.
+    const {why='',never}=c.mode==='steady'?slow(id,p,item,row,c,now):dear(id,p,item,row,c,now)
+    if(why&&!never&&noting&&o)line.set(key,{id:o.id,key:o.key||'other work',at:now})
+    return why&&'Waiting for pacing: '+why
+  }
+  function slow(id,p,item,row,c,now){
+    const x=price(id),more=x?cost(id,p,item)/x:db.each??1,{end}=course(id,row.week,c.keep,more,now)
+    if(end>=c.keep)return {}
+    if(row.week.left-more<c.keep)return {never:true,why:`this step would leave ${row.plan} below ${c.keep}%. It can start after the reset.`}
+    return {why:`with this step, ${row.plan} is on course ${end<0?'to run out before it resets':`for ${Math.floor(end)}% left at its reset`}. Target: ${c.keep}% left.`}
+  }
+  function dear(id,p,item,row,c,now){
+    const {led}=facts();if(!led||now-led.through>30*60000)return {why:'reading what was spent so far.'}
+    const v=tally(id,now);if(!v)return {why:Number.isFinite(c.amount)?'the first budget is being set.':`not enough use of ${row.plan} yet to know what 1% is worth. A fixed amount works right away.`}
+    const x=cost(id,p,item)??0,room=Math.min(v.free,v.room?v.room(p.id):Infinity);if(x<=room&&room>0)return {}
+    const w=shares(),all=Number.isFinite(c.amount)?c.amount:v.total,most=w?all*(w[p.id]||0)/sum(w):all
+    if(w&&!w[p.id])return {never:true,why:`${p.name} has no share of the ${row.plan} budget. It can use what the other projects leave.`}
+    if(x>most&&v.pool.total>0)return {never:true,why:`a step like this costs about ${dollars(x)}, more than the whole budget${w?' of '+p.name:''} of ${dollars(most)}. Raise it or take a longer timeframe under Usage → Pacing.`}
+    return {why:`${w?p.name+' has':'there is'} ${dollars(Math.max(0,room))} of the ${row.plan} budget left, and this step costs about ${dollars(x)}. New budget: ${new Date(v.pool.to).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}.`}
+  }
+  /** Work that waits for the same paced subscription, in the order it may go on: what the owner moved up, then what began first. */
+  function order(queue){
+    if(!on())return queue
+    const paced=queue.map((x,i)=>({x,i,id:account(choice(x.o)?.provider)})).filter(y=>cfg(y.id).mode!=='off');if(paced.length<2)return queue
+    const start=o=>o.runs.find(r=>r.index>=0)?.at??Infinity,now=clock(),w=shares(),lag=new Map()
+    // Without timeframes, the project that is furthest behind its share of the last day goes first. That also pays back what a step cost too much.
+    const behind=(id,p)=>{
+      if(!w||cfg(id).mode!=='steady')return 0
+      if(!lag.has(id)){const s=spentBy(facts().led,id,now-24*hour,now),soon=due(id).out;for(const k in s)s[k]+=soon[k]||0;lag.set(id,{s,all:sum(s)})}
+      const {s,all}=lag.get(id);return (w[p.id]||0)/sum(w)*all-s[p.id]
+    }
+    const rank=({x:{p,o},id})=>[o.raised?0:1,-behind(id,p),start(o),o.parent?Math.min(...p.objectives.filter(y=>y.parent===o.parent).map(start)):Infinity,o.queuedAt||0]
+    const list=paced.map(y=>({y,k:rank(y)})).sort((a,b)=>{const i=a.k.findIndex((v,j)=>v!==b.k[j]);return i<0?0:a.k[i]-b.k[i]}).map(z=>z.y.x),out=[...queue]
+    paced.forEach((y,j)=>{out[y.i]=list[j]});return out
+  }
+  // Ends a timeframe and works out the next budget. The logs have to be read up to that moment first.
+  function roll(id,week,now){
+    const c=cfg(id),pool=db.pools?.[id],{led}=facts(),fixed=Number.isFinite(c.amount);if(!led)return false
+    const f=frame(now,c.every,c.at),moved=pool?.from&&!fixed&&week&&Date.parse(week.resetsAt)-pool.reset>hour,over=pool?.from&&now>=pool.to,up=lifted(c,week,now)
+    if(pool?.from&&!over&&!moved&&!up)return false
+    if(up&&!pool?.from)return false
+    let {debt=0,owed={},log=[]}=pool??{},from=now
+    if(pool?.from){
+      const at=over?pool.to:cuts.get(id)??cuts.set(id,now).get(id);if(led.through<at)return false
+      cuts.delete(id)
+      const spent=spentBy(led,id,pool.from,at),other=Math.max(0,between(totalOf(led,id),pool.from,at,led.through)-sum(spent)),total=pool.auto?Math.max(0,pool.total-other):pool.total,w=shares(),r=w?settle(total,w,owed,spent):{over:Math.max(0,sum(spent)-total),owed:{}}
+      log=[{from:pool.from,to:at,total:pool.total,spent,other,over:r.over,owed:r.owed},...log].slice(0,14)
+      owed=r.owed;if(!pool.auto)debt+=r.over
+      if(over&&f.from-at<1000&&now-at<600000)from=at
+    }
+    if(up){db.pools={...db.pools,[id]:{debt,owed,log}};return true}
+    let total
+    if(fixed){total=Math.max(0,c.amount-debt);debt=Math.max(0,debt-c.amount)}
+    else{
+      const x=price(id);if(!x||!week){if(pool?.from)db.pools={...db.pools,[id]:{debt,owed,log}};return !!pool?.from}
+      debt=0;const reset=Date.parse(week.resetsAt);total=Math.max(0,week.left-c.keep)*x*Math.min(1,(f.to-now)/(reset-now))
+    }
+    db.pools={...db.pools,[id]:{from,to:f.to,total,auto:!fixed,debt,owed,log,...(week?{reset:Date.parse(week.resetsAt)}:{})}};return true
+  }
+  /** Notes readings that changed and starts new budgets. Called about once a minute. */
+  function gauge(rows){
+    const now=clock();let changed=false
+    for(const id of new Set(rows.map(r=>r.account))){
+      const week=rowOf(rows,id)?.week
+      if(week){const list=(db.marks??={})[id]??=[];if(list.at(-1)?.[1]!==week.left){list.push([now,week.left]);db.marks[id]=list.slice(-300);changed=true}}
+      if(cfg(id).mode==='budget'&&roll(id,week,now))changed=true
+    }
+    if(changed)commit()
+  }
+  /** Saves what the owner chose. Another amount changes the running budget; another schedule starts a new one. */
+  function change(id,patch){
+    const was=cfg(id),c={...was,...patch};if(c.amount==null)delete c.amount
+    db.pacing={...db.pacing,[id]:c};const pool=db.pools?.[id];line.clear();if(!pool)return
+    if(c.mode!=='budget'){const {[id]:_,...rest}=db.pools;db.pools=rest;return}
+    if(pool.from&&!pool.auto&&Number.isFinite(c.amount)&&c.every===was.every&&c.at===was.at)pool.total=Math.max(0,pool.total+c.amount-was.amount)
+    else if(['every','at','keep','amount'].some(k=>c[k]!==was[k])&&!(Number.isFinite(c.amount)&&c.keep!==was.keep))db.pools={...db.pools,[id]:{debt:pool.debt,owed:pool.owed,log:pool.log}}
+  }
+  /** For the page: how every subscription stands. */
+  function view(rows){
+    const now=clock(),{led}=facts(),w=shares()
+    return [...new Set([...rows.map(r=>r.account),...Object.keys(db.pacing??{})])].map(id=>{
+      const row=rowOf(rows,id),week=row?.week,c=cfg(id),v=c.mode==='budget'&&tally(id,now),run=week&&course(id,week,c.keep,0,now)
+      return {id,plan:row?.plan,...c,...(week?{left:week.left,resetsAt:week.resetsAt,end:Math.round(run.end),perHour:run.rate,look:Math.round(run.look)}:{}),price:price(id),lifted:lifted(c,week,now),read:led?.through,
+        ...(v?{budget:{from:v.pool.from,to:v.pool.to,total:v.total,other:v.pool.auto?v.other:0,debt:v.pool.debt||0,spent:sum(v.spent),soon:sum(v.soon),last:v.pool.log?.[0],projects:projects().filter(p=>w?.[p.id]||v.spent[p.id]>.005||v.soon[p.id]).map(p=>({id:p.id,name:p.name,cap:v.cap?.[p.id],spent:v.spent[p.id]||0,soon:v.soon[p.id]||0,owes:v.pool.owed?.[p.id]||0}))}}:{})}
+    })
+  }
+  return {short,order,gauge,change,view,on,note(yes){noting=yes;if(yes)line.clear()}}
+}

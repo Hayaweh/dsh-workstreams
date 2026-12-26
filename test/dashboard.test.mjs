@@ -245,6 +245,8 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
   fresh();delete db.update
 }
 fresh();click('usage');assert.match(JSON.stringify(render()),/Reading your session history/)
+// Two parts of the page with the same style name spoil each other: the daily report once squeezed the chart of the last 30 days
+{const css=(await import('node:fs')).readFileSync(new URL('../src/client.js',import.meta.url),'utf8');for(const [name,n] of [['daily',0],['parts',2]])assert.equal(css.split('.wsb .'+name+'{').length-1,n,name)}
 // Quota per subscription with its forecast, and the cost of each day
 {
   const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),was=state[1],all=()=>words(render().find(x=>x.props?.className==='usage')),soon=new Date(Date.now()+2*864e5).toISOString(),row=(left,pace,more)=>({...selection,left,account:'local',plan:'My plan',efforts:[],...(pace?{pace:{window:'7d',used:100-left,resetsAt:soon,left:pace}}:{}),...more})
@@ -517,15 +519,23 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   s.report={channel:'1',time:'09:00',zone:'Asia/Tokyo',next:Date.UTC(2026,11,27)};fresh();window.dshWorkstreams.set('discord',s);theme('Discord');assert.match(JSON.stringify(render()),/Next: Sunday,? 27 December at 09:00/);assert.equal(control('Time zone').props.value,'Asia/Tokyo')
   const n=calls.length;control('Time of the daily report').props.onChange({target:{value:'18:30'}});assert.equal(calls.length,n);control('Time of the daily report').props.onBlur();await new Promise(r=>setTimeout(r));assert.deepEqual([calls.at(-1).time,calls.at(-1).zone,calls.at(-1).channel],['18:30','Asia/Tokyo',undefined]);global.fetch=was
 }
-// Typed numbers: saved once, when done typing, and never when out of range. Pacing target and switches under Usage.
+// Typed numbers: saved once, when done typing, and never when out of range. Pacing per subscription under Usage.
 {
   const sent=[],was=global.fetch;global.fetch=async(_,q)=>{const a=JSON.parse(q.body);if(!['state','models','discord'].includes(a.op))sent.push(a);return {ok:true,json:async()=>a.op==='discord'?{people:[],channels:[]}:db}}
   const type=(label,value)=>control(label).props.onChange({target:{value}}),leave=label=>control(label).props.onBlur()
   fresh();click('settings');type('Sessions at once','1');type('Sessions at once','12');assert.equal(sent.length,0);leave('Sessions at once');assert.deepEqual([sent.length,sent[0].limit],[1,12])
   for(const bad of ['0','101','2.5','']){type('Sessions at once',bad);leave('Sessions at once')}assert.equal(sent.length,1);assert.match(JSON.stringify(render()),/whole number from/)
   type('Extra review rounds','20');leave('Extra review rounds');assert.equal(sent.at(-1).rounds,20)
-  fresh();click('usage');type('Pacing target','15');leave('Pacing target');assert.equal(sent.at(-1).pace,15)
-  control('Pace '+project.name).props.onChange({target:{checked:true}});assert.deepEqual([sent.at(-1).op,sent.at(-1).on,sent.at(-1).project],['pacing',true,project.id]);global.fetch=was
+  fresh();click('usage');{
+    const old=state[1];state[1]=[{...selection,left:60,account:'local',plan:'My plan',efforts:[]}];const last=()=>sent.at(-1).pacing,mode=name=>render().find(x=>x.props?.['aria-label']==='Pacing: My plan').children.flat().find(x=>x.children[0]===name)
+    assert.equal(mode('Off').props['aria-pressed'],true);mode('Continuous').props.onClick();assert.deepEqual(last(),{account:'local',mode:'steady'});db.pacing={local:{mode:'steady',keep:5}};fresh();click('usage');type('Left at the reset: My plan','15');leave('Left at the reset: My plan');assert.deepEqual(last(),{account:'local',keep:15})
+    db.pacing.local.mode='budget';fresh();click('usage');assert.equal(control('Amount: My plan').props.value,'auto');control('Amount: My plan').props.onChange({target:{value:'fixed'}});assert.deepEqual(last(),{account:'local',amount:100});control('New budget: My plan').props.onChange({target:{value:'6'}});assert.equal(last().every,6);type('Time: My plan','07:30');leave('Time: My plan');assert.equal(last().at,'07:30')
+    db.pacing.local.amount=80;const id=db.projects[0].id;db.shares={[id]:1};fresh();click('usage');render();window.dshWorkstreams.set('paces',[{id:'local',price:12,perHour:1.5,end:20,look:6,resetsAt:new Date(Date.now()+9e7).toISOString(),budget:{from:1,to:Date.now()+9e6,total:80,spent:50,soon:10,other:0,last:{over:7},projects:[{id,name:'Alpha',cap:80,spent:50,soon:10,owes:4}]}}]);state.length=2
+    const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),said=words(render().find(x=>x.props?.className==='usage'))
+    assert.match(said,/\$20\.00 left of \$80\.00 · \$50\.00 used, \$10\.00 expected for running steps/);assert.match(said,/Alpha\$60\.00 of \$80\.00, \$4\.00 paid back to the others/);assert.match(said,/exceeded by \$7\.00/);assert.match(said,/1% is worth about \$12\.00/);assert.match(said,/On course for 20% left at the reset/)
+    control('Share between projects').props.onClick();assert.equal(sent.at(-1).shares,null);delete db.shares;delete db.pacing;window.dshWorkstreams.delete('paces');state[1]=old
+  }
+  global.fetch=was
 }
 // The queue: the list behind its number, in the order of the engine, and three ways to change that order
 {

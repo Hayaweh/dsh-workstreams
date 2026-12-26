@@ -35,7 +35,7 @@ try{
   save(cwd,'car.txt','body\n')
   // A project with a code graph and a symbol index, both ignored by Git
   writeFileSync(join(cwd,'.git','info','exclude'),'graphify-out/\n.codegraph/\n');for(const [dir,name] of [['game/graphify-out','graph.json'],['.codegraph','codegraph.db']]){mkdirSync(join(cwd,dir),{recursive:true});put(join(cwd,dir),name,'x')}
-  app=engine(ctx,file,trees)
+  app=engine(ctx,file,trees,{access:async()=>true})
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
   const ticks=async(n=6)=>{for(let i=0;i<n;i++)await app.tick()}
@@ -91,7 +91,7 @@ try{
   await turn(p1,'Good\nWORK_DONE');assert.equal(get(p1).state,'accepted');assert.equal(get(three).live?.role,'Integrator',get(three).note);assert.ok(!get(p2).live)
   await turn(three,'Merged\nWORK_DONE',at=>put(at,'car.txt','moved gamma\n'));assert.ok(get(p2).live,get(three).state+' '+get(three).note);assert.equal(read(get(p2).tree.cwd,'car.txt'),'moved gamma\n')
   // Restart during a resolution: it goes on by itself
-  save(cwd,'car.txt','again\n');await pass(p2);assert.equal(get(three).live?.role,'Integrator');app.close();app=engine(ctx,file,trees);assert.equal(get(three).state,'running')
+  save(cwd,'car.txt','again\n');await pass(p2);assert.equal(get(three).live?.role,'Integrator');app.close();app=engine(ctx,file,trees,{access:async()=>true});assert.equal(get(three).state,'running')
   await turn(three,'Merged\nWORK_DONE',at=>put(at,'car.txt','again gamma\n'));assert.equal(get(three).live.role,'Reviewer');await turn(three,'Good\nWORK_DONE');assert.equal(get(three).state,'verification')
   const auto=x=>app.action({op:'auto',project:app.db.projects[0].id,prev:app.db.projects[0].rev||0,start:false,plans:false,teams:false,results:false,at:1,...x});await auto({conflicts:false});assert.deepEqual([app.db.projects[0].autoresolve,app.db.projects[0].auto],[false,undefined]);await auto({});assert.equal(app.db.projects[0].autoresolve,false,'left alone when it is not named');save(cwd,'car.txt','off\n');await minute();assert.equal(get(three).state,'verification');assert.ok(!get(three).live);await assert.rejects(auto({conflicts:1}),/Choose who/)
   console.log('PASS milestone updated mid-way, restart during a resolution, and switched off')

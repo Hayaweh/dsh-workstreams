@@ -2,6 +2,26 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.63 - 2026-12-26
+
+### New
+
+- **Pacing per subscription,** under **Usage**. Each one can be **Off**, **Continuous** or on a **Budget**. It replaces the pacing per project; if you had that on, both subscriptions start with Continuous and your target.
+  - **Continuous** starts a new step only while the forecast for the reset stays above your target. The forecast now uses the last hours instead of the average since the reset, and counts what running steps still need.
+  - **Budget** hands out an amount per timeframe, for example every day at 08:00: a fixed one, or an automatic one that spreads what is left evenly until the reset.
+- **Projects can share budgets,** for example 70% and 30%. If a step costs more than its project had left, that project pays it back to the others from its next budgets. A part that a project does not need goes to the others bit by bit.
+- **Free use before the reset:** pacing can end some hours before, so that nothing is left over.
+
+### Better
+
+- With pacing on, the work that began first goes on first, and nothing overtakes it. If there is room for one step, one starts.
+- You see what 1% of a subscription is worth now, measured from your own use.
+- Workstreams starts far fewer Git processes: 2 instead of 6 for each check of a worktree. On a busy computer, steps start and finish sooner.
+
+### Fixed
+
+- The chart of the last 30 days under **Usage** shows its bars again.
+
 ## 0.2.62 - 2026-12-26
 
 ### Better

@@ -53,7 +53,7 @@ try{
   mkdirSync(cwd)
   const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
   git(cwd,'init','-q','-b','main');for(const [k,v] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']])git(cwd,'config',k,v)
-  writeFileSync(join(cwd,'car.txt'),'body\n');git(cwd,'add','-A');git(cwd,'commit','-qm','car');app=engine(ctx,file,trees)
+  writeFileSync(join(cwd,'car.txt'),'body\n');git(cwd,'add','-A');git(cwd,'commit','-qm','car');app=engine(ctx,file,trees,{access:async()=>true})
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
   const ticks=async(k=6)=>{for(let i=0;i<k;i++)await app.tick()},minutes=async m=>{ahead+=m*60000;await ticks()}
@@ -115,7 +115,7 @@ try{
   // A very slow disk does not hold up the page: the read goes on by itself, once, and its result is used
   const w=await begin('Slow'),slow=sid(w);say(slow,'Working',true);k=started.length;let open;gate=new Promise(r=>{open=r});restart({patience:20});reads=0
   const began=performance.now();await ticks();assert.ok(performance.now()-began<10000,'tick does not wait for the read');const asked=reads;assert.ok(asked>0);await ticks();assert.equal(reads,asked,'the same read goes on');assert.equal(get(w).state,'running');assert.ok(!started.slice(k).some(x=>x[0]===slow))
-  gate=undefined;open();app.close();app=engine(ctx,file,trees);await ticks();assert.equal(sid(w),slow);assert.ok(started.slice(k).some(x=>x[0]===slow&&/cut off before you finished/.test(x[1])));console.log('PASS a slow read holds nobody up')
+  gate=undefined;open();app.close();app=engine(ctx,file,trees,{access:async()=>true});await ticks();assert.equal(sid(w),slow);assert.ok(started.slice(k).some(x=>x[0]===slow&&/cut off before you finished/.test(x[1])));console.log('PASS a slow read holds nobody up')
   assert.ok(JSON.parse(readFileSync(file,'utf8')).projects.length)
 }finally{
   app?.close();Date.now=now

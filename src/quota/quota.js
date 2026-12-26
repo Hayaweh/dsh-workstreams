@@ -23,6 +23,11 @@ export function forecast(plans,provider,model){
   const [w]=(limits(plans,provider,model)||[]).filter(x=>/^\d+d/.test(x.window)&&Number.isFinite(x.projectedLeftAtResetPct)).sort((a,b)=>a.projectedLeftAtResetPct-b.projectedLeftAtResetPct)
   return w&&{window:w.window,left:Math.round(w.projectedLeftAtResetPct),used:100-w.leftPct,resetsAt:w.resetsAt}
 }
+// The limit that pacing works with: the one of days that leaves the least per hour. Limits for some models only do not count.
+export function week(plans,provider,model){
+  const now=Date.now(),each=w=>w.leftPct/(Date.parse(w.resetsAt)-now),[w]=(limits(plans,provider,model)||[]).filter(x=>/^\d+d/.test(x.window)&&(!only(x)||x.models)).sort((a,b)=>each(a)-each(b))
+  return w&&{left:w.leftPct,resetsAt:w.resetsAt}
+}
 /** Where quota comes from: another plugin's service, a tool, or nowhere. */
 export function supplier(ctx){
   const service=ctx.get?.('workstreamsQuota');if(service)return {kind:'service',read:()=>service.read()}
@@ -47,8 +52,8 @@ export async function catalog(ctx,{allowed,unmetered=false,empty=false,floor=()=
       const left=p?quota(plans,provider,model):null
       const least=floor(account(provider)),out=!!p&&!(left>least);if(out&&!(empty&&p.active!==false))continue
       try{
-        const info=await ctx.llm.resolveModelInfo(provider,model),back=out&&refilled(plans,provider,model,least),pace=p&&forecast(plans,provider,model)
-        rows.push({provider,model,left,...(out?{empty:true}:{}),...(back?{back}:{}),account:account(provider),plan:p?.label??known[account(provider)]??provider,...(pace?{pace}:{}),efforts:info.reasoning?.efforts.map(e=>e.id)??[]})
+        const info=await ctx.llm.resolveModelInfo(provider,model),back=out&&refilled(plans,provider,model,least),pace=p&&forecast(plans,provider,model),days=p&&week(plans,provider,model)
+        rows.push({provider,model,left,...(out?{empty:true}:{}),...(back?{back}:{}),account:account(provider),plan:p?.label??known[account(provider)]??provider,...(pace?{pace}:{}),...(days?{week:days}:{}),efforts:info.reasoning?.efforts.map(e=>e.id)??[]})
       }catch{ /* Unresolved routes are not eligible. */ }
     }
   }

@@ -40,7 +40,7 @@ try{
   save(cwd,'news.txt','new\n');const newest=save(cwd,'car.txt','body red\n')
   assert.deepEqual((await branches(cwd)).map(x=>x.name).sort(),['ABC-1','ABC-2','ABC-3','origin/ABC-9']) // merged work and copies are left out
 
-  app=engine(ctx,file,trees)
+  app=engine(ctx,file,trees,{access:async()=>true})
   const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
   const ticks=async(n=6)=>{for(let i=0;i<n;i++)await app.tick()}
