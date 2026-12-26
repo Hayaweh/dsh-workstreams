@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.65 - 2026-12-26
+
+### Better
+
+- **Limits and pacing** are together now, on one card per subscription under **Usage**: what is always kept free, what is kept for reviews, and the pacing. The section at the bottom of the page is gone. Your settings stay as they are.
+- **Choose which projects share.** Each project has its own switch. One that is off starts nothing on paced subscriptions, and its waiting steps say so. New projects are off until you turn them on.
+- The bar of a subscription marks what is always kept free, what is kept for reviews, and an even pace.
+
 ## 0.2.64 - 2026-12-26
 
 ### Better

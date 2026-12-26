@@ -60,7 +60,7 @@ function world({left=80,h=50}={}){
   // What is not used is gone
   w.now+=H;w.end(a.objectives.find(o=>o.key==='A4'),1);for(const k of ['A5','A6'])a.objectives.find(o=>o.key===k).state='accepted';w.now=new Date(2026,11,28,8,1).getTime();w.reset=w.now+90*H;w.round();assert.equal(Math.round(w.db.pools.anthropic.total),100)
   // A step dearer than the whole budget never starts, and says what to do
-  w.pace.change('anthropic',{amount:20});assert.equal(Math.round(w.db.pools.anthropic.total),20,'the running budget follows');w.queued(b,'B1');r=w.all();assert.deepEqual(r.list,[]);assert.match(r.why.B1,/costs about \$3\d, more than the whole budget of \$20\. Raise it or take a longer timeframe under Usage → Pacing/);w.now+=48*H;w.reset+=48*H;assert.deepEqual(w.all().list,[],'not in the next one either')
+  w.pace.change('anthropic',{amount:20});assert.equal(Math.round(w.db.pools.anthropic.total),20,'the running budget follows');w.queued(b,'B1');r=w.all();assert.deepEqual(r.list,[]);assert.match(r.why.B1,/costs about \$3\d, more than the whole budget of \$20\. Raise it or take a longer timeframe under Usage → Limits and pacing/);w.now+=48*H;w.reset+=48*H;assert.deepEqual(w.all().list,[],'not in the next one either')
   // It does not hold up the others for ever
   w.past(b,'Reviewer',5);w.queued(b,'B2','Reviewer');assert.deepEqual(w.all().list,['B2'])
   w.pace.change('anthropic',{mode:'off'});assert.deepEqual(w.all().list,['B1']);assert.equal(w.db.pools.anthropic,undefined)
@@ -89,7 +89,14 @@ console.log('PASS automatic budget, other use, early reset and the last hours')
   // A project without work leaves its part to the other, a bit more every hour
   const v=world(),[c]=v.db.projects;v.past(c,'Engineer',30);v.db.shares={a:1,b:1};v.pace.change('anthropic',{mode:'budget',amount:100});for(const k of ['A1','A2','A3','A4'])v.queued(c,k);v.pace.gauge(v.rows());v.db.pools.anthropic.from=v.now;assert.deepEqual(v.all().list,['A1']);v.now+=12*H;assert.ok(v.all().list.length>=1,'half of the day has passed')
 }
-console.log('PASS shares, paying back and unused shares')
+{
+  // A project that is turned off starts nothing on a paced subscription, in any mode, and holds nobody up. Elsewhere it goes on
+  for(const mode of [{mode:'budget',amount:100},{mode:'steady',keep:5},{mode:'steady',keep:5,last:72}]){
+    const w=world(),[a,b]=w.db.projects;w.past(a,'Engineer',30);w.db.shares={b:1};w.queued(a,'A1','Engineer',{raised:true});w.queued(b,'B1');assert.deepEqual(w.all().list.sort(),['A1','B1'],'not paced');for(const p of [a,b])for(const o of p.objectives)if(o.live)w.end(o,30)
+    w.pace.change('anthropic',mode);w.queued(a,'A2','Engineer',{raised:true});w.queued(b,'B2');const r=w.all();assert.deepEqual(r.list,['B2'],JSON.stringify(mode));assert.match(r.why.A2,/A is turned off for paced subscriptions, like Claude\. Turn it on under Usage/)
+  }
+}
+console.log('PASS shares, paying back, unused shares and projects that are turned off')
 {
   // Continuous: an even line from 100% at the start of the week to the target at the reset. With 50 of 168 hours to go it is at 33%
   const w=world({left:60,h:50}),[a]=w.db.projects;w.past(a,'Engineer',80);w.pace.change('anthropic',{mode:'steady',keep:5});for(let i=0;i<12;i++)w.queued(a,'S'+i);let r=w.all();assert.deepEqual(r.list,['S0','S1','S2'],'26% to spare, 8% each');near(w.pace.view(w.rows())[0].line,33.3,.1);assert.match(r.why.S3,/an even pace until the reset has room for this step on Claude around \w+,? \d\d:\d\d\./);assert.match(r.why.S4,/S3 goes first/)

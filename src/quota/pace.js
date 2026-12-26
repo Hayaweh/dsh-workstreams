@@ -115,9 +115,11 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
   }
   /** Why a step has to wait for pacing, or ''. o: the objective it belongs to. */
   function short(p,s,item,row,o){
-    const id=account(s.provider),c=cfg(id),now=clock(),week=row.week
-    if(c.mode==='off'||c.mode==='steady'&&!week||lifted(c,week,now))return ''
-    const key=id+(c.mode==='budget'&&shares()?'/'+p.id:''),first=line.get(key)
+    const id=account(s.provider),c=cfg(id),now=clock(),week=row.week,w=shares();if(c.mode==='off')return ''
+    // A project without a share gets nothing of a paced subscription. It is not in line, so it never holds up the others.
+    if(w&&!w[p.id])return `Waiting for pacing: ${p.name} is turned off for paced subscriptions, like ${row.plan}. Turn it on under Usage → Limits and pacing → Share between projects.`
+    if(c.mode==='steady'&&!week||lifted(c,week,now))return ''
+    const key=id+(c.mode==='budget'&&w?'/'+p.id:''),first=line.get(key)
     if(first&&first.id!==o?.id&&now-first.at<90000)return `Waiting for pacing: ${first.key} goes first on ${row.plan}.`
     // never: it cannot start before the owner changes something or the next reset. It does not hold up the others.
     const {why='',never}=c.mode==='steady'?slow(id,p,item,row,c,now):dear(id,p,item,row,c,now)
@@ -135,9 +137,8 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     const {led}=facts();if(!led||now-led.through>30*60000)return {why:'reading what was spent so far.'}
     const v=tally(id,now);if(!v)return {why:Number.isFinite(c.amount)?'the first budget is being set.':`not enough use of ${row.plan} yet to know what 1% is worth. A fixed amount works right away.`}
     const x=cost(id,p,item)??0,room=Math.min(v.free,v.room?v.room(p.id):Infinity);if(x<=room&&room>0)return {}
-    const w=shares(),all=Number.isFinite(c.amount)?c.amount:v.total,most=w?all*(w[p.id]||0)/sum(w):all
-    if(w&&!w[p.id])return {never:true,why:`${p.name} has no share of the ${row.plan} budget. It can use what the other projects leave.`}
-    if(x>most&&v.pool.total>0)return {never:true,why:`a step like this costs about ${dollars(x)}, more than the whole budget${w?' of '+p.name:''} of ${dollars(most)}. Raise it or take a longer timeframe under Usage → Pacing.`}
+    const w=shares(),all=Number.isFinite(c.amount)?c.amount:v.total,most=w?all*w[p.id]/sum(w):all
+    if(x>most&&v.pool.total>0)return {never:true,why:`a step like this costs about ${dollars(x)}, more than the whole budget${w?' of '+p.name:''} of ${dollars(most)}. Raise it or take a longer timeframe under Usage → Limits and pacing.`}
     return {why:`${w?p.name+' has':'there is'} ${dollars(Math.max(0,room))} of the ${row.plan} budget left, and this step costs about ${dollars(x)}. New budget: ${new Date(v.pool.to).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}.`}
   }
   /** Work that waits for the same paced subscription, in the order it may go on: what the owner moved up, then what began first. */

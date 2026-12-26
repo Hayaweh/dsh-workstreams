@@ -79,6 +79,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - Projects that share: the part that was spent too much makes the next budget smaller, so every project already loses its share of it. `settle` moves the rest: who caused more than that pays the difference to the others. What cannot be paid from one budget stays for the next. Spending less than allowed earns nothing.
 - The share of a project without work is released in step with the time that has passed, so that it still finds some when it comes back.
 - The first step in line that does not fit holds its place, and nothing overtakes it. A step that costs more than the whole budget of its project cannot start at all. It says so, and the others pass it.
+- A project without a share starts nothing on a paced subscription, also not from what others leave or in the free hours before a reset. It is not in line, so it holds nobody up. A project created later has no share until the owner gives it one.
 - With shares and no timeframe, the project furthest behind its share of the last 24 hours goes first.
 
 ## Unattended work
