@@ -105,6 +105,7 @@ Also:
 - Reading the board does not wait for the engine, which can be busy with Git or a slow session. Clicks do wait for it, so that two changes never mix.
 - Teams and Project keep what was typed in them, so they stay on the page behind the other tabs. They are drawn only while they are shown, and not before the first visit. So the styles of the whole page belong to `Page`, not to a part of it.
 - Making a formatter for dates or prices is slow. Use `written`, which makes each kind once.
+- DSH removes a page that fails until the plugin is loaded again. So each part of the page has a frame (`Guard`) that shows the failure and offers another try, and the rest keeps working. What `kept` holds outlives an update of the page, so what is read from it is checked.
 
 ## After a restart or crash
 

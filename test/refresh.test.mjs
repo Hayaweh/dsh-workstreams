@@ -26,5 +26,19 @@ down=true;await wait(16);assert.equal(count(),6);assert.equal(state[1][0].left,3
 down=false;left=28;await wait(16);assert.equal(state[1][0].left,28,'and the next one is taken')
 click(page,'board');page=await draw();const n=count();await wait(30);assert.equal(count(),n,'less often elsewhere')
 left=20;click(page,'Refresh quotas');await settle();assert.equal(state[1][0].left,20)
+// Going to another page of DSH and back: what was kept is read again
 for(const e of effects)e?.off?.()
+assert.ok(Array.isArray(window.dshWorkstreams.get('models')),'what is kept for the next visit is the list itself')
+state.length=0;effects.length=0;page=await draw();assert.equal(state[1][0].left,20,'the page opens again')
+for(const e of effects)e?.off?.()
+// What an earlier version left behind in an open window
+window.dshWorkstreams.set('models',()=>[]);state.length=0;effects.length=0;await draw();assert.ok(Array.isArray(state[1]));for(const e of effects)e?.off?.()
+// A failure stays where it happened, and can be tried again
+react.Component=class{constructor(p){this.props=p}setState(x){Object.assign(this.state,x)}}
+await import('../src/client.js?guard')
+const outer=Page(),Guard=outer.type,make=props=>Object.assign(new Guard(props),{}),guard=make(outer.props),text=x=>Array.isArray(x)?x.map(text).join(' '):x?.type?text(x.children):typeof x==='string'?x:''
+guard.props={...outer.props,children:'inside'};assert.equal(guard.render(),'inside')
+Object.assign(guard.state,Guard.getDerivedStateFromError(Error('Broken here')));assert.match(text(guard.render()),/Workstreams could not be shown.*Broken here.*Try again/s)
+assert.equal(Guard.getDerivedStateFromProps({at:guard.state.at},guard.state),null);assert.equal(Guard.getDerivedStateFromProps({at:'elsewhere'},guard.state).bad,null,'another tab is not affected')
+window.dshWorkstreams.set('new goal',{v:'typed'});click(guard.render(),'Try again');assert.equal(guard.render(),'inside');assert.ok(!window.dshWorkstreams.has('models'));assert.ok(window.dshWorkstreams.has('new goal'),'what was typed stays')
 process.exit(0)

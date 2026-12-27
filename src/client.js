@@ -9,6 +9,22 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     const [v,set]=S(()=>{const k=kept.get(key);if(k&&k.base===base())return k.v;kept.delete(key);return first()})
     return [v,n=>{const b=base();if(JSON.stringify(n)===b)kept.delete(key);else kept.set(key,{v:n,base:b});set(()=>n)}]
   }
+  // DSH removes a page that fails until it is loaded again, so one mistake would leave nothing but an empty screen. This keeps a failure in
+  // the part it happened in, says what it was, and offers another try. at: where the owner is; going elsewhere tries again too.
+  const Guard=R.Component&&class extends R.Component{
+    constructor(props){super(props);this.state={bad:null,at:props.at}}
+    static getDerivedStateFromError(bad){return {bad}}
+    static getDerivedStateFromProps(props,state){return state.at===props.at?null:{bad:null,at:props.at}}
+    render(){
+      const {bad}=this.state;if(!bad)return this.props.children
+      // What the page had loaded can be the cause, so it is loaded again. What was typed stays.
+      const again=()=>{for(const k of ['board','models','paces','usage','testing','timeline done','supply'])kept.delete(k);this.setState({bad:null})}
+      const card=h('section',{role:'alert'},h('h2',null,this.props.whole?'Workstreams could not be shown':'This part could not be shown'),h('p',null,'Your work goes on, only this page has a problem. Try again first. If it comes back, report the lines below.'),
+        h('pre',{style:{whiteSpace:'pre-wrap',userSelect:'all',maxHeight:240,overflow:'auto'}},String(bad?.stack||bad).split('\n').slice(0,6).join('\n')),h('button',{className:'primary',onClick:again},'Try again'))
+      return this.props.whole?h('div',{className:'wsb'},h('style',null,sheet()),h('article',null,card)):card
+    }
+  }
+  const safely=(name,el,at=name)=>Guard?h(Guard,{key:'guard '+name,at,whole:name==='page'},el):el
   // What was worked out from an objective, or from a whole list, is kept with it. The page never changes them: news brings new ones
   // for what changed and leaves the others as they are (joinBoard). on: what else the result depends on.
   const notes=new WeakMap(),noted=(x,name,make,on='')=>{let had=notes.get(x);if(!had)notes.set(x,had={});const old=had[name];if(old&&old.on===on)return old.v;const v=make();had[name]={v,on};return v}
@@ -905,7 +921,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       // Its steps can be many at the same time. Those of one kind that touch on the screen are one bar.
       const heap=shut?joined1(inner.filter(b=>(works.includes(b.kind)||b.inside&&b.kind!=='off')&&fits(b)).flatMap(pieces).filter(seen)):[]
       const steps=own.filter(fits).flatMap(pieces).filter(b=>seen(b)&&fits(b)),speck=b=>narrow(b)&&b.id!==picked
-      const toggle=()=>{if(!shut&&chosen?.o.parent===x.o.id)pick('');fold({...folded,[x.o.id]:!shut})}
+      const toggle=()=>{if(!shut&&chosen&&chosen.o.parent===x.o.id)pick('');fold({...folded,[x.o.id]:!shut})}
       return h('div',{key:x.o.id,className:'tlRow'+(part?' part':'')+(alt?' alt':'')},
         parts.length>0&&h('button',{className:'fold','aria-expanded':!shut,'aria-label':(shut?'Show':'Hide')+' the objectives of '+(x.o.key||title(x.o)),title:shut?'Show objectives':'Hide objectives',onClick:toggle},h('svg',{width:12,height:12,viewBox:'0 0 12 12',fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round'},h('path',{d:'M4 2l4 4-4 4'}))),
         h('button',{className:'who',title:title(x.o),onClick:()=>visit(x.p,x.o)},h('span',null,tag(x.p,x.o.key),h('b',null,title(x.o))),h('small',null,[shut&&parts.length+(parts.length>1?' objectives':' objective'),work&&'Work '+lasted(work)+(test>=minute?' ('+lasted(test)+' testing)':''),wait&&'waited '+lasted(wait)].filter(Boolean).map(s=>s.replaceAll(' ','\u00a0')).join(' · ')||status(x.o))),h('div',{className:'track',onPointerMove:e=>hint(x,e),onClickCapture:e=>{const b=!me.moved&&speckAt(x,e);if(b){e.stopPropagation();pick(b.id)}}},steps.filter(b=>!speck(b)).map(b=>bar(b,own)),specksOf(steps.filter(speck),heap)))
@@ -1615,13 +1631,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [draft,set]=S(value);return h('input',{type:'time','aria-label':label,value:draft,onChange:e=>set(e.target.value),onKeyDown:e=>{if(e.key==='Enter')e.target.blur()},onBlur:()=>{if(!draft)set(value);else if(draft!==value)save(draft)}})
   }
   // How many more steps of a role fit into each subscription, per model. Roles are rows, so one role can be compared across subscriptions.
+  // Prices come from the session logs, which are read first after a start. Until then nothing is known, which is not the same as nothing used.
+  const counting=paces=>!paces||paces.some(v=>!v.read),reading1='Being worked out from your session logs. The numbers appear by themselves.'
   function Fits({db,paces,plan,all,show}){
     const cols=new Map(),rows=new Map()
     for(const v of paces||[])if(v.price&&v.left!==undefined)for(const s of v.steps||[]){
       const c=[v.id,s.model,s.effort].join('|'),k=s.role.toLowerCase();if(!cols.has(c))cols.set(c,{v,s,n:0});cols.get(c).n+=s.n
       const row=rows.get(k)??{role:s.role,kind:s.kind,n:0,most:0,cells:{}};if(s.n>row.most){row.most=s.n;row.kind=s.kind;row.role=s.role};row.n+=s.n;row.cells[c]=s;rows.set(k,row)
     }
-    if(!rows.size)return null
+    if(!rows.size)return db.metered&&counting(paces)?h('section',{className:'pace1 wide fitting'},h('div',{className:'top'},h('h2',null,'What still fits')),h('p',{role:'status'},reading1)):null
     const ids=paces.map(v=>v.id),list=[...rows.values()].sort((a,b)=>b.n-a.n),few=list.filter(r=>r.most<5),shown=all?list:list.filter(r=>r.most>=5),heads=[...cols].filter(([c])=>shown.some(r=>r.cells[c])).sort(([,a],[,b])=>ids.indexOf(a.v.id)-ids.indexOf(b.v.id)||b.n-a.n)
     const cell=([c,{v}],row)=>{
       const s=row.cells[c];if(!s)return h('td',{key:c,className:'none'},'–')
@@ -1638,7 +1656,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function Quota({db,models,run,busy}){
     // The engine works these out again and again, so they are asked for while the page is open.
     const [paces,store]=S(kept.get('paces')),load=v=>{kept.set('paces',v);store(v)},key=JSON.stringify([db.pacing,db.shares]),[all,show]=K('all fits',false)
-    E(()=>{let live=true,timer;const read=()=>post('paces').then(v=>{if(live&&Array.isArray(v))load(v)},()=>{}).then(()=>{if(live)timer=setTimeout(read,15000)});read();return()=>{live=false;clearTimeout(timer)}},[key])
+    E(()=>{let live=true,timer;const read=()=>post('paces').then(v=>{if(live&&Array.isArray(v))load(v)},()=>{}).then(()=>{if(live)timer=setTimeout(read,counting(kept.get('paces'))?3000:15000)});read();return()=>{live=false;clearTimeout(timer)}},[key])
     const metered=models.filter(m=>m.left!==null),names=new Map(metered.map(m=>[m.account,m.plan])),each=db.each??1
     // Subscriptions that are nearly empty are listed too.
     if(db.metered)for(const o of db.projects.flatMap(p=>p.objectives))for(const s of [o.live?.selection,o.items[o.index]?.selection,o.planner])if(s&&(!db.providers||db.providers.includes(s.provider))){const id=accountOf(s.provider);if(!names.has(id))names.set(id,plans[id]||id)}
@@ -1665,7 +1683,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       return h('div',{className:'gauge',style:{'--tone':left<=10?hue.bad:left<=25||x?.left<0?hue.back:hue.good}},h('div',{className:'top'},name,h('strong',null,left+'%',h('small',null,' left'))),
         h('div',{className:'tank',role:'img','aria-label':left+'% left'},h('i',{style:{width:left+'%'}})),
         // How much work of any model fits into it
-        v?.price?h('div',{className:'worth',title:'At API list prices, measured from your last 10% used'},...[['1% is worth',v.price],['The '+left+'% left',v.price*left],['A full quota',v.price*100]].map(([k,n])=>h('div',{key:k},h('small',null,k),h('strong',null,'≈ '+cash(n))))):v&&h('small',null,'What 1% is worth is not known yet. It needs some use first.'),
+        h('div',{className:'worth',title:'At API list prices, measured from your last 10% used'},...[['1% is worth',1],['The '+left+'% left',left],['A full quota',100]].map(([k,n])=>h('div',{key:k},h('small',null,k),h('strong',null,v?.price?'≈ '+cash(v.price*n):'--')))),!v?.price&&h('small',{role:'status',style:{display:'block',marginTop:8}},v?.read?'What 1% is worth is not known yet. It needs some use of this subscription first.':reading1),
         live?h('p',{className:v.spare>=1?'ahead':'low'},v.spare>=1?Math.floor(v.spare)+'% to spare':'Nothing to spare',h('small',null,v.spare>=1?'Compared with an even pace, running steps counted. New steps start as long as they fit in it.':'New steps start one by one as time passes.'))
           :x?h('p',{className:low?'low':''},x.left<0?'Runs out before the reset, around '+date(out):`On course for ${x.left}% left at the reset`):h('p',null,young?'Just reset. A forecast makes sense after a day.':'No forecast yet. It needs some use since the last reset.'),
         h('div',{className:'facts'},...facts.map(([k,n])=>h('div',{key:k},h('span',null,k),h('b',null,n)))),h('small',null,main.map(m=>m.model).join(', ')))
@@ -1898,10 +1916,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb>article>.line.attention,.wsb>article>aside{margin-bottom:16px}.wsb .ask{display:grid;gap:14px}.wsb .ask>*{margin:0}.wsb .asked{display:grid;gap:8px}.wsb .asked+.asked{padding-top:14px;border-top:1px solid var(--edge)}.wsb .ask .prose{font-size:15px}.wsb .ask .prose>*:first-child{margin-top:0}.wsb .ask .prose>*:last-child{margin-bottom:0}.wsb .ask textarea{min-height:0;height:58px;field-sizing:content;max-height:300px}.wsb .ask pre{white-space:pre-wrap;overflow:auto;max-height:340px;padding:12px;border:1px solid var(--edge);border-radius:10px;background:var(--soft);font:13px/1.5 ui-monospace,Consolas,monospace}.wsb .options{display:grid;gap:8px}.wsb button.option{display:grid;gap:2px;margin:0;padding:10px 14px;text-align:left}.wsb button.option strong{font-weight:600}.wsb button.option small{color:var(--quiet)}.wsb button.option.on{border-color:#528ff2;background:color-mix(in srgb,#528ff2 14%,transparent)}
   .wsb button.updateNow{display:inline-flex;align-items:center;gap:7px;border-color:transparent;background:repeating-linear-gradient(90deg,#2563eb 0%,#9333ea 25%,#2563eb 50%) border-box;background-size:200% 100%;color:#fff;font-weight:600;box-shadow:0 0 14px color-mix(in srgb,#8b5cf6 50%,transparent);animation:wsb-flow 3.5s linear infinite}.wsb button.updateNow:not(:disabled):hover{filter:brightness(1.12);box-shadow:0 0 20px color-mix(in srgb,#8b5cf6 75%,transparent)}@keyframes wsb-flow{to{background-position:200% 50%}}@media(prefers-reduced-motion:reduce){.wsb button.updateNow{animation:none}}.wsb .updates{display:grid;gap:10px;justify-items:start}.wsb .updates .row,.wsb .updates .path{margin:0}.wsb .updates .path{width:100%}.wsb .updates .byItself{gap:8px 12px}.wsb .updates .byItself label{display:flex;align-items:center;gap:8px;margin:0;font-weight:400}.wsb .updates .byItself input[type=checkbox]{width:auto;min-height:0;margin:0}.wsb .updates .found{display:grid;gap:8px;justify-items:start;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid color-mix(in srgb,#528ff2 45%,transparent);border-radius:12px;background:color-mix(in srgb,#528ff2 8%,transparent)}.wsb .news{display:grid;gap:3px;margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--quiet)}.wsb .updated.done{border-left-color:#24ae8b}.wsb .updated.failed{border-left-color:#e0544d}
   .wsb .tourPill{position:fixed;right:24px;bottom:24px;z-index:30;margin:0;border-radius:99px;box-shadow:0 8px 24px #0004}.wsb .denied pre{user-select:all;white-space:pre-wrap;margin:8px 0}`
+  const sheet=()=>css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS+teamCSS
   function Page(){
     // The last known board is shown at once; rev -1 lets any answer replace it.
-    const [db,board]=S(()=>kept.get('board')?.projects?{...kept.get('board'),rev:-1,update:undefined}:{projects:[],presets:[]}),[models,offer]=S(()=>kept.get('models')??[]),[error,fail]=S(''),[busy,lock]=S(false),[pid,focus]=K('project',''),[name,setName]=K('new name',''),[cwd,path]=K('new folder','')
-    const store=v=>{kept.set('models',v);offer(v)}
+    const [db,board]=S(()=>kept.get('board')?.projects?{...kept.get('board'),rev:-1,update:undefined}:{projects:[],presets:[]}),[models,offer]=S(()=>{const v=kept.get('models');return Array.isArray(v)?v:[]}),[error,fail]=S(''),[busy,lock]=S(false),[pid,focus]=K('project',''),[name,setName]=K('new name',''),[cwd,path]=K('new folder','')
+    const store=v=>offer(old=>{const now=typeof v==='function'?v(old):v;kept.set('models',now);return now})
     const p=db.projects.find(x=>x.id===pid)??db.projects[0]
     const [seat1,change]=K('tab','board'),tab=seat1==='usage'?'quota':seat1,[target,point]=K('objective','')
     const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[moved,setTour]=S(null)
@@ -1947,7 +1966,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       path(folder)
       if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
     }
-    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,css+dashboardCSS+polish+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS+teamCSS),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),db.projects.length>0&&!db.rest&&btn('⏸ Pause all work',()=>askRest(!toRest)),h('button',{onClick:refresh,title:'The page does this by itself, every 15 seconds on Quota. How often a provider is asked depends on your quota source.'},'Refresh quotas'),btn('Tour',()=>go(0)),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
+    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,sheet()),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',null,h('div',null,h('h1',null,t('panel')),h('small',null,`Supervised execution · up to ${db.limit||2} session${(db.limit||2)>1?'s':''} at once`)),row(h('small',null,many(models.length,'eligible model')),db.projects.length>0&&!db.rest&&btn('⏸ Pause all work',()=>askRest(!toRest)),h('button',{onClick:refresh,title:'The page does this by itself, every 15 seconds on Quota. How often a provider is asked depends on your quota source.'},'Refresh quotas'),btn('Tour',()=>go(0)),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
       h('nav',{className:'tabs'},...['board','timeline','agents','teams','quota','costs','history','project','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>calmly(()=>{change(k);if(k==='project')point('')})},t(k),navIcon(k==='teams'?'agents':k)))),
       found?.last&&found.last.state!=='installing'&&!(found.changes&&found.last.state==='done')&&h('div',{className:'line attention updated '+found.last.state,role:'status'},h('div',null,found.last.state==='done'?`Workstreams was updated to ${found.last.to}`:found.last.state==='restart'?`Restart DSH to finish the update to ${found.last.to}`:`The update to ${found.last.to} was not installed. Version ${found.version} still runs.`,found.last.state==='failed'?h('small',null,found.last.problem):found.last.titles?.length>0&&news(found.last.titles.slice(0,5),found.last.count)),btn('OK',seen)),
       ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
@@ -1955,21 +1974,21 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       error&&h('div',{role:'alert'},error),!models.length&&h('aside',null,'No model can start work now. Either no fresh quota data has arrived yet, or nothing has more left than you always keep free (Quota). Settings → Models shows which providers are used.'),
       db.projects.length>0&&h(Rest,{key:'rest',db,run,open:toRest,show:askRest}),
       db.denied&&h('div',{role:'alert',className:'denied'},h('strong',null,'No session can start in '+db.denied.path),h('p',null,'Windows does not give your account full control of this folder, and DSH needs that to protect your files while agents run commands. Run this line in PowerShell, or choose another folder in Settings. Work then goes on by itself.'),h('pre',null,db.denied.fix),btn('Check again',()=>run('settings',{recheck:true}))),
-      !['project','teams','settings'].includes(tab)&&h(Dashboard,{key:'board'+turn,db,models,visit,tab,change,run,busy,create}),
+      !['project','teams','settings'].includes(tab)&&safely('board',h(Dashboard,{key:'board'+turn,db,models,visit,tab,change,run,busy,create}),tab),
       tab==='settings'&&h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
-        h(Settings,{db,run,pick,found,upgrade,installing,force:steps[touring?.step]?.part})),
-      h('div',{hidden:tab!=='teams'},behind('teams',tab==='teams',()=>h(Teams,{db,models,run,busy}))),
+        safely('settings',h(Settings,{db,run,pick,found,upgrade,installing,force:steps[touring?.step]?.part}))),
+      h('div',{hidden:tab!=='teams'},behind('teams',tab==='teams',()=>safely('teams',h(Teams,{db,models,run,busy})))),
       h('div',{hidden:tab!=='project','data-keep':p?.id},behind('project',tab==='project',()=>h('fieldset',{disabled:busy,className:'projects',style:{border:0,minWidth:0,padding:0}},
       (!deep||adding)&&h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name)),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),
       (adding||!p)&&h('section',{className:'addForm','data-tour':'add'},h('h2',null,'Add project'),h('div',{className:'grid'},input('Project name',name,setName),input('Acronym, e.g. WEB (optional)',acro,v=>setAcro(v.toUpperCase())),input('Absolute folder path',cwd,path)),row(btn(t('browse'),browse),btn('Add project',async()=>{if(await run('project',{name,cwd,key:acro})){focus('');point('');setName('');setAcro('');path('');add(false)}},'primary'))),
-      p?h(Project,{key:p.id,target,show:point,create,p,db,models,run}):card('Start with a project',h('p',null,'Add the folder of a project that uses Git. Nothing runs until you ask for a plan.'),!touring&&btn('Take the tour',()=>go(0))))))))
+      p?safely('project',h(Project,{key:p.id,target,show:point,create,p,db,models,run}),p.id+target):card('Start with a project',h('p',null,'Add the folder of a project that uses Git. Nothing runs until you ask for a plan.'),!touring&&btn('Take the tour',()=>go(0))))))))
   }
   function Icon({size}){return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7},h('path',{d:'M6 5h5v14h6M11 12h6'}),...[ [4,5],[19,12],[19,19] ].map(([cx,cy])=>h('circle',{key:cy,cx,cy,r:2})))}
   return {inject:['slots','locale','uiWorkspace'],apply(ctx){
     resting=undefined;openLimits=null
     openSession=async sid=>{try{await post('open',{sid})}catch{ /* It opens anyway, to read. */ }ctx.uiWorkspace.openSession(sid)}
     ctx.effect(()=>ctx.locale.register(id,'en',{timeline:'Timeline',teams:'Teams',panel:'Workstreams',browse:'Browse…',board:'Board',agents:'Agents',quota:'Quota',costs:'Costs',history:'History',project:'Projects',settings:'Settings',open:'Open session'}));ctx.effect(()=>ctx.locale.register(id,'sv',{timeline:'Tidslinje',teams:'Team',panel:'Arbetsflöden',browse:'Bläddra…',board:'Tavla',agents:'Agenter',quota:'Kvot',costs:'Kostnader',history:'Historik',project:'Projekt',settings:'Inställningar',open:'Öppna session'}));t=ctx.locale.bind(id)
-    ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Page))
+    ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Guard?()=>safely('page',h(Page)):Page))
     // Back to this page after an update, if that is where the owner pressed the button.
     if(Date.now()-kept.get('reopen')<60000){
       kept.delete('reopen');let n=0;ctx.effect(()=>{const timer=setInterval(()=>{try{ctx.get('layout').selectPanel(id);clearInterval(timer)}catch{if(++n>30)clearInterval(timer)}},100);return ()=>clearInterval(timer)})

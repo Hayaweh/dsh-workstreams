@@ -2,6 +2,18 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.77 - 2026-12-27
+
+### Better
+
+- **A mistake on the page no longer leaves a black screen.** The part that failed says what went wrong and offers **Try again**. The other tabs keep working.
+- **Quota says when it is still working out what 1% is worth.** The amounts show **--** with the reason, and appear by themselves. Before, they were missing without a word.
+
+### Fixed
+
+- **Workstreams was black when you came back to it** from another page of DSH. This was new in 0.2.76.
+- A milestone on **Timeline** can be collapsed again when no step is selected.
+
 ## 0.2.76 - 2026-12-27
 
 ### Better
