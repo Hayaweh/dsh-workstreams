@@ -265,7 +265,7 @@ fresh();click('costs');assert.match(JSON.stringify(render()),/Reading your sessi
 // Quota per subscription with its forecast, and the cost of each day
 {
   const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),was=state[1],all=()=>{state.length=2;return words(render().find(x=>x.props?.className==='usage'))},soon=new Date(Date.now()+2*864e5).toISOString(),row=(left,pace,more)=>({...selection,left,account:'local',plan:'My plan',efforts:[],...(pace?{pace:{window:'7d',used:100-left,resetsAt:soon,left:pace}}:{}),...more})
-  fresh();click('quota');state[1]=[row(60,20),row(60,20,{model:'second'}),row(9,undefined,{model:'third'})];assert.match(all(),/My plan60% left/);assert.match(all(),/On course for 20% left at the reset/);assert.match(all(),/sample, second/);assert.match(all(),/third9% left/);assert.ok(!/Runs out/.test(all()))
+  fresh();click('quota');state[1]=[row(60,20,{age:3})];assert.match(all(),/Last read3 min ago/);state[1]=[row(60,20,{age:0})];assert.match(all(),/Last readjust now/);fresh();click('quota');state[1]=[row(60,20),row(60,20,{model:'second'}),row(9,undefined,{model:'third'})];assert.match(all(),/My plan60% left/);assert.match(all(),/On course for 20% left at the reset/);assert.match(all(),/sample, second/);assert.match(all(),/third9% left/);assert.ok(!/Runs out/.test(all()))
   // What is always kept free, and what that means right now
   {
     const o=db.projects[0].objectives[0],was={...o},set=()=>render().find(x=>x.props?.['aria-label']==='Always keep free: My plan').props;Object.assign(o,{live:{role:'R',sid:'f',at:1,selection:{provider:'local',model:'m'}}});delete o.dry

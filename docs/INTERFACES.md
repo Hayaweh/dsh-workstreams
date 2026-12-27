@@ -44,7 +44,7 @@ Both return the same object, or the same as a JSON string:
 | `label` | no | Name shown on the page. |
 | `active` | no | `false`: no active plan. Its models are never used. |
 | `stale`, `error` | no | Anything truthy: the reading is not used. |
-| `measuredMinutesAgo` | yes | Age of the reading. Older than 15 minutes is not used. |
+| `measuredMinutesAgo` | yes | Age of the reading. Older than 15 minutes is not used. The Quota page shows it, and asks your source again every 15 seconds while it is open, elsewhere every minute. So your source should keep its last answer and decide when to ask the provider. |
 | `windows[].window` | yes | Name of the limit. Names that start with days, such as `7d`, take part in pacing. |
 | `windows[].leftPct` | yes | What is left, 0 to 100. |
 | `windows[].resetsAt` | yes | When it refills, as an ISO date in the future. |

@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.76 - 2026-12-27
+
+### Better
+
+- **Quota shows how old a reading is.** Look for **Last read** on each subscription.
+
+### Fixed
+
+- **What is left of a subscription keeps up by itself.** The page read it only when it was first opened, or when you pressed **Refresh quotas**. So it could be hours old, next to amounts in dollars that were up to date. Now it is read again when you open a tab, and every 15 seconds on **Quota**. Your limits and pacing always used a fresh reading.
+
 ## 0.2.75 - 2026-12-26
 
 ### Better
