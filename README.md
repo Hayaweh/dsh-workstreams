@@ -59,7 +59,7 @@ Every objective has its own copy of the project, so teams do not overwrite each 
 
 ![A table of roles and models: how many more steps of each fit into what is left, and the average cost of one step](docs/images/fits.png)
 
-For this page, Workstreams needs a *quota source*: a small plugin that reports what is left of your subscriptions. None is included yet. [Interfaces](docs/INTERFACES.md#quota-source) has a short example. Without one, sessions start without a limit, and fallback models have nothing to go by. The rest works the same.
+For this page, Workstreams needs a *quota source*: a small plugin that reports what is left of your subscriptions. None is included, because every provider reports this differently. You can write one for the providers you use, or ask DSH to: [Interfaces](docs/INTERFACES.md#quota-source) describes the format, with a short example. Without one, sessions start without a limit, and fallback models have nothing to go by. The rest works the same.
 
 **Costs** shows what the work would cost at API prices, per project, model and day. It needs no quota source.
 
