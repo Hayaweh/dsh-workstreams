@@ -168,7 +168,27 @@ export function suiteBy(o,item){
 const slotted=' Start it with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that.'
 const testRule=(o,item)=>!item||item.sift?'':suiteBy(o,item)?(isQA(item)?'You are the one who runs the full test suite; the others ran only the tests for what they changed. Run it once on this version.':'This team has no QA. If the changes of this objective can break something elsewhere, run the full test suite once, at the end.')+slotted+' If something fails, repeat only the failed tests, here and on the base version, to see whether this work caused it. Do not run the whole suite again for that. If your rights do not allow a part of it, say which part did not run. ':
   `Do not run a full test suite, whole test lanes or gates, or smoke runs for things you did not touch. That counts even if your assignment, an earlier report, the project or the owner's general rules ask for it: ${o.items.some(isQA)?'QA does that once, when the work is finished, and failures come back':'the last role of the team does that once'}. ${reads(item)?'Judge the change itself. Run a single test only if you doubt something, and never ask for changes because the full suite has not run.':'Run only the tests that cover what you change, while you work and once at the end, and name them in your report.'} The only exception: your assignment is to repair or change that suite itself. Such a run goes through the test_slot tool, with why. `
-const again=(items,round)=>latest(items.filter(x=>judging(x)&&!x.plan&&!x.advice&&!x.sift)).map(({result,recheck,...x})=>({...x,round:round??(x.round||1)+1}))
+// The reviews to run again. Every review counts, also when a later team only had a fix looked at. But when the owner approved another
+// model for a role, the step that asked for it must not come back on the old one: it would only ask again.
+// merged: all steps of an objective, to check it after a merge. A team approved during such a check was only for that merge, so the
+// usual reviews run again next time, on the model that team used.
+function inForce(items,merged){
+  const reviews=x=>judging(x)&&!x.plan&&!x.advice&&!x.sift,like=(x,y)=>x.role.toLowerCase()===y.role.toLowerCase(),same=(x,y)=>like(x,y)&&x.task===y.task,out=new Set(),once=new Set(),moved=[]
+  items.forEach((x,i)=>{
+    if(x.result!=='regrouped')return
+    const end=items.findIndex((y,j)=>j>i&&(y.plan||y.merge&&!y.round)),crew=items.slice(i+1,end<0?undefined:end),to=crew.findLast(y=>reviews(y)&&like(x,y)&&y.selection&&!sameModel(y.selection,x.selection))
+    if(to)moved.push({x,i,to})
+    if(once.has(x))return
+    if(merged&&x.recheck&&crew.every(y=>y.merge||judging(y))){for(const y of crew)once.add(y);return}
+    // Also the copies of it that an earlier version brought back.
+    if(to)items.forEach((y,j)=>{if(same(x,y)&&(j<=i||sameModel(y.selection,x.selection)))out.add(y)})
+  })
+  return latest(items.filter(x=>reviews(x)&&!out.has(x)&&!once.has(x))).map(y=>{
+    for(const {x,i,to} of moved)if(like(x,y)&&items.indexOf(y)<=i&&sameModel(y.selection,x.selection)){const {fallbacks,...rest}=y;return {...rest,selection:to.selection,...(to.fallbacks?{fallbacks:to.fallbacks}:{})}}
+    return y
+  })
+}
+export const again=(items,round,merged)=>inForce(items,merged).map(({result,recheck,...x})=>({...x,round:round??(x.round||1)+1}))
 // The author fixes the findings, then every review since the author's last turn runs again.
 // After every so many rounds a new session looks at all of them together first: fresh, 0 for never.
 function sendBack(o,r,fresh=0){
@@ -996,7 +1016,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const name=other?`${other.key?other.key+' ':''}"${other.goal.split('\n')[0].slice(0,120)}"`:'the current project version'
     // Nobody accepts a part by hand, so its reviews must see the merged result.
     // The same goes for a conflict resolved without asking. A milestone has no reviewer of its own, so it borrows one.
-    const done=o.index===o.items.length&&!notes,own=done&&(o.parent||auto)?again(o.items):[],borrowed=done&&auto?.role&&!own.length&&parts(p,o).every(x=>x.state==='accepted')?[{...auto,result:undefined,instance:1,instances:1,round:1,task:`Check the merge of ${name}: git show HEAD, and git log --oneline HEAD^1..HEAD^2 for what came in. Both sides must keep their intent, and nothing may be lost or doubled. Run targeted checks.`}]:[]
+    const done=o.index===o.items.length&&!notes,own=done&&(o.parent||auto)?again(o.items,undefined,true):[],borrowed=done&&auto?.role&&!own.length&&parts(p,o).every(x=>x.state==='accepted')?[{...auto,result:undefined,instance:1,instances:1,round:1,task:`Check the merge of ${name}: git show HEAD, and git log --oneline HEAD^1..HEAD^2 for what came in. Both sides must keep their intent, and nothing may be lost or doubled. Run targeted checks.`}]:[]
     const rechecks=[...own,...borrowed].map(x=>({...x,recheck:true}))
     o.items.splice(o.index,0,{role:'Integrator',mandate:'Combine two finished changes so that both keep working.',scope:'workspace edits',tools:'',selection:s,...(more?{fallbacks:more}:{}),instance:1,instances:1,merge:{id:clash.id,files:clash.files,...(auto?{auto:true}:{})},
       task:`Merge ${name} into this objective\nWorkstreams has already started the merge in this worktree. Do not run git merge, reset, checkout or commit. These files conflict:\n${clash.files.join('\n')}\n${other?'The other objective: '+other.goal.slice(0,2000)+'\n':''}"git log --oneline HEAD..MERGE_HEAD" lists what came in. Resolve every conflict so that both changes keep their intent, and remove all conflict markers. ${left.some(isDoc)?'In documents, keep what both sides say and change only what contradicts; do not rewrite or shorten them. ':''}${joined.length?`Workstreams already combined these documents, so leave them alone: ${joined.join(', ')}. `:''}"git show :2:<file>" is this objective's version, ":3:" the other one and ":1:" their common base. Godot cannot open scenes that still contain markers, so edit those as text first. ${notes?'Only documents conflict, so run no tests.':'Run targeted checks.'} If the two goals contradict each other, do not choose: report BLOCKED and explain the decision needed.`},...rechecks)

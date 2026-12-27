@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.78 - 2026-12-27
+
+### Fixed
+
+- **A changed model stays changed.** When you approved another model or team for a review, the old step came back in the next round or after a merge conflict, still on the old model, and asked you again. Now the model you approved is used from then on.
+
 ## 0.2.77 - 2026-12-27
 
 ### Better
