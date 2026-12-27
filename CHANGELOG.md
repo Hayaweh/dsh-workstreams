@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.3.2 - 2026-12-27
+
+### Better
+
+- **Back while you edit a card of the lead.** It returns to the choice between editing and telling the lead, and keeps what you typed. **Undo my changes** only shows when there is something to undo.
+
 ## 0.3.1 - 2026-12-27
 
 ### Better
