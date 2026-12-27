@@ -4,6 +4,11 @@
 
 Workstreams is a plugin for DeepSeek Harness (DSH), the desktop app in which AI models work on your files. In DSH, one session is one conversation: you ask, wait, check the result and ask again. Workstreams runs many of those sessions for you, as teams. You describe a goal, such as "add a shopping list to the recipe site". It is planned, built and reviewed, and a board shows what is running and what needs you.
 
+- **Teams, not single chats.** An engineer builds, a reviewer checks, QA tries it out. Each on the model you choose.
+- **Several jobs at once.** Every team works in its own copy of the project, so they do not get in each other's way.
+- **You stay in charge.** You approve the plan and accept the result. Your project changes only then, unless you switch on more freedom.
+- **It keeps going.** Through review rounds, empty quotas and restarts, also while you are away. Discord can tell you when you are needed.
+
 ![The board, with two projects and their objectives in four columns: Backlog, In progress, Needs attention and Accepted](docs/images/board.png)
 
 *The pictures show made-up projects.*
@@ -24,9 +29,12 @@ Build a team once and use it for every job it fits. Each role has its own respon
 
 ## Reviews with evidence
 
-A reviewer names the version it checked, the tests it ran and what must change. The work goes back to the engineer and is reviewed again, by itself. If it still does not pass after a few rounds, you decide. Small faults and ideas that a review lets pass are not forgotten: when you accept the work, tick the ones you want fixed, and they become an objective in the backlog. **Quota** shows how many more steps of each role fit into what is left, per model. **Teams → Role statistics** shows how often the work of each role passes and how long it usually takes. It also compares your reviewers: how often each model sends work back, how much it finds, and what that costs in time and quota.
+A reviewer names the version it checked, the tests it ran and what must change. The work goes back to the engineer and is reviewed again, by itself. If it still does not pass after a few rounds, you decide.
 
 ![A review that asks for changes: one finding that must be fixed, one idea, the tests that were run, and buttons to choose what happens next](docs/images/review.png)
+
+- **Small faults are not forgotten.** Reviews may let small gaps and ideas pass. When you accept the work, tick the ones you want fixed, and they become an objective in the backlog. Before that, a session can check which gaps are still real.
+- **Long back and forth gets a fresh look.** If you allow many rounds, an Adviser reads the findings of all of them after every five and says why the work keeps coming back.
 
 ## Several teams at once
 
@@ -38,22 +46,52 @@ In this example, saving a list came first. Two teams now build on it side by sid
 
 Every objective has its own copy of the project, so teams do not overwrite each other's files. [How it uses Git](#how-it-uses-git) explains this.
 
+## Get the most out of your subscriptions
+
+**Quota** shows what is left of each subscription and what it is worth at API prices. Work waits when a subscription runs low, and goes on by itself when there is quota again.
+
+![The quota page for two subscriptions: what is left, what one percent is worth, what is kept free or kept for reviews, and pacing over the week](docs/images/quota.png)
+
+- **Pace it.** Spread a subscription evenly over the week, or give each day a budget. Steps that are already running are never stopped for it.
+- **Keep a share for reviews,** so that finished work does not wait for its check.
+- **Share it between projects,** for example 70% and 30%. What one project does not need goes to the others.
+- **See what still fits.** For each role and model: what a step costs on average, and how many more you can afford.
+
+![A table of roles and models: how many more steps of each fit into what is left, and the average cost of one step](docs/images/fits.png)
+
+For this page, Workstreams needs a *quota source*: a small plugin that reports what is left of your subscriptions. None is included yet. [Interfaces](docs/INTERFACES.md#quota-source) has a short example. Without one, sessions start without a limit, and fallback models have nothing to go by. The rest works the same.
+
+**Costs** shows what the work would cost at API prices, per project, model and day. It needs no quota source.
+
+## Find out which model does the job best
+
+Do you need the expensive model for this role? **Role statistics** shows how often the work of each role and model passes its review, and how long it usually takes. It also compares your reviewers: how often each model sends work back, how much it finds, and what that costs in time and quota.
+
+![Role statistics: for each role and model, how many sessions passed or were sent back, and the usual time](docs/images/statistics.png)
+
 ## See where the time goes
 
 The timeline shows when each role worked, across all your projects, and what held the work up: you, your quota, a free session or another objective. Inside each step you see how long its tests and other long commands ran, and how long it waited for its turn to test.
 
-![The timeline of two projects, with overlapping bars for building and reviewing, one objective that waits for the owner and one that waits for other objectives](docs/images/timeline.png)
+![The timeline of two projects, with overlapping bars for building and reviewing, short marks for tests, one objective that waits for the owner and one that waits for other objectives](docs/images/timeline.png)
+
+## Leave it running
+
+- **It can work while you are away.** Per project you switch on what may happen without a click: start approved plans, approve plans, approve other teams, accept results, and turn known gaps into new objectives. All of it is off at first.
+- **Decide from your phone.** Connect Discord, and you get a message when you are needed, with buttons to answer. If you allow it, you can also approve plans, permit a command and accept results there.
+- **Get a daily report** in Discord: what was finished, what it cost and where the time went, at a time you choose.
+- **It survives a restart.** After a crash or restart, sessions go on where they stopped, and a question that waits for you stays open. If it is not clear what happened, the objective pauses and says so.
 
 ## And also
 
 - **Your project folder stays yours.** It changes only when finished work is merged.
-- **It knows your quota.** Work waits when a subscription runs low, and goes on by itself. A session cut off in the middle picks up where it was. You can keep a share for reviews, spread a subscription evenly over the week, and choose which projects may use it.
 - **You decide what goes first.** The queue shows what waits for a free session. Drag the important work to the top.
-- **It survives a restart.** After a crash or restart, sessions go on where they stopped, and a question that waits for you stays open. If it is not clear what happened, the objective pauses and says so. The time your PC was off does not count as work.
-- **It can work while you are away.** Per project you switch on what may happen without a click: start approved plans, approve plans, approve other teams, accept results. All of it is off at first.
 - **Answer in one place.** When a session has a question or needs permission for a command, you see it on the page of its objective, with its options, and answer there.
+- **Step in at any time.** Send a message to a session while it works, with files if you like.
+- **Heavy tests take turns.** Agents can queue for their full test runs, so that they do not slow each other down or fail each other's timing.
+- **Conflicts are part of the job.** If two teams changed the same place, a session can resolve it before anything reaches your project. Simple ones in Markdown notes solve themselves.
 - **Your PC stays yours.** Pause all work with one button when you need the PC, and resume it later where it was.
-- **Discord, if you want.** Messages when you are needed, with buttons to answer. If you allow it, you can also approve plans, permit a command and accept results from your phone. A daily report shows what was finished and what it cost, in a channel and at a time you choose.
+- **It stays fast.** The page draws only what is near the screen, so a large board is as quick as a small one.
 
 ## How it works
 
@@ -80,18 +118,18 @@ C:\Users\you\dsh-worktrees
 2. **Work.** When a role finishes its part, Workstreams commits the changes to the objective's branch.
 3. **Check.** After each commit, it tests whether the branch still merges with your project, which includes everything merged meanwhile. If not, a session can resolve the conflict in the worktree.
 4. **Merge.** Finished parts of a milestone are merged into the branch of the milestone. When you accept the result, it is merged into the branch that is open in your project folder.
-5. **Clean up.** A day after the merge, the worktree is removed. The branch with its commits stays. Under **Settings → Clean up worktrees** you choose the number of hours, or turn it off. Files that Git ignores, such as build output and logs, are deleted with the worktree. One with changes that are not committed, or that a program is using, is kept.
+5. **Clean up.** A day after the merge, the worktree is removed. The branch with its commits stays. Under **Settings → Folders** you choose the number of hours, or turn it off. Files that Git ignores, such as build output and logs, are deleted with the worktree. One with changes that are not committed, or that a program is using, is kept.
 
 If the branch in your project folder is already on a remote such as GitHub, Workstreams pulls before new work starts and pushes after a merge into your project. It never force-pushes, and the `workstreams/` branches stay on your computer. You can turn this off per project under **Repository**.
 
 ## Before you install
 
-- DSH Desktop. Developed and tested with 0.3.0-rc.4.
+- DSH Desktop. Developed and tested with 0.3.0-rc.5.
 - Windows 10 or 11. macOS and Linux are untested.
 - Git on the `PATH`, and projects that are Git repositories with at least one commit.
 - At least one model provider connected in DSH.
 
-Sessions use your model subscriptions or paid keys. **Without a quota source, Workstreams cannot tell what a model costs or how much is left.** Choose which providers it may use under **Settings → Models**.
+Sessions use your model subscriptions or paid keys. **Without a [quota source](docs/INTERFACES.md#quota-source), Workstreams cannot tell how much is left, and nothing limits what it uses.** Choose which providers it may use under **Settings → Models**.
 
 ## Install
 
@@ -111,7 +149,7 @@ Versions before 0.2.33 do not have the button yet. Update those once by hand: pu
 
 The tour covers these steps with the real controls:
 
-1. **Settings → Worktree folder.** The default is `dsh-worktrees` in your user folder. DSH needs full control of this folder. Workstreams checks that and shows the fix if it is missing.
+1. **Settings → Folders → Worktree folder.** The default is `dsh-worktrees` in your user folder. DSH needs full control of this folder. Workstreams checks that and shows the fix if it is missing.
 2. **Projects → Add project.** Choose the repository folder.
 3. **Teams.** Save a team, for example Engineer then Reviewer, with a model for each role.
 4. **New objective or milestone.** The blue button on the board and on each project. Choose Milestone, describe the result you want and press **Request plan**.
