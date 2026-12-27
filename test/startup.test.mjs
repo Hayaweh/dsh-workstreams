@@ -12,13 +12,13 @@ try {
   for(let i=0;i<2;i++){
     let dispose, routes=0, guards=0
     apply({
-      agents:{}, sessionController:{}, get:()=>undefined,
+      agents:{list:()=>[]}, sessionController:{}, get:()=>undefined,
       effect(fn){dispose=fn()},
       on(){guards++;return ()=>guards--},
       webServer:{register(){routes++;return ()=>routes--}}
     })
     await new Promise(resolve=>setImmediate(resolve))
-    assert.deepEqual([routes,guards],[1,6])
+    assert.deepEqual([routes,guards],[1,9])
     dispose()
     assert.deepEqual([routes,guards],[0,0])
   }

@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.80 - 2026-12-27
+
+### New
+
+- **Talk to the lead of a project.** The new page **Lead** has a chat for each project. The lead knows the board, plans, reports, reviews, known gaps, quota and costs, and reads your files. Ask what is stuck, whether something exists already, or what should come next, and let it write the goal of your next milestone. It only reads: you still press every button yourself. It uses quota only when you write to it.
+- **A direction for each project.** On the same page you write down the goals, what comes first, what waits and what was decided. Every planner and plan reviewer gets it, so new work fits it.
+
 ## 0.2.79 - 2026-12-27
 
 ### New

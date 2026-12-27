@@ -78,6 +78,7 @@ The timeline shows when each role worked, across all your projects, and what hel
 
 ## Leave it running
 
+- **Ask one chat instead of reading every report.** Each project has a *lead* that knows its board, reports and files. Ask what is stuck or what should come next, and let it write your next goal. The direction you keep there goes to every planner.
 - **It can work while you are away.** Per project you switch on what may happen without a click: start approved plans, approve plans, approve other teams, accept results, and turn known gaps into new objectives. All of it is off at first.
 - **Decide from your phone.** Connect Discord, and you get a message when you are needed, with buttons to answer. If you allow it, you can also approve plans, permit a command and accept results there.
 - **Get a daily report** in Discord: what was finished, what it cost and where the time went, at a time you choose.

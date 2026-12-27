@@ -176,6 +176,18 @@ In a team, only **QA** runs the full suite, once, on the finished work. Without 
 
 How many runs may go at once (1 at first) and the longest time for one (60 minutes at first) are set in Settings. A run over that time is stopped only when others wait. An objective whose session waits for its tests shows **Waiting to test** or **Testing**. After a restart of DSH the session is told to go on.
 
+## The lead of a project
+
+The chat in `lead.sid` of a project has the tool `workstreams`. All of its calls read:
+
+- `overview`, `direction` and `quota`: without anything else.
+- `objective`: `key`. Its goal, steps, sessions with their numbers, decisions and known gaps.
+- `report`: `key`, and `session` for another one than the latest. `from` goes on with a long report.
+- `search`: `text`, words that all occur in one goal, decision or report.
+- `history`: `hours` back, 24 if left out.
+
+On a project, `lead` is `{sid, selection, at}` and `direction` is `{text, at}`. The action `lead` with a `selection` starts a new chat, and `direction` with a `text` saves it, or deletes it if the text is empty.
+
 ## Plan review
 
 A plan reviewer ends its report with a `review` block that has only findings, and from the second round on the numbers of the earlier points that are still open:

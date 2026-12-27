@@ -214,6 +214,12 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
 // The route answers some requests itself. An action with the same name would never reach the engine
 {
   const {readFileSync}=await import('node:fs'),ops=f=>new Set([...readFileSync(new URL(f,import.meta.url),'utf8').matchAll(/a\.op===?'(\w+)'|\[([^\]]*)\]\.includes\(a\.op\)/g)].flatMap(m=>m[1]??[...m[2].matchAll(/'(\w+)'/g)].map(x=>x[1])))
+  {// The leads: what needs the owner, a chat to start or open, and the direction
+    const was=global.fetch,sent=[];global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}};fresh();click('lead');const names=render().map(x=>x.children?.[0]).filter(x=>typeof x==='string')
+    assert.equal(names.filter(x=>x==='Talk to the lead').length,db.projects.length);assert.ok(!names.includes('Open chat'));const box=()=>render().find(x=>/^For example: The race mode/.test(x.props?.['aria-label']||'')),save=()=>render().find(x=>x.children?.[0]==='Save direction')
+    assert.ok(save().props.disabled);box().props.onChange({target:{value:'Races first'}});assert.ok(!save().props.disabled);await save().props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).project,sent.at(-1).text],['direction',db.projects[0].id,'Races first']);box().props.onChange({target:{value:''}})
+    db.projects[0].lead={sid:'l',selection,at:1};fresh();click('lead');assert.ok(render().some(x=>x.children?.[0]==='Open chat'));delete db.projects[0].lead;global.fetch=was;fresh()
+  }
   const route=ops('../src/index.js'),engine=ops('../src/engine/core.js');assert.ok(route.has('models')&&engine.has('remodel')&&engine.has('restaff'));assert.deepEqual([...route].filter(x=>engine.has(x)),[])
   // An answer that is no board leaves the page as it was, and is not remembered
   const was=global.fetch,shown=state[0],kept=window.dshWorkstreams;let calls=0;global.fetch=async()=>{calls++;return {ok:true,json:async()=>[{model:'x'}]}};fresh();click('settings');{const f=()=>render().find(x=>x.props?.['aria-label']==='Sessions at once').props,n=calls;f().onChange({target:{value:'7'}});await f().onBlur();assert.ok(calls>n,'it was sent')};global.fetch=was;assert.equal(state[0],shown);assert.ok(!Array.isArray(kept.get('board')))

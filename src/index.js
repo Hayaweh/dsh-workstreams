@@ -2,7 +2,8 @@ import {createHash} from 'node:crypto'
 import {engine,suiteBy} from './engine/core.js'
 import {refuse,stay} from './guards/guard.js'
 import {budget} from './quota/budget.js'
-import {notifier} from './discord/notify.js'
+import {notifier,needs} from './discord/notify.js'
+import {leads} from './engine/lead.js'
 import {slot,slotTool,jobsOf} from './engine/slot.js'
 import {take} from './engine/import.js'
 import {largest} from './engine/files.js'
@@ -40,7 +41,7 @@ async function pickFolder(){
   return stdout
 }
 
-export const inject=['agents','sessionController','tools','webServer','llm','permissionPresets','sandboxPolicy','workspaceRegistry','workingDirectory']
+export const inject=['agents','sessionController','tools','webServer','llm','permissionPresets','sandboxPolicy','workspaceRegistry','workingDirectory','systemPrompt']
 // Settings for this computer that are not on the page: {"worktrees":"D:\\Worktrees","sharedFolders":["name"]}.
 function machine(ctx,dir){
   try{
@@ -71,6 +72,7 @@ export function apply(ctx){
     const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1,jobs:commands}),maySuite=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return !o.live.vets&&suiteBy(o,o.items[o.live.index]);return true},name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
     const untool=ctx.tools?.register(slotTool(slots,name,maySuite)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
     const watch=setInterval(()=>slots.look(),3000)
+    const lead=leads(ctx,{db:()=>app.db,ask:o=>needs(o,o.live&&[...prompts.open.values()].find(x=>x.sid===o.live.sid)),paces:app.paces,costs:spend.read,cost:r=>spend.ledger()?.sessions.get(r.sid)})
     // Prepended, so they see a request before DSH's own card does.
     const unasks=[ctx.on('tools/pre-execute',(exec,next)=>{prompts.saw(exec);return next()},true),ctx.on('user-questions/request',(request,next)=>prompts.question(request,next),true),ctx.on('approval/request',(request,next)=>prompts.permission(request,next),true)]
     const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){
@@ -118,7 +120,7 @@ export function apply(ctx){
         // Reading does not wait for the engine, which can be busy with Git or a slow session for a while.
         if(a.op==='state'&&have!==undefined)return reply(full(true))
         await serial(async()=>{
-          if(a.op!=='state'){fresh.touch();await app.action(a);return reply(full())}
+          if(a.op!=='state'){fresh.touch();await app.action(a);lead.look();return reply(full())}
           // The page asks every few seconds. It gets the board again only when something in it changed.
           const tag=createHash('sha256').update(JSON.stringify(board())).digest('hex').slice(0,16)
           reply(a.seen===tag?{same:true}:{...board(),tag})
@@ -132,6 +134,6 @@ export function apply(ctx){
     const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
     // Hourly, so usage survives sessions and worktrees that are deleted later.
     const meter=setInterval(spend.scan,3600000)
-    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();off()}
+    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);discord.close();lead.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();off()}
   },'Workstreams board')
 }

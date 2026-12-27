@@ -117,6 +117,16 @@ Also:
 - Making a formatter for dates or prices is slow. Use `written`, which makes each kind once.
 - DSH removes a page that fails until the plugin is loaded again. So each part of the page has a frame (`Guard`) that shows the failure and offers another try, and the rest keeps working. What `kept` holds outlives an update of the page, so what is read from it is checked.
 
+## The lead of a project
+
+- The lead is a normal DSH chat in the project folder, one per project, on a model the owner chooses: `src/engine/lead.js`. It is no step of any objective. It runs only when the owner writes, and does not count towards the limit of sessions.
+- It cannot change anything. The chat is read only, and of the tools of DSH and other plugins it keeps those that read, look up or ask. New tools are therefore hidden from it until they are added to the list.
+- Its tool `workstreams` and its role are registered in that chat only, so other sessions do not carry them. The tool sees one project. It answers from the board at that moment, and long reports come in pieces.
+- Its role is the same text every time, and what changes comes through the tool. That keeps the cache of the provider useful.
+- Reports are written by other agents. The lead is told to treat them as information. The real protection is that it has nothing to change things with.
+- A new chat takes the role and the tool from the old one. Nothing important may exist only in a chat: what later work has to know belongs in the direction.
+- The direction is a text of up to 12,000 characters that the owner edits. Planners and plan reviewers get it with every plan. Other roles do not, because their assignment holds what they need. What the goal of an objective says counts more.
+
 ## After a restart or crash
 
 - Every prompt has an ID that is saved before it is sent. DSH ignores a repeated ID, so no assignment is carried out twice.
