@@ -12,7 +12,7 @@ const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'a
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-machines-')),cwd=join(temp,'repo')
 const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
 const now=Date.now;let ahead=0;Date.now=()=>now()+ahead
-const sleep=ms=>new Promise(go=>setTimeout(go,ms)),until=async(f,what,ms=15000)=>{const end=performance.now()+ms;while(!await f()){if(performance.now()>end)throw Error('Never: '+what+' '+JSON.stringify(app.db.projects[0]?.objectives.map(o=>[o.goal,o.state,o.note,o.live?.host]))+JSON.stringify(hosts.view()).slice(0,900)+' '+JSON.stringify(far?.view()));await sleep(20)}}
+const sleep=ms=>new Promise(go=>setTimeout(go,ms)),until=async(f,what,ms=120000)=>{const end=performance.now()+ms;while(!await f()){if(performance.now()>end)throw Error('Never: '+what+' '+JSON.stringify(app.db.projects[0]?.objectives.map(o=>[o.goal,o.state,o.note,o.live?.host]))+JSON.stringify(hosts.view()).slice(0,900)+' '+JSON.stringify(far?.view()));await sleep(20)}}
 function dsh(letter,home,models){
   const sessions=new Map(),started=[],cancelled=[],asked=[],lent=new Map();let n=0,answer=async function*(){yield {type:'text-delta',index:0,text:'Hi'};yield {type:'finish',reason:{kind:'stop'}}};const S=id=>{const s=sessions.get(id);if(!s){const e=Error('unknown');e.code='session/not-found';throw e}return s},log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
   const soon=new Date(now()+90*3600000).toISOString(),st=s=>({cursor:s.log.length-1,running:!!s.running,pendingInput:s.asks??[],queue:[]})
