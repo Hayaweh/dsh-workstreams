@@ -185,8 +185,13 @@ The chat in `lead.sid` of a project has the tool `workstreams`. All of its calls
 - `report`: `key`, and `session` for another one than the latest. `from` goes on with a long report.
 - `search`: `text`, words that all occur in one goal, decision or report.
 - `history`: `hours` back, 24 if left out.
+- `proposals`: what waits for the owner, and what he decided.
+
+Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `direction`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs.
 
 On a project, `lead` is `{sid, selection, at}` and `direction` is `{text, at}`. The action `lead` with a `selection` starts a new chat, and `direction` with a `text` saves it, or deletes it if the text is empty.
+
+`cards` are the proposals: `{n, kind, why, at, state, …}` with `state` `open`, `done`, `refused` or `withdrawn`. The page gets them worded by `shown()`. The action `card` with `n` and `yes` settles one. `goal`, `milestone` or `text` carry what the owner changed, and `note` why he turned it down.
 
 ## Plan review
 

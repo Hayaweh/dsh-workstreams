@@ -6,6 +6,7 @@ import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,re
 import {account,catalog,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
+import {suggest,settle as decided,hindered,carry,head as cardHead} from './proposals.js'
 import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fixPrompt,answerForm} from './vet.js'
 import {aids,aidStep} from './aids.js'
 import {answered} from './choices.js'
@@ -631,7 +632,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     const p=db.projects.find(x=>x.id===a.project);check(p,'Select a project')
     // Other sessions' progress must not reject the owner's click, so only the item being changed is compared.
-    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','lead','direction'].includes(a.op)
+    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','lead','direction','card'].includes(a.op)
     check(onProject?a.prev===(p.rev||0):target&&a.orev===(target.rev||0),'This changed while you were looking. Check it and try again.')
     if(onProject)p.rev=(p.rev||0)+1
     // Existing IDs stay, because folders and branches carry them.
@@ -658,6 +659,19 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='direction'){
       const said=typeof a.text==='string'?a.text.trim():'';check(said.length<=12000,'The direction can have up to 12,000 characters')
       if(said)p.direction={text:said,at:Date.now()};else delete p.direction
+      return commit()
+    }
+    // A proposal of the lead. It is checked again, and carried out by the action of the button it stands for.
+    if(a.op==='card'){
+      const x=p.cards?.find(x=>x.n===a.n&&x.state==='open');check(x,'This proposal was replaced or settled meanwhile')
+      const note=a.note?.trim()?{note:text(a.note,2000)}:{};if(a.yes!==true){decided(p,x,'refused',{...note,result:cardHead(p,x)});return commit()}
+      const no=hindered(p,x);check(!no,no)
+      const o=p.objectives.find(o=>o.id===x.id),said=cardHead(p,x),edited=['goal','text'].some(k=>a[k]!==undefined&&a[k].trim()!==x[k])||x.kind==='add'&&a.milestone!==undefined&&a.milestone!==!!x.milestone
+      let next=carry(p,x,a);const go=y=>action({...y,project:p.id,prev:p.rev,orev:o?.rev||0})
+      if(next.op==='resume')next=o.live?{op:'unpause',id:o.id}:o.milestone&&o.index>=0&&!o.items[o.index]?{op:'continue',id:o.id}:{...next,selection:nextUp(o)?.selection??o.planner}
+      if(next.op==='delete')await go({...next,op:'preview'})
+      await go(next)
+      const made=x.kind==='add'?p.objectives[0]:null;if(x.state==='open')decided(p,x,'done',{result:made?`Added as ${made.key}: ${made.goal.split('\n')[0].slice(0,90)}`:said,...(made?{id:made.id,to:made.id}:{}),...(edited?{edited}:{})})
       return commit()
     }
     if(a.op==='lead'){p.lead=await chat(p,named(a.selection));return commit()}
@@ -818,6 +832,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       p.gone=[...(p.gone||[]),...list.filter(x=>x.tree).map(x=>({cwd:x.tree.cwd,home:x.tree.home,sids:x.runs.map(r=>r.sid)}))]
       for(const x of p.objectives.filter(waits)){const left=[].concat(x.after).filter(id=>!gone.has(id));x.after=left.length||x.parent?left:null;x.rev=(x.rev||0)+1}
       desk.drop(holds(list));p.objectives=p.objectives.filter(x=>!gone.has(x.id))
+      for(const x of [...(p.cards||[])])if(x.kind==='drop'&&x.state==='open'&&gone.has(x.id))decided(p,x,'done',{result:`Deleted ${o.key}`})
       return commit()
     }
     // o.ready: the plan is approved, but its work has not started. The plan itself stays in o.proposal or o.items.
@@ -1820,5 +1835,6 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     }
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return {op:'decide',then:'team',items:wish.steps.map(full)}
   }
-  return {db,action,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
+  function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
+  return {db,action,suggest:propose1,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
 }

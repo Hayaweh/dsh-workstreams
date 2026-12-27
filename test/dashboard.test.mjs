@@ -36,7 +36,7 @@ function render(){
   try{walk(Page())}finally{state[0]=own}return nodes
 }
 // Another tab is another component, so its hooks start anew. What the page remembers is kept.
-const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|timeline|agents|teams|quota|costs|history|projects|settings)$/.test(label))state.length=2}
+const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|lead|timeline|agents|teams|quota|costs|history|projects|settings)$/.test(label))state.length=2}
 assert.equal(render().filter(x=>x.props?.className==='lane').length,4)
 assert.ok(JSON.stringify(render()).includes('Requires: Task 0'))
 {
@@ -218,7 +218,14 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
     const was=global.fetch,sent=[];global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}};fresh();click('lead');const names=render().map(x=>x.children?.[0]).filter(x=>typeof x==='string')
     assert.equal(names.filter(x=>x==='Talk to the lead').length,db.projects.length);assert.ok(!names.includes('Open chat'));const box=()=>render().find(x=>/^For example: The race mode/.test(x.props?.['aria-label']||'')),save=()=>render().find(x=>x.children?.[0]==='Save direction')
     assert.ok(save().props.disabled);box().props.onChange({target:{value:'Races first'}});assert.ok(!save().props.disabled);await save().props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).project,sent.at(-1).text],['direction',db.projects[0].id,'Races first']);box().props.onChange({target:{value:''}})
-    db.projects[0].lead={sid:'l',selection,at:1};fresh();click('lead');assert.ok(render().some(x=>x.children?.[0]==='Open chat'));delete db.projects[0].lead;global.fetch=was;fresh()
+    db.projects[0].lead={sid:'l',selection,at:1};fresh();click('lead');assert.ok(render().some(x=>x.children?.[0]==='Open chat'));delete db.projects[0].lead
+    // Its proposals: do it, change it first, or turn it down with a reason
+    db.projects[0].direction={text:'One\nTwo\nThree',at:1};db.projects[0].cards=[{n:1,kind:'add',state:'open',at:1,why:'You asked',head:'Add an objective: Boats',what:'It goes to the backlog.',goal:'Boats'},{n:2,kind:'direction',state:'open',at:1,why:'Decided',head:'Change the direction',what:'',text:'One\nTwo and a half\nThree'},{n:3,kind:'pause',state:'open',at:1,why:'W',head:'Pause X',what:'',no:'X is not running.'},{n:4,state:'done',done:2,result:'Added as X-9: Cars'}]
+    fresh();click('lead');const words=x=>typeof x==='string'?x:[].concat(x?.children??x??[]).filter(y=>y&&typeof y!=='boolean').map(y=>typeof y==='object'?words(y):String(y)).join(''),cards=()=>render().filter(x=>x.props?.className==='offer'),press=async(i,label)=>{const inside=[],walk=x=>{if(Array.isArray(x))return x.forEach(walk);if(x&&typeof x==='object'){inside.push(x);walk(x.children)}};walk(cards()[i]);const b=inside.find(x=>x.type==='button'&&words(x)===label);assert.ok(b,label);return b}
+    assert.equal(cards().length,3);assert.deepEqual(render().filter(x=>['plus','minus'].includes(x.props?.className)).map(x=>[x.props.className,words(x)]),[['minus','Two'],['plus','Two and a half']]);assert.ok((await press(2,'Do it')).props.disabled);assert.ok(render().some(x=>words(x)==='✓ Added as X-9: Cars'))
+    await (await press(0,'Do it')).props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).n,sent.at(-1).yes,sent.at(-1).goal],['card',1,true,undefined]);(await press(0,'Change')).props.onClick();render().find(x=>x.type==='textarea'&&x.props['aria-label']==='Text').props.onChange({target:{value:'Big boats'}});await (await press(0,'Do it')).props.onClick();assert.deepEqual([sent.at(-1).goal,sent.at(-1).milestone],['Big boats',false])
+    ;(await press(1,'No')).props.onClick();render().find(x=>/^Reason, if/.test(x.props?.['aria-label']||'')).props.onChange({target:{value:'Not yet'}});await (await press(1,'Turn it down')).props.onClick();assert.deepEqual([sent.at(-1).n,sent.at(-1).yes,sent.at(-1).note],[2,false,'Not yet'])
+    delete db.projects[0].cards;delete db.projects[0].direction;global.fetch=was;fresh()
   }
   const route=ops('../src/index.js'),engine=ops('../src/engine/core.js');assert.ok(route.has('models')&&engine.has('remodel')&&engine.has('restaff'));assert.deepEqual([...route].filter(x=>engine.has(x)),[])
   // An answer that is no board leaves the page as it was, and is not remembered

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {engine} from '../src/engine/core.js'
 import {leads,overview,details,report,search,happened,money,charter} from '../src/engine/lead.js'
+import {suggest,shown,told,hindered} from '../src/engine/proposals.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
@@ -24,16 +25,31 @@ const board=()=>({id:'p',name:'Racer',key:'RC',cwd:'C',brief:'',objectives:[
   const m=money(p,[{id:'x',plan:'Claude',left:57.6,resetsAt:new Date(at).toISOString(),mode:'steady'}],{projects:[{id:'p',cost:[1,2,30,400]}],total:[2,3,40,500]});assert.match(m,/Claude: 58% left, resets .*, pacing continuous/);assert.match(m,/\$1\.00 today, \$2\.00 this week, \$30 this month, \$400 in all/)
   console.log('PASS what the lead reads')
 }
+{// What the lead can propose, and what it is told when it cannot
+  const p=board(),say=a=>suggest(p,{why:'Because',...a}),no=(a,why)=>assert.throws(()=>say(a),why)
+  assert.match(say({kind:'add',goal:'Boats\nThey float.',after:['rc-5']}),/Proposal #1 is on the page Lead .*Add an objective: Boats\. Nothing changes before/);assert.match(say({kind:'add',goal:'Sails',milestone:true,after:['#1']}),/#2/)
+  no({kind:'add',goal:''},/"goal"/);no({kind:'add',goal:'X',why:''},/"why"/);no({kind:'add',goal:'X',after:['RC-99']},/no RC-99/);no({kind:'add',goal:'X',after:['#9']},/#9 is not an open/);no({kind:'add',goal:'X',after:['RC-3']},/part of a milestone/);no({kind:'nonsense',key:'RC-1'},/Unknown kind/)
+  no({kind:'message',key:'RC-5',text:'Hi'},/No session works on RC-5/);no({kind:'resume',key:'RC-5'},/RC-5 is not paused/);no({kind:'pause',key:'RC-6'},/not running or queued/);no({kind:'next',key:'RC-6'},/does not start RC-6 by itself/);no({kind:'after',key:'RC-3',after:[]},/has started already/);no({kind:'order',key:'RC-7'},/one of "top"/);no({kind:'order',key:'RC-7',before:'RC-5'},/not in the queue/);no({kind:'drop',key:'RC-2'},/running session/);no({kind:'drop',key:'RC-1'},/finished already/)
+  say({kind:'message',key:'RC-3',text:'Use steel'});say({kind:'drop',key:'RC-6'});no({kind:'drop',key:'RC-6'},/#4 is about the same/);say({kind:'drop',key:'RC-5'});const by=n=>shown(p).find(x=>x.n===n)
+  assert.deepEqual([by(1).what,by(2).no,by(2).what,by(3).head,by(4).open,by(4).what],['It goes to the backlog. Nothing starts before you plan it. It waits for RC-5.','#1 has to be added first.','It goes to the backlog. Nothing starts before you plan it. It waits for #1.','Send a message to Engineer of RC-3 Streets',undefined,'It has not started, so only its text is deleted.']);assert.equal(by(3).sid,undefined)
+  p.objectives[4].tree={cwd:'T'};assert.equal(by(5).open,true);p.objectives[2].live.sid='other';assert.match(by(3).no,/has ended/);p.auto={start:true,plans:true};assert.match(by(1).what,/starts by itself/)
+  // A replaced proposal keeps its place for those that wait for it
+  assert.match(say({kind:'add',goal:'Ships',replaces:1}),/#6 .* It replaces #1\./);assert.deepEqual(p.cards.find(x=>x.n===2).after,['#6']);assert.match(say({kind:'withdraw',replaces:6}),/withdrawn/);assert.deepEqual(p.cards.find(x=>x.n===2).after,[]);assert.equal(hindered(p,p.cards.find(x=>x.n===2)),undefined);no({kind:'withdraw',replaces:6},/not open/)
+  assert.match(told(p),/Wait for the owner:\n- #2 Add a milestone: Sails/);assert.match(overview(p,{db:{projects:[p]},now:at}),/Your proposals:\nWait for the owner/)
+  for(let i=0;i<8;i++)say({kind:'add',goal:'More '+i});no({kind:'add',goal:'Too many'},/12 proposals wait already/)
+  console.log('PASS what the lead can propose')
+}
 {// The tool and the role belong to one chat only
   const p=board(),db={projects:[p]},on={},section=[],names=['read','pwsh','write','subagent','mcp__x__do'],warned=[]
   const agent=id=>{const a={session:{id},tools:[],deny:[]};a.ctx={tools:{register:t=>{a.tools.push(t);return ()=>a.tools.splice(a.tools.indexOf(t),1)},restrict:({deny})=>{a.deny.push(deny);return ()=>a.deny.splice(a.deny.indexOf(deny),1)}}};return a},one=agent('one'),two=agent('two'),list=[one,two]
   const ctx={tools:{getAll:()=>names.map(name=>({name}))},agents:{list:()=>list},on:(k,f)=>{on[k]=f;return ()=>delete on[k]},systemPrompt:{getSectionOrder:()=>1,section:s=>{section.push(s);return ()=>section.pop()}},logger:{warn:x=>warned.push(x)}}
-  p.lead={sid:'one',selection:sel,at};const kit=leads(ctx,{db:()=>db,ask:()=>{},paces:async()=>[],costs:()=>({}),cost:()=>{}}),call=(a,by=one)=>one.tools[0].execute(a,{agent:by})
-  assert.deepEqual([one.tools.length,one.deny,two.tools.length,two.deny],[1,[['mcp__x__do','subagent','write']],0,[]]);assert.equal(section[0].text({agent:one}),charter(p));assert.equal(section[0].text({agent:two}),'');assert.equal(section[0].text({}),'')
+  p.lead={sid:'one',selection:sel,at};const kit=leads(ctx,{db:()=>db,ask:()=>{},paces:async()=>[],costs:()=>({}),cost:()=>{},suggest:(id,a)=>id+a.kind}),call=(a,by=one)=>one.tools[0].execute(a,{agent:by})
+  assert.equal(await one.tools[1].execute({kind:'add'},{agent:one}),'padd');await assert.rejects(one.tools[1].execute({kind:'add'},{agent:two}),/not the lead/)
+  assert.deepEqual([one.tools.length,one.deny,two.tools.length,two.deny],[2,[['mcp__x__do','subagent','write']],0,[]]);assert.equal(section[0].text({agent:one}),charter(p));assert.equal(section[0].text({agent:two}),'');assert.equal(section[0].text({}),'')
   assert.match(await call({op:'overview'}),/^Racer \(RC\)/);assert.match(await call({op:'objective',key:'rc-1'}),/Harbour/);await assert.rejects(call({op:'objective',key:'XX-1'}),/no XX-1/);await assert.rejects(call({op:'report'}),/Give its key/);assert.match(await call({op:'direction'}),/no direction yet/);await assert.rejects(call({op:'overview'},two),/not the lead of a project any more/)
-  kit.look();assert.equal(one.tools.length,1,'only once');names.push('edit');on['tools/change']();await new Promise(r=>setTimeout(r,400));assert.deepEqual([one.tools.length,one.deny.length,one.deny[0].includes('edit')],[1,1,true])
-  p.lead={...p.lead,sid:'two'};kit.look();assert.deepEqual([one.tools.length,one.deny.length,two.tools.length],[0,0,1],'a new chat takes over')
-  const late=agent('two');on['agent/disposed']({agent:two});on['agent/created']({agent:late});assert.equal(late.tools.length,1);kit.close();assert.deepEqual([late.tools.length,late.deny.length,section.length,Object.keys(on).length,warned.length],[0,0,0,0,0])
+  kit.look();assert.equal(one.tools.length,2,'only once');names.push('edit');on['tools/change']();await new Promise(r=>setTimeout(r,400));assert.deepEqual([one.tools.length,one.deny.length,one.deny[0].includes('edit')],[2,1,true])
+  p.lead={...p.lead,sid:'two'};kit.look();assert.deepEqual([one.tools.length,one.deny.length,two.tools.length],[0,0,2],'a new chat takes over')
+  const late=agent('two');on['agent/disposed']({agent:two});on['agent/created']({agent:late});assert.equal(late.tools.length,2);kit.close();assert.deepEqual([late.tools.length,late.deny.length,section.length,Object.keys(on).length,warned.length],[0,0,0,0,0])
   console.log('PASS the tool and the role are in the chat of the lead only')
 }
 
@@ -84,4 +100,17 @@ try{
   const before=started.length;await act('lead',null,{selection:claude});const {sid}=P().lead;assert.deepEqual([S(sid).mode,S(sid).cwd,S(sid).model.model,started.length],['read-only',cwd,'opus',before]);assert.deepEqual(await app.peek(sid),{});assert.ok(!P().objectives.some(o=>o.runs.some(r=>r.sid===sid)))
   await act('lead',null,{selection:gpt});assert.notEqual(P().lead.sid,sid);await assert.rejects(app.peek(sid),/Unknown session/);sessions.delete(P().lead.sid);assert.deepEqual(await app.peek(P().lead.sid),{gone:true})
   console.log('PASS the chat of the lead')
+  // The cards: carried out by the same actions as the buttons, checked again, and never twice
+  const offer=a=>{app.suggest(P().id,{why:'W',...a});return P().carded},card=(n,more={})=>act('card',null,{n,yes:true,...more}),state=n=>P().cards.find(x=>x.n===n)
+  let n=offer({kind:'add',goal:'Boats\nThey float.'}),m=offer({kind:'add',goal:'Sails',after:['#'+n]});await assert.rejects(card(m),/has to be added first/);assert.equal(P().objectives.some(o=>o.goal==='Sails'),false)
+  await card(n,{goal:'Big boats',milestone:true});const boats=by('Big boats');assert.deepEqual([boats.state,boats.milestone,state(n).state,state(n).edited,state(n).id],['backlog',true,'done',true,boats.id]);await assert.rejects(card(n),/replaced or settled/)
+  await card(m);assert.deepEqual(by('Sails').after,[boats.id]);assert.match(told(P()),/Added as RACE?-?\w*-?\d+: Sails · done/)
+  n=offer({kind:'after',key:by('Sails').key,after:[]});await card(n);assert.equal(by('Sails').after,null);n=offer({kind:'drop',key:by('Sails').key});await card(n);assert.equal(by('Sails'),undefined);assert.equal(state(n).state,'done')
+  n=offer({kind:'direction',text:'Boats first.'});await act('card',null,{n,yes:false,note:'Cars first'});assert.equal(P().direction,undefined);assert.match(told(P()),/Change the direction · turned down\. He wrote: Cars first/);n=offer({kind:'direction',text:'Cars first.'});await card(n);assert.equal(P().direction.text,'Cars first.');assert.throws(()=>offer({kind:'direction',text:'Cars first.'}),/says this already/)
+  n=offer({kind:'message',key:get(a).key,text:'Use steel'});await card(n);assert.equal(get(a).live.mail.at(-1).text,'Use steel');assert.ok(started.at(-1)[1].includes('Use steel'));n=offer({kind:'pause',key:get(a).key});await card(n);assert.equal(get(a).state,'paused');n=offer({kind:'resume',key:get(a).key});await card(n);assert.equal(get(a).state,'running')
+  n=offer({kind:'message',key:get(a).key,text:'Late'});m=offer({kind:'drop',key:boats.key});await assert.rejects(card(n,{text:' '}),/Write a message/);assert.equal(state(n).state,'open','nothing was sent, so the card stays')
+  await act('delete',boats.id,{keep:true}).catch(()=>{});await act('preview',boats.id);await act('delete',boats.id,{keep:true});assert.equal(state(m).state,'done','deleted by hand settles it too')
+  await act('cancel',a);await ticks();await assert.rejects(card(n),/has ended/);await act('card',null,{n,yes:false});assert.equal(state(n).state,'refused')
+  const q=await (async()=>{await app.action({op:'settings',limit:1});await act('plan',null,{goal:'One',selection:claude});await act('plan',null,{goal:'Two',selection:claude});return [by('One'),by('Two')]})();n=offer({kind:'order',key:q[1].key,before:q[0].key});await card(n);assert.ok(get(q[1].id).queuedAt<get(q[0].id).queuedAt);n=offer({kind:'order',key:q[0].key,top:true});await card(n);assert.ok(get(q[1].id).queuedAt>get(q[0].id).queuedAt)
+  console.log('PASS the cards do what the buttons do')
 }finally{app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

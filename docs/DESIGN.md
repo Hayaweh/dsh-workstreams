@@ -120,10 +120,17 @@ Also:
 ## The lead of a project
 
 - The lead is a normal DSH chat in the project folder, one per project, on a model the owner chooses: `src/engine/lead.js`. It is no step of any objective. It runs only when the owner writes, and does not count towards the limit of sessions.
-- It cannot change anything. The chat is read only, and of the tools of DSH and other plugins it keeps those that read, look up or ask. New tools are therefore hidden from it until they are added to the list.
+- It cannot change anything by itself. The chat is read only, and of the tools of DSH and other plugins it keeps those that read, look up or ask. New tools are therefore hidden from it until they are added to the list.
 - Its tool `workstreams` and its role are registered in that chat only, so other sessions do not carry them. The tool sees one project. It answers from the board at that moment, and long reports come in pieces.
 - Its role is the same text every time, and what changes comes through the tool. That keeps the cache of the provider useful.
-- Reports are written by other agents. The lead is told to treat them as information. The real protection is that it has nothing to change things with.
+- Reports are written by other agents. The lead is told to treat them as information. The real protection is that nothing it proposes happens without a click.
+- What it wants to change becomes a card (`src/engine/proposals.js`). **Do it** runs the same action, with the same checks, as the button in Workstreams. Approving, accepting, permitting, stopping, models and settings are not among the kinds of proposals.
+- The first line of a card and what happens then are written by the engine from the board as it is now. Only the text to add or send and the reason come from the lead. So a card cannot promise something else than it does.
+- A card is checked when it is made, every time the page shows it, and once more when it is carried out. One that has become impossible says why, and only **No** is left. If carrying it out fails, it stays open.
+- Work that has a branch or sessions is not deleted from a card. The card opens the objective, where the owner sees what would be lost.
+- A proposal can wait for another one, such as two milestones in order. When the first is added, the second points to the real objective.
+- At most 12 proposals wait per project, and one per kind and objective. The lead has to replace or withdraw its own first.
+- The lead hears what became of its proposals when it looks at the board. Pressing a button on a card does not start it, so that costs no quota.
 - A new chat takes the role and the tool from the old one. Nothing important may exist only in a chat: what later work has to know belongs in the direction.
 - The direction is a text of up to 12,000 characters that the owner edits. Planners and plan reviewers get it with every plan. Other roles do not, because their assignment holds what they need. What the goal of an objective says counts more.
 

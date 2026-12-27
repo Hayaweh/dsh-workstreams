@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.3.0 - 2026-12-27
+
+### New
+
+- **The lead of a project can propose changes.** Talk about what you want, and the lead puts it on the page **Lead** as a card: a new objective or milestone, another order, pausing, going on or giving up, a message to a working session, or a new direction. Nothing happens before you press **Do it**. With **Change** you edit the text first, and with **No** you can tell the lead why. A new direction shows which lines come and go.
+
+### Better
+
+- The tab **Lead** shows how many proposals wait for you.
+
 ## 0.2.80 - 2026-12-27
 
 ### New
