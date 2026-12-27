@@ -2,6 +2,7 @@
 // Two ways to hold back: 'steady' follows an even line to the reset, 'budget' hands out an amount per timeframe.
 import {account} from './quota.js'
 import {kindOf} from './budget.js'
+import {nextUp} from '../engine/vet.js'
 const hour=3600000,quarter=900000
 export const plain={mode:'off',keep:5,last:0,every:24,at:'08:00'}
 export const everies=[1,2,3,4,6,8,12,24]
@@ -60,7 +61,7 @@ export function settle(total,shares,owed,spent){
 export function pacer({db,commit,running,reads,tests,money,clock=Date.now}){
   const line=new Map(),cuts=new Map();let noting=false,known
   const cfg=id=>({...plain,...db.pacing?.[id]}),rowOf=(rows,id)=>rows.find(r=>r.account===id&&r.week)??rows.find(r=>r.account===id)
-  const projects=()=>db.projects,step=o=>o.items[o.index],choice=o=>step(o)?.selection??o.planner,on=()=>Object.values(db.pacing??{}).some(x=>x.mode&&x.mode!=='off')
+  const projects=()=>db.projects,step=nextUp,choice=o=>step(o)?.selection??o.planner,on=()=>Object.values(db.pacing??{}).some(x=>x.mode&&x.mode!=='off')
   const shares=()=>{const list=projects().filter(p=>db.shares?.[p.id]>0).map(p=>[p.id,db.shares[p.id]]);return list.length?Object.fromEntries(list):undefined}
   // Readings of the week and costs of finished steps. Worked out again only when the logs were read again.
   // Not the readings a run notes (quota): those are the lowest of all limits, so often one of a few hours that refills all the time.
@@ -88,7 +89,7 @@ export function pacer({db,commit,running,reads,tests,money,clock=Date.now}){
   // What running sessions are still expected to spend, per project. One that is over its estimate still counts for something.
   function due(id){
     const {led}=facts(),out={};let n=0
-    for(const {p,o} of running())if(account(o.live.selection.provider)===id){n++;const c=cost(id,p,o.items[o.live.index]);if(c)out[p.id]=(out[p.id]||0)+Math.max(c-(led?.sessions.get(o.live.sid)||0),c*.2)}
+    for(const {p,o} of running())if(account(o.live.selection.provider)===id){n++;const c=cost(id,p,o.live.vets?nextUp(o):o.items[o.live.index]);if(c)out[p.id]=(out[p.id]||0)+Math.max(c-(led?.sessions.get(o.live.sid)||0),c*.2)}
     return {n,out}
   }
   // What the last steps of each model and role cost: up to 30 each, not older than two weeks. mid: half of them cost less.

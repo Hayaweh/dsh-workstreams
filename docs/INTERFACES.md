@@ -176,6 +176,25 @@ In a team, only **QA** runs the full suite, once, on the finished work. Without 
 
 How many runs may go at once (1 at first) and the longest time for one (60 minutes at first) are set in Settings. A run over that time is stopped only when others wait. An objective whose session waits for its tests shows **Waiting to test** or **Testing**. After a restart of DSH the session is told to go on.
 
+## Plan review
+
+A plan reviewer ends its report with a `review` block that has only findings, and from the second round on the numbers of the earlier points that are still open:
+
+````
+```review
+{"open":[1],"findings":[{"severity":"must","title":"The export exists already","where":"Objective C","detail":"…"}]}
+```
+````
+
+The planner adds an answer to each point to its plan: `"answers":[{"point":1,"fixed":true,"note":"…"}]`. On an objective, `checker` is the model that checks and `vet` how far that is:
+
+- `phase`: `check` (the reviewer is next or at work), `fix` (the planner is) or `done`.
+- `done`: finished reviews. `by`: the model of the last one. `says`: the note of the plan. `wish`: what the owner wanted to be different in a revised plan.
+- `points`: `title`, `where`, `detail`, `round`, `state` (`open`, `fixed` or `dropped`), and the answer of the planner in `note`, with `refused` if it disagrees. `hints`: smaller points of the last review.
+- `skipped`, `unread` and `unclear`: the owner went on without the check, the report could not be read, the corrected plan could not be read.
+
+Its sessions are runs with `vets`, and `asked` is how many points were open after it. The action `unvet` shows the plan without waiting. `plan`, `startDraft`, `replan` and `revise` take `checker`: a model, or `null` for none.
+
 ## Review evidence
 
 Reviewers end their report with this block and then a last line with `WORK_DONE`, `CHANGES_NEEDED` or `BLOCKED`:

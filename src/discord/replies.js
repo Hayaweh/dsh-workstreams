@@ -42,6 +42,7 @@ export function nextStep(o){
   if(silent(o.asks))return {op:'decide',then:'retry'}
   if(o.review)return o.review.fixer?{op:'again'}:undefined
   if(o.state==='blocked'&&(o.preflight||o.unsaved||o.unlanded))return {op:'recheck'}
+  if(o.vet?.phase==='check')return {op:'resume',selection:o.checker}
   if(o.index<0)return {op:'resume',selection:o.planner}
   if(item&&!o.unlanded)return {op:'resume',selection:item.selection}
 }

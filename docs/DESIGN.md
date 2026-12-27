@@ -31,6 +31,15 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - When the owner accepts the work, he ticks the gaps to fix. They become one objective in the backlog that comes after this work. Faults are ticked at first, ideas are not. Reviewers are told that this makes nothing less strict.
 - Research before any work exists is not a review. The owner's answer goes on to the next role, together with the whole report. Sending it back is a separate choice.
 
+## Plan reviews
+
+- A plan can be checked by a second model before the owner sees it: `src/engine/vet.js`. It is off until the owner picks a **Plan reviewer**. For milestones the project remembers the pick (`checker`), so plans that start by themselves use it too. For a single objective it counts only for that one, including plans for later changes.
+- The reviewer is a read-only session that gets what the planner got, plus the plan. Findings marked `must` go back to the planner, who corrects the plan or says why a point is wrong. Then the plan is checked again, with the numbered points and the answers. The reviewer says which are still open.
+- After the extra rounds of the setting `planRounds` (2 at first) the owner gets the plan with the points that are open. Such a plan is never approved by itself. Smaller points start no round.
+- It counts as a review for quota, so it may use what is kept for reviews. Without quota it waits, and the owner can skip it.
+- A report without a list that can be read is asked for once more. After that the owner gets the plan, marked as not checked. If a corrected plan cannot be read, the one before it stays.
+- It is a review of the plan, not of the work: its findings are no known gaps, and later roles do not see them.
+
 ## Changes to a finished result
 
 - Before accepting, the owner can write what should change. The Orchestrator looks at the finished work and plans only what the changes need.

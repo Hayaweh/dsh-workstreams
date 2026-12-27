@@ -371,6 +371,13 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   project.objectives.unshift(m);global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
   const open=()=>{fresh();click('project');item('VR support')};open()
   const go=()=>render().find(x=>x.children[0]==='Approve plan & start'),text=()=>JSON.stringify(render())
+  {// What came of the check of the plan
+    const words=x=>x==null||typeof x==='boolean'?'':Array.isArray(x)?x.map(words).join(' '):typeof x==='object'?words(x.children):String(x),page=()=>words(render()),point=(title,state,more)=>({title,where:'A',detail:'Why',round:1,state,...more})
+    assert.doesNotMatch(page(),/Plan checked|still objects/);m.vet={phase:'done',done:2,by:'sample',points:[point('Too big','fixed')],hints:[]};assert.match(page(),/Plan checked/);assert.match(page(),/2 rounds, 1 point fixed/)
+    m.vet.points.push(point('No test','open',{refused:true,note:'There is one'}));assert.match(page(),/still objects/);assert.match(page(),/The planner disagrees: +There is one/)
+    m.vet={phase:'check',done:0,points:[],hints:[]};m.checker={provider:'other',model:'gone'};m.state='queued';assert.ok(render().some(x=>x.children[0]==='Show me the plan now'));assert.match(page(),/gone checks it before you get it/)
+    m.state='staffing';delete m.vet;open();assert.match(words(render().find(x=>x.props?.['aria-label']==='Plan reviewer')),/gone · other · not available now/);delete m.checker;open()
+  }
   assert.ok(go().props.disabled);assert.match(text(),/Choose a model for every role/);assert.match(text(),/New team/);assert.match(text(),/New role/);assert.match(text(),/No model suggested\. Knows headsets/);assert.match(text(),/From your library/)
   render().filter(x=>x.props?.['aria-label']==='Select model').filter(x=>x.props.value==='').at(-1).props.onChange({target:{value:'0'}});assert.ok(!go().props.disabled)
   const chip=(n,label)=>render().filter(x=>x.type==='section'&&x.props?.className==='planItem')[n].children.flat(9).filter(x=>x?.props?.className==='chips').flatMap(x=>x.children.flat()).find(x=>x?.children?.[0]===label)

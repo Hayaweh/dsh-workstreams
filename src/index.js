@@ -68,7 +68,7 @@ export function apply(ctx){
       return reason?{kind:'deny',reason}:next()
     })
     const unstay=ctx.on('working-directory/access',async({agent,path},next)=>{stay(app.find,agent.session,path);return next()})
-    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1,jobs:commands}),maySuite=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return suiteBy(o,o.items[o.live.index]);return true},name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
+    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1,jobs:commands}),maySuite=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return !o.live.vets&&suiteBy(o,o.items[o.live.index]);return true},name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
     const untool=ctx.tools?.register(slotTool(slots,name,maySuite)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
     const watch=setInterval(()=>slots.look(),3000)
     // Prepended, so they see a request before DSH's own card does.

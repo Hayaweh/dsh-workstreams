@@ -18,6 +18,7 @@ function parse(kind,text){
   const result=s=>/^(pass|ok|success)/i.test(s)?'pass':/^(fail|error)/i.test(s)?'fail':'skipped'
   const severity=s=>/^(must|block|critical|high)/i.test(s)?'must':/^(should|major|medium)/i.test(s)?'should':'idea'
   return {
+    ...(Array.isArray(v.open)?{open:v.open.map(Number).filter(Number.isInteger)}:{}),
     commit:/^[0-9a-f]{7,64}$/i.test(String(v.commit).trim())?String(v.commit).trim().toLowerCase():'',
     tests:list(v.tests).map(x=>({name:cut(x.name,200)||'Unnamed check',result:result(cut(x.result,40)),detail:cut(x.detail,600)})),
     findings:list(v.findings).map(x=>({severity:severity(cut(x.severity,40)),title:cut(x.title,300)||cut(x.detail,300)||'Untitled',where:cut(x.where,300),detail:cut(x.detail,1500)}))

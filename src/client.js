@@ -262,6 +262,23 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     return row(select('Select model',models.map((m,j)=>[j,m.model+' · '+m.provider+left(m)]),i<0?'':i,v=>set(v===''?null:models[v])),
       i>=0&&models[i].efforts.length>0&&select('Default effort',models[i].efforts.map(e=>[e,e]),s.reasoningEffort||'',v=>set({...s,reasoningEffort:v})))
   }
+  // Who checks a plan before the owner gets it. Its model may be out of quota now: the check then waits.
+  const planWith=(list,by,choose,s,set)=>{
+    const models=everyModel(list),known=models.findIndex(x=>sameOne(x,s)),all=s&&known<0?[...models,{...s,gone:true,efforts:s.reasoningEffort?[s.reasoningEffort]:[]}]:models,i=s&&known<0?all.length-1:known
+    return h('div',{className:'planWith'},h('strong',null,'Planner'),picker(list,by,choose),h('strong',null,'Plan reviewer'),row(select('None',all.map((m,j)=>[j,m.model+' · '+m.provider+(m.gone?' · not available now':left(m))]),i<0?'':i,v=>set(v===''?null:{provider:all[v].provider,model:all[v].model}),'Plan reviewer'),
+      i>=0&&all[i].efforts.length>0&&select('Default effort',all[i].efforts.map(e=>[e,e]),s.reasoningEffort||'',v=>{const {reasoningEffort,...x}=s;set(v?{...x,reasoningEffort:v}:x)},'Effort of the plan reviewer')),
+      h('small',null,s?'Checks the plan before you get it. What has to change goes back to the planner first.':'Another model can check the plan before you get it.'))
+  }
+  // What came of that check.
+  function Vetted({v}){
+    if(v?.phase!=='done')return null
+    const open=v.points.filter(x=>x.state==='open'),rest=v.points.filter(x=>x.state!=='open'),count=n=>h('span',{className:'count'},n)
+    const point=(x,i)=>h('li',{key:i},h('div',null,x.state&&chip({open:'Still open',fixed:'Fixed',dropped:'Settled without a change'}[x.state],x.state==='open'?'#db982f':x.state==='fixed'?'#24ae8b':'#8796b7'),h('strong',null,x.title)),x.where&&h('code',null,x.where),x.detail&&h('p',null,...inline(x.detail)),x.note&&h('p',null,h('b',null,x.refused?'The planner disagrees: ':'The planner: '),...inline(x.note)))
+    const list=xs=>h('div',{className:'proof'},h('ul',{className:'found'},...xs.map(point)))
+    return h('section',{className:open.length?'decide':'',role:open.length?'alert':undefined},h('h2',null,open.length?'The plan reviewer still objects':v.done&&!v.unread&&!v.skipped?'Plan checked':'Plan not fully checked'),
+      h('p',{className:'todo'},v.done?`Checked by ${v.by}, ${many(v.done,'round')}, ${v.points.length?many(rest.filter(x=>x.state==='fixed').length,'point')+' fixed':'nothing to fix'}. `:'',v.skipped?'You skipped the '+(v.done?'rest of the check. ':'check. '):v.unread?'The report of the plan reviewer could not be read. ':v.unclear?'The planner’s corrected plan could not be read, so this is the one before it. ':'',open.length>0&&'Decide these yourself: change the plan below, ask for a revised one, or approve it as it is.'),
+      open.length>0&&list(open),rest.length>0&&h('details',null,h('summary',null,'Points that were settled',count(rest.length)),list(rest)),v.hints.length>0&&h('details',null,h('summary',null,'Smaller points, not required',count(v.hints.length)),list(v.hints)))
+  }
   // Fallback models: what a role uses when its own model has no quota for a new session, first one first.
   const sameOne=(a,b)=>a?.provider===b?.provider&&a?.model===b?.model,offered=(models,s)=>models.find(m=>sameOne(m,s))
   // Models of the owner's plans that have no quota now. They can still be a fallback for later.
@@ -307,7 +324,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   }
   const latest=(list,test)=>list.flatMap(o=>o.runs).filter(test).sort((a,b)=>b.at-a.at).map(r=>r.instead??r.selection)[0]
   // The model that last planned in this project, or else in any project.
-  const lastPlanner=(p,projects=[])=>latest(p.objectives,r=>r.index===-1)??latest(projects.flatMap(x=>x.objectives),r=>r.index===-1)
+  const lastPlanner=(p,projects=[])=>latest(p.objectives,r=>r.index===-1&&!r.vets)??latest(projects.flatMap(x=>x.objectives),r=>r.index===-1&&!r.vets)
   function available(db,p){
     const local=db.presets.filter(x=>x.project===p.id)
     return [...local,...db.presets.filter(x=>!x.project&&!local.some(y=>y.name===x.name))]
@@ -428,7 +445,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   // Steps that have not started, of an objective or of a milestone's parts.
   const ahead=x=>x.index<0||['accepted','staffing','backlog'].includes(x.state)?[]:x.items.map((item,index)=>({x,item,index})).slice(x.index+(x.live?1:0))
   // Sessions that plan: the first one, and those that plan the changes the owner asked for.
-  const planned=(o,r)=>r.index<0||!!o.items[r.index]?.plan&&r.role===o.items[r.index].role
+  const planned=(o,r)=>!r.vets&&(r.index<0||!!o.items[r.index]?.plan&&r.role===o.items[r.index].role)
   // The first step that can still be changed, and how many steps count for the size of the team.
   const open1=o=>Math.max(0,o.index)+(o.items[o.index]?.plan?1:0)
   const sized=items=>items.slice(items.findLastIndex(x=>x.plan)+1).filter(x=>!x.round&&!x.merge&&!x.sift).length
@@ -508,7 +525,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // The step list shows what the step does, also while a question is open.
   // Queued work whose subscription has too little left, or none to spare at the pace you set. The note says which, and why.
   const short1=o=>o.state==='queued'&&!o.live&&/^Waiting for (quota|pacing):/.test(o.note||'')
-  const status=(o,step)=>o.input?'Waiting for your answer':!step&&o.open?.length&&(o.live||!['staffing','verification','blocked'].includes(o.state))?'Question for you':resting?.now&&o.live&&!o.dry&&['running','paused'].includes(o.state)?o.runs.at(-1)?.rested?'Paused with all work':'Stopping for the pause':resting&&o.milestone&&o.state==='running'&&!o.live?resting.now?'Paused with all work':'Pauses':short1(o)?'Waiting for quota':pausing(o)||resting&&!resting.now&&o.live&&!o.dry&&o.state==='running'?o.testing==='command'?'Waiting for its command, then pauses':o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='command'?'Waiting for its command':o.testing==='running'?'Testing':'Waiting to test':o.state==='blocked'&&o.asks?o.asks.team||o.asks.misfit?'Approve another team':o.asks.changes?'Changes asked for':o.asks.question||o.asks.research?'Needs your answer':'Blocked':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
+  const status=(o,step)=>o.input?'Waiting for your answer':!step&&o.open?.length&&(o.live||!['staffing','verification','blocked'].includes(o.state))?'Question for you':resting?.now&&o.live&&!o.dry&&['running','paused'].includes(o.state)?o.runs.at(-1)?.rested?'Paused with all work':'Stopping for the pause':resting&&o.milestone&&o.state==='running'&&!o.live?resting.now?'Paused with all work':'Pauses':short1(o)?'Waiting for quota':pausing(o)||resting&&!resting.now&&o.live&&!o.dry&&o.state==='running'?o.testing==='command'?'Waiting for its command, then pauses':o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='command'?'Waiting for its command':o.testing==='running'?'Testing':'Waiting to test':o.state==='blocked'&&o.asks?o.asks.team||o.asks.misfit?'Approve another team':o.asks.changes?'Changes asked for':o.asks.question||o.asks.research?'Needs your answer':'Blocked':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:o.vet?.phase==='check'?'Checking the plan':o.vet?.phase==='fix'?'Correcting the plan':'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
   // Why it is with the owner, in one line.
   let prompted=[]
   const asksNow=o=>{const x=prompted.find(x=>x.sid===o.live?.sid),q=x?.questions?.[0].question.replace(/\s+/g,' ').replace(/[*`]/g,'');return x?.permission?x.role+' asks for permission to use '+x.permission.tool:q?`${x.role} asks: ${q.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q}`:(o.live?.role||'A session')+' has a question'}
@@ -713,7 +730,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // Which models did the work, and what kind of work.
   function Starts({db}){
-    const groups=new Map(),kindOf=(o,r)=>planned(o,r)?'plan':o.items[r.index]?.scope==='read only'?'review':'edit',list=['plan','edit','review']
+    const groups=new Map(),kindOf=(o,r)=>planned(o,r)?'plan':r.vets||o.items[r.index]?.scope==='read only'?'review':'edit',list=['plan','edit','review']
     for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs){const s=r.actual||r.selection,x=groups.get(s.model)??{n:0,plan:0,edit:0,review:0};x.n++;x[kindOf(o,r)]++;groups.set(s.model,x)}
     const rows=[...groups].sort((a,b)=>b[1].n-a[1].n),most=rows[0]?.[1].n,sum=rows.reduce((n,x)=>n+x[1].n,0)
     return h('section',{className:'starts'},h('div',{className:'top'},h('h2',null,'Sessions by model'),rows.length>0&&keysOf(list.map(k=>kinds[k]))),
@@ -727,7 +744,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const lasted=ms=>{const m=Math.round(ms/minute);return ms<minute?Math.max(1,Math.round(ms/1000))+' s':m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d'+(Math.floor(m%1440/60)?' '+Math.floor(m%1440/60)+' h':'')}
   // How a session ended: the words, and good, back (sent back) or bad.
   const result=(o,r)=>{const all=noted(o,'ends',()=>new Map());let x=all.get(r);if(!x)all.set(r,x=resultOf(o,r));return x}
-  const resultOf=(o,r)=>o.live?.sid===r.sid?[r.rested?'Paused':'Working now','now']:r.void?[r.fault?'Ended by an error':'Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:planned(o,r)?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
+  const resultOf=(o,r)=>o.live?.sid===r.sid?[r.rested?'Paused':'Working now','now']:r.void?[r.fault?'Ended by an error':'Stopped or not usable','bad']:r.regrouped?['Asked for another team','back']:r.vets?r.asked===undefined?['No usable report','bad']:r.asked?['Asked for changes','back']:['Passed','good']:planned(o,r)?r.reply?['Plan made','good']:['No plan','bad']:r.passed?[r.access?.sandbox==='read-only'?'Passed':'Done','good']:/CHANGES_NEEDED\W*$/.test(r.reply||'')?['Asked for changes','back']:/BLOCKED\W*$/.test(r.reply||'')?['Blocked','bad']:r.returned?['Asked for changes','back']:['Ended without passing','bad']
   // A stretch of time without what lies in the times off.
   const apart=(from,to)=>downs.reduce((list,d)=>list.flatMap(([a,b])=>d.to<=a||d.from>=b?[[a,b]]:[[a,d.from],[d.to,b]].filter(([x,y])=>y>x)),[[from,to]])
   // Stretches without what lies in other stretches, and overlapping ones as one.
@@ -736,7 +753,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function segments(p,o,now,tests={}){
     const still=w=>w.why==='rest'||w.why==='still',out=[],h=o.history,runs=o.runs.map((r,i)=>{
       const live=o.live?.sid===r.sid,item=o.items[r.index],round=item?.role===r.role&&item.round>1?' · Round '+item.round:''
-      const kind=planned(o,r)?'plan':r.access?.sandbox==='read-only'?'review':'edit',bad=!live&&!r.passed&&!planned(o,r)
+      const kind=planned(o,r)?'plan':r.access?.sandbox==='read-only'?'review':'edit',bad=!live&&!r.passed&&!planned(o,r)&&!(r.vets&&r.asked!==undefined)
       return {kind,r,live:live&&!r.rested,bad,gaps:(r.waits||[]).filter(still).map(w=>({from:w.at,to:w.end??now})),label:r.role+round,from:r.at,to:live?now:r.endedAt??h.find(e=>e.at>r.at&&e.state!=='running')?.at??r.at,
         result:result(o,r)[0]}
     })
@@ -983,7 +1000,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const outcome=(o,r)=>{
     const e=result(o,r)[1];if(!builds(r)||e!=='good')return e
     let seen=false
-    for(const x of o.runs.slice(o.runs.indexOf(r)+1)){if(builds(x))return 'good';const v=result(o,x)[1];if(x.index>=0&&!x.regrouped&&v==='back')return 'back';if(v==='good')seen=true}
+    for(const x of o.runs.slice(o.runs.indexOf(r)+1)){if(x.vets)continue;if(builds(x))return 'good';const v=result(o,x)[1];if(x.index>=0&&!x.vets&&!x.regrouped&&v==='back')return 'back';if(v==='good')seen=true}
     return seen||o.state==='accepted'?'good':'none'
   }
   // One bar per role and model. Building and reviewing apart, because sending work back is a reviewer's job.
@@ -1167,7 +1184,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function Plan({p,o,models,presets,act,most}){
     const [own,setOwn]=S(o.limit??null)
     const branches=useBranches(p)
-    const copy=x=>JSON.parse(JSON.stringify(x)),at=`plan ${o.id} ${o.runs.length} `,[plan,set]=K(at+'edits',()=>copy(o.proposal)),[wish,say]=K(at+'wish',''),[planner,choose]=K(at+'planner',o.planner),[more,add1]=K(at+'files',[])
+    const copy=x=>JSON.parse(JSON.stringify(x)),at=`plan ${o.id} ${o.runs.length} `,[plan,set]=K(at+'edits',()=>copy(o.proposal)),[wish,say]=K(at+'wish',''),[vetter,pickVetter]=K(at+'checker',o.checker??null),[planner,choose]=K(at+'planner',o.planner),[more,add1]=K(at+'files',[])
     const {objectives:list,teams}=plan,used=teams.filter(t=>list.some(x=>x.team===t.name)),label=(x,n=40)=>{const t=x.goal.trim().split('\n')[0]||'Untitled';return x.id+' · '+(t.length>n?t.slice(0,n).trim()+'…':t)}
     const edit=(x,patch)=>set({...plan,objectives:list.map(y=>y===x?{...y,...patch}:y)})
     const team=(t,patch)=>set({teams:teams.map(y=>y===t?{...y,...patch}:y),objectives:'name' in patch?list.map(x=>x.team===t.name?{...x,team:patch.name}:x):list})
@@ -1183,7 +1200,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       used.some(t=>!t.name.trim()||t.name.trim().length>60)||new Set(names).size<names.length?'Give each new team its own name of 1–60 characters.':used.some(t=>t.roles.some(r=>!r.selection))?'Choose a model for every role.':own===undefined?'Check the number of sessions at once.':''
     const empty=used.flatMap(t=>t.roles).filter(r=>!r.selection).length
     return h('div',null,
-      h('details',{className:'revise'},h('summary',null,'Revise plan'),h('aside',null,'Say what should be different and the planner makes a new version. It replaces this proposal, including your edits below.'),h(Files,{list:more,set:add1,box:input('What should be different? (optional)',wish,say,true)}),row(picker(models,planner,choose),btn('Request revised plan',()=>act('replan',{selection:planner,feedback:wish,files:more}).then(ok=>ok&&add1([]))))),
+      h('details',{className:'revise'},h('summary',null,'Revise plan'),h('aside',null,'Say what should be different and the planner makes a new version. It replaces this proposal, including your edits below.'),h(Files,{list:more,set:add1,box:input('What should be different? (optional)',wish,say,true)}),planWith(models,planner,choose,vetter,pickVetter),row(btn('Request revised plan',()=>act('replan',{selection:planner,checker:vetter,feedback:wish,files:more}).then(ok=>ok&&add1([]))))),
       h('h2',{className:'heading'},'Proposed objectives',h('span',{className:'count'},list.length)),
       h('aside',null,'Objectives without a prerequisite start together, within your session limit. The others start once the ones they wait for have passed review and are merged.'),
       h('div',{className:'planGrid'},...list.map((x,i)=>{const t=teams.find(y=>y.name===x.team);return h('section',{key:x.id,className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},h('h2',null,label(x,160)),list.length>1&&btn('Remove',()=>set({...plan,objectives:list.filter(y=>y!==x).map(y=>({...y,after:y.after.filter(a=>a!==x.id)}))}))),
@@ -1227,17 +1244,18 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const attempts=(runs,all)=>runs.slice().reverse().map((r,i)=>i||all?h('details',{key:'was'+r.sid,className:'task1'},h('summary',null,'Earlier attempt · '+new Date(r.at).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+uses(r)),report(r)):report(r))
     const line=(key,name,runs,x)=>{
       const last=runs.at(-1),must=last?.review?.findings.filter(y=>y.severity==='must').length,live=runs.some(r=>o.live?.sid===r.sid),time=runs.reduce((n,r)=>n+took(o,r),0)
-      const open=live||!!newest?.reply&&!planned(o,newest)&&runs.includes(newest)&&!(asks&&!asks.question)
+      const open=live||!!newest?.reply&&!planned(o,newest)&&!newest.vets&&runs.includes(newest)&&!(asks&&!asks.question)
       return h('details',{key,className:'step'+(x.off?' off':''),style:{'--tone':x.tone},open},h('summary',null,h('span',{className:'dot'}),h('strong',null,name),h('span',{className:'mark'},x.label,must>0&&h('small',null,' · '+must+' to fix')),h('small',{className:'model'},withEffort(x.again?x.selection:last?.selection??x.selection)),h('small',{className:'time'},time>0?lasted(time):'')),
         ...(runs.some(r=>r.reply)?[...attempts(runs,x.again),x.task&&h('details',{key:'task',className:'task1'},h('summary',null,'Assignment'),h('div',{className:'prose'},...prose(x.task)))]:[x.task&&h('div',{key:'task',className:'task1'},h('h4',null,'Assignment'),h('div',{className:'prose'},...prose(x.task))),...attempts(runs)]))
     }
     // The current step starts anew: its last session is history, and it may have had another model.
     const again=i=>i===done&&!o.live&&['queued','waiting','paused'].includes(o.state),dry1=x=>x.selection&&models?.length>0&&!offered(models,spareOf(models,x))
-    const steps=o.items.map((x,i)=>line(i,`${i+1}. ${x.role}${x.scope==='full access'?' · Full access':''}${x.plan?' · Plan for your changes':''}${x.round>1?' · Round '+x.round:''}`,o.runs.filter(r=>r.index===i),{task:x.task,selection:x.selection,again:again(i),off:i>done,
-      tone:i===done?shade(o):colors[i<done?ends[x.result]?2:3:0],label:i<done?ends[x.result]||'✓ Done':i===done?again(i)&&o.state==='queued'&&dry1(x)?'Waiting for quota':status(o,true):'Not started'}))
+    const vetLine=(r,key,n)=>line(key,'Plan review'+(n?' · Again':''),[r],{tone:colors[o.live?.sid===r.sid?1:3],label:o.live?.sid===r.sid?status(o,true):result(o,r)[0]})
+    const checks1=i=>o.runs.filter(r=>r.vets&&r.index===i),steps=o.items.map((x,i)=>[line(i,`${i+1}. ${x.role}${x.scope==='full access'?' · Full access':''}${x.plan?' · Plan for your changes':''}${x.round>1?' · Round '+x.round:''}`,o.runs.filter(r=>r.index===i&&!r.vets),{task:x.task,selection:x.selection,again:again(i),off:i>done,
+      tone:i===done?shade(o):colors[i<done?ends[x.result]?2:3:0],label:i<done?ends[x.result]||'✓ Done':i===done?again(i)&&o.state==='queued'&&dry1(x)?'Waiting for quota':status(o,true):'Not started'}),...checks1(i).map((r,n)=>vetLine(r,'v'+i+'-'+n,n))])
     const fold=Math.min(done,steps.length)-2,past=fold>2?steps.splice(0,fold):[]
     const limit=!o.milestone&&!['accepted','staffing'].includes(o.state)&&o.items.some(x=>x.scope==='read only')
-    return h('div',{className:'steps'},...plans.map((r,i)=>line('p'+i,'Planning'+(i?' · Again':''),[r],{tone:colors[o.live?.sid===r.sid?1:3],label:o.live?.sid===r.sid?status(o,true):'✓ Done'})),
+    return h('div',{className:'steps'},...plans.map((r,i)=>r.vets?vetLine(r,'p'+i,plans.findIndex(x=>x.vets)<i):line('p'+i,'Planning'+(i?' · Again':''),[r],{tone:colors[o.live?.sid===r.sid?1:3],label:o.live?.sid===r.sid?status(o,true):'✓ Done'})),
       past.length>0&&h('details',{key:'past',className:'past'},h('summary',null,'Earlier steps',h('span',{className:'count'},past.length)),...past),...steps,
       ...extra.map((r,i)=>line('x'+i,r.role+' · Extra session',[r],{tone:colors[r.passed?3:1],label:o.live?.sid===r.sid?status(o,true):r.passed?'✓ Done':'Ended'})),
       !plans.length&&!o.items.length&&!extra.length&&empty('No session has started yet.'),
@@ -1386,7 +1404,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Objective({o,act,models,presets,p,projects,rounds,most,combine,show,prompts=[]}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
-    const next=o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):o.index<0?o.planner:spareOf(models,o.items[o.index]),at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false)
+    const vets=o.vet?.phase==='check',next=vets?'the plan reviewer':o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):vets?o.checker:o.index<0?o.planner:spareOf(models,o.items[o.index]),at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false),[vetter,pickVetter]=K('checker '+o.id,o.checker??(o.milestone&&p.checker||null))
     const clash=(o.clash||[]).filter(c=>(c.id??null)===(o.parent??null)),merging=o.items[o.index]?.merge
     const done=Math.max(0,o.index),up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
     const rival=up?named(up):'the current project version',asking=['verification','accepted'].includes(o.state)&&!o.merged&&o.tree?.head&&o.scripts
@@ -1402,7 +1420,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const before=h(Waits,{p,ids:deps.map(x=>x.id),skip:later,set:after=>act('after',{after})})
       if(o.ready)return h('div',null,h('section',null,headline(p,o),before,h('div',null,h('strong',null,o.milestone?'Approved objectives':'Approved team'),h('ol',null,...plan.map((x,i)=>h('li',{key:i},x)))),
         row(h('button',{className:'primary',disabled:waits,onClick:()=>act('start')},'Start now'),btn('Change plan',()=>act('change'))),turn),h(Delete,{p,o,act,show}))
-      return h('div',null,h('section',null,headline(p,o),before,waits?empty(`Accept the prerequisite${deps.length>1?'s':''} before requesting a plan.`):h('div',null,h('aside',null,`Creates the worktree ${o.key||''} from the project’s latest commit.${deps.some(x=>!x.merged)?' Merge the prerequisites into the project first if this builds on them.':''} Planning requires read-only + Ask.`),o.branch&&h('p',null,'Continues '+branchName(o.branch)),picker(models,choice,choose),btn('Request plan',()=>act('startDraft',{selection:choice}).then(ok=>ok&&choose(undefined)),'primary')),turn),h(Delete,{p,o,act,show}))
+      return h('div',null,h('section',null,headline(p,o),before,waits?empty(`Accept the prerequisite${deps.length>1?'s':''} before requesting a plan.`):h('div',null,h('aside',null,`Creates the worktree ${o.key||''} from the project’s latest commit.${deps.some(x=>!x.merged)?' Merge the prerequisites into the project first if this builds on them.':''} Planning requires read-only + Ask.`),o.branch&&h('p',null,'Continues '+branchName(o.branch)),planWith(models,choice,choose,vetter,pickVetter),btn('Request plan',()=>act('startDraft',{selection:choice,checker:vetter}).then(ok=>ok&&choose(undefined)),'primary')),turn),h(Delete,{p,o,act,show}))
     }
     const text=goalRest(o),before=needs(p,o),wait=before.filter(x=>x.state!=='accepted'),finished=['verification','accepted'].includes(o.state)
     const line=o.state==='queued'&&!o.live?inLine(projects):[],nth=line.findIndex(x=>x.o===o)+1,passers=nth?overtake(projects,o):0
@@ -1433,6 +1451,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       ...(o.open||[]).map(x=>h(AskOwner,{key:'ask'+x.sid,o,x,act})),
       asks&&h(Decide,{key:o.runs.length,o,up,act,report:asked,models,presets}),
       o.items[o.index]?.sift&&!o.live&&['queued','paused','blocked'].includes(o.state)&&h('section',null,h('aside',null,'The work is finished. Before you get the list of known gaps, a session takes off what is already fixed or named twice.'),row(btn('Skip this check',()=>act('unsift')))),
+      o.vet&&o.vet.phase!=='done'&&!o.live&&['queued','paused','blocked'].includes(o.state)&&h('section',null,h('aside',null,vets?'The plan is ready. '+(o.checker?.model??'Another model')+' checks it before you get it.':'The plan is ready, but the plan reviewer found points to change. The planner corrects it first.'),row(btn('Show me the plan now',()=>act('unvet')))),
+      o.state==='staffing'&&h(Vetted,{key:'vetted',v:o.vet}),
       merging&&['paused','blocked'].includes(o.state)&&h('section',null,h('aside',null,drop?'Discards this merge attempt and its edits. Earlier commits stay.':'A merge is in progress in this worktree.'),
         row(btn(drop?'Confirm cancel merge':'Cancel merge',()=>drop?act('unmerge').then(()=>confirmDrop(false)):confirmDrop(true),drop?'danger':''),drop&&btn('Keep merging',()=>confirmDrop(false)))),
       o.preflight&&o.state==='blocked'&&h('section',null,row(h('small',null,'Reserved session · '+o.preflight.sid),btn('Recheck & start',()=>act('recheck'),'primary'))),
@@ -1486,7 +1506,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       now.start&&row(h('strong',null,'Backlog items at once'),h(NumberField,{key:'at'+now.at,label:'Backlog items at once',value:now.at,min:1,max:10,save:at=>set({at})})))
   }
   function Project({p,db,models,run,target,show,create}){
-    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K('new goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[files,give]=K('new files',[]),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false)
+    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K('new goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[files,give]=K('new files',[]),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false),forWhole=K(at+'checker milestone',p.checker??null),forOne=K(at+'checker objective',null),[vetter,pickVetter]=milestone?forWhole:forOne
     const after=needs(p,{after:wait}).map(x=>x.id),branches=useBranches(p),[from,startFrom]=K('from '+p.id,'')
     const o=p.objectives.find(x=>x.id===target)
     const act=(op,data)=>run(op,{project:p.id,id:o?.id,...data})
@@ -1535,7 +1555,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       branchPicker('Start from the latest project version',branches,from,startFrom),from&&h('aside',null,'Gets its own copy of this branch, so the branch itself stays as it is. The latest project version is merged in before work starts. If that conflicts, you are asked first.'),
       h('div',{className:'ways'},
         !after.length&&h('div',null,h('h3',null,'Plan it now'),h('aside',null,pending(p)?'Review or skip the project excerpts before planning.':'A model reads your project and proposes a plan. '+(freely?'It is approved by itself, as set under Unattended work, unless it adds a new role or uses one with full access.':'You approve it before any work starts.')+' The plan is based on your latest commit, without uncommitted edits.'),
-          pending(p)?btn('Review excerpts',()=>show('settings')):row(picker(models,planner,choose),btn('Request plan',async()=>{const v=await act('plan',{goal,files,selection:planner,milestone,branch:from});if(v){set('');give([]);startFrom('');choose(undefined);made(v)}},'primary'))),
+          pending(p)?btn('Review excerpts',()=>show('settings')):h('div',null,planWith(models,planner,choose,vetter,pickVetter),row(btn('Request plan',async()=>{const v=await act('plan',{goal,files,selection:planner,checker:vetter,milestone,branch:from});if(v){set('');give([]);startFrom('');choose(undefined);made(v)}},'primary')))),
         h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':flows?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,files,after,milestone,branch:from})){set('');give([]);depend('');startFrom('');show('')}})))))
     // What needs the owner comes first, accepted work is folded. Every list is in the order of the board.
     const top=p.objectives.filter(x=>orphan(p,x)),names=['Backlog','In progress','Needs attention','Accepted']
@@ -1783,6 +1803,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         setting('Sessions at once',h(NumberField,{key:'limit'+(db.limit||2),label:'Sessions at once',value:db.limit||2,min:1,max:100,save:limit=>run('settings',{limit})}),'1 to 100, across all projects. Press Enter to save. The rest wait in the queue. A session that ran out of quota does not count while it waits. A milestone can have a lower limit of its own, on its page. How much quota has to be left is set on the Quota page. Many builds or tests at once can slow this computer down and upset timing tests. Lowering this never stops a running session.')),
         themed('Reviews',
         setting('Extra review rounds',h(NumberField,{key:'rounds'+(db.rounds??2),label:'Extra review rounds',value:db.rounds??2,min:0,max:100,save:rounds=>run('settings',{rounds})}),'0 to 100. Press Enter to save. When a reviewer asks for changes, the engineer fixes them and the review runs again. After this many extra rounds you decide. With 0 you are always asked.'),
+        setting('Extra rounds for a plan',h(NumberField,{key:'planRounds'+(db.planRounds??2),label:'Extra rounds for a plan',value:db.planRounds??2,min:0,max:10,save:planRounds=>run('settings',{planRounds})}),'0 to 10. When a plan reviewer finds something that has to change, the planner corrects the plan and it is checked again. After this many extra rounds you get it with the points that are still open.'),
         setting('Fresh look after so many rounds',h(NumberField,{key:'fresh'+(db.fresh??5),label:'Fresh look after so many rounds',value:db.fresh??5,min:0,max:100,save:fresh=>run('settings',{fresh})}),'0 to 100, 0 for never. An Adviser then reads the findings of all rounds together, finds out why the work keeps coming back, and tells the next session how to finish. It uses the model of the reviewer and changes nothing.'),
         h('div',{className:'autos'},flip('sift','Check known gaps before you get the list','When a milestone is finished, or several reviews of one objective left gaps, one read-only session compares the list with the finished work. Gaps that are already fixed, named twice or planned in another objective come off the list.',db.sift!==false,()=>run('settings',{sift:db.sift===false})))),
         themed('Tests',
@@ -1904,6 +1925,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   @container(max-width:1100px){.wsb .journal .entry{grid-template-columns:9px 58px minmax(0,1fr) 150px 105px auto}.wsb .journal .entry>.model{display:none}}
   @container(max-width:760px){.wsb .roles .head,.wsb .roles .score{grid-template-columns:minmax(0,1fr) 104px 76px;gap:8px 18px}.wsb .roles .head .keys,.wsb .roles .score .bar{grid-column:1/-1}.wsb .roles .head .keys{order:2}.wsb .roles .head>small{grid-column:3}.wsb .roles .score .bar{order:2}.wsb .journal>section{padding:14px}.wsb .journal .entry{grid-template-columns:9px 50px minmax(0,1fr) auto;gap:6px 10px}.wsb .journal div.entry>.time{display:none}.wsb .journal .entry>button:last-child{grid-column:3/-1;justify-self:start}.wsb .journal div.entry>.what{display:grid;gap:0}.wsb .journal .why{grid-column:3/-1}.wsb .journal .event>.entry{grid-template-columns:9px 50px minmax(0,1fr) auto}.wsb .journal .event .time,.wsb .journal .turn{display:none}.wsb .steps1{padding-left:10px}.wsb .line1{grid-template-columns:52px minmax(0,1fr) auto;padding:5px 0}.wsb .line1 button{grid-column:2;justify-self:start}}
   .wsb .proof{display:grid;gap:10px;margin:4px 0 12px}.wsb .proof .chips{display:flex;flex-wrap:wrap;gap:6px}.wsb .proofChip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;color:color-mix(in srgb,var(--tone) 72%,CanvasText);background:color-mix(in srgb,var(--tone) 15%,transparent)}
+  .wsb .planWith{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:8px 14px;margin:12px 0}.wsb .planWith .row{margin:0;flex-wrap:nowrap}.wsb .planWith select{margin:0;min-width:0}.wsb .planWith>small{grid-column:2}
   .wsb .proof .found{display:grid;gap:10px;margin:0;padding:0;list-style:none}.wsb .proof .found li{display:grid;gap:4px;margin:0;padding:10px 12px;border:1px solid var(--edge);border-radius:10px;min-width:0;overflow-wrap:anywhere}.wsb .proof .found li>div{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.wsb .proof .found p{margin:0}.wsb .proof .found code{justify-self:start}
   .wsb .revise{margin:0 0 16px}
   .wsb [data-spot]{scroll-margin-top:24px;outline:3px solid #528ff2;outline-offset:4px;border-radius:12px;animation:wsSpot 1.6s ease-in-out 3}@keyframes wsSpot{50%{outline-color:color-mix(in srgb,#528ff2 25%,transparent)}}@media(prefers-reduced-motion:reduce){.wsb [data-spot]{animation:none}}

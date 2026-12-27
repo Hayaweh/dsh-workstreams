@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.2.79 - 2026-12-27
+
+### New
+
+- **A second model can check a plan before you get it.** Choose a **Plan reviewer** next to the planner. It reads the plan and your project, and looks for missing requirements, wrong claims, a bad order and objectives that change the same files. What has to change goes back to the planner, and the plan is checked again. You get the result, with what is still open at the top. It is off until you choose a model. A project remembers the choice for its milestones; for a single objective you choose it each time.
+- **No waiting for that check when you do not want it.** **Show me the plan now** skips it, for example when the model has no quota. How often a plan may go back is under Settings → Work.
+
 ## 0.2.78 - 2026-12-27
 
 ### Fixed

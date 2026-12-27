@@ -33,6 +33,7 @@ A reviewer names the version it checked, the tests it ran and what must change. 
 
 ![A review that asks for changes: one finding that must be fixed, one idea, the tests that were run, and buttons to choose what happens next](docs/images/review.png)
 
+- **Plans can be checked too.** Let a second model look at a plan before you do. It finds missing requirements, wrong claims about your project and objectives that would get in each other’s way, and the planner corrects them.
 - **Small faults are not forgotten.** Reviews may let small gaps and ideas pass. When you accept the work, tick the ones you want fixed, and they become an objective in the backlog. Before that, a session can check which gaps are still real.
 - **Long back and forth gets a fresh look.** If you allow many rounds, an Adviser reads the findings of all of them after every five and says why the work keeps coming back.
 
