@@ -1,7 +1,7 @@
 // The lead of a project: a normal DSH chat, read only, with one tool that reads the board of its project and one that
 // writes proposals. It changes nothing itself.
 import {gaps} from './gaps.js'
-import {told} from './proposals.js'
+import {told,pending} from './proposals.js'
 
 const cut=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s},line=(s,n=140)=>cut(String(s??'').replace(/\s+/g,' '),n)
 const title=o=>o.key+' '+cut(o.goal.trim().split('\n')[0],120),many=(n,one)=>n+' '+one+(n===1?'':'s')
@@ -161,7 +161,18 @@ export function leads(ctx,env){
     try{undo.push(agent.ctx.tools.register(tool),agent.ctx.tools.register(offer));if(deny.length)undo.push(agent.ctx.tools.restrict({deny}))}catch(e){ctx.logger?.warn('The lead of a project did not get its tool: '+(e?.message??e))}
   }
   const look=()=>{for(const agent of ctx.agents.list())equip(agent)}
-  let timer;const offs=[ctx.on('agent/created',({agent})=>{equip(agent)}),ctx.on('agent/disposed',({agent})=>{kits.delete(agent)}),ctx.on('tools/change',()=>{if(kits.size)timer??=setTimeout(()=>{timer=undefined;for(const agent of [...kits.keys()])equip(agent)},300)}),
+  // The owner can ask for another version on a card. If the lead answers without making one, the card shows what it said.
+  const said=new Map()
+  function heard(session,{type,data}={}){
+    if(!['user/message','assistant/message','turn/end'].includes(type))return
+    const p=of(session);if(!p?.cards)return
+    if(type==='assistant/message'){const words=(data?.message?.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n').trim();if(words)said.set(session.id,words);return}
+    const open=p.cards.filter(pending)
+    if(type==='user/message'){const x=data?.source?.rpcId&&open.find(x=>x.wish.id===data.source.rpcId);if(!x)return;x.wish.heard=true;said.delete(session.id)}
+    else{const done=open.filter(x=>x.wish.heard);if(!done.length)return;for(const x of done)Object.assign(x.wish,{back:Date.now(),...(said.has(session.id)?{reply:cut(said.get(session.id),3000)}:{}),...(data?.reason?.kind==='completed'?{}:{failed:true})})}
+    try{env.save()}catch{ /* Workstreams is closing. */ }
+  }
+  let timer;const offs=[ctx.on('session/event',heard),ctx.on('agent/created',({agent})=>{equip(agent)}),ctx.on('agent/disposed',({agent})=>{kits.delete(agent)}),ctx.on('tools/change',()=>{if(kits.size)timer??=setTimeout(()=>{timer=undefined;for(const agent of [...kits.keys()])equip(agent)},300)}),
     ctx.systemPrompt?.section({name:'workstreams:lead',order:ctx.systemPrompt.getSectionOrder('TOOL_SUBAGENT')+3,interpolate:false,text:c=>{const p=of(c?.agent?.session);return p?charter(p):''}})]
   look()
   return {look,close(){clearTimeout(timer);for(const f of offs)f?.();for(const agent of [...kits.keys()])drop(agent)}}

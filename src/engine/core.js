@@ -6,7 +6,7 @@ import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,re
 import {account,catalog,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
-import {suggest,settle as decided,hindered,carry,head as cardHead} from './proposals.js'
+import {suggest,wished,pending as awaited,settle as decided,hindered,carry,head as cardHead} from './proposals.js'
 import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fixPrompt,answerForm} from './vet.js'
 import {aids,aidStep} from './aids.js'
 import {answered} from './choices.js'
@@ -376,6 +376,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     try{ctx.get('sessionTitle')?.rename(agent.session,'Lead · '+p.name)}catch{ /* DSH then picks a title. */ }
     return {sid,selection:s,at:Date.now()}
   }
+  async function askLead(p,id,said){
+    check(p.lead,'Start a chat with the lead first');await peek(p.lead.sid).then(x=>check(!x.gone,'The chat with the lead is gone. Start a new one below, then ask again.'))
+    await api.prompt({sessionId:p.lead.sid,requestId:id,mode:'queue',content:[{type:'text',text:said}]},AbortSignal.timeout(10000))
+  }
   // DSH lists a session under the folder it was created in, so create it in the project, then move it to
   // the worktree. preflight() checks the move before anything is sent.
   async function open(p,o,role,cwd){
@@ -664,6 +668,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // A proposal of the lead. It is checked again, and carried out by the action of the button it stands for.
     if(a.op==='card'){
       const x=p.cards?.find(x=>x.n===a.n&&x.state==='open');check(x,'This proposal was replaced or settled meanwhile')
+      if(a.wish!==undefined){
+        if(!a.wish.trim()){delete x.wish;return commit()}
+        const said=text(a.wish,4000);x.wish={id:uid(),text:said,at:Date.now()};commit()
+        try{return void await askLead(p,x.wish.id,wished(p,x,said))}catch(e){delete x.wish;commit();throw e instanceof RangeError?e:new RangeError('DSH did not take the message. Try again.')}
+      }
       const note=a.note?.trim()?{note:text(a.note,2000)}:{};if(a.yes!==true){decided(p,x,'refused',{...note,result:cardHead(p,x)});return commit()}
       const no=hindered(p,x);check(!no,no)
       const o=p.objectives.find(o=>o.id===x.id),said=cardHead(p,x),edited=['goal','text'].some(k=>a[k]!==undefined&&a[k].trim()!==x[k])||x.kind==='add'&&a.milestone!==undefined&&a.milestone!==!!x.milestone
@@ -674,7 +683,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const made=x.kind==='add'?p.objectives[0]:null;if(x.state==='open')decided(p,x,'done',{result:made?`Added as ${made.key}: ${made.goal.split('\n')[0].slice(0,90)}`:said,...(made?{id:made.id,to:made.id}:{}),...(edited?{edited}:{})})
       return commit()
     }
-    if(a.op==='lead'){p.lead=await chat(p,named(a.selection));return commit()}
+    // The old chat may still answer, but its answers no longer count.
+    if(a.op==='lead'){p.lead=await chat(p,named(a.selection));for(const x of p.cards||[])if(awaited(x))delete x.wish;return commit()}
     if(a.op==='refresh'){await refresh(p,true);return commit()}
     if(a.op==='memory'){
       check(!p.memoryError&&p.memory&&a.draft===p.memory.draft,'Source draft changed. Review it again.')
@@ -1836,5 +1846,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return {op:'decide',then:'team',items:wish.steps.map(full)}
   }
   function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
-  return {db,action,suggest:propose1,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
+  return {db,action,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
 }

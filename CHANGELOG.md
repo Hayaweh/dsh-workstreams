@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.3.1 - 2026-12-27
+
+### Better
+
+- **Tell the lead what should be different, right on its card.** **Change** now offers two ways: edit the text yourself, or say what you want and let the lead make a new version. The new card shows what you asked for and what became different. If the lead has a question or disagrees, its answer is on the card.
+
 ## 0.3.0 - 2026-12-27
 
 ### New

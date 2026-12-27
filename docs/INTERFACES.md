@@ -191,7 +191,7 @@ Its other tool, `workstreams_propose`, makes a card and changes nothing else. `k
 
 On a project, `lead` is `{sid, selection, at}` and `direction` is `{text, at}`. The action `lead` with a `selection` starts a new chat, and `direction` with a `text` saves it, or deletes it if the text is empty.
 
-`cards` are the proposals: `{n, kind, why, at, state, …}` with `state` `open`, `done`, `refused` or `withdrawn`. The page gets them worded by `shown()`. The action `card` with `n` and `yes` settles one. `goal`, `milestone` or `text` carry what the owner changed, and `note` why he turned it down.
+`cards` are the proposals: `{n, kind, why, at, state, …}` with `state` `open`, `done`, `refused` or `withdrawn`. The page gets them worded by `shown()`. The action `card` with `n` and `yes` settles one. `goal`, `milestone` or `text` carry what the owner changed, and `note` why he turned it down. `wish` instead of `yes` sends the lead what should be different, and an empty one stops waiting for it.
 
 ## Plan review
 

@@ -73,7 +73,7 @@ export function apply(ctx){
     const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>app.db.suites??1,jobs:commands}),maySuite=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return !o.live.vets&&suiteBy(o,o.items[o.live.index]);return true},name=s=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return 'Another session'}
     const untool=ctx.tools?.register(slotTool(slots,name,maySuite)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
     const watch=setInterval(()=>slots.look(),3000)
-    const lead=leads(ctx,{db:()=>app.db,suggest:app.suggest,ask:o=>needs(o,o.live&&[...prompts.open.values()].find(x=>x.sid===o.live.sid)),paces:app.paces,costs:spend.read,cost:r=>spend.ledger()?.sessions.get(r.sid)})
+    const lead=leads(ctx,{db:()=>app.db,suggest:app.suggest,save:app.save,ask:o=>needs(o,o.live&&[...prompts.open.values()].find(x=>x.sid===o.live.sid)),paces:app.paces,costs:spend.read,cost:r=>spend.ledger()?.sessions.get(r.sid)})
     // Prepended, so they see a request before DSH's own card does.
     const unasks=[ctx.on('tools/pre-execute',(exec,next)=>{prompts.saw(exec);return next()},true),ctx.on('user-questions/request',(request,next)=>prompts.question(request,next),true),ctx.on('approval/request',(request,next)=>prompts.permission(request,next),true)]
     const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){

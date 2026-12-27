@@ -130,7 +130,8 @@ Also:
 - Work that has a branch or sessions is not deleted from a card. The card opens the objective, where the owner sees what would be lost.
 - A proposal can wait for another one, such as two milestones in order. When the first is added, the second points to the real objective.
 - At most 12 proposals wait per project, and one per kind and objective. The lead has to replace or withdraw its own first.
-- The lead hears what became of its proposals when it looks at the board. Pressing a button on a card does not start it, so that costs no quota.
+- The owner can change a card himself, or tell the lead what should be different. That is a message in the chat of the lead, so it uses quota. The card waits for the turn that answers it: either a new version takes its place, or it shows what the lead said.
+- For everything else, the lead hears what became of its proposals when it looks at the board. **Do it** and **No** do not start it.
 - A new chat takes the role and the tool from the old one. Nothing important may exist only in a chat: what later work has to know belongs in the direction.
 - The direction is a text of up to 12,000 characters that the owner edits. Planners and plan reviewers get it with every plan. Other roles do not, because their assignment holds what they need. What the goal of an objective says counts more.
 

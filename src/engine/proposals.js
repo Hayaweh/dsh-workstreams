@@ -45,10 +45,15 @@ export function suggest(p,a,now=Date.now()){
   const no=hindered(p,x.after?{...x,after:x.after.filter(r=>r[0]!=='#')}:x);check(!no,no)
   const same=x.kind!=='add'&&x.kind!=='message'&&opens(p).find(y=>y!==old&&y.kind===x.kind&&y.id===x.id);check(!same,same&&`Proposal #${same.n} is about the same. Replace it with "replaces".`)
   check(opens(p).length-(old?1:0)<12,'12 proposals wait already. The owner should decide on those first, or you withdraw some.')
-  if(old)settle(p,old,'withdrawn',{to:'#'+x.n},now)
+  // The owner sees what he asked for, and what became different.
+  if(old){const k=x.kind==='add'?'goal':'text';if(old.wish)x.asked=old.wish.text;if(old.kind===x.kind&&x.kind!=='direction'&&old[k]&&old[k]!==x[k])x.prior=old[k];settle(p,old,'withdrawn',{to:'#'+x.n},now)}
   p.carded=x.n;p.cards=[...(p.cards||[]),x]
   return `Proposal #${x.n} is on the page Lead of Workstreams: ${head(p,x)}. Nothing changes before the owner presses Do it there.${old?` It replaces #${old.n}.`:''}`
 }
+/** The owner wants a card different. What the lead is told. */
+export const wished=(p,x,text)=>`About your proposal #${x.n} (${head(p,x)}): the owner wants it different.\n\n${text}\n\nMake the new version with workstreams_propose and "replaces": ${x.n}, complete and with your reason. If you have a question, or good reasons to leave it as it is, say so here in a few sentences instead. He sees your answer on the card.`
+/** Whether the lead still works on what the owner asked for. */
+export const pending=x=>x.state==='open'&&!!x.wish&&!x.wish.back
 /** The owner decided, or the lead took it back. to: what other proposals that wait for this one refer to from now on. */
 export function settle(p,x,state,{to,...more}={},now=Date.now()){
   Object.assign(x,{state,done:now,...more});const own='#'+x.n
@@ -82,11 +87,11 @@ function effect(p,x){
 /** For the page: every open proposal, and what became of the last ones. */
 export function shown(p,now=Date.now()){
   const closed=(p.cards||[]).filter(x=>['done','refused'].includes(x.state)&&x.done>now-864e5).sort((a,b)=>b.done-a.done).slice(0,5)
-  return [...opens(p).map(x=>{const {sid,role,after,before,behind,top,...y}=x,no=hindered(p,x),o=x.id&&find(p,x.id);return {...y,head:head(p,x),what:effect(p,x),...(no?{no}:{}),...(o?{key:o.key}:{}),...(x.kind==='drop'&&o&&!bare(o)?{open:true}:{})}}),
+  return [...opens(p).map(x=>{const {sid,role,after,before,behind,top,wish:w,...y}=x,no=hindered(p,x),o=x.id&&find(p,x.id);return {...y,head:head(p,x),what:effect(p,x),...(w?{wish:{text:w.text,at:w.at,...(w.back?{back:w.back,reply:w.reply,failed:w.failed}:{})}}:{}),...(no?{no}:{}),...(o?{key:o.key}:{}),...(x.kind==='drop'&&o&&!bare(o)?{open:true}:{})}}),
     ...closed.map(({n,state,done,id,result})=>({n,state,done,...(id&&find(p,id)?{id,key:find(p,id).key}:{}),result:result||'Turned down'}))]
 }
 /** For the lead: what waits, and what the owner said about the last ones. */
 export function told(p){
   const line=x=>`- #${x.n} ${x.result||head(p,x)}`,wait=opens(p),rest=(p.cards||[]).filter(x=>x.state!=='open'&&x.state!=='withdrawn').sort((a,b)=>b.done-a.done).slice(0,10)
-  return [wait.length?'Wait for the owner:':'No proposal waits for the owner.',...wait.map(x=>{const no=hindered(p,x);return line(x)+(no?' · cannot be done now: '+no:'')}),...(rest.length?['','Decided, newest first:',...rest.map(x=>line(x)+(x.state==='refused'?' · turned down':' · done')+(x.edited?', the owner changed the text first':'')+(x.note?'. He wrote: '+x.note:''))]:[])].join('\n')
+  return [wait.length?'Wait for the owner:':'No proposal waits for the owner.',...wait.map(x=>{const no=hindered(p,x);return line(x)+(no?' · cannot be done now: '+no:'')+(pending(x)?' · he wants it different: '+x.wish.text:'')}),...(rest.length?['','Decided, newest first:',...rest.map(x=>line(x)+(x.state==='refused'?' · turned down':' · done')+(x.edited?', the owner changed the text first':'')+(x.note?'. He wrote: '+x.note:''))]:[])].join('\n')
 }
