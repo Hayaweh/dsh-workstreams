@@ -161,6 +161,24 @@ Also:
 - A link in a report to a file or folder opens it on this computer. A folder or picture opens. Any other file is only shown in its folder, because models write these links and a file could be a program. Network paths are refused. When a worktree is gone, the same file in the project is used.
 - Do not also turn on DSH's own "Session auto-resume". Both would tell the session to go on.
 
+## Other computers
+
+One computer has the board. Others (*workers*) run sessions for it. `src/machines/` holds both sides.
+
+**Connection** (`wire.js`). The worker calls the main computer and keeps the line open, so only the main computer needs a port. TLS 1.2 with a pre-shared key per worker (`ECDHE-PSK-CHACHA20-POLY1305`, the only strong choice that Electron and Node both offer). The key is made when a code is used; the code holds the addresses and a key that works once within ten minutes. Requests and files share the line. A line without a sign of life for 35 seconds counts as lost.
+
+**Where a step runs** (`seat()` in `core.js`). A computer is considered if the project allows it, it is connected, not paused, has the same version, meets the rule of the role, and allows full access if the role has it. Work goes on where it was, unless another computer is much emptier. Merges always run here. What an interrupted session changed is still on its computer, so the next session of that step goes there too, and waits if it must, until the owner chooses **Go on without it**.
+
+**Code** (`copy.js`). The worktree here stays the original. Before a step, the worker gets a Git bundle with the commits it lacks, and missing LFS files. Afterwards it commits like Workstreams does here and sends a bundle back, which is only ever taken over by fast-forward into a clean worktree. Anything that would be overwritten on the worker is kept under `refs/workstreams/kept/`. Copying happens beside the scheduler; a step is not over before its work is home.
+
+**Sessions.** `run.host` names the computer. Everything that asks DSH about a session goes through one place in `core.js`, which asks that computer instead. Paths in prompts and replies are rewritten, and files the owner attached are sent along. Questions and permissions from there join the ones here.
+
+**Models** (`models.js`). A worker needs no sign-in. Its sessions use a provider named `workstreams-<provider>`, which passes each request to the main computer; that asks the model with its own account and streams the answer back. So quota, limits and costs stay in one place. The main computer only answers for a model that a session of the board uses on that worker at that time. Only new messages of a conversation travel, and each picture once.
+
+**Lost contact** decides nothing: a command goes on over there, the next request to the model waits for the contact, and the objective shows since when nothing was heard. After a restart of either side, the main computer sends the list of sessions it still wants, and the worker stops the rest. That way a step never runs twice.
+
+**Costs.** After a session, and every ten minutes, its log is copied to `~/.dsh/workstreams/machines/` and counted like the ones here.
+
 ## Role library
 
 - Roles with the same name are one role, whatever their case. The library lists every role of the teams once, and `db.roles` holds those without a team.

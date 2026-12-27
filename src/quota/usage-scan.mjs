@@ -48,11 +48,11 @@ function entry(line,s){
   }
   if(s.created===undefined||moved.test(line)||line.includes('"usage"')){
     let e;try{e=JSON.parse(line)}catch{return}
-    if(s.created===undefined){s.created=e.createdAt??0;s.cwd=e.cwd??'';return}
-    if(/^(workspace-root|working-directory)\/change$/.test(e.type)&&e.data?.cwd){s.cwd=e.data.cwd;return}
+    if(s.created===undefined){s.created=e.createdAt??0;s.cwd=s.home??e.cwd??'';return}
+    if(/^(workspace-root|working-directory)\/change$/.test(e.type)&&e.data?.cwd){s.cwd=s.home??e.data.cwd;return}
     const u=e.data?.usage;if(!u)return
     const from=e.data.message?.source
-    if(from?.provider)s.model=from.provider+'/'+from.model
+    if(from?.provider)s.model=from.provider.replace(/^workstreams-/,'')+'/'+from.model
     // A forked session repeats its parent's messages with their original times.
     if(e.time<s.created||!s.model)return
     const n=[u.inputTokens,u.outputTokens,u.cacheReadTokens,u.cacheWriteTokens].map(x=>x>0?x:0)
@@ -64,7 +64,8 @@ function entry(line,s){
     n.forEach((x,k)=>{fine[k]+=x});fine[4]++
   }
 }
-function sessions(dir,db){
+// home: the folder a session is counted for when it ran on another computer, see machines/hub.js.
+function sessions(dir,db,far){
   let changed=0
   for(const group of list(dir))for(const id of list(join(dir,group))){
     const names=list(join(dir,group,id)),name=['session.v4.jsonl.zstd','session.jsonl.zstd'].find(x=>names.includes(x))
@@ -73,10 +74,11 @@ function sessions(dir,db){
     try{
       const {size:bytes}=statSync(file);let s=db.files[key]
       if(s?.name===name&&s.bytes===bytes)continue
-      if(!s||s.redo||s.name!==name||bytes<s.offset)s={name,offset:0,rows:{}}
+      const home=far?{home:readFileSync(join(dir,group,id,'cwd.txt'),'utf8')}:{}
+      if(!s||s.redo||s.name!==name||bytes<s.offset)s={name,offset:0,rows:{},...home}
       const load=()=>{const b=Buffer.alloc(bytes-s.offset),fd=openSync(file,'r');try{return b.subarray(0,readSync(fd,b,0,b.length,s.offset))}finally{closeSync(fd)}}
       let buf=load()
-      if(s.offset&&buf.length>3&&!buf.subarray(0,4).equals(magic)){s={name,offset:0,rows:{}};buf=load()} // rewritten log
+      if(s.offset&&buf.length>3&&!buf.subarray(0,4).equals(magic)){s={name,offset:0,rows:{},...home};buf=load()} // rewritten log
       s.offset+=read(buf,s);s.bytes=bytes;db.files[key]=s;changed++
     }catch{db.skipped=(db.skipped||0)+1}
   }
@@ -141,7 +143,7 @@ export async function scan(dir,file,projects,{web=true,shared:names=[]}={}){
   if(db.version<4){const from=day(Date.now()-3*86400000);for(const s of Object.values(db.files))if(Object.keys(s.rows).some(k=>k.slice(0,10)>=from))Object.assign(s,{redo:true,bytes:-1});db.version=4;db.fine=Date.now()-2*86400000}
   const old=Math.floor((Date.now()-recent)/quarter);for(const s of Object.values(db.files))if(s.fine)for(const k of Object.keys(s.fine))if(Number(k.slice(0,k.indexOf('|')))<old)delete s.fine[k]
   db.skipped=0
-  const before=JSON.stringify([db.roots,db.prices]),changed=sessions(dir,db)
+  const before=JSON.stringify([db.roots,db.prices]),changed=sessions(dir,db)+sessions(join(dirname(file),'machines'),db,true)
   claim(db,projects,worktrees);await prices(db,web)
   if(changed||!existsSync(file)||before!==JSON.stringify([db.roots,db.prices])){
     const tmp=file+'.'+process.pid;writeFileSync(tmp,JSON.stringify(db),{mode:0o600});renameSync(tmp,file)

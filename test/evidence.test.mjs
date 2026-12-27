@@ -174,6 +174,7 @@ try{
   console.log('PASS worktree folder without the needed permissions')
 
   // --- A board from before these settings
+  assert.equal(JSON.parse(readFileSync(file,'utf8')).metered!==undefined,true,'a new board is never taken for an old one after a restart')
   app.close();const old=JSON.parse(readFileSync(file,'utf8'));for(const k of ['metered','providers','unmetered'])delete old[k];writeFileSync(file,JSON.stringify(old));open()
   assert.deepEqual(app.db.providers.toSorted(),['anthropic','codex-runtime','openai']);assert.equal(app.supply().unmetered,false)
   await assert.rejects(app.action({op:'settings',providers:[]}),/at least one/);await app.action({op:'settings',providers:null,unmetered:true});assert.ok((await app.route()).some(x=>x.model==='pricey'&&x.left===null))

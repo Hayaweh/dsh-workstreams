@@ -1,0 +1,118 @@
+import {engine} from '../src/engine/core.js'
+import {hub} from '../src/machines/hub.js'
+import {worker} from '../src/machines/worker.js'
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,existsSync,rmSync,realpathSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import assert from 'node:assert/strict'
+
+// Two computers on one: each has a DSH of its own (made up), real Git folders and a real connection between them.
+const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'astra'}
+const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-machines-')),cwd=join(temp,'repo')
+const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
+const now=Date.now;let ahead=0;Date.now=()=>now()+ahead
+const sleep=ms=>new Promise(go=>setTimeout(go,ms)),until=async(f,what,ms=15000)=>{const end=performance.now()+ms;while(!await f()){if(performance.now()>end)throw Error('Never: '+what+' '+JSON.stringify(app.db.projects[0]?.objectives.map(o=>[o.goal,o.state,o.note,o.live?.host]))+JSON.stringify(hosts.view()).slice(0,900)+' '+JSON.stringify(far?.view()));await sleep(20)}}
+function dsh(letter,home,models){
+  const sessions=new Map(),started=[],cancelled=[],asked=[],lent=new Map();let n=0,answer=async function*(){yield {type:'text-delta',index:0,text:'Hi'};yield {type:'finish',reason:{kind:'stop'}}};const S=id=>{const s=sessions.get(id);if(!s){const e=Error('unknown');e.code='session/not-found';throw e}return s},log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
+  const soon=new Date(now()+90*3600000).toISOString(),st=s=>({cursor:s.log.length-1,running:!!s.running,pendingInput:s.asks??[],queue:[]})
+  return {asked,lent,saved:[],answer(f){answer=f},sessions,started,cancelled,S,log,ctx:{
+    tools:{get:k=>k==='plan_quota'?{execute:()=>JSON.stringify({providers:['anthropic','openai'].map(provider=>({provider,measuredMinutesAgo:1,windows:[{window:'7d',leftPct:90,resetsAt:soon}]}))})}:undefined},
+    llm:{listProviders:()=>Object.keys(models).map(id=>({id})),listModels:async p=>[{id:models[p]}],resolveModelInfo:async(provider,id)=>({provider,id,name:id.toUpperCase(),reasoning:{efforts:[{id:'high',name:'High'}]}}),fileRequestText:x=>'at '+x.name,stream(o){asked.push(o);return answer(o)},
+      registerAdapter(routes,a){const set=list=>{lent.clear();for(const r of list){assert.equal(a.providerInfo(r).id,r);lent.set(r,a)}};set(routes);return Object.assign(()=>lent.clear(),{replace:set})}},
+    get:k=>k==='attachments'?{imageHostPath:x=>x.file,saveImage:async x=>({attachmentId:'here:'+x.data,mediaType:x.mediaType})}:undefined,
+    workspaceRegistry:{create:async path=>{assert(existsSync(path));return {id:path}},archiveSession:async()=>{}},
+    workingDirectory:{get:s=>S(s.id).cwd,set:async(a,path)=>{S(a.session.id).cwd=path}},
+    agents:{get:id=>sessions.has(id)?{session:{id,header:{cwd:home}},model:{select(m){S(id).model=m}}}:undefined},
+    permissionPresets:{resolve:name=>({sandbox:name,approval:'ask'}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode})}},
+    sessionController:{
+      create:async()=>{const sessionId=letter+n++,s={cwd:home,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
+      resolveAgent:async()=>({}),cancel:async({sessionId})=>{cancelled.push(sessionId);const s=S(sessionId);if(s.running){log(s,'turn/end',{reason:{kind:'aborted'}});s.running=false}},
+      state:async({sessionId})=>st(S(sessionId)),
+      prompt:async a=>{const s=S(a.sessionId);if((s.seen??=new Set()).has(a.requestId))return;s.seen.add(a.requestId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
+      events:async({address:{sessionId}})=>({cursor:S(sessionId).log.length-1,hasMore:false,records:S(sessionId).log.map(event=>({event}))}),
+      projections:async({sessionId})=>{const s=S(sessionId);return {kind:'sequenced',asOfSeq:s.log.length-1,values:{workingDirectory:s.cwd,permissions:{currentValue:s.mode}}}},
+      wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:st(s),reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).map(event=>({event}))}}}
+    }}}
+}
+const vault=()=>{let v;return {get:async()=>v,set:async x=>{v=x},unset:async()=>{v=undefined}}}
+const here=dsh('m',cwd,{anthropic:'opus',openai:'astra'}),there=dsh('w',join(temp,'away'),{}),mainDir=join(temp,'main'),farDir=join(temp,'far'),farHome=join(temp,'fartrees'),farLogs=join(temp,'farlogs');for(const d of [mainDir,farDir,farLogs])mkdirSync(d)
+const mainVault=vault(),farVault=vault(),mainAsks=new Map(),farAsks=new Map(),file=join(mainDir,'board.json');let app,hosts,far,stopped=[],running
+const openMain=()=>{
+  hosts=hub({ctx:here.ctx,dir:mainDir,db:()=>app.db,save:()=>app.save(),version:'1',secrets:mainVault,prompts:()=>mainAsks,over:(a,b)=>app.over(a,b),network:()=>['127.0.0.1'],bind:'127.0.0.1'})
+  app=engine(here.ctx,file,join(temp,'trees'),{access:async()=>true,hosts})
+}
+const openFar=(more={})=>{far=worker(there.ctx,{dir:farDir,home:()=>farHome,version:'1',secrets:farVault,prompts:()=>farAsks,sessions:farLogs,step:20,look:20,tests:{of:()=>running,job:()=>undefined,stop:s=>stopped.push(s),quiet:s=>stopped.push(s)},...more})}
+const P=()=>app.db.projects[0],by=t=>P().objectives.find(x=>x.goal.startsWith(t)),act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?P().objectives.find(x=>x.id===id).rev||0:0,...data})
+const tick=async(k=1)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick();await sleep(5)}},till=(f,what)=>until(async()=>{await tick();return f()},what)
+const F='```',plan=(...tasks)=>JSON.stringify({team:'Pair',tasks}),pair={name:'Pair',roles:[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',selection:gpt}]}
+const say=(d,sid,text)=>{const s=d.S(sid);d.log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text}]}});d.log(s,'turn/end',{reason:{kind:'completed'}});s.running=false}
+const connected=()=>hosts.view().list[0]?.on
+try{
+  mkdirSync(cwd);git(cwd,'init','-q','-b','main');for(const [k,x] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']])git(cwd,'config',k,x)
+  writeFileSync(join(cwd,'a.txt'),'a\n');git(cwd,'add','-A');git(cwd,'commit','-qm','a')
+  openMain();await hosts.begun;openFar();app.db.network={port:0}
+  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'savePreset',...pair});await app.action({op:'settings',limit:1})
+
+  await assert.rejects(far.join('nonsense'),/not a code/);await hosts.action({op:'machineAdd'});const {code}=hosts.view().pair;await far.join(code);app.db.network.port=hosts.port();await until(connected,'connected')
+  assert.equal(P().machines,undefined);assert.equal(hosts.view().pair,undefined);assert.ok(!JSON.stringify([app.db,hosts.view()]).includes(JSON.parse(await mainVault.get())[app.db.machines[0].id]),'the key is not on the board')
+  await far.leave();await far.join(code).then(()=>assert.fail('used twice'),e=>assert.match(e.message,/cannot be reached|expired/))
+  await hosts.action({op:'machineRemove',id:app.db.machines[0].id});await hosts.action({op:'machineAdd'});await far.join(hosts.view().pair.code);await until(connected,'connected again');const m=app.db.machines[0];await hosts.action({op:'machineEdit',id:m.id,name:'Laptop'})
+  console.log('PASS a computer is added with a code that works once')
+
+  // Without the owner's word nothing goes there.
+  await act('plan',null,{goal:'Boat',selection:claude});const o=by('Boat');await till(()=>o.live,'planner');assert.equal(o.live.host,undefined);assert.equal(there.started.length,0);say(here,o.live.sid,plan('Build it','Check it'));await till(()=>o.state==='staffing','plan')
+  // A rule sends the Engineer there: the plan, the files of the owner and the project's code go along.
+  await hosts.action({op:'machineEdit',id:m.id,tags:'fast'});await hosts.action({op:'machineRules',project:P().id,role:'Engineer',rule:'Fast'});const paper=app.attach('photo of it.txt',Buffer.from('picture'))
+  await act('approve',o.id,{items:o.items,preset:''});await till(()=>/^Waiting for a computer/.test(o.note),'waits');assert.match(o.note,/Engineer needs fast\. No other computer may work on this project/)
+  await hosts.action({op:'machineRules',project:P().id,machines:[m.id]});await till(()=>o.live,'engineer there');const e=o.live;assert.equal(e.host,m.id);assert.equal(e.role,'Engineer')
+  await until(()=>there.started.length===1,'prompt');const s1=there.S(e.sid);assert.ok(s1.cwd.startsWith(realpathSync(farHome)));assert.equal(e.cwd,s1.cwd);assert.deepEqual(s1.model,{provider:'workstreams-anthropic',model:'opus'});assert.equal(readFileSync(join(s1.cwd,'a.txt'),'utf8'),'a\n');assert.match(there.started[0][1],/You work on the computer Laptop/)
+  assert.deepEqual(far.find({id:e.sid}),{tree:s1.cwd,worker:true});assert.deepEqual(await app.peek(e.sid),{host:'Laptop'})
+  console.log('PASS a step starts on the other computer, in its own copy of the code')
+
+  // Messages and files, a question, a test that runs.
+  await act('message',o.id,{sid:e.sid,text:'Look at this',files:[paper]});await till(()=>there.started.length===2,'message');const told=there.started[1][1],path=told.match(/- (.+photo of it\.txt)/)[1];assert.ok(path.startsWith(farDir),path);assert.equal(readFileSync(path,'utf8'),'picture')
+  let heard;farAsks.set('q1',{id:'q1',sid:e.sid,role:'Engineer',at:1,questions:[{id:'a',question:'Red?',options:[]}],answer(v){heard=v;farAsks.delete('q1');return true}});await until(()=>mainAsks.has('q1'),'question');assert.equal(mainAsks.get('q1').answer({answers:[{id:'a',selected:[],custom:'Blue'}]}),true);await until(()=>heard,'answer');assert.equal(heard.answers[0].custom,'Blue');assert.equal(mainAsks.size,0)
+  running='running';await tick(2);assert.equal(o.testing,'running');running=undefined;await tick();assert.equal(o.testing,undefined)
+  console.log('PASS messages, files, questions and test runs pass between them')
+
+  // The other computer has no accounts. Its session asks the model through this one, and only the one it was given.
+  const ad=()=>there.lent.get('workstreams-anthropic'),msg=(role,t)=>({role,content:[{type:'text',text:t}]}),ask=async(messages,more={})=>{const out=[];for await(const x of ad().stream({provider:'workstreams-anthropic',model:'opus',sessionId:e.sid,messages,...more}))out.push(x);return out}
+  assert.deepEqual([...there.lent.keys()],['workstreams-anthropic']);assert.deepEqual((await ad().listModels('workstreams-anthropic')).map(x=>[x.id,x.name]),[['opus','OPUS']]);assert.equal((await ad().resolveModel('workstreams-anthropic','opus')).reasoning.efforts[0].id,'high')
+  const pic=join(temp,'p.png');writeFileSync(pic,'pixels');const first=[msg('user','one'),{role:'assistant',content:[],source:{kind:'model',provider:'workstreams-anthropic',model:'opus',replayState:{a:1}}},{role:'user',content:[{type:'image',attachment:{attachmentId:'x1',mediaType:'image/png',file:pic}},{type:'file',attachment:{name:'x.csv'}}]}]
+  assert.deepEqual((await ask(first)).map(x=>x.type),['text-delta','finish']);let got=here.asked.at(-1);assert.equal(got.provider,'anthropic');assert.equal(got.messages.length,3);assert.deepEqual(got.messages[1].source,{kind:'model',provider:'anthropic',model:'opus',replayState:{a:1}});assert.equal(got.messages[2].content[0].attachment.attachmentId,'here:pixels');assert.deepEqual(got.messages[2].content[1],{type:'text',text:'at x.csv'})
+  rmSync(pic);await ask([...first,msg('user','two')]);assert.equal(here.asked.at(-1).messages.length,4);await ask([msg('user','short')]);assert.equal(here.asked.at(-1).messages.length,1)
+  const before=here.asked.length;there.lent.get('workstreams-anthropic');await assert.rejects(async()=>{for await(const _ of ad().stream({provider:'workstreams-openai',model:'astra',sessionId:e.sid,messages:[]}));},/no session here that uses this model/);assert.equal(here.asked.length,before)
+  // Cut in the middle of an answer: DSH is told to ask again, and that waits until the contact is back.
+  here.answer(async function*(){yield {type:'text-delta',index:0,text:'Ha'};await sleep(60);const n=app.db.machines[0].id;hosts.close();yield {type:'text-delta',index:0,text:n}});assert.deepEqual((await ask(first)).map(x=>x.reason?.failure.code??x.text),['Ha','TRANSPORT'])
+  writeFileSync(pic,'pixels');let back;const late=ask(first).then(x=>{back=x});await sleep(150);assert.equal(back,undefined);here.answer(async function*(){yield {type:'finish',reason:{kind:'stop'}}});app.close();openMain();await hosts.begun;await late;assert.deepEqual(back.map(x=>x.type),['finish']);assert.equal(here.asked.at(-1).messages.length,3)
+  console.log('PASS sessions there use the models of this computer, without accounts of their own')
+
+  // Contact is lost. The session goes on there and nothing is decided here, also not after a restart of the main computer.
+  await until(connected,'connected 3');const o3=by('Boat');far.close();await until(()=>!connected(),'lost');await tick(30);assert.ok(o3.away);assert.deepEqual([o3.state,o3.live===o3.runs.at(-1)],['running',true])
+  hosts.close();app.close();openMain();await hosts.begun;const q=by('Boat');await tick(5);assert.equal(q.state,'running');assert.ok(q.live)
+  writeFileSync(join(s1.cwd,'boat.txt'),'boat\n');mkdirSync(join(farLogs,'p',e.sid),{recursive:true});writeFileSync(join(farLogs,'p',e.sid,'session.v4.jsonl.zstd'),'log');say(there,e.sid,`Built in ${s1.cwd}\nWORK_DONE`)
+  openFar();await until(connected,'back');await till(()=>q.index===1,'engineer done')
+  assert.equal(q.away,undefined);const r=q.runs.at(q.runs.findIndex(x=>x.role==='Engineer'));assert.equal(readFileSync(join(q.tree.cwd,'boat.txt'),'utf8'),'boat\n');assert.equal(git(q.tree.cwd,'rev-parse','HEAD'),r.commit);assert.equal(r.commit,q.tree.head);assert.match(git(q.tree.cwd,'log','-1','--format=%B'),/^Engineer: Build it[^]*Workstreams-Session: w/);assert.ok(r.reply.includes(q.tree.cwd)&&!r.reply.includes(s1.cwd))
+  await until(()=>existsSync(join(mainDir,'machines',m.id,e.sid,'session.v4.jsonl.zstd')),'log')
+  console.log('PASS lost contact and a restart of either side lose nothing, and the work comes home')
+
+  // The review stays here by its rule.
+  await hosts.action({op:'machineRules',project:P().id,role:'Reviewer',rule:hosts.view().here.name});await till(()=>q.live,'reviewer');assert.equal(q.live.host,undefined);assert.equal(q.live.role,'Reviewer');say(here,q.live.sid,`Fine\n${F}review\n{"findings":[]}\n${F}\nWORK_DONE`);await till(()=>q.state==='verification','reviewed')
+  // Stopped in the middle: what it changed stays there, and the next session of this step goes there as well.
+  await act('plan',null,{goal:'Sail',selection:claude,preset:''});const z=by('Sail');await till(()=>z.live,'planner 2');say(z.live.host?there:here,z.live.sid,plan('Sew','Check'));await till(()=>z.state==='staffing','plan 2');await act('approve',z.id,{items:z.items,preset:''});await till(()=>z.live,'engineer 2');const one=z.live;assert.equal(one.host,m.id);await until(()=>there.started.some(x=>x[0]===one.sid),'prompt 2')
+  writeFileSync(join(one.cwd,'half.txt'),'half');await act('cancel',z.id);await till(()=>z.state==='blocked','stopped');assert.ok(there.cancelled.includes(one.sid));assert.equal(existsSync(join(z.tree.cwd,'half.txt')),false)
+  far.set({paused:true});await until(()=>hosts.view().list[0].paused,'paused');await act('resume',z.id,{selection:claude});await till(()=>/unfinished work of this step is there, and it is paused/.test(z.note),'waits for it')
+  far.set({paused:false});await till(()=>z.live&&z.live!==one,'again');assert.equal(z.live.host,m.id);assert.equal(readFileSync(join(z.live.cwd,'half.txt'),'utf8'),'half')
+  // DSH restarts over there in the middle of the turn: the same session is told to go on.
+  const cut=z.live;await until(()=>there.started.some(x=>x[0]===cut.sid),'prompt 2b');there.S(cut.sid).running=false;await till(()=>there.started.filter(x=>x[0]===cut.sid).length===2,'goes on there');assert.equal(z.live,cut);assert.equal(there.S(cut.sid).running,true)
+  // Without contact it can be stopped too. Back again, the session there is told.
+  const two=z.live;await until(()=>there.started.some(x=>x[0]===two.sid),'prompt 3');far.close();await until(()=>!connected(),'lost 2');await act('cancel',z.id);assert.equal(z.live,null);assert.match(z.note,/Stopped without contact with Laptop/);ahead+=300000;openFar();await until(()=>there.cancelled.includes(two.sid),'told to stop')
+  await act('resume',z.id,{selection:claude});await hosts.action({op:'machineRelease',project:P().id,id:z.id});await hosts.action({op:'machineRules',project:P().id,role:'Engineer',rule:'',machines:[]});await till(()=>z.live,'here');assert.equal(z.live.host,undefined)
+  console.log('PASS stopped work stays where it is, and the owner can go on without it')
+
+  // Removed: its sessions are gone, and what it had is cleaned up there without losing a commit.
+  await until(connected,'back 2');await hosts.action({op:'machineRemove',id:m.id});await until(()=>/refused|reached|removed/.test(far.view().error),'refused');await far.leave();assert.equal(far.view(),undefined)
+  const kept=join(farHome,readdirSync(farHome)[0],'.repos');assert.ok(existsSync(kept))
+  console.log('PASS a removed computer is refused')
+}finally{Date.now=now;far?.close();hosts?.close();app?.close();await sleep(100);rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

@@ -2,6 +2,19 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.4.0 - 2026-12-27
+
+### New
+
+- **Your other computers can take sessions.** The new page **Machines** adds a laptop or a second PC with a code. It runs sessions in its own copy of the project and sends the finished work back. The board, merges and your decisions stay on this one.
+- **You choose what runs where.** Allow a computer per project, give it a number of sessions, or keep this PC free. A role can ask for a system, memory, graphics memory or a tag of your own.
+- **No accounts on the other computers.** Their sessions use the models of this one, so sign-ins, quota and limits stay in one place.
+- **A lost connection loses nothing.** The session waits and goes on by itself when the contact is back. You can pause a computer on either side, for example before a trip.
+
+### Fixed
+
+- **Models stay available without a quota source.** On a new board they disappeared after the first restart of DSH. If that happened to you, press **Offer models without quota data** in Settings.
+
 ## 0.3.2 - 2026-12-27
 
 ### Better

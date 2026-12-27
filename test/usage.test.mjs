@@ -82,4 +82,7 @@ try{
   const mix={};claim(mix,[{cwd:'W:\\a\\one',trees:['W:\\s\\1','W:\\s\\2','W:\\s\\3'],shared:['W:\\S']}],()=>[]);assert.ok(!mix.roots['w:\\a\\one'].includes('w:\\s')) // the shared folder is nobody's
   assert.equal(db.roots['w:\\a\\one'].length,3);assert.ok(!db.roots['w:\\a\\one'].includes('w:\\s'))
   console.log('PASS usage periods, forks, moved and deleted worktrees, matching, incremental reads and prices')
+  // A session on another computer: its log was sent here, and it counts for the worktree of its objective.
+  const away=join(temp,'machines','m1','far');mkdirSync(away,{recursive:true});writeFileSync(join(away,'cwd.txt'),game);writeFileSync(join(away,'session.v4.jsonl.zstd'),frame(head('far','/home/x/copy',now-D),call(now,'m',M(128),'f1'),{type:'working-directory/change',time:now,data:{cwd:'/home/x/copy/w'}},call(now,'m',M(256),'f2')))
+  await scan(dir,file,projects,{web:false});const far=Object.entries(read().files).find(([k])=>k.endsWith('/far'))[1];assert.ok(Object.keys(far.rows).length&&Object.keys(far.rows).every(k=>k.includes(game)),JSON.stringify(far.rows))
 }finally{assert.equal(dirname(realpathSync(temp)),root);assert.match(basename(temp),/^workstreams-usage-/);rmSync(temp,{recursive:true})}

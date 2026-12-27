@@ -24,6 +24,7 @@ async function call(args,message,timeout=30000,ok=[0]){
 const run=async(...a)=>(await call(...a)).out
 // -C, never a spawn cwd: Windows would look for git.exe in a folder the worker can write to.
 const git=(cwd,...args)=>run(['-C',cwd,...args],'Git check failed. Verify the repository, HEAD and worktree registration. No direct checkout fallback.')
+export {git,call as plain}
 const real=realpathSync.native
 // One call for all answers: starting a program is what takes time, above all on a busy computer.
 async function checkout(cwd,...more){
@@ -145,7 +146,8 @@ export async function save(p,o,r){
   return tree.head=head
 }
 async function idle(o,api){
-  for(const {sid} of o.runs){
+  for(const {sid,host} of o.runs){
+    if(host)continue // It worked in a copy on another computer, not in this folder.
     const s=await api.state({sessionId:sid},AbortSignal.timeout(5000)).catch(e=>{if(e?.code!=='session/not-found')throw e})
     // Context notices wait for the next prompt and start nothing.
     requireSafe(!s||!s.running&&!s.pendingInput.length&&!s.queue?.some(x=>x.placement!=='context'),'A session is still busy')

@@ -36,7 +36,7 @@ function render(){
   try{walk(Page())}finally{state[0]=own}return nodes
 }
 // Another tab is another component, so its hooks start anew. What the page remembers is kept.
-const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|lead|timeline|agents|teams|quota|costs|history|projects|settings)$/.test(label))state.length=2}
+const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|lead|timeline|agents|teams|quota|costs|history|projects|machines|settings)$/.test(label))state.length=2}
 assert.equal(render().filter(x=>x.props?.className==='lane').length,4)
 assert.ok(JSON.stringify(render()).includes('Requires: Task 0'))
 {
@@ -710,4 +710,15 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   delete db.rev;delete db.tour;global.fetch=old;db.projects.push(...was);state[1]=[{...selection,left:60,efforts:[]}];fresh()
 }
 console.log('PASS evidence, reviewer comparison, kept quota and tour')
+{
+  // Other computers: their cards, what runs there, where a project may run, and a session there cannot be opened here.
+  const words=()=>{const say=x=>typeof x==='string'||typeof x==='number'?String(x):Array.isArray(x)?x.map(say).join(' '):x?.children?say(x.children):'';return say(render().filter(x=>['p','small','strong','span','aside','li','h3','button','label'].includes(x.type)))},was=state[0].machines
+  fresh();click('machines');assert.match(words(),/\+ Add a computer/);assert.doesNotMatch(words(),/Where work may run/)
+  state[0].machines=[{id:'m1',name:'Laptop',limit:2,tags:['fast'],facts:{system:'linux',cpu:'Ryzen 7',threads:16,memory:31,gpus:[{name:'RTX 4070',memory:8}]}},{id:'m2',name:'Tower',limit:1,facts:{system:'macos',threads:8,memory:16}}]
+  state[0].hosts={here:{name:'Desk',tags:[]},network:{port:47821,addresses:['100.64.0.1'],trouble:''},list:[{id:'m1',on:true},{id:'m2',on:false,gone:Date.now()-120000}]}
+  const o=state[0].projects[0].objectives[0],old=[o.live,o.away];o.live={sid:'x',host:'m1',role:'Engineer',selection:{provider:'a',model:'opus'},at:Date.now()};o.away=Date.now()-240000
+  assert.match(words(),/Laptop|Connected/);assert.match(words(),/Linux · Ryzen 7 · 16 threads · 31 GB memory · RTX 4070 8 GB/);assert.match(words(),/Not connected/);assert.match(words(),/Last contact 2 min/);assert.match(words(),/Where work may run/);assert.match(words(),/Engineer\s+·\s+opus/)
+  ;[o.live,o.away]=old;if(was)state[0].machines=was;else delete state[0].machines;delete state[0].hosts;fresh()
+}
+console.log('PASS other computers')
 console.log('PASS dashboard lanes, timeline, typed project removal, session navigation, quota, activity, dependency detail and team editor')

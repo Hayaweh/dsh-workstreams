@@ -117,11 +117,12 @@ The amounts on the Costs page are estimates from DSH's session logs. Prices come
 Settings for one computer, in `~/.dsh/workstreams/config.json`. Read when the plugin starts.
 
 ```json
-{ "worktrees": "D:\\Worktrees", "sharedFolders": ["agent-hub"] }
+{ "worktrees": "D:\\Worktrees", "sharedFolders": ["agent-hub"], "listen": "100.64.0.1" }
 ```
 
 - `worktrees`: the folder for new worktrees before one is chosen in Settings.
 - `sharedFolders`: names of folders where another tool runs sessions for several projects. The Costs page then goes by the files a session used to find its project.
+- `listen`: the IP address on which [other computers](DESIGN.md#other-computers) can connect, for example the one of Tailscale. Without it, all networks of this computer. Nothing listens before you add a computer.
 
 ## Backlog import
 

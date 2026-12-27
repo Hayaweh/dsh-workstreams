@@ -84,6 +84,21 @@ The timeline shows when each role worked, across all your projects, and what hel
 - **Get a daily report** in Discord: what was finished, what it cost and where the time went, at a time you choose.
 - **It survives a restart.** After a crash or restart, sessions go on where they stopped, and a question that waits for you stays open. If it is not clear what happened, the objective pauses and says so.
 
+## Use your other computers
+
+Let a laptop or a second PC take some of the sessions. Your main computer keeps the board, decides what starts, and merges. The other one runs the sessions it is given and sends the finished work back.
+
+- **You choose what goes where.** Per project you say which computers may work on it. A role can ask for a system, an amount of memory, graphics memory or a tag of your own, such as `headset`.
+- **Nothing to steer over there.** Questions, permissions and messages pass through the board of your main computer.
+- **It copes with a lost connection.** Sessions wait and go on by themselves when the contact is back. Take the laptop on a trip: pause it first, or just close it.
+- **No accounts over there.** Sessions use the models of your main computer, with its sign-ins, quota and limits.
+
+To add one, install DSH and Workstreams there, and open **Machines** on both. The main computer shows a code that you paste on the other one. Both need the same version of Workstreams, and a network in which the other computer can reach the main one, for example your home network or Tailscale. More computers give you more room for tests and builds, not more quota.
+
+Sessions there use the tools of that computer: programs, plugins and MCP servers that your project needs have to be installed on it.
+
+Not possible yet: projects with Git submodules, and opening a session that runs on the other computer from here.
+
 ## And also
 
 - **Your project folder stays yours.** It changes only when finished work is merged.
@@ -165,6 +180,8 @@ The tour covers these steps with the real controls:
 - **Git hooks** in your project also run with your rights when Workstreams merges or pushes. If the work changes a hook, a script that a hook names or the setup of a hook tool such as Husky or Lefthook, the merge stops and you are asked first. This also counts for automatic merging.
 - Workstreams does not follow what those scripts load in turn. If a hook runs your whole test suite, for example `npm test`, it runs changed test code. Leave automatic merging off in such a project if you want to see the code first.
 - With syncing on, new commits from your Git remote are taken in as `git pull` would, without this check.
+
+**Other computers.** Workstreams opens a port (47821) only while you add a computer or have one. The connection is encrypted, and every computer has a key of its own that you can withdraw. A computer that works for yours gets the source code of the projects you allow, and nothing of the others. It cannot see your board. Your accounts and keys stay on the main computer, and the other one can only use a model while a session of yours runs there with it. The main computer decides which prompts run there, so connect a computer only to one you trust. Roles with full access do not run there unless you allow it on that computer.
 
 ## Your data
 
