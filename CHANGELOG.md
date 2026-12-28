@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.1 - 2026-12-28
+
+### Fixed
+
+- **Installing several tools no longer fills the page.** The list on the Machines page kept every earlier state of each download. Now each tool has one row that says how far it is.
+
 ## 0.5.0 - 2026-12-28
 
 ### New

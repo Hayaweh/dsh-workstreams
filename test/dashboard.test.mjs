@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
   globalThis.Date=class extends real{constructor(...a){a.length?super(...a):super(real.now()+skip)}static now(){return real.now()+skip}}
 }
 let Page,opened,offset=0
+// Two neighbours with the same key: React then leaves old ones on the page at every change.
+const alike=(type,props,children)=>{for(const list of [children,...children.filter(Array.isArray)]){const keys=list.filter(x=>x?.props?.key!==undefined).map(x=>String(x.props.key)),twice=keys.find((k,i)=>keys.indexOf(k)!==i);assert.equal(twice,undefined,`<${type?.name??type} ${props?.className??''}> has two children with the key ${twice}`)}}
 const selection={model:'sample',provider:'local'}
 const project={id:'a',name:'Alpha',brief:'',cwd:'X',objectives:['running','backlog','blocked','accepted','staffing','verification','paused'].map((state,i)=>({
   id:String(i),goal:'Task '+i,state,index:i===4?-1:0,items:[{role:'Engineer',task:'Review',mandate:'Check',selection}],history:[{state,at:i}],
@@ -12,7 +14,7 @@ const project={id:'a',name:'Alpha',brief:'',cwd:'X',objectives:['running','backl
 }))}
 const db={projects:[project,{...project,id:'b',name:'Beta',objectives:[]}],presets:[]}
 const state=[db,[{...selection,left:60,efforts:[]}]]
-const react={createElement:(type,props,...children)=>({type,props,children}),useEffect(){},useState(v){const i=offset++;if(!(i in state))state[i]=typeof v==='function'?v():v;return [state[i],x=>state[i]=typeof x==='function'?x(state[i]):x]}}
+const react={createElement:(type,props,...children)=>{alike(type,props,children);return {type,props,children}},useEffect(){},useState(v){const i=offset++;if(!(i in state))state[i]=typeof v==='function'?v():v;return [state[i],x=>state[i]=typeof x==='function'?x(state[i]):x]}}
 global.window={__ModuleLoader__:{load:m=>m.factory(()=>react).apply({locale:{bind:()=>k=>k},effect(){},slots:{inject:(k,f)=>f(),register:(o,c)=>{if(o.name==='main')Page=c}},uiWorkspace:{openSession:s=>opened=s}})}}
 await import('../src/client.js')
 // A new window: nothing remembered
@@ -729,6 +731,8 @@ console.log('PASS evidence, reviewer comparison, kept quota and tour')
   // Lost for good: three steps with one click, each with what the one before answered
   {const p=state[0].projects[0],o=p.objectives.find(o=>o.live?.host==='m1')??p.objectives.find(o=>o.live),host=o.live.host,on=state[0].hosts.list[0].on,plain=global.fetch;o.live.host='m1';o.away=1;state[0].hosts.list[0].on=false;let k=40;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));const v=JSON.parse(JSON.stringify(state[0]));v.projects[0].objectives.find(x=>x.id===o.id).rev=++k;return {ok:true,json:async()=>v}}
     press('','Go on elsewhere');assert.match(words(),/is left out/);const was=state[0];press('danger','Leave that out');await new Promise(r=>setTimeout(r,50));state[0]=was;assert.deepEqual(sent.splice(0).map(x=>[x.op,x.orev]),[['cancel',o.rev??0],['machineRelease',41],['resume',42]]);global.fetch=plain;o.live.host=host;delete o.away;state[0].hosts.list[0].on=on}
+  // A tool that is being installed has one row, also while it is still missing
+  {const m=state[0].hosts.list[0],row=()=>words().split('Missing for your projects')[1]??'';press('fRow','Laptop');m.jobs=[{need:'godot 4.8',state:'loading',part:40},{need:'python',state:'waiting'}];assert.match(row(),/Godot 4\.8.*is being downloaded · 40%/);const part=render().filter(x=>x.props?.className==='fIn');assert.equal(JSON.stringify(part[0]).split('is being downloaded').length,2);assert.match(words(),/Being installed.*python.*waits for the one before it/i);m.jobs=[];press('fRow','Laptop')}
   press('fRow','Laptop');assert.match(words(),/Linux · Ryzen 7 · 16 threads · 31 GB memory · RTX 4070 8 GB/);assert.match(words(),/Engineer\s+·\s+opus/);assert.match(words(),/Missing for your projects\s+Godot 4\.8/);assert.match(words(),/All my projects/);press('','Install');assert.deepEqual([sent.at(-1).op,sent.at(-1).id],['machineTools','m1']);press('fRow','Laptop')
   press('fRow',state[0].projects[0].name);assert.match(words(),/Can run it\s+Desk/);assert.match(words(),/Godot 4\.8 is missing\s+Laptop/);assert.match(words(),/Not here\s+You decided this\.\s+Tower/);assert.match(words(),/Needed too\?/);press('','Yes');assert.deepEqual(sent.at(-1).add,['python'])
   press('fChip','Laptop');press('','Never run');assert.deepEqual([sent.at(-1).op,sent.at(-1).kind,sent.at(-1).on],['machineRule','never',['m1']]);state[0].projects[0].rules=[{id:'r',role:'QA',kind:'only',on:['m2'],at:1},{id:'s',kind:'never',on:['','m1'],at:1}];state[0].rev=(state[0].rev??0)+1;assert.match(words(),/QA only on Tower/);assert.match(words(),/Never on Desk and Laptop/)

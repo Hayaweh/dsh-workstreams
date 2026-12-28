@@ -1835,7 +1835,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       ...all.filter(m=>m.trouble&&!m.updating).map(m=>['t'+m.id+m.trouble,'The last update of '+m.name+' was not installed',m.trouble]),
       ...all.flatMap(m=>(m.jobs||[]).filter(j=>j.state==='failed').map(j=>['j'+m.id+j.need,nameOfNeed(j.need)+' could not be installed on '+m.name,j.why+'.',btn('Try again',async()=>{await go('machineTools',{id:m.id,forget:j.need});await go('machineTools',{id:m.id})},'primary'),()=>go('machineTools',{id:m.id,forget:j.need})]))
     ].filter(Boolean).filter(x=>!hidden.includes('|'+x[0]+'|'))
-    const underway=m=>(m.jobs||[]).filter(j=>j.state!=='failed'),doing=m=>underway(m).map(j=>h('p',{key:j.need,className:'fLine'},h('b',null,nameOfNeed(j.need)),h('small',null,j.state==='waiting'?'waits for the one before it':j.state==='unpacking'?'is being unpacked':'is being downloaded'+(j.part?' · '+j.part+'%':''))))
+    const underway=m=>(m.jobs||[]).filter(j=>j.state!=='failed'),stage=j=>j.state==='waiting'?'waits for the one before it':j.state==='unpacking'?'is being unpacked':'is being downloaded'+(j.part?' · '+j.part+'%':''),doing=(m,list=underway(m))=>list.map(j=>h('p',{key:'doing '+j.need,className:'fLine'},h('b',null,nameOfNeed(j.need)),h('small',null,stage(j))))
     // The server says which ones Workstreams can install, and gives a command for some of the others.
     const fetchTools=(list,m,p)=>{
       const can=list.some(x=>x.able)&&m&&m.on&&m.tools&&!underway(m).length,hand=list.filter(x=>!x.able&&x.command)
@@ -1844,12 +1844,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const titles={dotnet:'.NET',node:'Node',python:'Python',godot:'Godot',blender:'Blender','git-lfs':'Git LFS',git:'Git',go:'Go',cargo:'Rust',cmake:'CMake',ffmpeg:'FFmpeg',docker:'Docker',java:'Java'}
     const inside=m=>{
       const lack=new Map();for(const p of db.projects)if(!fit(p,m).no)for(const x of fit(p,m).missing||[]){if(!lack.has(x.need))lack.set(x.need,{...x,of:[]});lack.get(x.need).of.push(p.name)}
-      const list=[...lack.values()],has=[...new Set((m.facts?.tools||[]).filter(t=>titles[t.name]).map(t=>titles[t.name]+(t.version?' '+t.version.split('.').slice(0,2).join('.'):'')+(t.net?' (.NET)':'')))]
+      const list=[...lack.values()],now=new Map(underway(m).map(j=>[j.need,j])),extra=underway(m).filter(j=>!lack.has(j.need)),has=[...new Set((m.facts?.tools||[]).filter(t=>titles[t.name]).map(t=>titles[t.name]+(t.version?' '+t.version.split('.').slice(0,2).join('.'):'')+(t.net?' (.NET)':'')))]
       return h('div',{key:m.key+' in',className:'fIn'},
         h('div',null,m.list.length>0&&h('h4',null,'Running'),...m.list.map(({p,o})=>h('p',{key:o.id,className:'fLine'},h('b',null,o.key),' '+o.live.role+' · '+o.live.selection.model,h('small',null,p.name))),
           h('h4',null,'Computer'),h('p',null,specs(m.facts).join(' · ')||'Not seen yet'),
           h('h4',null,'Tools'),has.length?h('div',{className:'fTags'},...has.map(n=>h('span',{key:n},n))):h('small',null,m.facts?.tools?'None found.':m.here?'Looking…':'Its version of Workstreams does not say. Update it to see them.'),
-          ...doing(m),list.length>0&&h('h4',null,m.here?'Not found for your projects':'Missing for your projects'),...list.map(x=>h('p',{key:x.need,className:'fLine'},h('b',null,x.label),h('small',null,'for '+listOf(x.of)))),
+          extra.length>0&&h('h4',null,'Being installed'),...doing(m,extra),list.length>0&&h('h4',null,m.here?'Not found for your projects':'Missing for your projects'),...list.map(x=>h('p',{key:x.need,className:'fLine'},h('b',null,x.label),h('small',null,'for '+listOf(x.of)+(now.has(x.need)?' · '+stage(now.get(x.need)):'')))),
           list.length>0&&h('div',{className:'row'},...fetchTools(list,m),m.here&&h('small',null,'Work here goes on without them: they may be somewhere Workstreams does not look.')),list.some(x=>x.able)&&h('small',null,'Install loads it from its makers and puts it into the folder of the worktrees. Nothing else on the computer changes.')),
         h('div',null,...(m.here?[h('h4',{key:1},'Sessions at once'),h('p',{key:2},'Up to '+m.limit+', see Settings → Work. The board, plans, merges and your decisions always stay here.')]:[
             h('h4',{key:1},'Name'),h(Line,{key:'n'+m.name,label:'Name',value:m.name,save:name=>name&&go('machineEdit',{id:m.id,name})}),h('h4',{key:2},'Sessions at once'),h(NumberField,{key:'l'+m.limit,label:'Sessions at once on '+m.name,value:m.limit,min:1,max:20,save:limit=>go('machineEdit',{id:m.id,limit})}),
