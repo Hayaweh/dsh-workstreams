@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.12 - 2026-12-28
+
+### Better
+
+- **The backlog on the project page has the same parts as on the Board.** Fixes for known gaps, what is ready to start, what waits for other work and what is on hold each have their own heading. Before, everything was one long list, and new work was easy to miss in the middle of it.
+
 ## 0.5.11 - 2026-12-28
 
 ### Better
