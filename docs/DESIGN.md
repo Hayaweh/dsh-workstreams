@@ -193,6 +193,8 @@ One computer has the board. Others (*workers*) run sessions for it. `src/machine
 
 **Tools** (`tools.js`). `look()` finds what a computer has, without running anything unknown. **Install** takes only fixed sources of the makers over HTTPS, compares the checksum they publish, unpacks into a hidden folder and renames it when it is complete. All .NET versions share one folder, since a project may need two at once. Its first run happens outside the sandbox, which could not do it.
 
+Every computer looks for its tools at the start, every ten minutes, and when the owner presses **Check again**. A program keeps the search path it was started with, so before each look the folders that installers added since then are put behind the others in the search path of DSH itself (`widen` in `tools.js`). That is what a restart would do, and sessions and Git find a new tool too.
+
 The commands of a session get these tools through DSH's shell environment service, whose `collect` is wrapped while Workstreams runs: `PATH`, `GODOT`, `BLENDER` and `DOTNET_ROOT`, for that one command only. On the main computer this holds only for tools that were installed from the page. The start text names the tools and their places as well, because texts in a project often name another one.
 
 **Costs.** After a session, and every ten minutes, its log is copied to `~/.dsh/workstreams/machines/` and counted like the ones here.

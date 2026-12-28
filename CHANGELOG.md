@@ -7,6 +7,13 @@ What each version brings, newest first. Workstreams shows these points after an 
 ### Fixed
 
 - **Steps start also where new chats have full access.** If that is the default in DSH, every step without full access was blocked with "Set this session to workspace-write with Ask approval, then recheck". Now Workstreams gives each of its new sessions the rights of its role before the first prompt. Your default and your own chats stay as they are.
+### Better
+
+- **Check again.** On **Machines**, a button beside **Install** and **Copy install command** looks for the tools of a computer right away, and the page says when it was last checked. Before, you had to wait up to ten minutes.
+
+### Fixed
+
+- **A tool you install by hand is found without restarting DSH.** Rust, for example, still showed as missing on a computer where DSH was already running. The computer itself needs this version for that.
 
 ## 0.5.13 - 2026-12-28
 
