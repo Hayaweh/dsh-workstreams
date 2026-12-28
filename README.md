@@ -191,7 +191,7 @@ The tour covers these steps with the real controls:
 
 - The board, usage totals and Discord settings are in `~/.dsh/workstreams`. They never go into this repository.
 - The Discord bot token is kept in DSH's credential store.
-- Workstreams sends short excerpts of project notes to the models you choose. You approve the excerpts first.
+- Workstreams sends short excerpts of project notes to the models you choose. You approve the excerpts first, and see what changed before a new version is used (**Project memory** in each project).
 - Outside your model providers it contacts only Discord, if you connect it; your Git remotes, if syncing is on; the repository it gets its updates from, every two minutes unless you turn that off; and `openrouter.ai` for public model prices, for the cost estimates on the Costs page.
 
 ## Documentation

@@ -154,4 +154,14 @@ try{
   assert.deepEqual([P().needs.found.map(x=>x.need),P().needs.asked.count,P().needs.sure],[['blender 5.2','node 24','16 gb'],3,['node 24']])
   await asked('I could not find out.');assert.match(P().needs.asked.failed,/without a list/);assert.equal(P().needs.found.length,3,'the last list stays')
   console.log('PASS a session reads what a project needs')
+  {// A new version of the project memory: used, kept back, or not even asked about
+    const note=s=>writeFileSync(join(cwd,'README.md'),s),look=()=>act('refresh'),say=use=>act('memory',null,{draft:P().memory.draft,use}),plan=()=>act('plan',null,{goal:'Remember',selection:claude})
+    note('# Site\nFirst text.\n');await look();await assert.rejects(plan(),/project memory has a new version/);await say(true);assert.match(P().approved,/First text/);assert.ok(P().decided)
+    note('\n\n# Site\nFirst text.\n');await look();assert.equal(P().reviewed,P().memory.draft,'only its line moved');assert.equal(P().approved,P().memory.draft)
+    note('# Site\nSecond text.\n');await look();assert.notEqual(P().reviewed,P().memory.draft);await assert.rejects(act('memory',null,{draft:'old',use:true}),/changed/);await say('keep');assert.match(P().approved,/First text/);assert.equal(P().reviewed,P().memory.draft)
+    await plan();assert.match(by('Remember').brief,/First text/);assert.doesNotMatch(by('Remember').brief,/Second text/)
+    note('# Site\nFirst text.\n');await look();assert.equal(P().approved,P().memory.draft,'back to the version in use');assert.equal(P().reviewed,P().memory.draft)
+    await say(false);assert.equal(P().approved,'');note('# Site\nThird text.\n');await look();await say('keep');assert.equal(P().approved,'')
+    console.log('PASS a new version of the project memory')
+  }
 }finally{app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

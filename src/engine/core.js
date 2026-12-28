@@ -2,7 +2,7 @@ import {randomUUID as uid} from 'node:crypto'
 import {talk,enclosed,queued} from './talk.js'
 import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
-import {scan,context} from './memory.js'
+import {scan,context,sameNotes} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
 import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,regroupPrompt,artist,art3d} from './milestone.js'
 import {account,catalog,supplier} from '../quota/quota.js'
@@ -568,7 +568,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   async function refresh(p,force=false){
     try{p.memory=await scan(p,force);p.memoryError=false}
-    catch{p.memoryError=true}
+    catch{p.memoryError=true;return}
+    // The owner is asked only when what planners read would change.
+    const {draft}=p.memory;if(p.reviewed===undefined||p.reviewed===draft)return
+    if(p.approved&&sameNotes(p.approved,draft))p.approved=p.reviewed=draft
+    else if(sameNotes(p.reviewed,draft))p.reviewed=draft
   }
   // --- Keeping the project folder and its remote the same. Workers never fetch or push.
   const fetched=new Map(),tried=new Map(),sending=new Set()
@@ -798,7 +802,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='refresh'){await refresh(p,true);return commit()}
     if(a.op==='memory'){
       check(!p.memoryError&&p.memory&&a.draft===p.memory.draft,'Source draft changed. Review it again.')
-      p.approved=a.use?p.memory.draft:'';p.reviewed=p.memory.draft;return commit()
+      // 'keep': the version from before stays, until the notes change again.
+      if(a.use!=='keep')p.approved=a.use?p.memory.draft:'';p.reviewed=p.memory.draft;p.decided=Date.now();return commit()
     }
     if(a.op==='removeProject'){
       check(a.confirm===p.name,'Type the project name exactly to remove it')
@@ -827,7 +832,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(draft)cleared(p,draft)
       await refresh(p)
       if(p.memoryError||((p.memory.draft||p.approved)&&p.reviewed!==p.memory.draft)){
-        commit();throw new RangeError(p.memoryError?'Cannot check project memory. Verify folder access.':'Review updated project memory before planning.')
+        commit();throw new RangeError(p.memoryError?'Cannot check project memory. Verify folder access.':'The project memory has a new version. Open the project, look at it under Project memory, then request the plan again.')
       }
       const planner=selection(a.selection,await route())
       if(draft){draft.planner=planner;vetter(draft,a);draft.brief=context(p);return enqueue(draft,'Planning approved')}

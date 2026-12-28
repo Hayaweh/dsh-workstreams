@@ -215,6 +215,10 @@ The owner can pause everything (`db.rest`), or one objective or milestone (`o.st
 
 It shows one project at a time, with the others beside it, and starts with the one that has something to decide. The name of the project, what its lead does and the way into the chat stay at the top. Under that are three views: **Proposals**, **Chat** and **Direction**. Only one proposal is open at a time, and after a decision that is the next one. A changed direction shows only the lines that are different. The direction is there to read, with its headings beside it, until the owner presses **Edit**.
 
+## Project memory
+
+Planners get short excerpts of a project's own notes (`memory.js`): at most two of each kind, the latest first. They leave the computer with the prompt, so the owner approves each new version. The view Project memory compares it with the version he saw last, note by note and by sentence. An excerpt has a fixed length, so text that comes in moves its end. That is said in one line and not shown as a change. When only the order or the line numbers are different, he is not asked. Keeping the older version lasts until the notes change again.
+
 ## Talking to a lead
 
 The view Chat is the chat that DSH keeps, so the owner can go on in either place. What he writes is a normal prompt (`leadSay`). While the lead works it is sent as `steer`, so it is read before the next step, and shown as *not read yet* until then. The page names every message, and DSH takes the same name only once, so sending again after an error is safe. Files are kept with the lead of the project and go along as paths. A question of the lead waits on the page and in DSH at the same time, like those of worker sessions. An empty chat is gone after a restart of DSH: the page then offers a new one and keeps what was written.

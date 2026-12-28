@@ -2,6 +2,17 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.18 - 2026-12-28
+
+### New
+
+- **Project memory has its own tab.** It is between **Work** and **Project settings** and shows everything planners read about a project: the excerpts of your notes with their files and dates, your owner notes and the latest results.
+- **See what changed in a new version.** Each note is marked **New**, **Changed** or **Left out**, changed ones are compared sentence by sentence, and a note that was left out says why. You can now also keep the older version.
+
+### Better
+
+- **Fewer questions about the project memory.** You are no longer asked when only the order of the excerpts or their line numbers changed.
+
 ## 0.5.17 - 2026-12-28
 
 ### New
