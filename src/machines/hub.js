@@ -33,6 +33,11 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const steps=()=>db().projects.flatMap(p=>p.objectives.map(o=>({p,o})))
   const place=()=>db().home||dir,self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list()},tags:db().hereTags}),may=(m,p)=>!m.only||m.only.includes(p.id)
   const because=(p,role,m)=>{const no=barred(p,role,m.id,m);if(no!=='only')return no&&'you decided against it';const asked=(p.rules??[]).filter(r=>r.kind==='only'&&r.words&&(!r.role||r.role===role)).map(r=>r.words);return asked.length?'it is not '+asked.join(' or '):'you chose other computers for it'}
+  // The reasons against a computer that can pass by themselves.
+  function away(m,p){
+    if(unread(p))return 'what the project needs is being read'
+    const l=lines.get(m.id);if(!l?.hello)return 'it is not connected';if(old(l))return 'its version of Workstreams does not fit this one';if(l.hello.updating)return 'it is being updated';if(m.off||l.hello.paused)return 'it is paused'
+  }
   const lost=(need,m)=>({need,label:label(need),...(able(need,m.facts?.system)?{able:true}:{}),...(command(need,m.facts?.system)?{command:command(need,m.facts?.system)}:{})})
   // All versions of .NET go into one folder, so a missing one brings the others along.
   const wanting=(p,m)=>{const short=shortOf(p,m),own=(m.facts?.tools??[]).filter(t=>t.own);return [...new Set(short.flatMap(n=>parts(n).tool==='dotnet'?needsOf(p).filter(x=>parts(x).tool==='dotnet'&&(x===n||pick([x],own).missing.length)):[n]))].filter(n=>able(n,m.facts?.system))}
@@ -219,11 +224,11 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       // A step that was bound to one computer goes there and nowhere else. That is more exact than the exceptions for all steps of a role.
       if(on!==undefined&&on!==m.id)return 'this step is meant for '+name(on)
       const l=lines.get(m.id),x={...m,facts:l?.hello?.facts??m.facts},no=on===undefined&&because(p,role,x);if(no)return no;if(p.needs?.modules)return 'its Git submodules cannot go there yet'
-      if(unread(p))return 'what the project needs is being read'
+      if(unread(p))return away(m,p)
       const short=shortOf(p,x);if(short.length)return short.map(label).join(' and ')+(short.length>1?' are':' is')+' missing there'
-      if(!l?.hello)return 'it is not connected';if(old(l))return 'its version of Workstreams does not fit this one';if(l.hello.updating)return 'it is being updated';if(m.off||l.hello.paused)return 'it is paused'
-      if(scope==='full access'&&!l.hello.full)return 'it does not allow full access'
+      return away(m,p)??(scope==='full access'&&!l.hello.full?'it does not allow full access':undefined)
     },
+    away,
     /** Whether a computer may work on a project at all. */
     open:(m,p)=>may(m,p),
     /** Why this computer does not take a step. A missing tool is no reason here: it may only be hidden from us. */

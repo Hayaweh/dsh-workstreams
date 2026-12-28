@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.15 - 2026-12-28
+
+### Better
+
+- **A step moves on when a computer refuses it.** It was blocked before, and **Continue** often sent it to the same computer again. Now another one takes it, and the history says which computer refused and why. If the others are full or away, the step waits. If none is left, it is blocked and names each computer with its reason. A step that is set to one computer, or has unfinished work there, does not move. **Continue** asks every computer again. If the step is waiting, pause it first.
+
 ## 0.5.14 - 2026-12-28
 
 ### Fixed

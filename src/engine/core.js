@@ -220,7 +220,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const api={create:a=>ctx.sessionController.create(a),resolveAgent:sid=>ctx.sessionController.resolveAgent(sid),...Object.fromEntries(['state','wait','events','projections','cancel'].map(k=>[k,there(k)])),
     prompt(a,signal){const id=placed.get(a.sessionId);if(!id)return ctx.sessionController.prompt(a,signal);const x=all().find(({o})=>o.runs.some(r=>r.sid===a.sessionId)),r=x.o.runs.find(r=>r.sid===a.sessionId);return hosts.prompt(id,{sid:r.sid,cwd:r.cwd,here:x.o.tree?.cwd},{requestId:a.requestId,mode:a.mode,text:a.content[0].text})}}
   const tests={of:s=>placed.has(s)?hosts.tests(s).testing:testsHere.of(s),job:s=>placed.has(s)?hosts.tests(s).job:testsHere.job?.(s),stop:s=>placed.has(s)?hosts.stop(placed.get(s),s):testsHere.stop(s),quiet:s=>placed.has(s)?hosts.stop(placed.get(s),s,true):(testsHere.quiet??testsHere.stop)(s)}
-  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,toldAt=0,gaugeAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause,fading=new Map(),broken=new Set()
+  let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,toldAt=0,gaugeAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),refusals=new Map(),calm=Date.now()+pause,fading=new Map(),broken=new Set()
   let cardsOf={of:()=>[],restore(){},drop(){}}
   const disk=store(file);db=disk.load()??db;delete db.stopped
   db.home??=home
@@ -259,10 +259,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   function mark(o,state,note=''){
     if(o.still&&state!=='paused'){delete o.still;for(const x of [o,...parts(homeOf(o),o)])if(x.live)later.delete(x.live.sid)}
-    o.state=state;o.note=note;if(state!=='queued')delete o.thirst;review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
+    o.state=state;o.note=note;if(state!=='queued'){delete o.thirst;refusals.delete(o.id)}review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
   }
   // A change that leaves the state and its note as they are.
-  function amend(o,note){o.rev=(o.rev||0)+1;later.delete(o.id);o.history.push({at:Date.now(),state:o.state,note})}
+  function amend(o,note){o.rev=(o.rev||0)+1;later.delete(o.id);refusals.delete(o.id);o.history.push({at:Date.now(),state:o.state,note})}
   // Steps that have not started. A session that runs keeps its model.
   const ahead=o=>o.index<0||['accepted','staffing','backlog'].includes(o.state)?[]:o.items.slice(o.index+(o.live?1:0))
   // Owner approval time decides the order; an objective keeps its place between assignments.
@@ -355,18 +355,28 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const r=o.runs.at(-1);if(!r?.void||!r.host||r.claimed!==undefined||r.index!==o.index||r.access?.sandbox==='read-only'||o.items[o.index]?.merge||!r.left&&hosts.find(r.host))return
     if(r.kept)await hosts.claim(p,o,r);r.claimed=!!r.kept;commit()
   }
-  // Which computer takes the next step of an objective: {host} (none for this PC), or why it has to wait.
+  // A computer refused a step, or the code did not get there. Until the step starts or the owner has a say, it is not asked for it again.
+  function refused(o,id,why){
+    why=why.replace(/[,.][^,.]*then recheck\..*$/,'').replace(/\.$/,'')
+    refusals.set(o.id,new Map(refusals.get(o.id)).set(id,`it did not take this step (${why})`));mark(o,'queued',`${hosts.name(id)} did not take this step: ${why}`)
+  }
+  // Which computer takes the next step of an objective: {host} (none for this PC), or why it has to wait. stuck: waiting does not help.
   function seat(p,o,item){
-    const last=o.runs.at(-1),role=vetting(o)?'Plan reviewer':item?.role??'Orchestrator',list=item?.merge?[]:(db.machines||[]).filter(m=>hosts.open(m,p)),on=vetting(o)||item?.plan||item?.merge?undefined:item?.on,nope=m=>hosts.unfit(m,{p,role,scope:item?.scope,on})
+    const last=o.runs.at(-1),role=vetting(o)?'Plan reviewer':item?.role??'Orchestrator',list=item?.merge?[]:(db.machines||[]).filter(m=>hosts.open(m,p)),on=vetting(o)||item?.plan||item?.merge?undefined:item?.on,no=refusals.get(o.id),nope=m=>no?.get(m.id)??hosts.unfit(m,{p,role,scope:item?.scope,on})
+    const stay=(who,why,stuck)=>({why:`${stuck?'Could not start on':'Waiting for'} ${who}: ${why}.`,stuck})
     if(on&&!hosts.find(on))return {why:'Waiting for a computer: the one this step was meant for is gone. Choose another one in the step.'}
     // What an interrupted session changed is still where it worked, so the next one goes there too.
     const left=leftover(o)
-    if(left?.host){const m=hosts.find(left.host),why=nope(m);return why?{why:`Waiting for ${m.name}: unfinished work of this step is there, and ${why}.`}:spare(m.id)?{host:m.id}:{why:'Waiting for a free session.'}}
-    const no=!item?.merge&&(db.machines||[]).length?hosts.here(p,role,on):'',here=!no
+    if(left?.host){const m=hosts.find(left.host),why=nope(m);return why?stay(m.name,'unfinished work of this step is there, and '+why,no?.has(m.id)):spare(m.id)?{host:m.id}:{why:'Waiting for a free session.'}}
+    const bar=!item?.merge&&(db.machines||[]).length?hosts.here(p,role,on):'',here=!bar
     if(left)return !spare()?{why:'Waiting for a free session.'}:{}
     const fit=list.filter(m=>!nope(m)),free=fit.filter(m=>spare(m.id)),load=id=>working().filter(({o})=>(o.live.host??'')===(id??'')).length/((id?hosts.find(id)?.limit:db.limit)||2)
-    if(on&&!fit.length)return {why:`Waiting for ${hosts.name(on)}: ${list.some(m=>m.id===on)?nope(hosts.find(on)):'it does not work on this project'}.`}
-    if(!here&&!fit.length)return {why:`Waiting for a computer: not this PC, because ${no}. `+(list.map(m=>m.name+': '+nope(m)).join('; ')||'No other computer may work on this project')+'.'}
+    if(on&&!fit.length)return stay(hosts.name(on),list.some(m=>m.id===on)?nope(hosts.find(on)):'it does not work on this project',no?.has(on))
+    if(!here&&!fit.length){
+      // One that is only away may still come back.
+      const stuck=no&&!list.some(m=>nope(m)===hosts.away(m,p))
+      return stay(stuck?'any computer':'a computer',`not this PC, because ${bar}. `+(list.map(m=>m.name+': '+nope(m)).join('; ')||'No other computer may work on this project')+(no&&!stuck?'. Pause and continue it to ask all again':''),stuck)
+    }
     const open=[...(here&&spare()?[undefined]:[]),...free.map(m=>m.id)];if(!open.length)return {why:'Waiting for a free session.'}
     // The same computer as before has the files already. Otherwise the one with the most room.
     const same=last&&open.find(id=>id===last.host);return {host:last&&(same!==undefined||last.host===undefined&&open.includes(undefined)&&load()<=.75)?same:open.sort((a,b)=>load(a)-load(b))[0]}
@@ -888,7 +898,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.on===null||a.on===''||isPlace(a.on)&&hosts.find(a.on),'This computer was removed')
       check(a.on===null||!left||a.index!==o.index||(left.host??'')===a.on,`What the last session of this step changed is not finished, and it is on ${hosts.name(left?.host??'')}. `+(left?.host?'Choose “Go on elsewhere” first, or let it finish there.':'Let it finish there.'))
       if(a.on===null)delete item.on;else item.on=a.on
-      o.rev=(o.rev||0)+1;return commit()
+      if(a.index===o.index)refusals.delete(o.id);o.rev=(o.rev||0)+1;return commit()
     }
     // Other models for steps that have not started, of this objective and of a milestone's parts. All or none.
     if(a.op==='remodel'){
@@ -1287,7 +1297,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     // The code goes to the other computer beside everything else, and this is called again until it is there.
     let kit;if(host){
       if(moved)o.moved=moved
-      kit=hosts.prepare(host,p,o,m);if(kit.state==='failed'&&!kit.lost)throw new RangeError(kit.why)
+      kit=hosts.prepare(host,p,o,m);if(kit.state==='failed'&&!kit.lost)return refused(o,host,kit.why)
       if(kit.state!=='ready'||kit.head!==await tip(cwd,'HEAD')){wait(o,kit.why??kit.note,false);later.set(o.id,{at:Date.now()+(kit.lost?20000:2500)});return 'later'}
     }
     const continues=o.branch&&o.tree.head?`This continues earlier work from the branch ${o.branch.replace(/^refs\/(heads|remotes)\//,'')}. Its commits are already in this worktree: git log --oneline ${o.tree.base}..HEAD. Check what is there and build on it; do not redo it.${apart?' It still conflicts with the current project version. That is resolved before work starts, so read newer project notes with git show '+(await tipOf(p))+':<path>.':''}\n`:''
@@ -1296,7 +1306,10 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const constraints=item?`${art}Owner scope: ${item.scope||'inherit'}. ${item.tools?'Tool restrictions: '+item.tools:''} ${trusted(item)?'The owner gave this role full access to his PC: no sandbox stops a mistake, and he is not asked first. Change the project only in this worktree, never in the project folder or another worktree. Outside the worktree, change only what the assignment needs, and copy a file before you change or delete it. Leave ~/.dsh alone unless the assignment is about it. Never print passwords, keys or tokens. List every change outside the worktree in your report, with its path and how to undo it. ':reads(item)&&o.runs.some(r=>r.access?.sandbox==='danger-full-access')?'An earlier role had full access to the PC. The diff does not show what it changed outside the worktree, so check what its report says about that. ':''}Never exceed DSH permissions. If incompatible, report BLOCKED. Do not run git add, commit, fetch, pull or push, even if the project's instructions ask for it: Workstreams commits your changes when you finish and keeps the repository in sync. ${reads(item)?'':'Other teams change the same notes, logs and status pages. Add your own lines there and leave theirs as they are, without rewriting, sorting or counting. '}Earlier work: git diff ${m?m.tree.branch+'...HEAD':o.tree.base+' HEAD'}. ${moved?`The project changed after this was planned; check what is new: git log --stat ${moved}..${o.tree.base}. `:''}${item.instances>1?`Instance ${item.instance} of ${item.instances}; use prior reports to avoid duplicate work.`:''}\n`:''
     const who=checking?'Plan reviewer':item?.role??'Orchestrator',scope=item?item.scope:'read only'
     let sid,cursor,access,at=cwd
-    if(host){({sid,cursor,access,cwd:at}=await hosts.begin(host,{oid:o.id,scope,selection:s,role:who,title:(o.key?o.key+' ':'')+o.goal.trim().split('\n')[0].slice(0,60)+' · '+who,suite:!!item&&!checking&&suiteBy(o,item)}));placed.set(sid,host)}
+    if(host){
+      let begun;try{begun=await hosts.begin(host,{oid:o.id,scope,selection:s,role:who,title:(o.key?o.key+' ':'')+o.goal.trim().split('\n')[0].slice(0,60)+' · '+who,suite:!!item&&!checking&&suiteBy(o,item)})}catch(e){if(!(e instanceof RangeError))throw e;return refused(o,host,e.message)}
+      ({sid,cursor,access,cwd:at}=begun);placed.set(sid,host)
+    }
     else{
       const own=await open(p,o,who,cwd);sid=own.sid;await own.agent.model.select({...s})
       ;({cursor,access}=await preflight(ctx,sid,scope,cwd))
@@ -1938,7 +1951,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(short){if(short.startsWith('Waiting for quota'))thirst(o);wait(o,short);continue}
       // With few sessions, a milestone finishes the parts it began before it begins others, unless the owner moved this one up.
       if(parent(p,o)?.limit&&!begun(o)&&!o.raised&&queue.some(x=>x.o.parent===o.parent&&begun(x.o)&&able(x.p,x.o)))continue
-      const spot=seat(p,o,item);if(spot.why){wait(o,spot.why,false);continue}
+      const spot=seat(p,o,item);if(spot.why){if(spot.stuck)mark(o,'blocked',spot.why);else wait(o,spot.why,false);continue}
       // A folder that cannot be made is reported by launch().
       const at=o.tree?o.tree.home??dirname(o.tree.cwd):db.home
       if(!o.tree&&!folders.has(at))await folder(at).catch(()=>{})

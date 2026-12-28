@@ -68,7 +68,7 @@ try{
     const {permissionPresets:presets,sessionController:api}=ctx,{resolve}=presets,start=async()=>S((await api.create()).sessionId),check=s=>preflight(ctx,[...sessions].find(x=>x[1]===s)[0],'workspace edits',cwd)
     const refused=async(s,why)=>{const {mode}=s,had=s.log.length;await assert.rejects(check(s),why);assert.deepEqual([s.mode,s.log.length],[mode,had],'left as it is')}
     let s=await start();log(s,'turn/start');await refused(s,/Session changed/);s=await start();s.running=true;await refused(s,/Session busy/);s=await start();s.cwd=temp;await refused(s,/directory or cursor changed/)
-    s=await start();s.mode='custom';await refused(s,/Set this session to workspace-write with Ask approval/)
+    s=await start();s.mode='custom';await refused(s,/This session needs workspace-write with Ask approval/)
     for(const odd of [()=>{throw Error('unknown preset')},()=>({sandbox:'workspace-write',approval:'never'}),()=>({sandbox:fresh,approval:'ask'})]){presets.resolve=odd;await refused(await start(),/Cannot safely restrict this session to Workspace-write \+ Ask/)}
     presets.resolve=resolve;assert.deepEqual((await check(await start())).access,edits);fresh='workspace-write'
   }
