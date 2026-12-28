@@ -124,6 +124,20 @@ try{
   await act('resume',z.id,{selection:claude});await hosts.action({op:'machineRelease',project:P().id,id:z.id});await hosts.action({op:'machineRule',project:P().id,drop:P().rules.find(r=>r.role==='Engineer').id});await hosts.action({op:'machineEdit',id:m.id,projects:[]});await till(()=>z.live,'here');assert.equal(z.live.host,undefined)
   console.log('PASS stopped work stays where it is, and the owner can go on without it')
 
+  // A plan can bind a step to a computer. The owner's exceptions count for the planner, and what he chooses himself counts more.
+  await act('cancel',z.id);await till(()=>!z.live,'z stopped');const drop=role=>hosts.action({op:'machineRule',project:P().id,drop:P().rules.find(r=>r.role===role).id});await drop('Reviewer');await hosts.action({op:'machineEdit',id:m.id,projects:null});await until(connected,'back 0')
+  await hosts.action({op:'machineRule',project:P().id,role:'Engineer',kind:'never',on:[m.id]});await act('plan',null,{goal:'Bind',selection:claude,preset:''});const b=by('Bind');await till(()=>b.live&&[...here.started,...there.started].some(x=>x[0]===b.live.sid),'planner b')
+  assert.match([...here.started,...there.started].find(x=>x[0]===b.live.sid)[1],/Computers that can do the work: .*\(the main computer\).*; Laptop: .*tag fast/);say(b.live.host?there:here,b.live.sid,JSON.stringify({team:'Pair',tasks:['Do','Look'],places:['Laptop','Laptop']}));await till(()=>b.state==='staffing','plan b')
+  assert.deepEqual(b.items.map(x=>x.on),[undefined,m.id]);assert.deepEqual(b.adrift,['Engineer: not on Laptop, because you decided against it']);assert.match(b.note,/Check where these steps run/);assert.deepEqual(app.offer(b).where,{[m.id]:'Laptop'})
+  await act('approve',b.id,{items:b.items.map((x,i)=>i?x:{...x,on:m.id}),preset:''});assert.equal(b.adrift,undefined);await till(()=>b.live&&there.started.some(x=>x[0]===b.live.sid),'bound engineer');assert.equal(b.live.host,m.id)
+  await assert.rejects(act('place',b.id,{index:0,role:'Engineer',on:''}),/moved on/);await assert.rejects(act('place',b.id,{index:1,role:'Reviewer',on:'gone'}),/removed/);await act('place',b.id,{index:1,role:'Reviewer',on:''});assert.equal(b.items[1].on,'')
+  // Unfinished work ties the step to where it is
+  await act('cancel',b.id);await till(()=>!b.live,'b stopped');await assert.rejects(act('place',b.id,{index:0,role:'Engineer',on:''}),/not finished, and it is on Laptop/);await act('resume',b.id,{selection:claude});await till(()=>b.live&&there.started.some(x=>x[0]===b.live.sid),'bound again');assert.equal(b.live.host,m.id)
+  say(there,b.live.sid,'Done\nWORK_DONE');await till(()=>b.live?.role==='Reviewer','bound reviewer');assert.equal(b.live.host,undefined);await act('cancel',b.id);await till(()=>!b.live,'b over')
+  // Bound to one that takes nothing: it waits for that one and says why
+  await act('place',b.id,{index:1,role:'Reviewer',on:m.id});await hosts.action({op:'machineEdit',id:m.id,off:true});await act('resume',b.id,{selection:gpt});await till(()=>/^Waiting for Laptop: it is paused\./.test(b.note),'waits for it');await hosts.action({op:'machineEdit',id:m.id,off:false});await till(()=>b.live,'runs there');assert.equal(b.live.host,m.id);await until(()=>there.started.some(x=>x[0]===b.live.sid),'prompt b');await act('cancel',b.id);await till(()=>!b.live,'b over 2');await drop('Engineer')
+  console.log('PASS a step that is bound to a computer runs there and nowhere else')
+
   // Versions that do not fit: what runs there waits for a model as if the contact was lost, and nothing new goes there.
   await until(connected,'back 1');assert.ok(fits({})&&fits({speaks:9,hears:speaks})&&!fits({speaks:9,hears:speaks+1})&&!fits({speaks:9})&&!fits({speaks:1},{speaks:9,hears:2}))
   await hosts.action({op:'machineRule',project:P().id,role:'Engineer',kind:'only',on:[m.id]});await hosts.action({op:'machineEdit',id:m.id,projects:null});await act('plan',null,{goal:'Fly',selection:claude,preset:''});const w=by('Fly');await till(()=>w.live,'planner 3');say(w.live.host?there:here,w.live.sid,plan('Wing','Check'));await till(()=>w.state==='staffing','plan 3')

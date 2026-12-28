@@ -11,3 +11,4 @@ Plain JavaScript modules for DeepSeek Harness, without a build step or dependenc
 - Give every version its points in `CHANGELOG.md`, under New, Better or Fixed. Users read them in a window after the update, so say what changes for them, not how it is built. A test fails when the version in `package.json` has none.
 - Every click, hover, scroll, zoom, key press and new answer has 16 ms on an idle computer, on a board with thousands of objectives too. See [Speed of the page](docs/DESIGN.md#speed-of-the-page) before you add something to the page.
 - Run `npm test` before a release. The tests must not reach the network.
+- Push every version as soon as the full test suite passes, without asking. The owner's other computers take their updates from GitHub and may need it right away. Never push a version that is not installed and tested, or one whose suite failed.

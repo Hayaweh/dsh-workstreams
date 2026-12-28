@@ -24,7 +24,7 @@ export function addresses(all=os.networkInterfaces()){
 }
 export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=()=>{},sha=async()=>{throw new RangeError('This copy cannot tell its version')},papers=join(dir,'files'),network=addresses,bind,every=60000,now=Date.now,kit={list:()=>undefined,jobs:()=>[],refresh:async()=>{},install(){},forget(){}}}){
   const lines=new Map(),pairs=new Map(),kits=new Map(),homeward=new Map(),sending=new Map();let keys,server,trouble='',closed=false,mine,changed=()=>{}
-  const list=()=>db().machines??[],find=id=>list().find(m=>m.id===id),name=id=>find(id)?.name??'the other computer'
+  const list=()=>db().machines??[],find=id=>list().find(m=>m.id===id),name=id=>id===''?self().name:find(id)?.name??'the other computer'
   const project=id=>{const p=db().projects.find(x=>x.id===id);ok(p,'Unknown project');return p}
   const at=id=>{const l=lines.get(id);if(old(l))throw new Away(`Workstreams on ${name(id)} does not fit the version here.`);if(!l?.hello){if(!find(id)){const e=Error('This computer was removed');e.code='session/not-found';throw e}throw new Away('No contact with '+name(id)+'.')}return l}
   const call=(id,...a)=>{try{return at(id).line.call(...a)}catch(e){return Promise.reject(e)}}
@@ -156,7 +156,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       fit[p.id]=Object.fromEntries(all.map(m=>{const no=m.id&&!may(m,p)?'project':m.id&&p.needs?.modules?'modules':barred(p,'',m.id,m),short=shortOf(p,m);return [m.id,{...(no?{no}:{}),...(short.length?{missing:short.map(n=>lost(n,m))}:{}),...(m.id&&!m.facts?.tools?{unknown:true}:{})}]}))
       // Work that waits while a computer is idle only because it lacks a tool.
       const stuck=p.objectives.filter(o=>!o.live&&/^Waiting for a (free session|computer)/.test(o.note??'')&&!o.items[o.index]?.merge);if(!stuck.length)continue
-      const idle=list().filter(m=>{const h=lines.get(m.id)?.hello;return h&&!old(lines.get(m.id))&&!m.off&&!h.paused&&!h.updating&&steps().filter(({o})=>o.live?.host===m.id).length<m.limit&&!fit[p.id][m.id].no&&fit[p.id][m.id].missing&&stuck.some(o=>!barred(p,o.items[o.index]?.role??'Orchestrator',m.id,m))})
+      const idle=list().filter(m=>{const h=lines.get(m.id)?.hello;return h&&!old(lines.get(m.id))&&!m.off&&!h.paused&&!h.updating&&steps().filter(({o})=>o.live?.host===m.id&&!o.dry&&!o.live.rested).length<m.limit&&!fit[p.id][m.id].no&&fit[p.id][m.id].missing&&stuck.some(o=>{const on=o.items[o.index]?.on;return on===undefined?!barred(p,o.items[o.index]?.role??'Orchestrator',m.id,m):on===m.id})})
       if(idle.length)waits.push({project:p.id,keys:stuck.map(o=>o.key).filter(Boolean),count:stuck.length,machines:idle.map(m=>m.id),missing:[...new Set(idle.flatMap(m=>fit[p.id][m.id].missing.map(x=>x.label)))]})
     }
     return {fit,needs,waits,here:{name:os.hostname(),facts:self().facts,tags:db().hereTags??[],jobs:kit.jobs()},network:{port:db().network?.port??usualPort,address:db().network?.address,addresses:network(),trouble},
@@ -183,8 +183,10 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   return {
     begun,view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),
     /** Why a computer cannot take this step, or nothing. Being full is not a reason here. */
-    unfit(m,{p,role,scope}){
-      const l=lines.get(m.id),x={...m,facts:l?.hello?.facts??m.facts},no=because(p,role,x);if(no)return no;if(p.needs?.modules)return 'its Git submodules cannot go there yet'
+    unfit(m,{p,role,scope,on}){
+      // A step that was bound to one computer goes there and nowhere else. That is more exact than the exceptions for all steps of a role.
+      if(on!==undefined&&on!==m.id)return 'this step is meant for '+name(on)
+      const l=lines.get(m.id),x={...m,facts:l?.hello?.facts??m.facts},no=on===undefined&&because(p,role,x);if(no)return no;if(p.needs?.modules)return 'its Git submodules cannot go there yet'
       if(unread(p))return 'what the project needs is being read'
       const short=shortOf(p,x);if(short.length)return short.map(label).join(' and ')+(short.length>1?' are':' is')+' missing there'
       if(!l?.hello)return 'it is not connected';if(old(l))return 'its version of Workstreams does not fit this one';if(l.hello.updating)return 'it is being updated';if(m.off||l.hello.paused)return 'it is paused'
@@ -193,7 +195,19 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     /** Whether a computer may work on a project at all. */
     open:(m,p)=>may(m,p),
     /** Why this computer does not take a step. A missing tool is no reason here: it may only be hidden from us. */
-    here:(p,role)=>because(p,role,self()),
+    here:(p,role,on)=>on===undefined?because(p,role,self()):on?'this step is meant for '+name(on):undefined,
+    /** The computers a planner can choose from for a step, in words. Empty when everything runs here anyway. */
+    spots(p){
+      const others=list().filter(m=>may(m,p));if(!others.length)return ''
+      return [self(),...others].map(m=>{const f=(m.id?lines.get(m.id)?.hello?.facts??m.facts:m.facts)??{};return `${m.name}${m.id?'':' (the main computer)'}: `+[f.system,f.cpu,f.memory&&f.memory+' GB memory',...(f.gpus??[]).map(g=>g.name),...(m.tags??[]).map(t=>'tag '+t)].filter(Boolean).join(', ')}).join('; ')
+    },
+    /** The computer that an agent names for a step: {on}, {no} with the reason why it cannot be that one, or nothing. The owner's exceptions count. */
+    spot(p,role,said){
+      const s=(typeof said==='string'?said:'').replace(/ \(the main computer\)$/i,'').trim(),low=s.toLowerCase();if(!low)return {}
+      const m=/^(this pc|this computer|(the )?main computer)$/.test(low)?self():[self(),...list()].find(x=>x.name.toLowerCase()===low);if(!m)return {no:`there is no computer called ${s.slice(0,60)}`}
+      if(m.id&&!may(m,p))return {no:`${m.name} does not work on this project`}
+      const no=because(p,role,{...m,facts:m.id?lines.get(m.id)?.hello?.facts??m.facts:m.facts});return no?{no:`not on ${m.name}, because ${no}`}:{on:m.id}
+    },
     /** What a session is told about the tools it has. */
     tools:(p,id)=>said(needsOf(p),(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)?.tools??[]),
     begin:async(id,x)=>call(id,'begin',{...x,needs:needsOf(steps().find(({o})=>o.id===x.oid).p),info:await about(x.selection)},30000),
@@ -274,4 +288,4 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */
-export const alone={has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected'}
+export const alone={has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}

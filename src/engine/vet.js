@@ -38,7 +38,7 @@ export function verdict(v){
 }
 const spell=(x,i)=>`\n${i+1}. ${x.title}${x.where?' ('+x.where+')':''}${x.detail?': '+x.detail:''}`
 /** ask: the finished work and the wish of the owner, if the plan is for changes to it. */
-export function vetPrompt(v,plan,{ask='',milestone,models=[]}={}){
+export function vetPrompt(v,plan,{ask='',milestone,models=[],spots=''}={}){
   const again=v.done>0,part=milestone?'objective':'role'
   return `Role: Plan reviewer. Another session made the plan below. Check it before the owner sees it. Read only: change nothing, and do not do the work itself.
 ${ask}${v.wish?'The owner did not like an earlier plan and asked for this: '+v.wish+'\n':''}The plan: ${JSON.stringify(plan)}
@@ -48,7 +48,7 @@ Read as much of the project as these checks need, and check the claims of the pl
 - ${milestone?'The order is right: an objective waits for what it needs, and objectives that run at the same time do not change the same files. The last one checks the whole.':'The order of the roles is right, and each gets what it needs from the one before.'}
 - Each ${part} knows what to do without this conversation, and can be checked: the result, its limits and the acceptance criteria are clear.
 - The roles can do it with their responsibilities and rights ("read only" roles change no files), and there is an independent review.
-- No ${part} is far too big for a few sessions, and nothing is split without a reason.
+${spots?`- A step is bound to a computer ("computer" or "places") if it can only be done there, and only then. All others may run on any of these: ${spots}.\n`:''}- No ${part} is far too big for a few sessions, and nothing is split without a reason.
 Use "must" only for what would make the work fail, go wrong, collide or miss what the owner asked for. Use "should" for a real improvement that can also be left out. Leave wording, style and other ways that are only a matter of taste alone. The models are the owner's choice${models.length?'. Available: '+models.join('; '):''}; name one only if it is not the one he asked for or cannot do the work. No findings is a good result.
 ${again?`You or another session checked an earlier version. These points were raised then:${v.points.map((x,i)=>spell(x,i)+(x.state==='open'?`\n   The planner ${x.refused?'disagrees':'says it is fixed'}${x.note?': '+x.note:''}`:'\n   Settled.')).join('')}
 Check every point that is not settled. List the numbers of those that must still change in "open". Drop a point if the planner is right. Do not repeat them as findings, and add a new "must" only for something that is really wrong, not to go on looking.

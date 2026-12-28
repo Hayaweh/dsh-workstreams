@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {engine} from '../src/engine/core.js'
 import {suggestion,unteam} from '../src/engine/review.js'
-import {regroup,regroupPrompt} from '../src/engine/milestone.js'
+import {regroup,regroupPrompt,proposal,approved,milestonePrompt,teamPrompt} from '../src/engine/milestone.js'
 import {needs} from '../src/discord/notify.js'
 import {hint} from '../src/discord/replies.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
@@ -37,6 +37,13 @@ assert.equal(unteam('a\n'+block({steps:[]})+'\nBLOCKED'),'a\nBLOCKED')
     assert.equal(go([{role:'Engineer',model:'Opus'},{role:'Reviewer'},{role:'QA'}],o,undefined,()=>feature[0].selection),undefined,'the model it already has')
     const no=go([{role:'Engineer'},{role:'Reviewer',model:'Ear 9'},{role:'QA'}],o,undefined,pick);assert.deepEqual([no.steps[1].unmet,no.steps[1].selection.model,no.models],['Ear 9','astra',true]);assert.match(regroupPrompt({index:0,items:feature},[art],['opus','astra','opus']),/Models here: opus, astra\./)
   }
+  // A step can move to a certain computer, and only that is a change then
+  {
+    const place=(role,s)=>s==='Laptop'?{on:'m1'}:s?{no:'there is no computer called '+s}:{},steps=(...on)=>feature.map((x,i)=>({role:x.role,...(on[i]?{on:on[i]}:{})}))
+    const t=go(steps('Laptop'),o,undefined,undefined,place);assert.deepEqual(t.steps.map(x=>[x.was,x.on]),[['moved','m1'],['kept',undefined],['kept',undefined]])
+    const bound={index:0,items:[{...feature[0],on:'m1'},...feature.slice(1)]};assert.equal(go(steps('Laptop'),bound,undefined,undefined,place),undefined);assert.equal(go(steps(),bound,undefined,undefined,place),undefined);assert.equal(go([{role:'Engineer',task:'other'}],bound,undefined,undefined,place).steps[0].on,'m1','stays where it was bound')
+    assert.match(go(steps('Moon'),o,undefined,undefined,place).steps[0].adrift,/no computer called Moon/);assert.match(regroupPrompt(o,[art],[],false,'Desk: windows; Laptop: linux'),/add "on" with its name.*Desk: windows; Laptop/);assert.doesNotMatch(regroupPrompt(o,[art]),/certain computer/)
+  }
   assert.match(regroupPrompt({index:1,items:feature},[art]),/planned from here on: Reviewer \([\w.-]+\), QA \([\w.-]+\)\..*Library: 3D Art \(3D Artist, Look reviewer\)/s)
 }
 // --- What agents wrote instead of the form they were given
@@ -55,6 +62,13 @@ assert.equal(unteam('a\n'+block({steps:[]})+'\nBLOCKED'),'a\nBLOCKED')
   for(const x of [`${F}yaml\nsteps:\n  - run: npm test\n${F}`,`${F}json\n[{"role":"admin"}]\n${F}`,`${F}json\n{oops\n${F}`]){assert.equal(suggestion(x+'\nBLOCKED'),undefined,x);assert.equal(unteam(x),x)}
   for(const x of ['why: a\n  steps: [','just words','steps:\n  - role: QA\n junk',"why: 'open"])assert.match(read(x).issue,/could not be read|no sessions/,x)
   assert.match(suggestion(`${F}team\n{"steps":[]}\nBLOCKED`).issue,/no end/)
+}
+// --- The plan of a milestone binds steps of its objectives
+{
+  const lib=[{name:'Pair',roles:feature.slice(0,2).map(({task,...r})=>r)}],v=proposal(JSON.stringify({objectives:[{id:'A',goal:'Build',team:'Pair',tasks:['a','b'],places:['','Laptop']},{id:'B',goal:'Test',after:['A'],team:'Pair',tasks:['c','d']}]}),lib,undefined,[],(role,s)=>s==='Laptop'?'m1':undefined)
+  assert.deepEqual(v.objectives.map(x=>x.places),[[null,'m1'],undefined]);assert.deepEqual(approved({objectives:v.objectives,teams:v.teams}).objectives.map(x=>x.items.map(y=>y.on)),[[undefined,'m1'],[undefined,undefined]])
+  assert.deepEqual(approved({objectives:[{...v.objectives[0],places:['',{}]}],teams:v.teams}).objectives[0].items.map(y=>y.on),['',undefined])
+  for(const f of [milestonePrompt,teamPrompt]){assert.match(f(lib,[],'Desk (the main computer): windows; Laptop: linux'),/"places":\["","Desk"\]/);assert.doesNotMatch(f(lib),/places/)}
 }
 console.log('PASS reading a suggested team')
 

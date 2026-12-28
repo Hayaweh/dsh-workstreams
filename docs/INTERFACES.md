@@ -216,6 +216,12 @@ Folders with samples, docs, add-ons and other people's code are left out.
 [{"need":"python 3.13","why":"The asset checks are Python scripts"}]
 ```
 
+## Computer of a step
+
+If other computers work on the project, a planner may add `places` to its reply, next to `tasks` and with one entry per role: `"places":["","Laptop",""]`. In the plan of a milestone it belongs into the objective. An empty entry means any computer, and that is the usual case. On the board it is `on` of the step (`places` of an objective in a proposal): the ID of the computer, `""` for the main one, missing for any.
+
+A name that is unknown, or a computer that the owner keeps away from this role or project, is left out. The plan then says so and is not approved automatically. The owner changes the computer of a step that has not started with the action `place` (`index`, `role`, `on`, where `null` means any).
+
 ## Plan review
 
 A plan reviewer ends its report with a `review` block that has only findings, and from the second round on the numbers of the earlier points that are still open:
@@ -288,6 +294,7 @@ A session that ends with `BLOCKED` because a role is missing puts this block bef
 
 - `steps` lists every session still to come, in order. The role that asks leaves itself out if its part is finished.
 - A role is looked up in the objective first, then in the team library. Without `task` it keeps the one it has. `model` (and `effort`) asks for another model, for example `"model":"gpt-6.3-astra"` for a step that has to hear something. The step then has no fallback models, and waits if that model has no quota. A role found in neither needs `mandate`, and may have `scope`.
+- `"on":"Laptop"` binds a step to one computer, for work that can only be done there. A step keeps the computer it was bound to. If the name is unknown or the owner's exceptions speak against it, the step stays unbound and the reason is shown (`adrift`).
 - A role without a model gets the one that kind of role used last. If there is none, the owner chooses it.
 - Agents do not always keep to this form. Also read: simple YAML, a bare list of sessions, raw line breaks and Windows paths in texts, extra commas, and a `json` or `yaml` block that holds such a team. A role found in neither place, without `mandate`, gets its `task` as its responsibilities.
 - A block that cannot be used is never dropped in silence: it cannot be read, lists no sessions, has a session without a role, says nothing about an unknown role, or needs more than 12 sessions. The card then says why, shows what the agent wrote, and lets the owner choose the team there.

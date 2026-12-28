@@ -2,6 +2,18 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.6 - 2026-12-28
+
+### New
+
+- **A step can be bound to one computer.** A plan can ask for it when a step only makes sense there, for example a test of that computer. You see it in the plan, on the page and in Discord, and can change it before you approve. It also works for each step of a milestone's objectives.
+- **Choose the computer of a step yourself.** Open a step that has not started and pick it under **Runs on**. All other steps still go wherever there is room. The choice counts more than an exception for the role.
+- **A session that is on the wrong computer can say so.** Its suggestion then only moves the steps, and you agree with one click.
+
+### Fixed
+
+- **Paused sessions no longer look as if they took a place.** The Machines page counted them, although new work started all the same. They are now listed separately.
+
 ## 0.5.5 - 2026-12-28
 
 ### Fixed

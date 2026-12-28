@@ -89,6 +89,7 @@ The timeline shows when each role worked, across all your projects, and what hel
 Let a laptop or a second PC take some of the sessions. Your main computer keeps the board, decides what starts, and merges. The other one runs the sessions it is given and sends the finished work back.
 
 - **Work goes where it can run.** Workstreams reads from the files of a project which tools it needs, and gives a computer only work it has the tools for. Missing Node, Python, .NET, Godot or Blender? One press installs it there, into a folder of its own.
+- **A single step can be bound to a computer.** A plan can ask for it, for example for a test that only makes sense on the laptop, and you can choose it under **Runs on** of each step.
 - **You make the exceptions.** A project or a role never runs on a computer, or only on one. A role can also ask for a system, an amount of memory or a tag of your own, such as `headset`.
 - **Nothing to steer over there.** Questions, permissions and messages pass through the board of your main computer.
 - **It copes with a lost connection.** Sessions wait and go on by themselves when the contact is back. Take the laptop on a trip: pause it first, or just close it.

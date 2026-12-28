@@ -30,14 +30,14 @@ export function questionCard(role,list,done=[],hint=''){
 // a: what approving would do, as the engine offers it.
 export function planCard(o,a){
   if(a.objectives){
-    const at=new Map(a.objectives.map((x,i)=>[x.id,i+1])),after=x=>x.after?.length?` · after ${x.after.map(id=>at.get(id)??id).join(', ')}`:''
+    const at=new Map(a.objectives.map((x,i)=>[x.id,i+1])),there=x=>{const t=a.teams.find(t=>t.name===x.team),l=(x.places||[]).map((id,i)=>typeof id==='string'&&a.where?.[id]&&`${t?.roles[i]?.role} on ${a.where[id]}`).filter(Boolean);return l.length?' · '+l.join(', '):''},after=x=>x.after?.length?` · after ${x.after.map(id=>at.get(id)??id).join(', ')}`:''
     const team=t=>`**${t.name}**${t.fresh?' (new)':''}: ${t.roles.map(r=>`${r.count>1?r.count+' × ':''}${r.role} (${model(r.selection,r.fallbacks)}${r.scope==='full access'?', '+rights(r):''})`).join(', ')}`
-    const used=a.teams.filter(t=>t.fresh||a.objectives.some(x=>x.team===t.name)),short=`${o.note||'The plan is ready.'}\n\n`+a.objectives.map((x,i)=>`**${i+1}.** ${line(x.goal,140)}\n-# ${x.team}${after(x)}`).join('\n')+'\n\n**Teams**\n'+used.map(team).join('\n')
-    const text='# Plan\n\n'+a.objectives.map((x,i)=>`## ${i+1}. ${line(x.goal,200)}\nTeam: ${x.team}${after(x)}\n\n${x.goal.trim()}`).join('\n\n')+'\n\n# Teams\n\n'+used.map(t=>`## ${t.name}${t.fresh?' (new)':''}\n${t.about?t.about+'\n':''}`+t.roles.map(r=>`\n- ${r.role}${r.count>1?' × '+r.count:''} · ${model(r.selection,r.fallbacks)} · ${rights(r)}\n  ${String(r.mandate??'').replace(/\n/g,'\n  ')}`).join('')).join('\n\n')
+    const used=a.teams.filter(t=>t.fresh||a.objectives.some(x=>x.team===t.name)),short=`${o.note||'The plan is ready.'}\n\n`+a.objectives.map((x,i)=>`**${i+1}.** ${line(x.goal,140)}\n-# ${x.team}${after(x)}${there(x)}`).join('\n')+'\n\n**Teams**\n'+used.map(team).join('\n')
+    const text='# Plan\n\n'+a.objectives.map((x,i)=>`## ${i+1}. ${line(x.goal,200)}\nTeam: ${x.team}${after(x)}${there(x)}\n\n${x.goal.trim()}`).join('\n\n')+'\n\n# Teams\n\n'+used.map(t=>`## ${t.name}${t.fresh?' (new)':''}\n${t.about?t.about+'\n':''}`+t.roles.map(r=>`\n- ${r.role}${r.count>1?' × '+r.count:''} · ${model(r.selection,r.fallbacks)} · ${rights(r)}\n  ${String(r.mandate??'').replace(/\n/g,'\n  ')}`).join('')).join('\n\n')
     return {text:cut(short,3500),file:{name:'plan.md',text},needed:short.length>3500||used.some(t=>t.fresh||t.roles.some(r=>r.scope==='full access'))}
   }
-  const steps=a.items,short=`${a.team||o.note||'The team is ready.'}\n\n`+steps.map((x,i)=>`**${i+1}. ${x.role}** · ${model(x.selection,x.fallbacks)} · ${rights(x)}\n${cut(x.task,200)}`).join('\n\n')
-  const text=steps.map((x,i)=>`# ${i+1}. ${x.role}\n${model(x.selection,x.fallbacks)} · ${rights(x)}\n\nResponsibilities: ${x.mandate??''}\n\n${x.task??''}`).join('\n\n')
+  const only=x=>x.on!==undefined&&a.where?.[x.on]?' · only on '+a.where[x.on]:'',steps=a.items,short=`${a.team||o.note||'The team is ready.'}\n\n`+steps.map((x,i)=>`**${i+1}. ${x.role}** · ${model(x.selection,x.fallbacks)} · ${rights(x)}${only(x)}\n${cut(x.task,200)}`).join('\n\n')
+  const text=steps.map((x,i)=>`# ${i+1}. ${x.role}\n${model(x.selection,x.fallbacks)} · ${rights(x)}${only(x)}\n\nResponsibilities: ${x.mandate??''}\n\n${x.task??''}`).join('\n\n')
   return {text:cut(short,3500),file:{name:'plan.md',text},needed:short.length>3500||steps.some(x=>x.scope==='full access')}
 }
 
