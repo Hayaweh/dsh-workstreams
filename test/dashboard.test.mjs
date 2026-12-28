@@ -665,6 +665,11 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     assert.deepEqual(new Set(bars('T-8').filter(Boolean)),new Set(['Engineer · 1 h 20 min','Reviewer · 30 min','Waiting for a free session · 20 min','Waiting for a free session · 30 min']))
     assert.equal(render().filter(x=>x.type==='button'&&/^bar\b/.test(x.props?.className||'')&&/^Engineer/.test(x.props.title)).length,2);assert.equal(render().filter(x=>x.type==='button'&&/\blive\b/.test(x.props?.className||'')&&/^bar\b/.test(x.props.className)).length,0,'a paused session does not work')
     assert.match(JSON.stringify(render()).replaceAll('\u00a0',' '),/"Work 1 h 50 min · waited 50 min"/);assert.match(JSON.stringify(render().find(x=>x.props?.className==='legend')),/All work paused.*?2 h/);assert.equal(render().filter(x=>x.props?.className==='nap').length,2);assert.doesNotMatch(JSON.stringify(render()),/Working now/);delete db.rest;delete db.rests
+    // Only this objective is paused: that shows in its own row, and the others go on
+    const busy=obj('9',{state:'running',index:1,live:{sid:'y',role:'Reviewer',selection:sel},runs:[run(0,300,200,{passed:true}),run(1,90,undefined,{endedAt:undefined})],history:[{state:'running',at:at(300)}]});busy.live.sid=busy.runs[1].sid;db.projects[0].objectives.push(busy);fresh();click('timeline')
+    assert.equal(render().filter(x=>x.props?.className==='nap').length,0,'no band through all rows');assert.ok(bars('T-8').includes('Paused · 1 h'));assert.ok(bars('T-9').includes('Reviewer · 1 h 30 min'));assert.match(JSON.stringify(render().find(x=>x.props?.className==='legend')),/All work paused.*?–/)
+    // Before it: all work was paused, and the session went on a few seconds later
+    const was=halted.runs[1].waits;halted.runs[1].waits=[{at:at(60)+2000,end:at(30)+20000,why:'rest'}];halted.runs[1].rested=false;db.rests=[{from:at(60),to:at(30)}];fresh();click('timeline');assert.equal(render().filter(x=>x.props?.className==='nap').length,1);assert.ok(!bars('T-8').some(x=>/^Paused/.test(x||'')));halted.runs[1].waits=was;halted.runs[1].rested=true;delete db.rests;db.projects[0].objectives.pop()
   }
   // Tests, other long commands and the wait for a turn to test, inside the steps. Each moment counts once
   {

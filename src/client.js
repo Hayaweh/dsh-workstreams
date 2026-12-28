@@ -744,7 +744,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       !rows.length&&empty('No sessions yet.'),h('aside',null,'Workstreams sessions only, repeated tries included.'))
   }
   // --- Timeline: what each step took, and what the time between steps was spent on.
-  const kinds={plan:['Planning','#7c5fd3'],edit:['Building','#3a76dd'],review:['Reviewing','#1b8a6d'],test:['Testing','#c3cc4e'],cmd:['Other long commands','#3fb4c4'],line:['Waiting to test','#e2683c'],you:['Waiting for you','#dd8f26'],quota:['Waiting for quota','#d4557a'],slot:['Waiting for a free session','#8f99b3'],other:['Waiting for another objective','#66718c'],off:['DSH was off','#5b616e'],rest:['All work paused','#9a7f63'],span:['Parts in progress','#3a76dd']}
+  const kinds={plan:['Planning','#7c5fd3'],edit:['Building','#3a76dd'],review:['Reviewing','#1b8a6d'],test:['Testing','#c3cc4e'],cmd:['Other long commands','#3fb4c4'],line:['Waiting to test','#e2683c'],you:['Waiting for you','#dd8f26'],quota:['Waiting for quota','#d4557a'],slot:['Waiting for a free session','#8f99b3'],other:['Waiting for another objective','#66718c'],off:['DSH was off','#5b616e'],rest:['All work paused','#9a7f63'],hold:['Paused','#a98a5f'],span:['Parts in progress','#3a76dd']}
   // test and cmd are part of the work of a session, line is a wait inside it.
   const roles1=['plan','edit','review'],works=[...roles1,'test','cmd'],halts=['you','quota','slot','line'],minute=60000,hour=60*minute,day=24*hour
   const lasted=ms=>{const m=Math.round(ms/minute);return ms<minute?Math.max(1,Math.round(ms/1000))+' s':m<60?m+' min':m<1440?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):Math.floor(m/1440)+' d'+(Math.floor(m%1440/60)?' '+Math.floor(m%1440/60)+' h':'')}
@@ -784,10 +784,16 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       else if(e.state==='running'&&o.milestone&&i)idle('span',kinds.span[0],from,to)
       else{
         const why={staffing:o.milestone?'Plan ready to approve':'Team ready to approve',verification:'Ready to accept',blocked:'Blocked',paused:'Paused'}[e.state]
-        if(why)idle('you',why,from,to)
+        if(why)idle(e.state==='paused'?'hold':'you',why,from,to)
       }
     })
-    for(const {r,to,kind} of runs)for(const w of r.waits||[])for(const [a,b] of apart(w.at,Math.min(w.end??to,to)))if(b-a>=1000)out.push({kind:w.why==='quota'?'quota':w.why==='rest'?'rest':w.why==='still'?'off':'you',label:w.why==='quota'?r.role+' waited for quota':w.why==='rest'?kinds.rest[0]:w.why==='still'?'Its session stood still':'Question from '+r.role,from:a,to:b,inside:true,under:kind})
+    // Its own pause, or that of its milestone, is in its row. The band through the chart is only for a pause of all work.
+    // A session takes a moment to stop and to go on, so a short rest beside that band belongs to it.
+    for(const {r,to,kind} of runs)for(const w of (r.waits||[]).filter(w=>w.why==='rest')){
+      const from=w.at,end=Math.min(w.end??to,to),all=naps.filter(x=>x.to>=from&&x.from<=end),put=(kind1,x)=>{for(const [a,b] of apart(x.from,x.to))if(b-a>=1000)out.push({kind:kind1,label:kinds[kind1][0],from:a,to:b,inside:true,under:kind})}
+      const mine=minus([{from,to:end}],all).filter(x=>!all.length||x.to-x.from>=minute);for(const x of mine)put('hold',x);for(const x of minus([{from,to:end}],mine))put('rest',x)
+    }
+    for(const {r,to,kind} of runs)for(const w of (r.waits||[]).filter(w=>w.why!=='rest'))for(const [a,b] of apart(w.at,Math.min(w.end??to,to)))if(b-a>=1000)out.push({kind:w.why==='quota'?'quota':w.why==='still'?'off':'you',label:w.why==='quota'?r.role+' waited for quota':w.why==='still'?'Its session stood still':'Question from '+r.role,from:a,to:b,inside:true,under:kind})
     // Tests, other long commands and waiting for a turn to test, from the log of the session. Each moment counts once, in this order.
     for(const x of runs){
       const mine=(tests[x.r.sid]||[]).flatMap(([a,b,k,what])=>{const from=Math.max(a,x.from),to=Math.min(b??downs.find(d=>d.from>a)?.from??x.to,x.to);return apart(from,to).filter(([a,b])=>b>a).map(([from,to])=>({from,to,k,what}))})
@@ -2163,7 +2169,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [seat1,change]=K('tab','board'),tab=seat1==='usage'?'quota':seat1,[target,point]=K('objective','')
     const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[moved,setTour]=S(null)
     // Offered by itself on an empty board. step -1: ended, so only the button brings it back.
-    downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[],...noted(db,'rests',()=>db.projects.flatMap(p=>p.objectives.flatMap(o=>noted(o,'rests',()=>o.runs.flatMap(r=>(r.waits||[]).filter(w=>w.why==='rest')))))).map(w=>({from:w.at,to:w.end??Date.now()}))]);timeKey=JSON.stringify([downs,naps.map(x=>x.to>Date.now()-1000?[x.from]:[x.from,x.to])]);prompted=db.prompts||[]
+    downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[]]);timeKey=JSON.stringify([downs,naps.map(x=>x.to>Date.now()-1000?[x.from]:[x.from,x.to])]);prompted=db.prompts||[]
     const loaded=db.rev>=0,tour=moved??db.tour,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
     const go=n=>{
       const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];setTour(v);post('tour',v).then(update).catch(()=>{})

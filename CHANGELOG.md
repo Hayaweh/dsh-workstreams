@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.9 - 2026-12-28
+
+### Fixed
+
+- **The Timeline shows a pause only where it is.** Pausing one objective or milestone marked the whole Timeline as paused. Now that is a striped bar in the row of the paused objective, and only **Pause all work** marks everything.
+
 ## 0.5.8 - 2026-12-28
 
 ### Fixed
