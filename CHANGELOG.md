@@ -11,6 +11,7 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ### Better
 
+- **Live sessions show their computer.** The list behind **Live sessions** on the board says for each session which computer does the current step, as soon as you use more than one.
 - **Fewer questions about the project memory.** You are no longer asked when only the order of the excerpts or their line numbers changed.
 
 ## 0.5.17 - 2026-12-28
