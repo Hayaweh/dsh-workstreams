@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.4.3 - 2026-12-28
+
+### New
+
+- **Pause now for one objective or milestone.** Its sessions, tests and commands stop within seconds, and other work can use the free places. Continue lets the same sessions go on where they were. A test that was running starts again. Pausing after the current step is still there.
+- **See what a lead is doing.** Its card shows the end of the chat, and which tool it uses right now. So you see that it works without opening the chat.
+
 ## 0.4.2 - 2026-12-28
 
 ### New

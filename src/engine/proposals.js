@@ -81,7 +81,7 @@ function effect(p,x){
   const o=x.id&&find(p,x.id);if(x.id&&!o)return ''
   return {add:()=>(p.auto?.start&&p.auto.plans?'It goes to the backlog, and starts by itself when it is its turn':'It goes to the backlog. Nothing starts before you plan it')+(called(p,x)?`. It waits for ${called(p,x)}.`:'.'),direction:()=>'Planners and plan reviewers get the new text from the next plan on. Green lines are new, red ones go.',message:()=>'The session gets it with its next step, as a message from you. Later steps know it too.',
     order:()=>x.top?'It gets the next free session, before the work of other projects too.':'',after:()=>called(p,x)?'It cannot start before that is accepted.':'It can start at any time.',next:()=>'It starts before the rest of the backlog.',
-    pause:()=>o.live?'Its session finishes this step first.':o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'It keeps everything that was done.',resume:()=>o.live?'Its session just goes on after this step.':'It goes back to the queue, on the model it had.',
+    pause:()=>o.live?'Its session finishes this step first.':o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'It keeps everything that was done.',resume:()=>o.still?'What was stopped goes on where it was.':o.live?'Its session just goes on after this step.':'It goes back to the queue, on the model it had.',
     drop:()=>bare(o)?'It has not started, so only its text is deleted.':'Open it to see what would be lost, and delete it there.'}[x.kind]()
 }
 /** For the page: every open proposal, and what became of the last ones. */

@@ -55,7 +55,7 @@ try{
   // It lasts through a restart
   app.close();open();await ticks(4);assert.equal(started.length,count);assert.ok(app.db.rest.now)
   // Resume: the same sessions go on, one after the other, and the queue moves again
-  await rest({on:false});assert.equal(app.db.rest,undefined);await ticks(6);assert.deepEqual([run(a).sid,run(b).sid],[sa,sb]);assert.ok(running(a)&&running(b));const told=started.filter(x=>x[0]===sa).at(-1)[1];assert.match(told,/the owner paused all work for a while/);assert.match(told,/start a test run again/)
+  await rest({on:false});assert.equal(app.db.rest,undefined);await ticks(6);assert.deepEqual([run(a).sid,run(b).sid],[sa,sb]);assert.ok(running(a)&&running(b));const told=started.filter(x=>x[0]===sa).at(-1)[1];assert.match(told,/the owner paused your work for a while/);assert.match(told,/start a test run again/)
   assert.ok(!run(a).rested);assert.ok(run(a).waits.filter(x=>x.why==='rest').every(x=>x.end));assert.ok(get(by('Third').id).live);await ticks(2);assert.equal(started.filter(x=>x[0]===sa).length,2,'told once')
   console.log('PASS stop everything now, restart and resume')
   // --- Often: that is no reason to give up on a session
@@ -70,6 +70,25 @@ try{
   await rest({on:true,now:true});{const s=S(sb);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text:'Built\nWORK_DONE'}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false}put(b,'y.txt');await ticks(2);assert.equal(get(b).state,'queued');assert.ok(run(b).passed);await rest({on:false});await ticks(3);assert.equal(get(b).live?.role,'Reviewer')
   await assert.rejects(rest({on:true,hours:0}),/hours/);assert.equal(app.db.rest,undefined)
   console.log('PASS after the current steps, a set time, and often')
+  // --- Only one objective, at once: its session stops and gives its place to other work, the others go on
+  {
+    for(const o of P().objectives)if(o.live)await act('cancel',o.id);await ticks(2);for(const o of P().objectives)if(o.state==='queued')await act('pause',o.id);await app.action({op:'settings',limit:1})
+    const x=await begin('Five'),sx=run(x).sid;await act('plan',null,{goal:'Six',selection:claude});const y=by('Six').id;await ticks(3);assert.ok(!get(y).live,'no place');await act('pause',x);assert.ok(running(x));await act('pause',x,{now:true});assert.ok(get(x).still);await ticks(1);assert.ok(!running(x));assert.equal(get(x).state,'paused');assert.match(get(x).note,/is paused, and goes on where it was when you continue/)
+    await assert.rejects(act('pause',x,{now:true}),/still active/);await ticks(4);assert.ok(running(y),'its place is used');assert.equal(run(x).sid,sx);assert.ok(!running(x));await act('message',x,{sid:sx,text:'Use wood'});app.close();open();await ticks(4);assert.ok(!running(x),'also after a restart');assert.ok(get(x).live)
+    // A pause of everything in between does not wake it
+    await rest({on:true,now:true});await ticks(2);await rest({on:false});await ticks(4);assert.ok(running(y)&&!running(x));assert.ok(run(x).waits.some(w=>w.why==='rest'&&!w.end))
+    // It may go on, but only when there is a place. Nothing new takes that place first.
+    await act('plan',null,{goal:'Seven',selection:claude});await act('unpause',x);assert.equal(get(x).still,undefined);await ticks(4);assert.ok(!running(x));assert.match(get(x).note,/goes on when a place is free/);await turn(y,'{}');await ticks(3);assert.ok(running(x));assert.equal(run(x).sid,sx);assert.ok(!get(by('Seven').id).live);assert.ok(started.some(s=>s[0]===sx&&/Use wood/.test(s[1])));assert.ok(!run(x).rested&&run(x).waits.every(w=>w.why!=='rest'||w.end))
+    // A report that was finished in that moment counts, and the next step waits
+    await act('pause',x,{now:true});{const s=S(sx);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text:'Built\nWORK_DONE'}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false}put(x,'z.txt');await ticks(3);assert.ok(!get(x).live);assert.equal(get(x).state,'paused');await act('resume',x,{selection:claude});assert.equal(get(x).still,undefined)
+    for(const o of P().objectives)if(o.live)await act('cancel',o.id);await ticks(2);for(const o of P().objectives)if(o.state==='queued')await act('pause',o.id);await app.action({op:'settings',limit:10})
+    // A milestone: all its sessions stop, and all go on
+    await act('plan',null,{goal:'Big',selection:claude,milestone:true});const m=by('Big').id;await ticks(2);await turn(m,JSON.stringify({objectives:[1,2].map(i=>({goal:'Part '+i,after:[],team:[{role:'Engineer',task:'Do it',model:'anthropic/opus'},{role:'Reviewer',task:'Check it',model:'anthropic/opus'}]}))}));assert.equal(get(m).state,'staffing',get(m).note)
+    await act('approveMilestone',m,{objectives:[1,2].map(i=>({id:String(i),goal:'Part '+i,after:[],team:'Pair',tasks:['do','check']})),teams:[{name:'Pair',roles:feature}]});await ticks(6);const [q,w]=[by('Part 1').id,by('Part 2').id];assert.ok(running(q)&&running(w));const ids=[run(q).sid,run(w).sid]
+    await act('pause',m,{now:true});await ticks(2);assert.ok(!running(q)&&!running(w));assert.match(get(q).note,/is paused with [A-Z]+-\d+, and goes on/);assert.equal(get(q).state,'running');await ticks(5);assert.ok(!running(q));await act('continue',m);await ticks(6);assert.ok(running(q)&&running(w));assert.deepEqual([run(q).sid,run(w).sid],ids);assert.equal(get(m).still,undefined)
+    for(const o of P().objectives)if(o.live)await act('cancel',o.id);await ticks(2);await act('pause',m)
+  }
+  console.log('PASS one objective or milestone stopped at once')
   // --- A session that waits for an answer: a pause sends it nothing, and its question outlives a restart of DSH
   let shelf1=new Map(),box;const on=()=>{open();box=asks({open:shelf1,live:sid=>P().objectives.find(o=>o.live?.sid===sid)?.live,hand:(...x)=>app.hand(...x),over:(...x)=>app.over(...x)});app.recall(box)};app.close();on()
   const which=[{id:'x',question:'Red or blue?',options:[{label:'Red'},{label:'Blue'}]}],said=sid=>started.filter(x=>x[0]===sid),c=await begin('Four'),sc=run(c).sid

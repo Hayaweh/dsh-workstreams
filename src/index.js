@@ -117,6 +117,7 @@ export function apply(ctx){
         if(a.op==='models')return reply(await app.route(a.all===true))
         if(a.op==='supply')return reply(app.supply())
         if(a.op==='open')return reply(await app.peek(a.sid))
+        if(a.op==='leadTalk')return reply(await app.overhear(a.project,a.have))
         if(a.op==='branches')return reply(await app.sources(a.project))
         if(a.op==='paces')return reply(await app.paces())
         if(a.op==='usage')return reply(spend.read())

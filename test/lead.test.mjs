@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {talk,calling} from '../src/engine/talk.js'
 import {engine} from '../src/engine/core.js'
 import {leads,overview,details,report,search,happened,money,charter} from '../src/engine/lead.js'
 import {suggest,shown,told,hindered} from '../src/engine/proposals.js'
@@ -24,6 +25,14 @@ const board=()=>({id:'p',name:'Racer',key:'RC',cwd:'C',brief:'',objectives:[
   assert.match(search(p,'steel'),/RC-1 Harbour \(accepted\), decision of the owner: Use steel/);assert.match(search(p,'zeppelin'),/Nothing found on the board/);assert.match(happened(p,at-24*H,at),/RC-1 Harbour: Reviewer \(session 2\) done after 1 h 0 min/);assert.match(happened(p,at-60000,at),/0 events/)
   const m=money(p,[{id:'x',plan:'Claude',left:57.6,resetsAt:new Date(at).toISOString(),mode:'steady'}],{projects:[{id:'p',cost:[1,2,30,400]}],total:[2,3,40,500]});assert.match(m,/Claude: 58% left, resets .*, pacing continuous/);assert.match(m,/\$1\.00 today, \$2\.00 this week, \$30 this month, \$400 in all/)
   console.log('PASS what the lead reads')
+{ // What its card shows of the chat
+  let seq=0;const e=(type,data,more={})=>({type,data,seq:++seq,time:1000+seq,...more}),say=text=>e('assistant/message',{message:{content:[{type:'reasoning',text:'hm'},{type:'text',text}]}}),use=(callId,name,args)=>e('tool/call',{callId,name,arguments:JSON.stringify(args)}),got=id=>e('tool/result',{message:{toolCallId:id}})
+  const list=[e('turn/start',{}),e('user/message',{source:{kind:'user'},content:[{type:'text',text:'What next?'}]}),e('user/message',{source:{kind:'runtime-context'},content:[{type:'text',text:'<system-reminder>'}]}),say('I look.'),use('a','workstreams',{op:'objective',key:'RC-5'}),use('b','web_fetch',{url:'https://example.org/x?y=1'}),got('a')]
+  let v=talk(list,true);assert.deepEqual(v.lines.map(l=>[l.who,l.text??l.n]),[['you','What next?'],['lead','I look.'],['tools',2]]);assert.equal(v.now,'tools');assert.deepEqual(v.calls,[{name:'web_fetch',what:'example.org/x'}]);assert.equal(v.lines[2].calls[0].what,'objective RC-5')
+  list.push(got('b'));assert.equal(talk(list,true).now,'thinks');list.push(e('compaction/start',{}),e('tool/result',{message:{toolCallId:'a'}},{surfaceOp:{op:'replace'}}));assert.equal(talk(list,true).now,'room');list.push(e('compaction/end',{}),say('Do RC-6.'),e('turn/end',{reason:{kind:'completed'}}));v=talk(list,false);assert.equal(v.lines.at(-1).text,'Do RC-6.');assert.ok(!v.now&&!v.cut)
+  assert.equal(talk([...list,e('turn/start',{}),use('c','read',null),e('turn/end',{reason:{kind:'aborted'}})],false).cut,'stopped');assert.deepEqual(calling('pwsh','{"broken'),{name:'pwsh'});assert.deepEqual(talk([],false).lines,[])
+}
+console.log('PASS what its card shows')
 }
 {// What the lead can propose, and what it is told when it cannot
   const p=board(),say=a=>suggest(p,{why:'Because',...a}),no=(a,why)=>assert.throws(()=>say(a),why)
@@ -102,6 +111,7 @@ try{
   console.log('PASS the direction reaches planners and plan reviewers')
   // The chat: read only, in the project folder, on the chosen model, and nothing is sent until the owner writes
   const before=started.length;await act('lead',null,{selection:claude});const {sid}=P().lead;assert.deepEqual([S(sid).mode,S(sid).cwd,S(sid).model.model,started.length],['read-only',cwd,'opus',before]);assert.deepEqual(await app.peek(sid),{});assert.ok(!P().objectives.some(o=>o.runs.some(r=>r.sid===sid)))
+  {const v=await app.overhear(P().id);assert.deepEqual([v.running,v.lines],[false,[]]);assert.deepEqual(await app.overhear(P().id,v.tag),{same:true});log(S(sid),'assistant/message',{message:{content:[{type:'text',text:'Hello'}]}});assert.equal((await app.overhear(P().id,v.tag)).lines.at(-1).text,'Hello');await assert.rejects(app.overhear('x'),/no chat/)}
   await act('lead',null,{selection:gpt});assert.notEqual(P().lead.sid,sid);await assert.rejects(app.peek(sid),/Unknown session/);sessions.delete(P().lead.sid);assert.deepEqual(await app.peek(P().lead.sid),{gone:true})
   console.log('PASS the chat of the lead')
   // The cards: carried out by the same actions as the buttons, checked again, and never twice

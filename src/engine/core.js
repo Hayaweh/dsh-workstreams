@@ -1,4 +1,5 @@
 import {randomUUID as uid} from 'node:crypto'
+import {talk} from './talk.js'
 import {fault} from './fault.js'
 import {scan,context} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
@@ -252,6 +253,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     try{disk.save(JSON.stringify(db))}catch(e){closed=true;db.stopped={at:Date.now(),code:e.code||'unknown'};throw e}
   }
   function mark(o,state,note=''){
+    if(o.still&&state!=='paused'){delete o.still;for(const x of [o,...parts(homeOf(o),o)])if(x.live)later.delete(x.live.sid)}
     o.state=state;o.note=note;if(state!=='queued')delete o.thirst;review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
   }
   // A change that leaves the state and its note as they are.
@@ -292,7 +294,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // A milestone that is being merged with the project first is not a starting point yet either.
   const held=(p,o)=>{const m=parent(p,o);return !!m&&(['paused','blocked'].includes(m.state)||!!m.items[m.index])}
   // m.limit: how many sessions a milestone runs at once, within the limit for everything. Returns the milestone that is at its limit.
-  const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].filter(x=>x.live&&!x.dry).length>=m.limit?m:undefined}
+  const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].filter(x=>x.live&&!x.dry&&!laid(p,x)).length>=m.limit?m:undefined}
   function complete(p,o,note){
     if(o.parent)return mark(o,'merging',note)
     if(o.milestone&&parts(p,o).some(x=>x.state!=='accepted'||unanswered(p,x).length))return mark(o,o.state==='paused'?'paused':'running',note)
@@ -308,8 +310,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const note='Checking the known gaps against the finished work';if(o.state==='paused')mark(o,'paused',note);else enqueue(o,note);return true
   }
   const live=()=>all().filter(({o})=>o.live)
-  // Sessions that take a place. One that waits for quota (o.dry) keeps its session, but gives its place to other work.
-  const working=()=>live().filter(({o})=>!o.dry)
+  // Paused at once by the owner (o.still): this objective or its milestone. Its session keeps its place in the work and goes on where it was.
+  const own=(p,o)=>!!(o.still||parent(p,o)?.still),homeOf=o=>db.projects.find(p=>p.objectives.includes(o)),laid=(p,o)=>!!o.live?.rested&&own(p,o)
+  // Sessions that take a place. One that waits for quota (o.dry) or was paused by itself keeps its session, but gives its place to other work.
+  const working=()=>live().filter(({p,o})=>!o.dry&&!laid(p,o))
+  // One that may go on after such a pause counts again at once, so nothing new takes its place. It starts when fewer than the limit really work.
+  const roomy=(p,o)=>{const up=list=>list.filter(x=>x.live&&!x.dry&&!x.live.rested),host=o.live.host??'',m=o.milestone?o:parent(p,o);return up(all().map(x=>x.o)).filter(x=>(x.live.host??'')===host).length<((host?hosts.find(host)?.limit:db.limit)||(host?1:2))&&!(m?.limit&&up([m,...parts(p,m)]).length>=m.limit)}
   const spare=id=>id?hosts.has(id)&&working().filter(({o})=>o.live.host===id).length<(hosts.find(id)?.limit||1):working().filter(({o})=>!o.live.host).length<(db.limit||2)
   const anywhere=()=>spare()||(db.machines||[]).some(m=>!m.off&&spare(m.id))
   const refill=o=>{const w=o.runs.at(-1)?.waits?.findLast(x=>x.why==='quota'&&!x.end);if(w)w.end=Date.now();delete o.dry;if(o.live)owed.delete(o.live.sid)}
@@ -407,6 +413,18 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     try{await agent.model.select({...s})}catch{check(false,'This model cannot start now. Choose another one.')}
     try{ctx.get('sessionTitle')?.rename(agent.session,'Lead · '+p.name)}catch{ /* DSH then picks a title. */ }
     return {sid,selection:s,at:Date.now()}
+  }
+  // What its card shows. Read again only when something happened in the chat, and without waking up a chat that sleeps.
+  const heard1=new Map()
+  async function overhear(project,have){
+    const sid=db.projects.find(p=>p.id===project)?.lead?.sid;check(sid,'There is no chat with this lead')
+    const state=ctx.agents.get(sid)?await api.state({sessionId:sid},AbortSignal.timeout(5000)):undefined,tag=sid+' '+(state?state.cursor+' '+!!state.running+' '+!!state.pendingInput?.length:'asleep')
+    if(have===tag)return {same:true}
+    if(heard1.get(project)?.tag!==tag){
+      const page=await api.events({address:{kind:'session',sessionId:sid},maxMessages:150},AbortSignal.timeout(8000))
+      heard1.set(project,{tag,...talk(page.records.map(x=>x.event),state?.running),...(state?.pendingInput?.length?{asks:true}:{})})
+    }
+    return heard1.get(project)
   }
   async function askLead(p,id,said){
     check(p.lead,'Start a chat with the lead first');await peek(p.lead.sid).then(x=>check(!x.gone,'The chat with the lead is gone. Start a new one below, then ask again.'))
@@ -810,6 +828,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       r.settled=true;(o.decisions??=[]).push({at:Date.now(),role:r.role,sid:r.sid,text:said,...more,about:q.question.slice(0,1200)});o.rev=(o.rev||0)+1;return commit()
     }
     if(a.op==='unpause'){check(o.live&&o.state==='paused','Action no longer available');return mark(o,'running',o.live.role)}
+    // now: its sessions stop at once and go on later where they were. Also when it was going to pause after this step.
+    if(a.op==='pause'&&a.now&&!o.still&&['queued','running','paused'].includes(o.state)&&[o,...parts(p,o)].some(x=>x.live)){
+      o.still=Date.now();return mark(o,'paused',o.live?o.live.role+' stops now, and goes on where it was when you continue.':'Its sessions stop now, and go on where they were when you continue.')
+    }
     if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused',o.live?pausesLater:o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'Paused before its next step.')
     if(a.op==='cancel'&&o.live){
       return halt(o)
@@ -1254,7 +1276,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   // Messages from the owner to a session that works. DSH hands them over before its next step, without stopping what it does.
   // One without quota, or stopped by a pause of all work, gets them when it goes on.
   async function post(o,r,state){
-    const list=(r.mail||[]).filter(m=>!m.sent);if(!list.length||o.dry||r.unanswered||r.answers||db.rest?.now||o.state==='stopping')return false
+    const list=(r.mail||[]).filter(m=>!m.sent);if(!list.length||o.dry||r.unanswered||r.answers||r.rested||db.rest?.now||own(homeOf(o),o)||o.state==='stopping')return false
     state??=await api.state({sessionId:r.sid},AbortSignal.timeout(5000))
     if(!state.running&&!await awake(r))return false
     for(const m of list){
@@ -1305,16 +1327,16 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const end=Math.min(Date.now(),...(r.waits||[]).filter(w=>w.why==='rest'&&w.at>at).map(w=>w.at));if(end-at>=60000)(r.waits??=[]).push({at,end,why:'still'})
     jammed.delete(r.sid);stood.delete(r.sid)
   }
-  // The owner paused everything (db.rest). A session that stops keeps its place, and goes on where it was. A command that ends
+  // The owner paused everything (db.rest) or this (o.still). A session that stops keeps its place, and goes on where it was. A command that ends
   // can wake it again, so this is repeated as long as something of it runs.
   async function lull(o,r,running){
-    if(!r.rested){r.rested=true;(r.waits??=[]).push({at:Date.now(),why:'rest'});o.note=r.role+' is paused with all other work, and goes on where it was.';commit()}
+    if(!r.rested){r.rested=true;(r.waits??=[]).push({at:Date.now(),why:'rest'});const m=parent(homeOf(o),o);o.note=r.role+(db.rest?.now?' is paused with all other work, and goes on where it was.':o.still?' is paused, and goes on where it was when you continue.':` is paused with ${m?.key||'its milestone'}, and goes on where it was.`);commit()}
     (tests.quiet??tests.stop)(r.sid);if(running)await api.cancel({sessionId:r.sid})
   }
   const rested=r=>{const w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();delete r.rested}
   function wake(){
     if(!db.rest)return
-    for(const {o} of live()){const r=o.runs.at(-1),w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();if(r.rested)later.delete(r.sid)}
+    for(const {p,o} of live())if(!own(p,o)){const r=o.runs.at(-1),w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();if(r.rested)later.delete(r.sid)}
     (db.rests??=[]).push({from:db.rest.at,to:Date.now()});db.rests=db.rests.slice(-300);delete db.rest;retryAt=0;pilotAt=0;commit()
   }
   // DSH forgets what a session asked when it stops. So open requests are saved with the run (cards), and questions are offered again
@@ -1342,7 +1364,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     r.unanswered=r.unanswered.filter(y=>y!==x)
     if(!r.unanswered.length){
       letGo(r);o.input=false;later.delete(r.sid);const at=Date.now(),w=(r.waits??=[]).findLast(y=>!y.why&&!y.end);if(w)w.end=at
-      if(db.rest){if(!r.rested){r.rested=true;r.waits.push({at,why:'rest'})}o.note=r.role+' goes on with your answer when the pause ends.'}
+      if(db.rest||own(homeOf(o),o)){if(!r.rested){r.rested=true;r.waits.push({at,why:'rest'})}o.note=r.role+' goes on with your answer when the pause ends.'}
       else o.note=r.role+' goes on with your answer.'
     }
     commit()
@@ -1402,6 +1424,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     if(reviving||Date.now()<Math.max(calm,pace.at)||held(p,o)||hosts.busy(r.sid))return
     const room=()=>spare(r.host)&&!full(p,o),limited=kind==='quota'
     if(o.dry?.ready&&!room())return void owed.delete(r.sid)
+    if(r.rested&&!o.dry&&!roomy(p,o))return wait(o,r.role+' goes on when a place is free.',false)
     reviving=true
     try{
       const recent=(r.cuts||[]).filter(x=>x.why!=='rest'&&x.at>Date.now()-6*3600000),dried=recent.filter(x=>x.why==='quota').length,cuts=recent.filter(x=>x.why==='error').length,down=recent.length-dried-cuts,said=r.fault?`“${r.fault.text}”`:'no reason given'
@@ -1444,7 +1467,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(unsent)r.ask.tries=(r.ask.tries||0)+1
       else{
         const broke=r.fault?.text;delete r.parked;r.cursor=now.cursor;idled(r);(r.cuts??=[]).push({at:Date.now(),why:dry?'quota':kind,...(dry?{since:dry.at}:{})});delete r.brokeAt;delete r.fault
-        r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error'+(broke?`: ${JSON.stringify(broke)}. If something you did led to it, such as one tool call or too much read at once, do that another way instead of repeating it.`:'.'):kind==='rest'?'the owner paused all work for a while.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'+aftermath(r)};delete r.answers;delete r.unallowed
+        r.ask={id:uid(),text:'You were cut off before you finished: '+(limited?'the quota of your model had run out.':kind==='error'?'the model provider returned an error'+(broke?`: ${JSON.stringify(broke)}. If something you did led to it, such as one tool call or too much read at once, do that another way instead of repeating it.`:'.'):kind==='rest'?'the owner paused your work for a while.':'DeepSeek Harness was restarted.')+' Go on with the same assignment, under the same rules. What you already did is still in the worktree. A command or edit that was running may have finished, partly finished or not started: look first, and do not repeat what is done. Background commands and the test slot are gone: start a test run again if you still need it. End with your complete report in the form that was asked for, not only with what is new.'+aftermath(r)};delete r.answers;delete r.unallowed
       }
       refill(o);rested(r);soon(30000,0);if(dry)beckon();o.note=r.role+(unsent?' gets its assignment again':' goes on where it was cut off');commit()
       await tell(r)
@@ -1600,12 +1623,12 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     for(const m of r.mail||[])if(m.sent&&!m.read&&!state.queue?.some(x=>x.rpcId===m.id)){m.read=Date.now();commit()}
     if(await post(o,r,state).catch(()=>false))return
     const jam=!input&&reason==='idle'&&!state.running&&!!state.queue?.length;if(!jam)jammed.delete(r.sid);else if(!jammed.has(r.sid))jammed.set(r.sid,Date.now())
-    if(db.rest?.now&&!o.dry&&!input&&o.state!=='stopping'&&(state.running||jam&&!r.rested||tests.of(r.sid)||tests.job?.(r.sid)))return lull(o,r,state.running)
+    if((db.rest?.now||own(p,o))&&!o.dry&&!input&&o.state!=='stopping'&&(state.running||jam&&!r.rested||tests.of(r.sid)||tests.job?.(r.sid)))return lull(o,r,state.running)
     // The full text is only needed until the session has surely started and DSH has saved that.
     if(state.running&&r.ask&&Date.now()-Math.max(r.at,r.cuts?.at(-1)?.at||0)>60000){delete r.ask;commit()}
     // A session may end its turn while its test run waits or goes on. DSH wakes it with the result.
     const testing=tests.of(r.sid),shown=testing==='over'?undefined:testing
-    const idle=!input&&reason==='idle'&&!state.running&&(!jam||r.rested&&!db.rest||Date.now()-jammed.get(r.sid)>=180000)
+    const idle=!input&&reason==='idle'&&!state.running&&(!jam||r.rested&&!db.rest&&!own(p,o)||Date.now()-jammed.get(r.sid)>=180000)
     if(o.testing!==shown&&!(idle&&!shown&&o.testing==='command')){if(shown)o.testing=shown;else delete o.testing;delete o.job;commit()}
     if(!idle)return
     if(testing&&o.state!=='stopping'){
@@ -1621,7 +1644,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(unwatched(o))mark(o,'running',r.role)
       // It waited for a test run and nobody woke it: DSH was restarted.
       const ended=whole&&signed.test(reply),step=o.index>=0&&!planning(o),unsent=kind==='none'&&!whole&&!!r.ask
-      if(!ended&&db.rest&&(r.rested||unsent||cutOff(kind)||r.answers))return
+      if(!ended&&(db.rest||own(p,o))&&(r.rested||unsent||cutOff(kind)||r.answers))return
       if(!ended&&r.answers)return revive(p,o,r,cutOff(kind)?kind:'interrupted')
       if(!ended&&r.rested)return revive(p,o,r,unsent?kind:'rest',unsent)
       if(step&&!ended&&kind!=='stopped'&&await waitsForJob(o,r,state.cursor,msg))return
@@ -1905,5 +1928,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return {op:'decide',then:'team',items:wish.steps.map(full)}
   }
   function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
-  return {db,action,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  return {db,action,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,overhear,used,route,supply,onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }

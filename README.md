@@ -107,7 +107,7 @@ Not possible yet: projects with Git submodules, and opening a session that runs 
 - **Step in at any time.** Send a message to a session while it works, with files if you like.
 - **Heavy tests take turns.** Agents can queue for their full test runs, so that they do not slow each other down or fail each other's timing.
 - **Conflicts are part of the job.** If two teams changed the same place, a session can resolve it before anything reaches your project. Simple ones in Markdown notes solve themselves.
-- **Your PC stays yours.** Pause all work with one button when you need the PC, and resume it later where it was.
+- **Your PC stays yours.** Pause all work with one button when you need the PC, and resume it later where it was. One objective or milestone can be paused the same way.
 - **It stays fast.** The page draws only what is near the screen, so a large board is as quick as a small one.
 
 ## How it works

@@ -188,6 +188,14 @@ One computer has the board. Others (*workers*) run sessions for it. `src/machine
 - `saveRole` (`was`, `role`) changes the given fields in every team that has the role. The page sends only what the owner changed, so a team can keep, for example, its own model. Approved work keeps the role as it was.
 - Roles that the owner approves in a plan, or that belonged to a removed team, stay in the library. Planners get the roles without a team too, and are told to use known roles before they suggest new ones.
 
+## Pausing
+
+The owner can pause everything (`db.rest`), or one objective or milestone (`o.still`), after the current steps or at once. At once means: the turn of each session is cancelled, its commands and tests are stopped, and the run is marked `rested`. It stays the live run of its step. When the owner continues, the same session is told what happened and goes on. A command that ends in between wakes a session, so it is stopped again as long as the pause lasts. A session paused by itself gives its place to other work; after Continue it counts as taking a place again at once, so nothing new slips in, and it goes on when fewer than the limit really work. A report that was finished in that moment counts. `mark` removes `still` as soon as the state is no longer `paused`.
+
+## What a lead is doing
+
+Its card asks for the end of the chat (`leadTalk`, `talk.js`) every few seconds while the page Lead is open. The answer is made from the events that DSH keeps, and only when the chat has moved on. A chat that sleeps is read, not woken.
+
 ## Updates
 
 - Workstreams looks for new commits every two minutes with `git ls-remote`. It fetches them, but installs nothing until the owner presses **Update**, or allows it for when Workstreams is not in use.

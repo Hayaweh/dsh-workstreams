@@ -34,6 +34,7 @@ const silent=x=>x&&!x.question&&!x.team&&!x.misfit&&!x.changes&&!x.research
 const passes=o=>['paused','blocked'].includes(o.state)&&!o.live&&o.asks&&!o.asks.research&&(o.review||o.asks.next||o.asks.done)?o.asks.done?'Finish as it is':o.asks.changes?'Continue anyway':o.asks.next?(o.review?'Go on to ':'Skip to ')+o.asks.next:'Go on without another review':undefined
 // The same step as the main button in Workstreams, with the model already chosen for it.
 export function nextStep(o){
+  if(o.live&&o.still&&o.state==='paused')return {op:'unpause'}
   if(!['paused','blocked'].includes(o.state)||o.live)return
   const item=o.items[o.index]
   if(o.milestone&&o.index>=0&&!item)return o.state==='paused'?{op:'continue'}:undefined
