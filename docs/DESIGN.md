@@ -231,7 +231,7 @@ Its card asks for the end of the chat (`leadTalk`, `talk.js`) every few seconds 
 
 ## Safety
 
-- Worker sessions keep DSH's sandbox and Ask approval. Workstreams checks both before each prompt.
+- Worker sessions keep DSH's sandbox and Ask approval. Workstreams checks both before each prompt. Where new chats start with full access, a session that has had no prompt yet is switched to the rights of its role first (`preflight()` in `isolation.js`). Only that session changes, and any other mix of rights is refused.
 - **Full access** is the exception. The owner can give it to a role after a warning. Its sessions then run without a sandbox, and DSH does not ask before a command.
   - A planner or agent can use such a role from the library, but cannot give these rights to a role.
   - Plans and suggested teams with this role wait for the owner, also with automatic approval on.

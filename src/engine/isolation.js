@@ -254,22 +254,24 @@ export async function preflight(ctx,sid,scope,cwd){
     return state.cursor
   }
   let cursor=await idle()
-  if(scope==='read only'){
-    const before=await permissions(api,sid,'inherit',cwd,cursor)
-    if(before.sandbox==='workspace-write'){
-      const session=ctx.agents.get(sid)?.session,presets=ctx.permissionPresets
-      const spec=presets?.resolve('read-only')
-      requireSafe(session?.id===sid&&ctx.workingDirectory.get(session)===cwd&&presets.current(session)==='workspace-write'&&spec?.sandbox==='read-only'&&spec.approval==='ask','Cannot safely restrict this session to Read-only + Ask.')
-      presets.set(session,'read-only')
-      cursor=await idle()
-    }
-  }
   // DSH's own preset: no sandbox and, as a rule, no questions.
+  const wide='danger-full-access',session=ctx.agents.get(sid)?.session,presets=ctx.permissionPresets
+  const offer=name=>{try{return presets?.resolve(name)}catch{}},here=()=>session?.id===sid&&ctx.workingDirectory.get(session)===cwd
+  // Call only after permissions(): it makes sure that nothing was said in this session yet.
+  async function narrow(from,to){
+    const spec=offer(to)
+    requireSafe(here()&&presets?.current(session)===from&&spec?.sandbox===to&&spec.approval==='ask',`Cannot safely restrict this session to ${to==='read-only'?'Read-only':'Workspace-write'} + Ask.`)
+    presets.set(session,to);cursor=await idle()
+  }
   if(scope==='full access'){
-    const wide='danger-full-access',session=ctx.agents.get(sid)?.session,presets=ctx.permissionPresets;let spec;try{spec=presets?.resolve(wide)}catch{}
-    requireSafe(session?.id===sid&&ctx.workingDirectory.get(session)===cwd&&spec?.sandbox===wide,'DSH does not offer full access here. Give this role other rights, or add that permission preset to DSH.')
+    requireSafe(here()&&offer(wide)?.sandbox===wide,'DSH does not offer full access here. Give this role other rights, or add that permission preset to DSH.')
     if(presets.current(session)!==wide){await permissions(api,sid,'inherit',cwd,cursor);presets.set(session,wide);cursor=await idle()}
   }
+  else if(session&&presets?.current(session)===wide){
+    // New chats in DSH may start with full access. Here only a role gives it, so this session gives it up.
+    await permissions(api,sid,'full access',cwd,cursor);await narrow(wide,scope==='read only'?'read-only':'workspace-write')
+  }
+  else if(scope==='read only'&&(await permissions(api,sid,'inherit',cwd,cursor)).sandbox==='workspace-write')await narrow('workspace-write','read-only')
   return {cursor,access:await permissions(api,sid,scope,cwd,cursor)}
 }
 
