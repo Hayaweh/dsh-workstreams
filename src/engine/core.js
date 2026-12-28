@@ -636,6 +636,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.sift===undefined||typeof a.sift==='boolean','Choose whether known gaps are checked first')
       check(a.planRounds===undefined||Number.isInteger(a.planRounds)&&a.planRounds>=0&&a.planRounds<=10,'Choose 0–10 extra rounds')
     check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
+      // The models that new plans start with. null: none chosen.
+      const first={};for(const k of ['planner','checker'])if(a[k]!==undefined)first[k]=a[k]&&named(a[k])
       if(a.pacing!==undefined){
         const x=a.pacing??{},whole=(n,from,to)=>n===undefined||Number.isInteger(n)&&n>=from&&n<=to;check(typeof x.account==='string'&&/^[\w.:-]{1,120}$/.test(x.account),'Choose a subscription')
         check(x.mode===undefined||['off','steady','budget'].includes(x.mode),'Choose off, continuous or a budget');check(whole(x.keep,0,90),'Choose a target of 0–90%');check(whole(x.last,0,72),'Choose 0–72 hours')
@@ -664,6 +666,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.limit!==undefined)db.limit=a.limit
       if(a.rounds!==undefined)db.rounds=a.rounds
       if(a.planRounds!==undefined)db.planRounds=a.planRounds
+      for(const [k,s] of Object.entries(first))if(s)db[k]=s;else delete db[k]
       if(a.fresh!==undefined)db.fresh=a.fresh
       if(a.sift!==undefined)db.sift=a.sift
       if(a.shelves!==undefined)db.shelves=a.shelves
@@ -779,7 +782,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       for(const x of p.objectives)await tidy(x)
       desk.drop(holds(p.objectives));db.projects=db.projects.filter(x=>x!==p);db.presets=db.presets.filter(x=>x.project!==p.id);return commit()
     }
-    // Who checks the plan of an objective, if anyone. A milestone starts with the last choice of the project, which automatic plans use too.
+    // Who checks the plan of an objective, if anyone. Without a choice it is the one of the settings, else a milestone takes the last choice of the project.
     const vetter=(o,a={})=>{
       delete o.vet;if(a.checker===undefined)return pickVetter(p,o)
       const s=a.checker&&named(a.checker);o.checker=s||null;if(o.milestone){if(s)p.checker=s;else delete p.checker}
@@ -1213,7 +1216,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // The plan goes to the owner, or first to the model that checks it.
   function propose(o){o.vet.phase='done';return mark(o,'staffing',[o.vet.says,verdict(o.vet)].filter(Boolean).join(' '))}
-  const pickVetter=(p,o)=>{if(o.checker===undefined&&o.milestone&&p.checker)o.checker=p.checker}
+  const pickVetter=(p,o)=>{const s=db.checker??(o.milestone?p.checker:undefined);if(o.checker===undefined&&s)o.checker=s}
   async function launch(p,o,rows,{s,instead},host){
     // The check of a plan sees what the planner sees.
     const checking=vetting(o),now=o.items[o.index],item=checking?undefined:now
@@ -1836,13 +1839,13 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(queued)continue
       const open=drafts.filter(ready).sort((a,b)=>(b.first||0)-(a.first||0)||(a.history[0]?.at||0)-(b.history[0]?.at||0))
       if(!open.length){say('Nothing new starts: everything in the backlog waits for other work to be merged.');continue}
-      const planners=list=>list.flatMap(x=>x.objectives).flatMap(o=>o.runs).filter(r=>r.index<0&&!r.vets).sort((a,b)=>b.at-a.at)[0]?.selection,s=planners([p])??planners(db.projects)
+      const planners=list=>list.flatMap(x=>x.objectives).flatMap(o=>o.runs).filter(r=>r.index<0&&!r.vets).sort((a,b)=>b.at-a.at)[0]?.selection,s=db.planner??planners([p])??planners(db.projects)
       // The sessions an item would start with. The first item whose first session has quota goes next.
       const first=o=>!o.ready?[{s}]:!o.milestone?[{s:o.items[0].selection,item:o.items[0]}]:
         o.proposal.objectives.filter(x=>!x.after?.length).map(x=>{const item=o.proposal.teams.find(t=>t.name===x.team)?.roles[0];return {s:item?.selection,item}})
       await quotas();const next=open.find(o=>first(o).some(x=>x.s&&choose(p,x.s,x.item,rows).s))
       if(!next){
-        const missing=first(open[0])[0]?.s;say(missing?`Nothing new starts until ${missing.model} has more quota.`:'Start one yourself first, so that the model for planning is known.');continue
+        const missing=first(open[0])[0]?.s;say(missing?`Nothing new starts until ${missing.model} has more quota.`:'Choose a default planner under Settings → Models, or start one plan yourself, so that the model for planning is known.');continue
       }
       if(next.ready){
         say('');try{await action({op:'start',auto:true,project:p.id,id:next.id,orev:next.rev||0})}

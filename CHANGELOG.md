@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.10 - 2026-12-28
+
+### New
+
+- **Default models for planning.** Choose a default planner and a default plan reviewer under **Settings → Models**. Every new plan starts with them, for objectives and milestones, also when your backlog starts by itself. You can still choose others for each plan.
+
 ## 0.5.9 - 2026-12-28
 
 ### Fixed

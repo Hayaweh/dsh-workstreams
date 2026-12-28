@@ -265,11 +265,14 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
       i>=0&&models[i].efforts.length>0&&select('Default effort',models[i].efforts.map(e=>[e,e]),s.reasoningEffort||'',v=>set({...s,reasoningEffort:v})))
   }
   // Who checks a plan before the owner gets it. Its model may be out of quota now: the check then waits.
-  const planWith=(list,by,choose,s,set)=>{
-    const models=everyModel(list),known=models.findIndex(x=>sameOne(x,s)),all=s&&known<0?[...models,{...s,gone:true,efforts:s.reasoningEffort?[s.reasoningEffort]:[]}]:models,i=s&&known<0?all.length-1:known
-    return h('div',{className:'planWith'},h('strong',null,'Planner'),picker(list,by,choose),h('strong',null,'Plan reviewer'),row(select('None',all.map((m,j)=>[j,m.model+' · '+m.provider+(m.gone?' · not available now':left(m))]),i<0?'':i,v=>set(v===''?null:{provider:all[v].provider,model:all[v].model}),'Plan reviewer'),
-      i>=0&&all[i].efforts.length>0&&select('Default effort',all[i].efforts.map(e=>[e,e]),s.reasoningEffort||'',v=>{const {reasoningEffort,...x}=s;set(v?{...x,reasoningEffort:v}:x)},'Effort of the plan reviewer')),
+  const planWith=(list,by,choose,s,set)=>
+    h('div',{className:'planWith'},h('strong',null,'Planner'),picker(list,by,choose),h('strong',null,'Plan reviewer'),anyPicker(list,s,set,'None','Plan reviewer'),
       h('small',null,s?'Checks the plan before you get it. What has to change goes back to the planner first.':'Another model can check the plan before you get it.'))
+  // Any model of the owner's plans, also one that has no quota now or is not there at the moment. none: the word for no model.
+  const anyPicker=(list,s,set,none,name)=>{
+    const models=everyModel(list),known=models.findIndex(x=>sameOne(x,s)),all=s&&known<0?[...models,{...s,gone:true,efforts:s.reasoningEffort?[s.reasoningEffort]:[]}]:models,i=s&&known<0?all.length-1:known
+    return row(select(none,all.map((m,j)=>[j,m.model+' · '+m.provider+(m.gone?' · not available now':left(m))]),i<0?'':i,v=>set(v===''?null:{provider:all[v].provider,model:all[v].model}),name),
+      i>=0&&all[i].efforts.length>0&&select('Default effort',all[i].efforts.map(e=>[e,e]),s.reasoningEffort||'',v=>{const {reasoningEffort,...x}=s;set(v?{...x,reasoningEffort:v}:x)},'Effort of the '+name.toLowerCase()))
   }
   // What came of that check.
   function Vetted({v}){
@@ -327,6 +330,9 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   const latest=(list,test)=>list.flatMap(o=>o.runs).filter(test).sort((a,b)=>b.at-a.at).map(r=>r.instead??r.selection)[0]
   // The model that last planned in this project, or else in any project.
   const lastPlanner=(p,projects=[])=>latest(p.objectives,r=>r.index===-1&&!r.vets)??latest(projects.flatMap(x=>x.objectives),r=>r.index===-1&&!r.vets)
+  // The models of the settings that every new plan starts with, if the owner chose any.
+  let firstOnes={}
+  const firstPlanner=(p,projects)=>firstOnes.planner??lastPlanner(p,projects)
   function available(db,p){
     const local=db.presets.filter(x=>x.project===p.id)
     return [...local,...db.presets.filter(x=>!x.project&&!local.some(y=>y.name===x.name))]
@@ -1422,7 +1428,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Objective({o,act,models,presets,p,projects,rounds,most,combine,show,prompts=[]}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
-    const vets=o.vet?.phase==='check',next=vets?'the plan reviewer':o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?lastPlanner(p,projects):vets?o.checker:o.index<0?o.planner:spareOf(models,o.items[o.index]),at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false),[vetter,pickVetter]=K('checker '+o.id,o.checker??(o.milestone&&p.checker||null))
+    const vets=o.vet?.phase==='check',next=vets?'the plan reviewer':o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?firstPlanner(p,projects):vets?o.checker:o.index<0?o.planner:spareOf(models,o.items[o.index]),at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false),[vetted,pickVetter]=K('checker '+o.id),vetter=vetted!==undefined?vetted:o.checker!==undefined?o.checker:firstOnes.checker??(o.milestone&&p.checker||null)
     const clash=(o.clash||[]).filter(c=>(c.id??null)===(o.parent??null)),merging=o.items[o.index]?.merge
     const done=Math.max(0,o.index),up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
     const rival=up?named(up):'the current project version',asking=['verification','accepted'].includes(o.state)&&!o.merged&&o.tree?.head&&o.scripts
@@ -1526,7 +1532,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       now.start&&row(h('strong',null,'Backlog items at once'),h(NumberField,{key:'at'+now.at,label:'Backlog items at once',value:now.at,min:1,max:10,save:at=>set({at})})))
   }
   function Project({p,db,models,run,target,show,create}){
-    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K('new goal',''),[planner,choose]=remembered(models,lastPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[files,give]=K('new files',[]),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false),forWhole=K(at+'checker milestone',p.checker??null),forOne=K(at+'checker objective',null),[vetter,pickVetter]=milestone?forWhole:forOne
+    const at=`project ${p.id} `,[brief,edit]=K(at+'brief',p.brief),[goal,set]=K('new goal',''),[planner,choose]=remembered(models,firstPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[files,give]=K('new files',[]),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false),forWhole=K(at+'checker milestone'),forOne=K(at+'checker objective'),[vetted,pickVetter]=milestone?forWhole:forOne,vetter=vetted!==undefined?vetted:db.checker??(milestone&&p.checker||null)
     const after=needs(p,{after:wait}).map(x=>x.id),branches=useBranches(p),[from,startFrom]=K('from '+p.id,'')
     const o=p.objectives.find(x=>x.id===target)
     const act=(op,data)=>run(op,{project:p.id,id:o?.id,...data})
@@ -1575,7 +1581,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       branchPicker('Start from the latest project version',branches,from,startFrom),from&&h('aside',null,'Gets its own copy of this branch, so the branch itself stays as it is. The latest project version is merged in before work starts. If that conflicts, you are asked first.'),
       h('div',{className:'ways'},
         !after.length&&h('div',null,h('h3',null,'Plan it now'),h('aside',null,pending(p)?'Review or skip the project excerpts before planning.':'A model reads your project and proposes a plan. '+(freely?'It is approved by itself, as set under Unattended work, unless it adds a new role or uses one with full access.':'You approve it before any work starts.')+' The plan is based on your latest commit, without uncommitted edits.'),
-          pending(p)?btn('Review excerpts',()=>show('settings')):h('div',null,planWith(models,planner,choose,vetter,pickVetter),row(btn('Request plan',async()=>{const v=await act('plan',{goal,files,selection:planner,checker:vetter,milestone,branch:from});if(v){set('');give([]);startFrom('');choose(undefined);made(v)}},'primary')))),
+          pending(p)?btn('Review excerpts',()=>show('settings')):h('div',null,planWith(models,planner,choose,vetter,pickVetter),row(btn('Request plan',async()=>{const v=await act('plan',{goal,files,selection:planner,checker:vetter,milestone,branch:from});if(v){set('');give([]);startFrom('');choose(undefined);if(milestone||db.checker)pickVetter(undefined);made(v)}},'primary')))),
         h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':flows?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,files,after,milestone,branch:from})){set('');give([]);depend('');startFrom('');show('')}})))))
     // What needs the owner comes first, accepted work is folded. Every list is in the order of the board.
     const top=p.objectives.filter(x=>orphan(p,x)),names=['Backlog','In progress','Needs attention','Accepted']
@@ -1773,6 +1779,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('p',null,'Keep for reviews: planning and building wait below it, and backlog items that can start on another model go first. It counts only when it is higher than what is always kept free.'),
         h('p',null,'Pacing: running steps are never stopped for it. When there is room again, the work that began first goes on first, and nothing overtakes it. Only a step that costs more than a whole budget is passed by the others. Costs come from your own finished steps, so one step can cost more than expected; that comes off the next budget. A budget that is not used up is not saved for later, but an automatic one is worked out again from what is left.'))))
   }
+  // What the form for a new plan starts with. Plans that start by themselves use it as well.
+  const Defaults=({db,models,run})=>themed('Planning',
+    setting('Default planner',anyPicker(models,db.planner,planner=>run('settings',{planner}),'The one used last','Default planner'),'Makes the plan of each new objective or milestone, also when the backlog starts by itself. You can choose another one for each plan.',undefined,true),
+    setting('Default plan reviewer',anyPicker(models,db.checker,checker=>run('settings',{checker}),'No default','Default plan reviewer'),'Checks each new plan before you get it. '+(db.checker?'To leave the check out for one plan, choose None there.':'Without a default, an objective starts without one, and a milestone with the one you chose last in that project.'),undefined,true))
   // Which providers may be used, and what happens without quota data.
   function Sources({db,run}){
     const [s,load]=S(kept.get('supply')??null);E(()=>{post('supply').then(v=>{kept.set('supply',v);load(v)}).catch(()=>{})},[db.providers?.join(),db.unmetered])
@@ -1944,7 +1954,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       panel==='net'&&h('section',{className:'group'},h('h3',null,'Network and address'),h('p',null,'Other computers reach this one at '+((v.network.addresses||[]).join(', ')||'no address yet')+', port '+v.network.port+'. The connection is encrypted, and each computer has its own key. Enter an address only if they should use another one, for example a name on the internet.'),
         h('div',{className:'picks'},h('label',{className:'pick'},'Address',h(Line,{key:v.network.address||'',label:'Address of this computer',placeholder:'Automatic',value:v.network.address||'',save:address=>go('machinePort',{port:v.network.port,address})})),h('label',{className:'pick'},'Port',h(NumberField,{key:'p'+v.network.port,label:'Port',value:v.network.port||47821,min:1024,max:65535,save:port=>go('machinePort',{port,address:v.network.address})})))))
   }
-  function Settings({db,run,pick,found,upgrade,installing,force}){
+  function Settings({db,models,run,pick,found,upgrade,installing,force}){
     const [chosen,choose]=K('settings part','work'),part=force||chosen
     return h('div',{className:'settings'},h('div',{className:'parts',role:'tablist','aria-label':'Settings'},...parted.map(([k,name,icon])=>h('button',{key:k,role:'tab','aria-selected':k===part,className:k===part?'on':'',onClick:()=>choose(k)},name,navIcon(icon),k==='updates'&&found?.next&&h('span',{className:'dot',title:'A new version is ready'})))),
       h('div',{key:part,className:'part'},
@@ -1958,7 +1968,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         themed('Tests',
         setting('Full test runs at once',h(NumberField,{key:'suites'+(db.suites??1),label:'Full test runs at once',value:db.suites??1,min:1,max:8,save:suites=>run('settings',{suites})}),'1 to 8, across all projects. Press Enter to save. More runs mean less waiting, but they share this computer: with more than one, tests that measure speed can fail although nothing is wrong. Lowering this never stops a run.'),
         setting('Longest full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Longest full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'The next session starts as soon as a run has ended. A run that takes longer than this is stopped, but only when others wait.'))],
-        part==='models'&&h(Sources,{db,run}),
+        part==='models'&&[h(Defaults,{key:'planning',db,models,run}),h(Sources,{key:'sources',db,run})],
         part==='folders'&&themed('Worktrees',h(Home,{home:db.home||'',run,pick}),
         setting('Clean up worktrees',row((db.cleanup??24)>0&&h(NumberField,{key:'cleanup'+(db.cleanup??24),label:'Hours until a merged worktree is removed',value:db.cleanup??24,min:1,max:8760,unit:'hours after the merge',save:cleanup=>run('settings',{cleanup})}),btn((db.cleanup??24)>0?'Turn off':'Turn on',()=>run('settings',{cleanup:(db.cleanup??24)>0?0:24}))),
         (db.cleanup??24)>0?'Removes the folder of finished work this long after it was merged into its milestone or your project. Its branch, commits and reports stay. Files that Git ignores, such as build output and logs, are deleted with it. A folder with changes that are not committed, or that a program is using, is kept.':'Worktrees stay until you remove them on the page of the objective.')),
@@ -2169,7 +2179,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [seat1,change]=K('tab','board'),tab=seat1==='usage'?'quota':seat1,[target,point]=K('objective','')
     const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[moved,setTour]=S(null)
     // Offered by itself on an empty board. step -1: ended, so only the button brings it back.
-    downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[]]);timeKey=JSON.stringify([downs,naps.map(x=>x.to>Date.now()-1000?[x.from]:[x.from,x.to])]);prompted=db.prompts||[]
+    firstOnes={planner:db.planner,checker:db.checker};downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[]]);timeKey=JSON.stringify([downs,naps.map(x=>x.to>Date.now()-1000?[x.from]:[x.from,x.to])]);prompted=db.prompts||[]
     const loaded=db.rev>=0,tour=moved??db.tour,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
     const go=n=>{
       const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];setTour(v);post('tour',v).then(update).catch(()=>{})
@@ -2225,7 +2235,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       tab==='lead'&&safely('lead',h('fieldset',{disabled:busy,className:'leads'},h('aside',null,'One lead per project: a chat that knows its board, reports, files and quota. Ask it what is stuck, what exists already or what should come next. What it wants to change becomes a card here, and nothing happens before you press Do it.'),...db.projects.map(p=>h(LeadCard,{key:p.id,p,models,run,visit,projects:db.projects})),!db.projects.length&&empty('Add a project first.'))),
       tab==='machines'&&safely('machines',h(Machines,{db,run,models})),
       tab==='settings'&&h('fieldset',{disabled:busy,className:'options',style:{border:0,padding:0,margin:0,minWidth:0}},
-        safely('settings',h(Settings,{db,run,pick,found,upgrade,installing,force:steps[touring?.step]?.part}))),
+        safely('settings',h(Settings,{db,models,run,pick,found,upgrade,installing,force:steps[touring?.step]?.part}))),
       h('div',{hidden:tab!=='teams'},behind('teams',tab==='teams',()=>safely('teams',h(Teams,{db,models,run,busy})))),
       h('div',{hidden:tab!=='project','data-keep':p?.id},behind('project',tab==='project',()=>h('fieldset',{disabled:busy,className:'projects',style:{border:0,minWidth:0,padding:0}},
       (!deep||adding)&&h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name)),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),

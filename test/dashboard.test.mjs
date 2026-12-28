@@ -710,6 +710,14 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     const was=global.fetch;global.fetch=async(_,q)=>{const a=JSON.parse(q.body);const copy=structuredClone(db);if(a.op==='plan')copy.projects.find(x=>x.id===a.project).objectives.push({...o,id:'fresh',key:'EV-2',goal:a.goal,state:'queued',index:-1,items:[],runs:[]});return {ok:true,json:async()=>copy}}
     fresh();click('project');compose();control('What should change? Describe the result you want.').props.onChange({target:{value:'Fly'}});control('Select model').props.onChange({target:{value:'0'}});await render().find(x=>x.children[0]==='Request plan').props.onClick();settle();assert.equal(text(render().find(x=>x.props?.className==='headline').children[0]),'Fly');state[0]=db;global.fetch=was
   }
+  {// Default models for planning: chosen in the settings, preset in every form for a new plan
+    const was=global.fetch,sent=[];let copy=db;global.fetch=async(_,q)=>{const a=JSON.parse(q.body);sent.push(a);if(a.op==='settings'){copy=structuredClone(db);if(a.checker)copy.checker=a.checker;if(a.planner)copy.planner=a.planner}return {ok:true,json:async()=>a.op==='supply'?{source:'tool',unmetered:false,providers:['local']}:copy}}
+    fresh();theme('Models');await control('Default plan reviewer').props.onChange({target:{value:'0'}});assert.deepEqual(sent.find(x=>x.op==='settings').checker,{provider:'local',model:'sample'})
+    db.checker={provider:'local',model:'sample'};db.planner={provider:'free',model:'open'};state[0]=db
+    const others=db.projects.map(p=>p.objectives);fresh();click('project');compose();assert.equal(control('Plan reviewer').props.value,0);assert.equal(control('Select model').props.value,1)
+    control('Plan reviewer').props.onChange({target:{value:''}});assert.equal(control('Plan reviewer').props.value,'','None for this plan');control('What should change? Describe the result you want.').props.onChange({target:{value:'Swim'}});await render().find(x=>x.children[0]==='Request plan').props.onClick()
+    const plan=sent.find(x=>x.op==='plan');assert.deepEqual([plan.checker,plan.selection.model],[null,'open']);delete db.checker;delete db.planner;state[0]=db;db.projects.forEach((p,i)=>{p.objectives=others[i]});global.fetch=was;fresh()
+  }
   // The tour: offered on an empty board, goes on when a step is done, and ends for good
   db.projects.length=0;db.rev=1;state[1]=[{...selection,left:60,efforts:[]}];fresh()
   global.fetch=async(_,q)=>{const a=JSON.parse(q.body);if(a.op==='tour')db.tour={step:a.step,base:a.base};return {ok:true,json:async()=>db}}

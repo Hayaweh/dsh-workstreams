@@ -239,7 +239,7 @@ The planner adds an answer to each point to its plan: `"answers":[{"point":1,"fi
 - `points`: `title`, `where`, `detail`, `round`, `state` (`open`, `fixed` or `dropped`), and the answer of the planner in `note`, with `refused` if it disagrees. `hints`: smaller points of the last review.
 - `skipped`, `unread` and `unclear`: the owner went on without the check, the report could not be read, the corrected plan could not be read.
 
-Its sessions are runs with `vets`, and `asked` is how many points were open after it. The action `unvet` shows the plan without waiting. `plan`, `startDraft`, `replan` and `revise` take `checker`: a model, or `null` for none.
+Its sessions are runs with `vets`, and `asked` is how many points were open after it. The action `unvet` shows the plan without waiting. `plan`, `startDraft`, `replan` and `revise` take `checker`: a model, or `null` for none. Without it the default counts. The action `settings` takes `planner` and `checker` as these defaults, and `null` removes one.
 
 ## Review evidence
 

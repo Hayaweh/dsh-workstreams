@@ -86,6 +86,13 @@ try{
     console.log('PASS open points wait for the owner, and the choice for milestones is remembered')
   }
   await act('auto',null,{start:false,plans:false,teams:false,results:false,gaps:false,at:3});for(const o of P().objectives)if(o.live)await act('cancel',o.id);await ticks()
+  // --- Defaults from the settings: for every plan where nothing else was chosen
+  {
+    await app.action({op:'settings',planner:claude,checker:gpt});assert.deepEqual([app.db.planner,app.db.checker],[claude,gpt]);await assert.rejects(app.action({op:'settings',planner:{model:7}}))
+    const a=await start('Default');await turn(a,plan('Build','Check'));assert.deepEqual(live(a),['Plan reviewer','astra'],'also one objective');await turn(a,found());const b=await start('Without',{checker:null});await turn(b,plan('Build','Check'));assert.deepEqual([get(b).state,get(b).vet],['staffing',undefined])
+    await app.action({op:'settings',planner:null,checker:null});assert.deepEqual([app.db.planner,app.db.checker],[undefined,undefined]);const c=await start('None again');await turn(c,plan('Build','Check'));assert.equal(get(c).vet,undefined)
+    console.log('PASS default models for planning')
+  }
   // --- Quota kept for reviews may be used, an empty one waits, and the owner can go on without the check
   {
     await app.action({op:'settings',reserves:{openai:50}});left.openai=40;const a=await start('Reserved',{checker:gpt});await turn(a,plan('Build','Check'));assert.deepEqual(live(a),['Plan reviewer','astra']);await turn(a,found())
