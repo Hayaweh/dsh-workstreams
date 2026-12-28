@@ -88,14 +88,17 @@ The timeline shows when each role worked, across all your projects, and what hel
 
 Let a laptop or a second PC take some of the sessions. Your main computer keeps the board, decides what starts, and merges. The other one runs the sessions it is given and sends the finished work back.
 
-- **You choose what goes where.** Per project you say which computers may work on it. A role can ask for a system, an amount of memory, graphics memory or a tag of your own, such as `headset`.
+- **Work goes where it can run.** Workstreams reads from the files of a project which tools it needs, and gives a computer only work it has the tools for. Missing Node, Python, .NET, Godot or Blender? One press installs it there, into a folder of its own.
+- **You make the exceptions.** A project or a role never runs on a computer, or only on one. A role can also ask for a system, an amount of memory or a tag of your own, such as `headset`.
 - **Nothing to steer over there.** Questions, permissions and messages pass through the board of your main computer.
 - **It copes with a lost connection.** Sessions wait and go on by themselves when the contact is back. Take the laptop on a trip: pause it first, or just close it.
 - **No accounts over there.** Sessions use the models of your main computer, with its sign-ins, quota and limits.
 
 To add one, install DSH and Workstreams there, and open **Machines** on both. The main computer shows a code that you paste on the other one. Their versions of Workstreams may differ a little; the page says when one has to be updated, and can do it for you. They need a network in which the other computer can reach the main one, for example your home network or Tailscale. More computers give you more room for tests and builds, not more quota.
 
-Sessions there use the tools of that computer: programs, plugins and MCP servers that your project needs have to be installed on it.
+Sessions there use the tools, plugins and MCP servers of that computer. For tools that Workstreams cannot install, the Machines page gives you the command.
+
+![The Machines page with twelve computers: what waits and why, a line for each working computer, and for each project what it needs and where it can run](docs/images/machines.png)
 
 Not possible yet: projects with Git submodules, and opening a session that runs on the other computer from here.
 

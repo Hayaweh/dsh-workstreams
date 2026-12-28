@@ -6,6 +6,7 @@ import os from 'node:os'
 import {workspace,save as commitWork,preflight,unchanged,controllable,folder,git} from '../engine/isolation.js'
 import {dial,line,speaks,hears,Away} from './wire.js'
 import {facts} from './facts.js'
+import {surroundings} from './match.js'
 import {borrowed,via,named} from './models.js'
 import {ok,tip,known,has,pack,unpack,large,lacking,largeAt,keepLarge,repository,bringTo,setAside,tidyIn,clearFile} from './copy.js'
 
@@ -16,7 +17,7 @@ export const readCode=s=>{
   try{const x=JSON.parse(Buffer.from(String(s).trim().replace(/^ws1\./,''),'base64url').toString('utf8'));if(Array.isArray(x.a)&&x.a.length&&x.a.length<=12&&x.a.every(y=>/^[\w.:-]{1,253}$/.test(y))&&Number.isInteger(x.p)&&/^[\w-]{8,64}$/.test(x.i)&&/^[\w-]{43}$/.test(x.k))return x}catch{}
   throw new RangeError('This is not a code from Workstreams. Copy all of it from the main computer.')
 }
-export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests={of(){},job(){},stop(){},quiet(){}},sessions=join(os.homedir(),'.dsh','sessions'),step=2000,look=1000,talk={speaks,hears},update,log=()=>{}}){
+export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests={of(){},job(){},stop(){},quiet(){}},sessions=join(os.homedir(),'.dsh','sessions'),step=2000,look=1000,talk={speaks,hears},update,kit,log=()=>{}}){
   const file=join(dir,'worker.json'),into=join(dir,'worker-files'),api=ctx.sessionController
   let cfg={},closed=false,link,state='off',error='',since=0,turn=0,own,asked=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')log('The worker settings could not be read')}
@@ -35,7 +36,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
   let renewing='',flaw=''
-  const about=async()=>({name:os.hostname(),version,...talk,updates:!!update,facts:own??=await facts(home()),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const about=async()=>({name:os.hostname(),version,...talk,updates:!!update,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs()}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
   const tell=()=>{if(state==='on'||state==='old')about().then(me=>link.call('about',me)).catch(()=>{})}
   // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
   async function renew(sha){
@@ -69,6 +70,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   }
   const known1={
     about,keep,
+    async tools({needs,forget,look}){ok(kit,'It cannot install tools');if(look)await kit.refresh();if(forget)kit.forget(forget);if(needs)kit.install(needs);return true},
     async update({sha,version:to}){
       ok(update,'It cannot update itself');ok(!renewing,'It is being updated already');ok(/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(sha),'Unexpected version');renewing=String(to).slice(0,40);flaw=''
       try{await update.pick(sha)}catch(e){renewing='';throw e}
@@ -100,10 +102,10 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       }
       t.got=head;save();await tidyIn(at);return {cwd:t.tree.cwd}
     },
-    async begin({oid,scope,selection,info,title,role,suite}){
+    async begin({oid,scope,selection,info,title,role,suite,needs}){
       const t=tree(oid);ok(!cfg.paused,os.hostname()+' is paused');ok(!renewing,os.hostname()+' is being updated');ok(scope!=='full access'||cfg.full,os.hostname()+' does not allow full access');ok(!await used(oid),'A session still works on this here')
       const at=await ctx.workspaceRegistry.create(repo(t.project),t.name),{sessionId:sid}=await api.create({workspaceId:at.id})
-      cfg.jobs[sid]={oid,role:String(role).slice(0,80),cwd:t.tree.cwd,suite:!!suite,at:Date.now()};take(sid,selection,info)
+      cfg.jobs[sid]={oid,role:String(role).slice(0,80),cwd:t.tree.cwd,suite:!!suite,needs:(Array.isArray(needs)?needs:[]).filter(x=>typeof x==='string').slice(0,60),at:Date.now()};take(sid,selection,info)
       const agent=await open(sid);if(!agent)throw Error('DSH did not open the session')
       await ctx.workingDirectory.set(agent,t.tree.cwd);try{ctx.get('sessionTitle')?.rename(agent.session,String(title).slice(0,200))}catch{ /* DSH then picks a title. */ }
       await agent.model.select(via(selection));return {sid,cwd:t.tree.cwd,...await preflight(ctx,sid,scope,t.tree.cwd)}
@@ -162,9 +164,12 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       if(!closed&&mine===turn)await sleep(Math.min(30000,step*2**Math.min(5,fails++)))
     }
   }
-  const watch=setInterval(show,look),fresh=setInterval(()=>{own=undefined;tell()},600000);watch.unref?.();fresh.unref?.()
+  const watch=setInterval(show,look),fresh=setInterval(()=>{own=undefined;if(cfg.id)kit?.refresh();tell()},600000);watch.unref?.();fresh.unref?.()
   offer();if(cfg.id)run()
   return {
+    tell,
+    /** What the commands of a session get. */
+    env:sid=>{const j=Object.hasOwn(cfg.jobs,sid)&&cfg.jobs[sid];return j&&kit?surroundings(j.needs??[],kit.list()??[]):undefined},
     find:s=>{const j=Object.hasOwn(cfg.jobs,s.id)&&cfg.jobs[s.id];return j?{tree:j.cwd,worker:true}:undefined},
     live:sid=>{const j=Object.hasOwn(cfg.jobs,sid)&&cfg.jobs[sid];return j&&!j.over?j:undefined},
     view:()=>cfg.id?{main:cfg.main.name,state,since,error,paused:!!cfg.paused,full:!!cfg.full,running:Object.values(cfg.jobs).filter(j=>!j.over).length}:undefined,

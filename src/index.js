@@ -16,6 +16,8 @@ import {picks} from './engine/choices.js'
 import {locate,show} from './open.js'
 import {hub} from './machines/hub.js'
 import {worker} from './machines/worker.js'
+import {toolbox} from './machines/tools.js'
+import {needsOf,surroundings} from './machines/match.js'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {mkdirSync,readFileSync} from 'node:fs'
@@ -58,13 +60,20 @@ export function apply(ctx){
   const own=machine(ctx,dir)
   ctx.effect(()=>{
     // Other computers that work for this one, and this one working for another.
-    const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version,asked=()=>prompts.open
+    let far;const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version,asked=()=>prompts.open
     const vault=ref=>{const store=()=>{const c=ctx.get('credentials');if(!c)throw new RangeError('DSH credential storage is not available');return c};return {get:async()=>(await store().resolve(ref).catch(()=>undefined))?.value,set:v=>store().set(ref,v),unset:()=>store().unset(ref)}}
-    const hosts=hub({ctx,bind:own.listen,dir,db:()=>app.db,save:()=>app.save(),version,secrets:vault('WORKSTREAMS_MACHINES'),prompts:asked,over:(sid,id)=>app.over(sid,id),sha:()=>fresh.sha()})
+    const kit=toolbox({dir:()=>join(app.db.home,'tools'),changed:()=>far?.tell(),log:x=>ctx.logger.warn(x)})
+    const hosts=hub({ctx,kit,bind:own.listen,dir,db:()=>app.db,save:()=>app.save(),version,secrets:vault('WORKSTREAMS_MACHINES'),prompts:asked,over:(sid,id)=>app.over(sid,id),sha:()=>fresh.sha()})
     const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner paused all work.')}},money:()=>spend.ledger(),hosts})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
     const prompts=asks({live:sid=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===sid)return o.live;return far.live(sid)},hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts)
-    const far=worker(ctx,{dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},update:{pick:sha=>fresh.pick(sha),async install(sha){await outside(await fresh.prepare(false,sha))},failed:()=>{const {last}=fresh.state;return last?.state==='failed'?String(last.problem??'It did not start.'):undefined}},log:x=>ctx.logger.warn(x)}),whose=s=>app.find(s)||far.find(s)
+    far=worker(ctx,{kit,dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},update:{pick:sha=>fresh.pick(sha),async install(sha){await outside(await fresh.prepare(false,sha))},failed:()=>{const {last}=fresh.state;return last?.state==='failed'?String(last.problem??'It did not start.'):undefined}},log:x=>ctx.logger.warn(x)})
+    const whose=s=>app.find(s)||far.find(s)
+    // Every command of a session finds the tools of its project. DSH puts these on top of what the computer itself sets, only for that command.
+    const shell=ctx.get('shellEnv'),bare=shell?.[Symbol.for('cordis.original')]??shell,plain=bare?.collect
+    const suited=function(exec){const v=plain.call(this,exec);try{const s=exec.agent?.session,more=s&&equipment(s.id);return more&&Object.keys(more).length?Object.freeze({...v,...more}):v}catch{return v}}
+    const equipment=sid=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===sid)return surroundings(needsOf(p),kit.list()??[],true);return far.env(sid)}
+    if(plain)bare.collect=suited
     const discord=notifier({asked:prompts.open,give:prompts.give,attach:app.attach,offer:o=>app.offer(o),file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a),off:()=>alive.off,spent:spend.spent,tests:()=>spend.testing().sessions,quotas:()=>app.route(true)})
     const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,projects:app.db.projects.map(p=>p.cards?{...p,cards:shown(p)}:p),off:alive.off,update:fresh.state,prompts:prompts.list(),hosts:hosts.view(),works:far.view()??null,picks:picks(app.db.projects)}),heart=setInterval(alive.beat,30000),since=changes()
     // DSH hands out services in the name of the plugin that asks. This plugin ends in the middle of an update, so the service itself is used.
@@ -135,7 +144,7 @@ export function apply(ctx){
         if(a.op==='updateIdle')return reply({go:fresh.idle(a.idle)})
         if(/^update/.test(a.op))return reply(await fresh.action(a))
         // It asks the other computer to look for the version, which can take a while.
-        if(a.op==='machineUpdate'){await hosts.action(a);return reply(full())}
+        if(a.op==='machineUpdate'||a.op==='machineTools'){await hosts.action(a);return reply(full())}
         if(/^machine/.test(a.op)){await serial(()=>hosts.action(a));return reply(full())}
         if(a.op==='workerJoin'){await far.join(a.code);return reply(full())}
         if(a.op==='workerLeave'){await far.leave();return reply(full())}
@@ -158,6 +167,6 @@ export function apply(ctx){
     const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
     // Hourly, so usage survives sessions and worktrees that are deleted later.
     const meter=setInterval(spend.scan,3600000)
-    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();hatch();off()}
+    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();hatch();off()}
   },'Workstreams board')
 }

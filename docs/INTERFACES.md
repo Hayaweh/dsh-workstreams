@@ -194,6 +194,28 @@ On a project, `lead` is `{sid, selection, at}` and `direction` is `{text, at}`. 
 
 `cards` are the proposals: `{n, kind, why, at, state, …}` with `state` `open`, `done`, `refused` or `withdrawn`. The page gets them worded by `shown()`. The action `card` with `n` and `yes` settles one. `goal`, `milestone` or `text` carry what the owner changed, and `note` why he turned it down. `wish` instead of `yes` sends the lead what should be different, and an empty one stops waiting for it.
 
+## What a project needs
+
+A need is a tool, with a version where the project says one: `godot 4.8 .net`, `dotnet 10`, `node 24`, `python 3.13`, `blender 5.2`, `git-lfs`, `go 1.24`, `cargo`, `cmake`. Or an amount of memory: `32 gb`, `8 gb graphics`. A version may be newer than the need where the tool allows it.
+
+| Read from | Gives |
+| --- | --- |
+| `project.godot` (`config/features`), with C# projects beside it | Godot, with or without .NET |
+| `global.json`, `TargetFramework` in `*.csproj` and `Directory.Build.props` | .NET |
+| `.nvmrc`, `.node-version`, `engines.node` in `package.json` | Node |
+| `.python-version`, `requires-python` in `pyproject.toml`, `requirements*.txt` | Python |
+| `Cargo.toml`, `go.mod`, `CMakeLists.txt` | Rust, Go, CMake |
+| `filter=lfs` in a `.gitattributes` | Git LFS |
+| other Python scripts, `.blend` files, scripts that import `bpy` | a question to the owner |
+
+Folders with samples, docs, add-ons and other people's code are left out.
+
+**Check what it needs** starts one session that only reads. It ends with this list; anything that is not in this form is ignored:
+
+```needs
+[{"need":"python 3.13","why":"The asset checks are Python scripts"}]
+```
+
 ## Plan review
 
 A plan reviewer ends its report with a `review` block that has only findings, and from the second round on the numbers of the earlier points that are still open:

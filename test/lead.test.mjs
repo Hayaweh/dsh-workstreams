@@ -131,4 +131,12 @@ try{
   m=offer({kind:'add',goal:'High tower',replaces:n});assert.deepEqual([state(n).state,state(m).asked,state(m).prior],['withdrawn','Make it higher','Tower']);await act('card',null,{n:m,wish:'Paint it'});await act('card',null,{n:m,wish:''});assert.equal(state(m).wish,undefined)
   await act('card',null,{n:m,wish:'Paint it'});await act('lead',null,{selection:claude});assert.equal(state(m).wish,undefined,'a new chat does not know it');sessions.delete(P().lead.sid);await assert.rejects(act('card',null,{n:m,wish:'Paint it'}),/chat with the lead is gone/);assert.equal(state(m).wish,undefined);await card(m)
   console.log('PASS the cards do what the buttons do')
+  // A short session reads what the project needs. The owner decides about its list.
+  const asked=async(text,more={})=>{const k=started.length;await act('needsAsk',null,{selection:claude});const id=started[k][0];assert.deepEqual([S(id).mode,P().needs.asking.sid],['read-only',id]);await assert.rejects(act('needsAsk',null,{selection:claude}),/being checked already/);await ticks(1);assert.ok(P().needs.asking,'it waits for the session')
+    log(S(id),'assistant/message',{message:{content:[{type:'text',text}]}});S(id).running=false;ahead+=90000;await ticks(1);assert.equal(P().needs.asking,undefined);return started[k][1]}
+  P().needs={sure:['node 24'],maybe:[{need:'python',why:'There are 2 Python scripts'}],head:'x'}
+  assert.match(await asked('It needs these.\n'+F+'needs\n[{"need":"Blender 5.2","why":"Models"},{"need":"NumPy","why":"x"},{"need":"node 24","why":"Site"},{"need":"16 GB","why":"Builds"}]\n'+F),/Known already: Node 24\. Not decided yet: Python \(There are 2 Python scripts\)/)
+  assert.deepEqual([P().needs.found.map(x=>x.need),P().needs.asked.count,P().needs.sure],[['blender 5.2','node 24','16 gb'],3,['node 24']])
+  await asked('I could not find out.');assert.match(P().needs.asked.failed,/without a list/);assert.equal(P().needs.found.length,3,'the last list stays')
+  console.log('PASS a session reads what a project needs')
 }finally{app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

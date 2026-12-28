@@ -43,7 +43,8 @@ const openMain=()=>{
   hosts=hub({ctx:here.ctx,dir:mainDir,db:()=>app.db,save:()=>app.save(),version:'1',secrets:mainVault,prompts:()=>mainAsks,sha:async()=>'c'.repeat(64),over:(a,b)=>app.over(a,b),network:()=>['127.0.0.1'],every:700,bind:'127.0.0.1'})
   app=engine(here.ctx,file,join(temp,'trees'),{access:async()=>true,hosts})
 }
-const openFar=(more={})=>{far=worker(there.ctx,{dir:farDir,home:()=>farHome,version:'2',secrets:farVault,prompts:()=>farAsks,sessions:farLogs,step:20,look:20,tests:{of:()=>running,job:()=>undefined,stop:s=>stopped.push(s),quiet:s=>stopped.push(s)},...more})}
+const box={had:[],failed:[],list:()=>box.had,jobs:()=>box.failed,refresh:async()=>{},forget:x=>{box.failed=box.failed.filter(j=>j.need!==x);far.tell()},install(needs){if(!box.works){box.failed=needs.map(need=>({need,state:'failed',why:'Broken'}));return far.tell()}box.had=[{name:'blender',version:'5.2.1',at:'/tools/blender-5.2.1/blender',own:true}];far.tell()}}
+const openFar=(more={})=>{far=worker(there.ctx,{kit:box,dir:farDir,home:()=>farHome,version:'2',secrets:farVault,prompts:()=>farAsks,sessions:farLogs,step:20,look:20,tests:{of:()=>running,job:()=>undefined,stop:s=>stopped.push(s),quiet:s=>stopped.push(s)},...more})}
 const P=()=>app.db.projects[0],by=t=>P().objectives.find(x=>x.goal.startsWith(t)),act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?P().objectives.find(x=>x.id===id).rev||0:0,...data})
 const tick=async(k=1)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick();await sleep(5)}},till=(f,what)=>until(async()=>{await tick();return f()},what)
 const F='```',plan=(...tasks)=>JSON.stringify({team:'Pair',tasks}),pair={name:'Pair',roles:[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',selection:gpt}]}
@@ -65,16 +66,20 @@ try{
   await assert.rejects(far.join('nonsense'),/not a code/);await hosts.action({op:'machineAdd'});const {code}=hosts.view().pair;await far.join(code);app.db.network.port=hosts.port();await until(connected,'connected')
   assert.equal(P().machines,undefined);assert.equal(hosts.view().pair,undefined);assert.ok(!JSON.stringify([app.db,hosts.view()]).includes(JSON.parse(await mainVault.get())[app.db.machines[0].id]),'the key is not on the board')
   await far.leave();await far.join(code).then(()=>assert.fail('used twice'),e=>assert.match(e.message,/cannot be reached|expired/))
-  await hosts.action({op:'machineRemove',id:app.db.machines[0].id});await hosts.action({op:'machineAdd'});await far.join(hosts.view().pair.code);await until(connected,'connected again');const m=app.db.machines[0];await hosts.action({op:'machineEdit',id:m.id,name:'Laptop'})
+  await hosts.action({op:'machineRemove',id:app.db.machines[0].id});await hosts.action({op:'machineAdd'});await hosts.action({op:'machineAddFor',projects:[]});await far.join(hosts.view().pair.code);await until(connected,'connected again');const m=app.db.machines[0];await hosts.action({op:'machineEdit',id:m.id,name:'Laptop'})
   console.log('PASS a computer is added with a code that works once')
 
   // Without the owner's word nothing goes there.
   await act('plan',null,{goal:'Boat',selection:claude});const o=by('Boat');await till(()=>o.live,'planner');assert.equal(o.live.host,undefined);assert.equal(there.started.length,0);say(here,o.live.sid,plan('Build it','Check it'));await till(()=>o.state==='staffing','plan')
   // A rule sends the Engineer there: the plan, the files of the owner and the project's code go along.
-  await hosts.action({op:'machineEdit',id:m.id,tags:'fast'});await hosts.action({op:'machineRules',project:P().id,role:'Engineer',rule:'Fast'});const paper=app.attach('photo of it.txt',Buffer.from('picture'))
-  await act('approve',o.id,{items:o.items,preset:''});await till(()=>/^Waiting for a computer/.test(o.note),'waits');assert.match(o.note,/Engineer needs fast\. No other computer may work on this project/)
-  await hosts.action({op:'machineRules',project:P().id,machines:[m.id]});await till(()=>o.live,'engineer there');const e=o.live;assert.equal(e.host,m.id);assert.equal(e.role,'Engineer')
-  await until(()=>there.started.length===1,'prompt');const s1=there.S(e.sid);assert.ok(s1.cwd.startsWith(realpathSync(farHome)));assert.equal(e.cwd,s1.cwd);assert.deepEqual(s1.model,{provider:'workstreams-anthropic',model:'opus'});assert.equal(readFileSync(join(s1.cwd,'a.txt'),'utf8'),'a\n');assert.match(there.started[0][1],/You work on the computer Laptop/)
+  await hosts.action({op:'machineEdit',id:m.id,tags:'fast'});await hosts.action({op:'machineRule',project:P().id,role:'Engineer',kind:'only',words:'Fast'});const paper=app.attach('photo of it.txt',Buffer.from('picture'))
+  await act('approve',o.id,{items:o.items,preset:''});await till(()=>/^Waiting for a computer/.test(o.note),'waits');assert.match(o.note,/not this PC, because it is not fast\. No other computer may work on this project/)
+  // It has what the project needs only after an install, and the session is told where that is.
+  await hosts.action({op:'machineNeeds',project:P().id,add:['Blender 5.2']});await hosts.action({op:'machineEdit',id:m.id,projects:null});await till(()=>/Laptop.*Blender 5\.2 is missing there/.test(o.note),'a tool is missing')
+  let look=hosts.view();assert.deepEqual(look.fit[P().id][m.id].missing.map(x=>[x.label,x.able]),[['Blender 5.2',true]]);assert.deepEqual([look.waits[0].count,look.waits[0].missing],[1,['Blender 5.2']])
+  await hosts.action({op:'machineTools',id:m.id,project:P().id});await until(()=>hosts.view().list[0].jobs[0]?.why==='Broken','told what went wrong');await hosts.action({op:'machineTools',id:m.id,forget:'blender 5.2'});await until(()=>!hosts.view().list[0].jobs.length,'forgotten');await hosts.action({op:'machineTools',id:m.id,look:true})
+  box.works=true;await hosts.action({op:'machineTools',id:m.id});await till(()=>o.live,'engineer there');const e=o.live;assert.equal(e.host,m.id);assert.equal(e.role,'Engineer')
+  await until(()=>there.started.length===1,'prompt');const s1=there.S(e.sid);assert.ok(s1.cwd.startsWith(realpathSync(farHome)));assert.equal(e.cwd,s1.cwd);assert.deepEqual(s1.model,{provider:'workstreams-anthropic',model:'opus'});assert.equal(readFileSync(join(s1.cwd,'a.txt'),'utf8'),'a\n');assert.match(there.started[0][1],/You work on the computer Laptop/);assert.match(there.started[0][1],/Blender 5\.2\.1: \/tools\/blender/);assert.match(far.env(e.sid).BLENDER??process.env.BLENDER,/blender/);assert.equal(far.env('other'),undefined);assert.equal(hosts.view().waits.length,0)
   assert.deepEqual(far.find({id:e.sid}),{tree:s1.cwd,worker:true});assert.deepEqual(await app.peek(e.sid),{host:'Laptop'})
   console.log('PASS a step starts on the other computer, in its own copy of the code')
 
@@ -106,7 +111,7 @@ try{
   console.log('PASS lost contact and a restart of either side lose nothing, and the work comes home')
 
   // The review stays here by its rule.
-  await hosts.action({op:'machineRules',project:P().id,role:'Reviewer',rule:hosts.view().here.name});await till(()=>q.live,'reviewer');assert.equal(q.live.host,undefined);assert.equal(q.live.role,'Reviewer');say(here,q.live.sid,`Fine\n${F}review\n{"findings":[]}\n${F}\nWORK_DONE`);await till(()=>q.state==='verification','reviewed')
+  await hosts.action({op:'machineRule',project:P().id,role:'Reviewer',kind:'only',on:['']});await till(()=>q.live,'reviewer');assert.equal(q.live.host,undefined);assert.equal(q.live.role,'Reviewer');say(here,q.live.sid,`Fine\n${F}review\n{"findings":[]}\n${F}\nWORK_DONE`);await till(()=>q.state==='verification','reviewed')
   // Stopped in the middle: what it changed stays there, and the next session of this step goes there as well.
   await act('plan',null,{goal:'Sail',selection:claude,preset:''});const z=by('Sail');await till(()=>z.live,'planner 2');say(z.live.host?there:here,z.live.sid,plan('Sew','Check'));await till(()=>z.state==='staffing','plan 2');await act('approve',z.id,{items:z.items,preset:''});await till(()=>z.live,'engineer 2');const one=z.live;assert.equal(one.host,m.id);await until(()=>there.started.some(x=>x[0]===one.sid),'prompt 2')
   writeFileSync(join(one.cwd,'half.txt'),'half');await act('cancel',z.id);await till(()=>z.state==='blocked','stopped');assert.ok(there.cancelled.includes(one.sid));assert.equal(existsSync(join(z.tree.cwd,'half.txt')),false)
@@ -116,22 +121,22 @@ try{
   const cut=z.live;await until(()=>there.started.some(x=>x[0]===cut.sid),'prompt 2b');there.S(cut.sid).running=false;await till(()=>there.started.filter(x=>x[0]===cut.sid).length===2,'goes on there');assert.equal(z.live,cut);assert.equal(there.S(cut.sid).running,true)
   // Without contact it can be stopped too. Back again, the session there is told.
   const two=z.live;await until(()=>there.started.some(x=>x[0]===two.sid),'prompt 3');far.close();await until(()=>!connected(),'lost 2');await act('cancel',z.id);assert.equal(z.live,null);assert.match(z.note,/Stopped without contact with Laptop/);ahead+=300000;openFar();await until(()=>there.cancelled.includes(two.sid),'told to stop')
-  await act('resume',z.id,{selection:claude});await hosts.action({op:'machineRelease',project:P().id,id:z.id});await hosts.action({op:'machineRules',project:P().id,role:'Engineer',rule:'',machines:[]});await till(()=>z.live,'here');assert.equal(z.live.host,undefined)
+  await act('resume',z.id,{selection:claude});await hosts.action({op:'machineRelease',project:P().id,id:z.id});await hosts.action({op:'machineRule',project:P().id,drop:P().rules.find(r=>r.role==='Engineer').id});await hosts.action({op:'machineEdit',id:m.id,projects:[]});await till(()=>z.live,'here');assert.equal(z.live.host,undefined)
   console.log('PASS stopped work stays where it is, and the owner can go on without it')
 
   // Versions that do not fit: what runs there waits for a model as if the contact was lost, and nothing new goes there.
   await until(connected,'back 1');assert.ok(fits({})&&fits({speaks:9,hears:speaks})&&!fits({speaks:9,hears:speaks+1})&&!fits({speaks:9})&&!fits({speaks:1},{speaks:9,hears:2}))
-  await hosts.action({op:'machineRules',project:P().id,role:'Engineer',rule:'Laptop',machines:[m.id]});await act('plan',null,{goal:'Fly',selection:claude,preset:''});const w=by('Fly');await till(()=>w.live,'planner 3');say(w.live.host?there:here,w.live.sid,plan('Wing','Check'));await till(()=>w.state==='staffing','plan 3')
+  await hosts.action({op:'machineRule',project:P().id,role:'Engineer',kind:'only',on:[m.id]});await hosts.action({op:'machineEdit',id:m.id,projects:null});await act('plan',null,{goal:'Fly',selection:claude,preset:''});const w=by('Fly');await till(()=>w.live,'planner 3');say(w.live.host?there:here,w.live.sid,plan('Wing','Check'));await till(()=>w.state==='staffing','plan 3')
   await act('approve',w.id,{items:w.items.map((x,i)=>({...x,selection:i?gpt:claude})),preset:''});await till(()=>w.live?.host&&there.started.some(x=>x[0]===w.live.sid),'engineer 3');const three=w.live;far.close();await until(()=>!connected(),'lost 3')
   const asks=[];openFar({talk:{speaks:9,hears:9},update:{pick:async sha=>{asks.push(sha)},install:async()=>{asks.push('install')},failed:()=>undefined}});await until(connected,'connected, but does not fit');const row=()=>hosts.view().list[0]
-  assert.equal(row().old,'2');assert.equal(hosts.has(m.id),false);assert.match(hosts.unfit(app.db.machines[0],{}),/does not fit/);await until(()=>far.view().state==='old','knows it');assert.match(far.view().error,/Update the older one/)
+  assert.equal(row().old,'2');assert.equal(hosts.has(m.id),false);assert.match(hosts.unfit(app.db.machines[0],{p:P(),role:'Engineer'}),/does not fit/);await until(()=>far.view().state==='old','knows it');assert.match(far.view().error,/Update the older one/)
   await till(()=>w.away,'away');assert.deepEqual([w.state,w.live===three],['running',true]);let done;const model=(async()=>{for await(const x of ad().stream({provider:'workstreams-anthropic',model:'opus',sessionId:three.sid,messages:[msg('user','x')]}))done=x})();await sleep(200);assert.equal(done,undefined,'waits')
   // The update passes all the same, and does not wait for a session that cannot go on.
   assert.equal(row().ahead,true);await hosts.action({op:'machineUpdate',id:m.id});assert.equal(asks[0],'c'.repeat(64));await until(()=>asks.includes('install'),'installs')
   model.catch(()=>{});far.close();await until(()=>!connected(),'lost 4');asks.length=0;let broken='';openFar({version:'0.9',update:{pick:async()=>{if(broken)throw new RangeError(broken)},install:async()=>{asks.push('install');throw new RangeError('No room')},failed:()=>undefined}});await until(connected,'fits again');await till(()=>!w.away,'back in contact');assert.equal(w.live,three)
   assert.deepEqual([row().behind,row().version],['can','0.9']);broken='Not published';await assert.rejects(hosts.action({op:'machineUpdate',id:m.id}),/Not published/);assert.equal(row().updating,undefined);broken=''
   // While a session works there it waits, and nothing new starts.
-  there.S(three.sid).running=true;await hosts.action({op:'machineUpdate',id:m.id});await until(()=>row().updating==='1','says so');assert.match(hosts.unfit(app.db.machines[0],{}),/being updated/);await sleep(400);assert.equal(asks.length,0,'waits for the session')
+  there.S(three.sid).running=true;await hosts.action({op:'machineUpdate',id:m.id});await until(()=>row().updating==='1','says so');assert.match(hosts.unfit(app.db.machines[0],{p:P(),role:'Engineer'}),/being updated/);await sleep(400);assert.equal(asks.length,0,'waits for the session')
   say(there,three.sid,'Done\nWORK_DONE');await until(()=>asks.length,'after the session');await until(()=>row().trouble,'told why not');assert.equal(row().trouble,'No room');assert.equal(row().updating,undefined);await till(()=>w.index===1,'home')
   far.close();openFar();await until(()=>connected()&&row().version==='2','as before');await assert.rejects(hosts.action({op:'machineUpdate',id:m.id}),/cannot be updated from here/);if(w.live)await act('cancel',w.id)
   console.log('PASS versions that do not fit wait for each other, and one computer updates another')

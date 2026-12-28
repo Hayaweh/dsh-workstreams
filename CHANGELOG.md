@@ -2,6 +2,25 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.0 - 2026-12-28
+
+### New
+
+- **Workstreams knows which tools a project needs.** It reads them from the files of the project, for example Godot 4.8, .NET 10 or Python. Another computer only gets work that it has the tools for. You can change the list on the Machines page, answer a few open questions there, or have a short session check it.
+- **Install what is missing with one press.** Node, Python, .NET, Godot and Blender are loaded from their makers, checked, and unpacked into a folder beside the worktrees. Nothing else on that computer changes. For other tools you get the command to copy.
+- **Sessions find their tools by themselves.** On another computer the right versions come first in every command, and each session is told where they are.
+
+### Better
+
+- **A new Machines page that stays readable with many computers.** Each working computer has one line, free ones are only names. Each project shows what it needs, how many computers can run it, and your exceptions. It says something only when work really waits.
+- **A new computer works on all your projects**, also those you add later. You can choose only some of them, for example for the computer of a friend. Computers you added before keep the projects they had.
+- **Exceptions instead of switches.** Say that a project or a role never runs on a computer, or only on one. Your old settings were carried over.
+- **Work goes on without a lost computer.** The Machines page can move it elsewhere. What was changed over there since the last finished step is then left out, and it says so first.
+
+### Fixed
+
+- **An accepted change of direction shows at once.** The direction was saved, but the field on the Lead page still had the old text and called it unsaved.
+
 ## 0.4.3 - 2026-12-28
 
 ### New

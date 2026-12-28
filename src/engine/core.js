@@ -1,5 +1,6 @@
 import {randomUUID as uid} from 'node:crypto'
 import {talk} from './talk.js'
+import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
 import {scan,context} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
@@ -345,14 +346,14 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // Which computer takes the next step of an objective: {host} (none for this PC), or why it has to wait.
   function seat(p,o,item){
-    const last=o.runs.at(-1),role=vetting(o)?'Plan reviewer':item?.role??'Orchestrator',rule=p.spots?.[role]??'',list=item?.merge?[]:(db.machines||[]).filter(m=>p.machines?.includes(m.id)),nope=m=>hosts.unfit(m,{rule,scope:item?.scope})
+    const last=o.runs.at(-1),role=vetting(o)?'Plan reviewer':item?.role??'Orchestrator',list=item?.merge?[]:(db.machines||[]).filter(m=>hosts.open(m,p)),nope=m=>hosts.unfit(m,{p,role,scope:item?.scope})
     // What an interrupted session changed is still where it worked, so the next one goes there too.
     const left=last?.void&&!last.left&&last.index===o.index&&last.access?.sandbox!=='read-only'&&!item?.merge&&(!last.host||hosts.find(last.host))?last:undefined
     if(left?.host){const m=hosts.find(left.host),why=nope(m);return why?{why:`Waiting for ${m.name}: unfinished work of this step is there, and ${why}.`}:spare(m.id)?{host:m.id}:{why:'Waiting for a free session.'}}
-    const no=item?.merge?[]:hosts.hereLacks(rule),away=p.away&&!item?.merge&&!left&&list.length,here=!no.length&&!away
+    const no=!item?.merge&&(db.machines||[]).length?hosts.here(p,role):'',here=!no
     if(left)return !spare()?{why:'Waiting for a free session.'}:{}
     const fit=list.filter(m=>!nope(m)),free=fit.filter(m=>spare(m.id)),load=id=>working().filter(({o})=>(o.live.host??'')===(id??'')).length/((id?hosts.find(id)?.limit:db.limit)||2)
-    if(!here&&!fit.length)return {why:`Waiting for a computer: ${role} `+(rule?`needs ${rule}. `:'may not run on this PC. ')+(list.map(m=>m.name+': '+nope(m)).join('; ')||'No other computer may work on this project')+'.'}
+    if(!here&&!fit.length)return {why:`Waiting for a computer: not this PC, because ${no}. `+(list.map(m=>m.name+': '+nope(m)).join('; ')||'No other computer may work on this project')+'.'}
     const open=[...(here&&spare()?[undefined]:[]),...free.map(m=>m.id)];if(!open.length)return {why:'Waiting for a free session.'}
     // The same computer as before has the files already. Otherwise the one with the most room.
     const same=last&&open.find(id=>id===last.host);return {host:last&&(same!==undefined||last.host===undefined&&open.includes(undefined)&&load()<=.75)?same:open.sort((a,b)=>load(a)-load(b))[0]}
@@ -404,14 +405,14 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
   }
   // A chat in the project folder that cannot change files. Its role and tool come from lead.js.
-  async function chat(p,s){
+  async function chat(p,s,name='Lead'){
     const home=await ctx.workspaceRegistry.create(p.cwd,p.name),{sessionId:sid}=await api.create({workspaceId:home.id})
     await api.resolveAgent(sid);const agent=ctx.agents.get(sid),presets=ctx.permissionPresets;check(agent,'DSH did not open the chat. Try again.')
     if(ctx.workingDirectory.get(agent.session)!==p.cwd)await ctx.workingDirectory.set(agent,p.cwd)
     if(presets.current(agent.session)!=='read-only')presets.set(agent.session,'read-only')
     check(presets.current(agent.session)==='read-only','DSH could not make this chat read only.')
     try{await agent.model.select({...s})}catch{check(false,'This model cannot start now. Choose another one.')}
-    try{ctx.get('sessionTitle')?.rename(agent.session,'Lead · '+p.name)}catch{ /* DSH then picks a title. */ }
+    try{ctx.get('sessionTitle')?.rename(agent.session,name+' · '+p.name)}catch{ /* DSH then picks a title. */ }
     return {sid,selection:s,at:Date.now()}
   }
   // What its card shows. Read again only when something happened in the chat, and without waking up a chat that sleeps.
@@ -425,6 +426,17 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       heard1.set(project,{tag,...talk(page.records.map(x=>x.event),state?.running),...(state?.pendingInput?.length?{asks:true}:{})})
     }
     return heard1.get(project)
+  }
+  // A short session that reads what a project needs. Its list goes to the owner, who decides about each tool.
+  const wrote=e=>e?.type==='assistant/message'?(e.data?.message?.content??[]).filter(c=>c.type==='text').map(c=>c.text).join(''):''
+  async function inquire(p){
+    const q=p.needs?.asking;if(!q)return
+    const over=x=>{if(closed||p.needs.asking!==q)return;const {asking:_,...rest}=p.needs;p.needs={...rest,...(x.found?{found:x.found}:{}),asked:{at:Date.now(),sid:q.sid,...(x.found?{count:x.found.length}:{failed:x.failed})}};ctx.workspaceRegistry.archiveSession(q.sid).catch(()=>{});commit()}
+    if(!ctx.agents.get(q.sid))return over({failed:'DSH was started again meanwhile.'})
+    const s=await api.state({sessionId:q.sid},AbortSignal.timeout(5000));if(Date.now()-q.at>1800000){await api.cancel({sessionId:q.sid}).catch(()=>{});return over({failed:'It took more than half an hour.'})}
+    if(s.running||s.queue?.length)return
+    const page=await api.events({address:{kind:'session',sessionId:q.sid},maxMessages:20},AbortSignal.timeout(8000)),found=toolsIn(page.records.map(x=>wrote(x.event)).filter(Boolean).at(-1)??'')
+    if(found)over({found});else if(Date.now()-q.at>60000)over({failed:'It ended without a list.'})
   }
   async function askLead(p,id,said){
     check(p.lead,'Start a chat with the lead first');await peek(p.lead.sid).then(x=>check(!x.gone,'The chat with the lead is gone. Start a new one below, then ask again.'))
@@ -686,7 +698,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     const p=db.projects.find(x=>x.id===a.project);check(p,'Select a project')
     // Other sessions' progress must not reject the owner's click, so only the item being changed is compared.
-    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','lead','direction','card'].includes(a.op)
+    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','lead','direction','card','needsAsk'].includes(a.op)
     check(onProject?a.prev===(p.rev||0):target&&a.orev===(target.rev||0),'This changed while you were looking. Check it and try again.')
     if(onProject)p.rev=(p.rev||0)+1
     // Existing IDs stay, because folders and branches carry them.
@@ -735,6 +747,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     // The old chat may still answer, but its answers no longer count.
     if(a.op==='lead'){p.lead=await chat(p,named(a.selection));for(const x of p.cards||[])if(awaited(x))delete x.wish;return commit()}
+    if(a.op==='needsAsk'){
+      check(!p.needs?.asking,'It is being checked already');const {sid}=await chat(p,named(a.selection),'Tools')
+      await api.prompt({sessionId:sid,requestId:uid(),mode:'queue',content:[{type:'text',text:whatTools(p)}]},AbortSignal.timeout(10000));const {asked:_,...rest}=p.needs??{};p.needs={...rest,asking:{sid,at:Date.now()}};return commit()
+    }
     if(a.op==='refresh'){await refresh(p,true);return commit()}
     if(a.op==='memory'){
       check(!p.memoryError&&p.memory&&a.draft===p.memory.draft,'Source draft changed. Review it again.')
@@ -1264,7 +1280,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     delete o.preflight
     // target: the version a reviewer has in front of it.
     const target=item&&!plan&&!item.advice&&!item.sift&&reads(item)&&author(o)>=0&&(o.tree.head??o.tree.base)
-    const run={sid,...(target?{target}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+continues+constraints+prompt}}
+    const run={sid,...(target?{target}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(p,host)+continues+constraints+prompt}}
     delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role)
     await tell(run)
   }
@@ -1835,6 +1851,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   async function tick(){
     if(closed)return
     disk.flush();pace.note(false);until=Date.now()+patience;if(db.rest?.until<=Date.now())wake()
+    for(const p of db.projects)if(p.needs?.asking)await inquire(p).catch(()=>{})
     // One session's failure must not hold up the others.
     await Promise.all(live().map(({p,o})=>observe(p,o).then(()=>{
       if(o.away){delete o.away;commit()}

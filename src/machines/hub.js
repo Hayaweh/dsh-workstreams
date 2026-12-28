@@ -6,11 +6,15 @@ import {listen,line,fits,Away} from './wire.js'
 import {compare} from '../changelog.js'
 import {facts,words,lacks} from './facts.js'
 import {lender} from './models.js'
+import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said} from './match.js'
+import {able,command} from './tools.js'
+import {scan} from './needs.js'
 import {readFileSync} from 'node:fs'
 import {ok,tip,pack,unpack,adopt,large,lacking,largeAt,keepLarge,setupOf,tidyIn,clearFile} from './copy.js'
 
 // The main computer's side: which computers work for it, what runs there, and what comes back. The board stays here.
-// db.machines=[{id,name,limit,off,tags}]. Keys are never on the board, because the page gets all of that.
+// db.machines=[{id,name,limit,off,tags,only}]. Without `only` a computer may work on every project. p.needs={sure,maybe,found,add,no,head} says what
+// a project needs and p.rules=[{id,role,kind,on,words}] holds the owner's exceptions, see match.js. Keys are never on the board, because the page gets all of that.
 export const usualPort=47821
 const minutes=10
 /** Addresses of this computer that others may reach, Tailscale first. */
@@ -18,13 +22,34 @@ export function addresses(all=os.networkInterfaces()){
   const list=Object.values(all).flat().filter(x=>x&&x.family==='IPv4'&&!x.internal&&!x.address.startsWith('169.254.')).map(x=>x.address),tail=a=>{const [x,y]=a.split('.').map(Number);return x===100&&y>=64&&y<128}
   return [...list.filter(tail),...list.filter(a=>!tail(a))].slice(0,8)
 }
-export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=()=>{},sha=async()=>{throw new RangeError('This copy cannot tell its version')},papers=join(dir,'files'),network=addresses,bind,every=60000,now=Date.now}){
+export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=()=>{},sha=async()=>{throw new RangeError('This copy cannot tell its version')},papers=join(dir,'files'),network=addresses,bind,every=60000,now=Date.now,kit={list:()=>undefined,jobs:()=>[],refresh:async()=>{},install(){},forget(){}}}){
   const lines=new Map(),pairs=new Map(),kits=new Map(),homeward=new Map(),sending=new Map();let keys,server,trouble='',closed=false,mine,changed=()=>{}
   const list=()=>db().machines??[],find=id=>list().find(m=>m.id===id),name=id=>find(id)?.name??'the other computer'
   const project=id=>{const p=db().projects.find(x=>x.id===id);ok(p,'Unknown project');return p}
   const at=id=>{const l=lines.get(id);if(old(l))throw new Away(`Workstreams on ${name(id)} does not fit the version here.`);if(!l?.hello){if(!find(id)){const e=Error('This computer was removed');e.code='session/not-found';throw e}throw new Away('No contact with '+name(id)+'.')}return l}
   const call=(id,...a)=>{try{return at(id).line.call(...a)}catch(e){return Promise.reject(e)}}
   const steps=()=>db().projects.flatMap(p=>p.objectives.map(o=>({p,o})))
+  const self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list()},tags:db().hereTags}),may=(m,p)=>!m.only||m.only.includes(p.id)
+  const because=(p,role,m)=>{const no=barred(p,role,m.id,m);if(no!=='only')return no&&'you decided against it';const asked=(p.rules??[]).filter(r=>r.kind==='only'&&r.words&&(!r.role||r.role===role)).map(r=>r.words);return asked.length?'it is not '+asked.join(' or '):'you chose other computers for it'}
+  const lost=(need,m)=>({need,label:label(need),...(able(need,m.facts?.system)?{able:true}:{}),...(command(need,m.facts?.system)?{command:command(need,m.facts?.system)}:{})})
+  // All versions of .NET go into one folder, so a missing one brings the others along.
+  const wanting=(p,m)=>{const short=shortOf(p,m),own=(m.facts?.tools??[]).filter(t=>t.own);return [...new Set(short.flatMap(n=>parts(n).tool==='dotnet'?needsOf(p).filter(x=>parts(x).tool==='dotnet'&&(x===n||pick([x],own).missing.length)):[n]))].filter(n=>able(n,m.facts?.system))}
+  // Until 0.4 every project named its computers, and roles had rules of their own.
+  function carry(){
+    if(db().matched)return;for(const m of list())m.only??=db().projects.filter(p=>p.machines?.includes(m.id)).map(p=>p.id)
+    for(const p of db().projects){
+      const rules=[...(p.away&&p.machines?.length?[{id:uid(),kind:'never',on:[''],at:now()}]:[]),...Object.entries(p.spots??{}).map(([role,words])=>({id:uid(),role,kind:'only',words,on:[],at:now()}))]
+      if(rules.length)p.rules=[...(p.rules??[]),...rules];delete p.machines;delete p.away;delete p.spots
+    }
+    db().matched=true;save()
+  }
+  // Reads the files again when the project has new commits.
+  // One that was never read is read at once, and gets no other computer before that.
+  const read=new Set(),unread=p=>{if(p.needs||read.has(p.id))return false;study();return true}
+  let reading;const study=()=>reading??=(async()=>{for(const p of db().projects)try{
+    const head=await tip(p.cwd,'HEAD');if(closed||!head||p.needs?.head===head)continue;const was=JSON.stringify(p.needs),x=await scan(p.cwd);if(closed)return
+    p.needs={...p.needs,...x,modules:x.modules,head};if(JSON.stringify(p.needs)!==was)save()
+  }catch{ /* Its folder may be gone for now. */ }finally{read.add(p.id)}})().finally(()=>{reading=undefined})
   // What a computer still has to know: its live sessions, and the objectives whose copy may be needed again.
   const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted').map(({o})=>o.id)})
   const old=l=>!!l?.hello&&!fits(l.hello)
@@ -54,7 +79,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   async function pairing(id,socket){
     const pair=pairs.get(id),l=line(socket,{on:{async pair({name}){
       ok(pair&&pairs.get(id)===pair&&!pair.used,'This code has expired');pair.used=true
-      const m={id:uid(),name:unique(String(name||'Computer').slice(0,60)),limit:2,at:now()},key=randomBytes(32).toString('base64url');keys[m.id]=key;await secrets.set(JSON.stringify(keys))
+      const m={id:uid(),name:unique(String(name||'Computer').slice(0,60)),limit:2,...(pair.only?{only:pair.only}:{}),at:now()},key=randomBytes(32).toString('base64url');keys[m.id]=key;await secrets.set(JSON.stringify(keys))
       db().machines=[...list(),m];db().mainId??=uid();pairs.delete(id);save();changed();return {id:m.id,key,main:db().mainId,name:os.hostname()}
     }}})
     setTimeout(()=>l.close(),20000).unref?.()
@@ -124,9 +149,19 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     })().then(()=>{next.state='home';log(id,r.sid)},e=>{next.state='failed';next.lost=e.code==='machine/away';next.why=e instanceof RangeError?e.message:`The work could not be fetched from ${name(id)}.`})
   }
   function view(){
-    return {here:{name:os.hostname(),facts:mine,tags:db().hereTags??[]},network:{port:db().network?.port??usualPort,address:db().network?.address,addresses:network(),trouble},
-      list:list().map(m=>{const l=lines.get(m.id),h=l?.hello,gap=h&&compare(h.version,version);return {id:m.id,on:!!h,...(h?{facts:h.facts,paused:h.paused,full:h.full,since:l.since,version:h.version,...(old(l)?{old:h.version}:{}),...(gap<0?{behind:h.updates?'can':'alone'}:gap>0?{ahead:true}:{}),...(h.updating?{updating:h.updating}:{}),...(h.trouble?{trouble:h.trouble}:{})}:{gone:gone.get(m.id)??0,facts:seen.get(m.id)})}}),
-      pair:[...pairs.values()].filter(x=>!x.used).map(({code,until})=>({code,until}))[0]}
+    db().projects.some(unread)
+    const all=[self(),...list().map(m=>({...m,facts:lines.get(m.id)?.hello?.facts??m.facts}))],fit={},needs={},waits=[]
+    if(list().length||kit.list())for(const p of db().projects){
+      needs[p.id]={list:needsOf(p).map(n=>({need:n,label:label(n)})),hints:hints(p).map(x=>({...x,label:label(x.need)}))}
+      fit[p.id]=Object.fromEntries(all.map(m=>{const no=m.id&&!may(m,p)?'project':m.id&&p.needs?.modules?'modules':barred(p,'',m.id,m),short=shortOf(p,m);return [m.id,{...(no?{no}:{}),...(short.length?{missing:short.map(n=>lost(n,m))}:{}),...(m.id&&!m.facts?.tools?{unknown:true}:{})}]}))
+      // Work that waits while a computer is idle only because it lacks a tool.
+      const stuck=p.objectives.filter(o=>!o.live&&/^Waiting for a (free session|computer)/.test(o.note??'')&&!o.items[o.index]?.merge);if(!stuck.length)continue
+      const idle=list().filter(m=>{const h=lines.get(m.id)?.hello;return h&&!old(lines.get(m.id))&&!m.off&&!h.paused&&!h.updating&&steps().filter(({o})=>o.live?.host===m.id).length<m.limit&&!fit[p.id][m.id].no&&fit[p.id][m.id].missing&&stuck.some(o=>!barred(p,o.items[o.index]?.role??'Orchestrator',m.id,m))})
+      if(idle.length)waits.push({project:p.id,keys:stuck.map(o=>o.key).filter(Boolean),count:stuck.length,machines:idle.map(m=>m.id),missing:[...new Set(idle.flatMap(m=>fit[p.id][m.id].missing.map(x=>x.label)))]})
+    }
+    return {fit,needs,waits,here:{name:os.hostname(),facts:self().facts,tags:db().hereTags??[],jobs:kit.jobs()},network:{port:db().network?.port??usualPort,address:db().network?.address,addresses:network(),trouble},
+      list:list().map(m=>{const l=lines.get(m.id),h=l?.hello,gap=h&&compare(h.version,version);return {id:m.id,on:!!h,...(h?{facts:h.facts,paused:h.paused,full:h.full,since:l.since,version:h.version,...(old(l)?{old:h.version}:{}),...(gap<0?{behind:h.updates?'can':'alone'}:gap>0?{ahead:true}:{}),...(h.updating?{updating:h.updating}:{}),...(h.tools?{tools:true}:{}),jobs:h.jobs??[],...(h.trouble?{trouble:h.trouble}:{})}:{gone:gone.get(m.id)??0,facts:seen.get(m.id)})}}),
+      pair:[...pairs.values()].filter(x=>!x.used).map(({code,until,only})=>({code,until,...(only?{only}:{})}))[0]}
   }
   const seen={get:id=>find(id)?.facts}
   // Remembered, so that a rule can be checked and shown while the computer is off.
@@ -134,24 +169,31 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   changed=()=>{if(!closed)learn()}
   const about=s=>ctx.llm.resolveModelInfo(s.provider,s.model,AbortSignal.timeout(15000))
   let round=0;const timer=setInterval(()=>{
-    if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
+    if(round%5===4)study();if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
     for(const [id,x] of pairs)if(x.until<now())pairs.delete(id)
     for(const [id,l] of lines)if(l.hello&&!old(l))l.line.call('keep',wanted(id),60000).catch(()=>{})
   },every);timer.unref?.()
   const begun=(async()=>{
     // DSH may open its store for secrets later than this.
     while(!keys&&!closed)try{keys=JSON.parse(await secrets.get()||'{}')}catch{await new Promise(go=>setTimeout(go,2000).unref?.())}
-    if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';start();mine=await facts(dir)})()
+    if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';carry();start();await Promise.all([facts(dir).then(x=>{mine=x}),kit.refresh(),study()])})()
   return {
     begun,view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),
     /** Why a computer cannot take this step, or nothing. Being full is not a reason here. */
-    unfit(m,{rule,scope}){
-      const l=lines.get(m.id),no=lacks(rule,m);if(no.length)return 'it is not '+no.join(', ')
+    unfit(m,{p,role,scope}){
+      const l=lines.get(m.id),x={...m,facts:l?.hello?.facts??m.facts},no=because(p,role,x);if(no)return no;if(p.needs?.modules)return 'its Git submodules cannot go there yet'
+      if(unread(p))return 'what the project needs is being read'
+      const short=shortOf(p,x);if(short.length)return short.map(label).join(' and ')+(short.length>1?' are':' is')+' missing there'
       if(!l?.hello)return 'it is not connected';if(old(l))return 'its version of Workstreams does not fit this one';if(l.hello.updating)return 'it is being updated';if(m.off||l.hello.paused)return 'it is paused'
       if(scope==='full access'&&!l.hello.full)return 'it does not allow full access'
     },
-    hereLacks:rule=>lacks(rule,{name:os.hostname(),facts:mine,tags:db().hereTags}),
-    begin:async(id,x)=>call(id,'begin',{...x,info:await about(x.selection)},30000),
+    /** Whether a computer may work on a project at all. */
+    open:(m,p)=>may(m,p),
+    /** Why this computer does not take a step. A missing tool is no reason here: it may only be hidden from us. */
+    here:(p,role)=>because(p,role,self()),
+    /** What a session is told about the tools it has. */
+    tools:(p,id)=>said(needsOf(p),(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)?.tools??[]),
+    begin:async(id,x)=>call(id,'begin',{...x,needs:needsOf(steps().find(({o})=>o.id===x.oid).p),info:await about(x.selection)},30000),
     async api(id,method,args,ms=method==='events'?8000:3500){
       const l=at(id),out=await l.line.call('api',{name:method,args,ms},ms+500),sid=args.sessionId??args.address?.sessionId
       if('testing' in out||'job' in out||method==='state'||method==='wait')l.info.set(sid,{testing:out.testing,job:out.job});return out.v
@@ -170,10 +212,11 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     async action(a){
       if(a.op==='machineAdd'){
         ok(keys,'Still starting. Try again in a moment.');const list=db().network?.address?[db().network.address]:network();ok(list.length,'This computer has no network address. Connect it to a network first.')
-        pairs.clear();const id=randomBytes(9).toString('base64url'),key=randomBytes(32).toString('base64url');pairs.set(id,{key,until:now()+minutes*60000,code:''});start();ok(server,trouble||'Other computers cannot connect.')
+        pairs.clear();const id=randomBytes(9).toString('base64url'),key=randomBytes(32).toString('base64url');const only=a.projects?a.projects.map(x=>project(x).id):undefined;pairs.set(id,{key,until:now()+minutes*60000,code:'',...(only?{only}:{})});start();ok(server,trouble||'Other computers cannot connect.')
         await new Promise(r=>setTimeout(r,100));if(trouble){pairs.clear();throw new RangeError(trouble)}
         pairs.get(id).code='ws1.'+Buffer.from(JSON.stringify({a:list,p:server.port(),i:id,k:key})).toString('base64url');return
       }
+      if(a.op==='machineAddFor'){const x=[...pairs.values()].find(x=>!x.used);ok(x,'This code has expired');if(a.projects===null)delete x.only;else{ok(Array.isArray(a.projects),'Choose projects');x.only=a.projects.map(x=>project(x).id)}return}
       if(a.op==='machineAddStop'){pairs.clear();if(!list().length)stop();return}
       if(a.op==='machinePort'){
         ok(Number.isInteger(a.port)&&a.port>=1024&&a.port<=65535,'Choose a port from 1024 to 65535');const address=String(a.address??'').trim();ok(!address||/^[\w.-]{1,253}$/.test(address),'Enter a name or an IP address, without a port')
@@ -183,11 +226,29 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       if(a.op==='machineHere'){db().hereTags=words(a.tags);return save()}
       // The next session starts from what is here, without what the last one changed over there.
       if(a.op==='machineRelease'){const o=project(a.project).objectives.find(x=>x.id===a.id),r=o?.runs.at(-1);ok(r?.void&&r.host&&!o.live,'Nothing waits for another computer here');r.left=true;return save()}
-      if(a.op==='machineRules'){
-        const p=project(a.project);if(a.machines!==undefined){ok(Array.isArray(a.machines)&&a.machines.every(find),'Unknown computer');p.machines=[...new Set(a.machines)]}
-        if(a.away!==undefined){ok(typeof a.away==='boolean','Choose on or off');if(a.away)p.away=true;else delete p.away}
-        if(a.role!==undefined){ok(typeof a.role==='string'&&a.role.trim()&&a.role.length<=80,'Choose a role');const {[a.role]:_,...rest}=p.spots??{},rule=words(a.rule).join(', ');p.spots=rule?{...rest,[a.role]:rule}:rest}
+      if(a.op==='machineRule'){
+        const p=project(a.project),rules=p.rules??[];if(a.drop!==undefined){p.rules=rules.filter(r=>r.id!==a.drop);return save()}
+        if(a.lift!==undefined){p.rules=rules.map(r=>r.kind==='never'&&!r.role&&!r.words?{...r,on:r.on.filter(x=>x!==a.lift)}:r).filter(r=>r.words||r.on.length);return save()}
+        ok(['never','only'].includes(a.kind),'Choose never or only');ok(!a.role||typeof a.role==='string'&&a.role.length<=80,'Choose a role');const on=[...new Set(a.on??[])],text=words(a.words).join(', ')
+        ok(on.every(x=>x===''||find(x)),'Unknown computer');ok(!!on.length!==!!text,'Choose a computer, or say what it has to have');ok(rules.length<60,'There are too many exceptions already')
+        const same=r=>(r.role??'')===(a.role??'')&&r.kind===a.kind
+        // A second computer joins the sentence that is there, and the opposite word about the same computer goes.
+        const kept=rules.map(r=>(r.role??'')===(a.role??'')&&r.kind!==a.kind&&!r.words?{...r,on:r.on.filter(x=>!on.includes(x))}:r).filter(r=>r.words||r.on.length),old=!text&&kept.find(r=>same(r)&&!r.words)
+        p.rules=old?kept.map(r=>r===old?{...r,on:[...new Set([...r.on,...on])],at:now()}:r):kept.some(r=>same(r)&&r.words===text&&text)?kept:[...kept,{id:uid(),...(a.role?{role:a.role}:{}),kind:a.kind,on,...(text?{words:text}:{}),at:now()}]
         return save()
+      }
+      if(a.op==='machineNeeds'){
+        const p=project(a.project),n=p.needs??={},put=(k,x)=>{n[k]=[...new Set([...(n[k]??[]),x])]},off=(k,x)=>{n[k]=(n[k]??[]).filter(y=>y!==x)}
+        for(const x of a.add??[]){ok(typeof x==='string'&&x.trim()&&x.length<=60,'Name one tool');const need=tidy(x),{tool}=parts(need);ok((n.add??[]).length<40,'There are too many already');off('no',need);if(tool&&tool!=='dotnet')n.add=(n.add??[]).filter(y=>parts(y).tool!==tool);if(!(n.sure??[]).includes(need)||tool&&needsOf(p).every(y=>y!==need))put('add',need)}
+        for(const x of a.no??[]){ok(typeof x==='string'&&x.length<=60,'Name one tool');off('add',x);if([...(n.sure??[]),...hints(p).map(y=>y.need)].includes(x))put('no',x)}
+        return save()
+      }
+      if(a.op==='machineTools'){
+        const p=a.project?project(a.project):undefined,m=a.id?find(a.id):self();ok(m,'This computer is no longer in the list');const l=a.id&&lines.get(a.id),x=a.id?{...m,facts:l?.hello?.facts??m.facts}:m
+        ok(!a.id||l?.hello,m.name+' is not connected');ok(!a.id||l.hello.tools,m.name+' has a version that cannot install tools yet. Update it first.')
+        if(a.forget){if(a.id)await call(a.id,'tools',{forget:a.forget});else kit.forget(a.forget);return}
+        if(a.look){if(a.id)await call(a.id,'tools',{look:true},60000);else await kit.refresh();return}
+        const needs=[...new Set((p?[p]:db().projects.filter(p=>(!a.id||may(m,p)&&!p.needs?.modules)&&!barred(p,'',a.id??'',x))).flatMap(p=>wanting(p,x)))];ok(needs.length,'Nothing is missing there that Workstreams can install');if(a.id)await call(a.id,'tools',{needs});else kit.install(needs);return
       }
       const m=find(a.id);ok(m,'This computer is no longer in the list')
       if(a.op==='machineUpdate'){
@@ -200,13 +261,14 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         if(a.name!==undefined){ok(typeof a.name==='string'&&a.name.trim()&&a.name.length<=60,'Enter a name');m.name=unique(a.name.trim(),m)}
         if(a.limit!==undefined){ok(Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=20,'Choose 1–20 sessions');m.limit=a.limit}
         if(a.off!==undefined){ok(typeof a.off==='boolean','Choose on or off');if(a.off)m.off=true;else delete m.off}
+        if(a.projects!==undefined){if(a.projects===null)delete m.only;else{ok(Array.isArray(a.projects),'Choose projects');m.only=[...new Set(a.projects.map(x=>project(x).id))]}}
         if(a.tags!==undefined)m.tags=words(a.tags);return save()
       }
       ok(a.op==='machineRemove','Unknown action');ok(!lines.get(m.id)?.hello||old(lines.get(m.id))||!wanted(m.id).sids.length,'Sessions still run on '+m.name+'. Stop them or let them finish first.')
-      delete keys[m.id];await secrets.set(JSON.stringify(keys));db().machines=list().filter(x=>x!==m);for(const p of db().projects)if(p.machines)p.machines=p.machines.filter(x=>x!==m.id);lines.get(m.id)?.line.close();save();if(!list().length&&!pairs.size)stop()
+      delete keys[m.id];await secrets.set(JSON.stringify(keys));db().machines=list().filter(x=>x!==m);for(const p of db().projects)if(p.rules)p.rules=p.rules.map(r=>r.words?r:{...r,on:r.on.filter(x=>x!==m.id)}).filter(r=>r.words||r.on.length);lines.get(m.id)?.line.close();save();if(!list().length&&!pairs.size)stop()
     },
     close(){closed=true;clearInterval(timer);stop();for(const l of lines.values())l.line.close()}
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */
-export const alone={has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},hereLacks:()=>[],unfit:()=>'it is not connected'}
+export const alone={has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected'}
