@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.16 - 2026-12-28
+
+### Fixed
+
+- **The same question is asked only once.** When a question from an earlier step was still open after the last step, the page showed it twice, and only the second answer let the work go on.
+
 ## 0.5.15 - 2026-12-28
 
 ### Better
@@ -10,9 +16,6 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ## 0.5.14 - 2026-12-28
 
-### Fixed
-
-- **Steps start also where new chats have full access.** If that is the default in DSH, every step without full access was blocked with "Set this session to workspace-write with Ask approval, then recheck". Now Workstreams gives each of its new sessions the rights of its role before the first prompt. Your default and your own chats stay as they are.
 ### Better
 
 - **Check again.** On **Machines**, a button beside **Install** and **Copy install command** looks for the tools of a computer right away, and the page says when it was last checked. Before, you had to wait up to ten minutes.
@@ -20,6 +23,7 @@ What each version brings, newest first. Workstreams shows these points after an 
 ### Fixed
 
 - **A tool you install by hand is found without restarting DSH.** Rust, for example, still showed as missing on a computer where DSH was already running. The computer itself needs this version for that.
+- **Steps start also where new chats have full access.** If that is the default in DSH, every step without full access was blocked with "Set this session to workspace-write with Ask approval, then recheck". Now Workstreams gives each of its new sessions the rights of its role before the first prompt. Your default and your own chats stay as they are.
 
 ## 0.5.13 - 2026-12-28
 

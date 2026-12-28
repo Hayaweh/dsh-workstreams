@@ -152,8 +152,9 @@ const question=reply=>prose(unteam(reply)).trimEnd().replace(/(^|\n)[^\w\n]*(WOR
 const askedOf=new WeakMap(),wonder=r=>{if(!r.reply)return;const was=askedOf.get(r);if(was?.reply===r.reply)return was.text;const text=question(r.reply);askedOf.set(r,{reply:r.reply,text});return text}
 function unanswered(p,o){
   const up=o.parent&&p.objectives.find(x=>x.id===o.parent);if(o.state==='accepted'&&(!up||up.state==='accepted'))return []
-  const last=new Map();for(const r of o.runs)if(r.index>=0&&(r.passed||r.returned||r.settled)&&wonder(r))last.set(r.role,r)
-  return [...last.values()].filter(r=>!r.settled&&!r.overruled&&!o.decisions?.some(x=>x.sid===r.sid&&!x.note)).map(r=>({sid:r.sid,role:r.role,at:r.endedAt??r.at,question:wonder(r)}))
+  // Once nothing but these is left, they are part of the decision that finishes the work (o.asks). Shown here too, he would have to answer twice.
+  const over=stuck(o)?.over??[],last=new Map();for(const r of o.runs)if(r.index>=0&&(r.passed||r.returned||r.settled)&&wonder(r))last.set(r.role,r)
+  return [...last.values()].filter(r=>!r.settled&&!r.overruled&&!over.some(x=>x.sid===r.sid)&&!o.decisions?.some(x=>x.sid===r.sid&&!x.note)).map(r=>({sid:r.sid,role:r.role,at:r.endedAt??r.at,question:wonder(r)}))
 }
 // Why work stopped, in one line that says what the owner is needed for.
 function stopNote(r){
