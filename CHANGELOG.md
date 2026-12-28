@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.13 - 2026-12-28
+
+### Better
+
+- **Missing tools on a computer are hard to overlook.** On **Machines**, the list "Missing for your projects" is now an amber box at the top of an opened computer, with **Install** beside it. The line of a closed computer says what is missing too.
+
 ## 0.5.12 - 2026-12-28
 
 ### Better
