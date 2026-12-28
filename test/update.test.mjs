@@ -85,6 +85,31 @@ try{
   git(site,'checkout','-qb','other');writeFileSync(join(site,'package.json'),'{"name":"other"}');git(site,'commit','-qam','Other');git(site,'checkout','-q','main');await app.action({op:'updates'});await app.peek()
   const o=await app.action({op:'updateSource',branch:'other'});assert.match(o.problem,/does not hold Workstreams/);assert.ok(!app.state.next);await app.action({op:'updateSource',branch:''});assert.equal(app.state.next.version,'1.7.0')
   const quiet=await app.action({op:'updateSource',on:false});assert.ok(quiet.off&&!quiet.next&&!app.state.next);await app.action({op:'updateSource',on:true});assert.ok(app.state.next)
-  rmSync(fork,{recursive:true,force:true});rmSync(join(dir,'.git'),{recursive:true,force:true});await app.peek();assert.match((await app.action({op:'updates'})).problem,/not a Git clone/)
-  console.log('PASS other branches, forks, own work and copies without Git')
+  rmSync(fork,{recursive:true,force:true});rmSync(join(dir,'.git'),{recursive:true,force:true});
+  console.log('PASS other branches, forks and own work')
+
+  // --- Added with DSH's own button: an unpacked copy without Git. Its first update makes a clone, and DSH uses that from then on.
+  app.close();app=undefined;rmSync(file);refuse=()=>{};ahead=0;const profile=join(base,'profile'),unpacked=join(profile,'node_modules','.pnpm','x','node_modules','@local','dsh-workstreams'),copy=join(base,'app'),from='git+'+site.replaceAll('\\','/')
+  const one=release('2.0.0','Two',{repository:{url:from}});mkdirSync(unpacked,{recursive:true});writeFileSync(join(unpacked,'package.json'),readFileSync(join(site,'package.json')));writeFileSync(join(unpacked,'code.js'),'2.0.0')
+  const lock=sha=>writeFileSync(join(profile,'pnpm-lock.yaml'),"packages:\n\n  '@local/dsh-workstreams@https://codeload.example.com/a/b/tar.gz/"+sha+"':\n    resolution: {}\n");lock(one)
+  let used=unpacked,did=[],removable=true,no=()=>{};const open=()=>{app?.close();return app=updater({clock:()=>Date.now()+ahead,file,board,root:used,manager:()=>dsh,protocols:'file',valid:x=>{if(!existsSync(x))throw new RangeError('bad address');return x}})}
+  const dsh={listBundles:async({names})=>names.map(name=>({name,removable})),listPlugins:async()=>[{entryId:'include:y',moduleName:'@local/dsh-workstreams'}],setBundleEnabled:async()=>{did.push('back on');return {application:'applied'}},
+    removeBundle:async()=>{const x=no('remove');did.push('remove');if(x)return x;app.close();used=undefined;return {application:'applied'}},
+    installBundle:async(path,{enabled})=>{assert.ok(enabled);const v=readFileSync(join(path,'code.js'),'utf8'),x=no('install',v);did.push('install '+v);if(x)return x;used=path;open();await app.arrived();return {application:'applied'}},
+    setPluginEnabled:async(id,on)=>{did.push(on?'on':'off');if(on){open();await app.arrived()}else app.close();return {application:'applied'}}}
+  const go=async()=>{did=[];await (await app.prepare())()}
+  open();await app.peek();assert.equal((await app.action({op:'updates'})).problem,'');assert.ok(!app.state.next);assert.equal(await app.sha(),one)
+  release('2.1.0','Bad');await app.peek();assert.deepEqual([app.state.next.version,app.state.next.titles],['2.1.0',['Bad']]);assert.equal(used,unpacked,'only looked')
+  removable=false;await assert.rejects(app.prepare(),/does not let Workstreams replace itself/);removable=true
+  no=k=>k==='remove'&&{application:'failed',error:{diagnostic:'in use'}};await go();assert.deepEqual(did,['remove','back on']);assert.equal(app.state.last.problem,'in use');assert.equal(used,unpacked)
+  // The new version does not start: the version from before comes back, from the clone.
+  no=(k,v)=>v==='2.1.0'&&{application:'failed',error:{diagnostic:'boom'}};await go();assert.deepEqual(did,['remove','install 2.1.0','remove','install 2.0.0']);assert.deepEqual([app.state.version,app.state.last.state,app.state.last.problem],['2.0.0','failed','boom']);assert.equal(used,copy)
+  // Added again by the owner, without a lock file that says which commit it is.
+  no=()=>{};used=unpacked;rmSync(join(profile,'pnpm-lock.yaml'));open();const third=release('2.2.0','Good');await app.peek();assert.equal(await app.sha(),one);assert.equal(app.state.next.sha,third);await go();assert.deepEqual(did,['remove','install 2.2.0']);assert.deepEqual([app.state.version,app.state.last.state],['2.2.0','done'])
+  // From here on it is a clone like any other.
+  const fourth=release('2.3.0','Next');release('2.4.0','Too new');await app.peek();await assert.rejects(app.prepare(false,'a'.repeat(40)),/not at the address/);await assert.rejects(app.prepare(false,third),/already has this version/);await assert.rejects(app.prepare(false,one),/not older/)
+  did=[];await (await app.prepare(false,fourth))();assert.deepEqual(did,['off','on']);assert.deepEqual([app.state.version,app.state.last.to],['2.3.0','2.3.0'],'the version that was asked for, not the newest')
+  // Unpacked again at a version that is nowhere to be found.
+  used=unpacked;writeFileSync(join(unpacked,'package.json'),JSON.stringify({name:'@local/dsh-workstreams',version:'9.9.9',repository:{url:from}}));open();await app.peek();assert.match((await app.action({op:'updates'})).problem,/does not hold Workstreams 9\.9\.9/)
+  console.log('PASS a copy that DSH unpacked updates itself')
 }finally{app?.close();rmSync(base,{recursive:true,force:true})}

@@ -4,7 +4,7 @@ import {join,basename} from 'node:path'
 import {randomUUID as uid} from 'node:crypto'
 import os from 'node:os'
 import {workspace,save as commitWork,preflight,unchanged,controllable,folder,git} from '../engine/isolation.js'
-import {dial,line,speaks} from './wire.js'
+import {dial,line,speaks,hears,Away} from './wire.js'
 import {facts} from './facts.js'
 import {borrowed,via,named} from './models.js'
 import {ok,tip,known,has,pack,unpack,large,lacking,largeAt,keepLarge,repository,bringTo,setAside,tidyIn,clearFile} from './copy.js'
@@ -16,7 +16,7 @@ export const readCode=s=>{
   try{const x=JSON.parse(Buffer.from(String(s).trim().replace(/^ws1\./,''),'base64url').toString('utf8'));if(Array.isArray(x.a)&&x.a.length&&x.a.length<=12&&x.a.every(y=>/^[\w.:-]{1,253}$/.test(y))&&Number.isInteger(x.p)&&/^[\w-]{8,64}$/.test(x.i)&&/^[\w-]{43}$/.test(x.k))return x}catch{}
   throw new RangeError('This is not a code from Workstreams. Copy all of it from the main computer.')
 }
-export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests={of(){},job(){},stop(){},quiet(){}},sessions=join(os.homedir(),'.dsh','sessions'),step=2000,look=1000,log=()=>{}}){
+export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests={of(){},job(){},stop(){},quiet(){}},sessions=join(os.homedir(),'.dsh','sessions'),step=2000,look=1000,talk={speaks,hears},update,log=()=>{}}){
   const file=join(dir,'worker.json'),into=join(dir,'worker-files'),api=ctx.sessionController
   let cfg={},closed=false,link,state='off',error='',since=0,turn=0,own,asked=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')log('The worker settings could not be read')}
@@ -34,7 +34,20 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   const loan=borrowed({known:()=>cfg.models,live:()=>Object.values(cfg.jobs).filter(j=>!j.over&&j.model).map(j=>j.model),link:contact,picture:ref=>ctx.get('attachments').imageHostPath(ref),file:ref=>ctx.llm.fileRequestText(ref)})
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
-  const about=async()=>({name:os.hostname(),version,speaks,facts:own??=await facts(home()),paused:!!cfg.paused,full:!!cfg.full})
+  let renewing='',flaw=''
+  const about=async()=>({name:os.hostname(),version,...talk,updates:!!update,facts:own??=await facts(home()),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const tell=()=>{if(state==='on'||state==='old')about().then(me=>link.call('about',me)).catch(()=>{})}
+  // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
+  async function renew(sha){
+    try{
+      for(let calm=0;calm<2;){
+        await sleep(look*5);if(closed)return
+        let free=true;if(state!=='old')for(const [sid,j] of Object.entries(cfg.jobs))if(!j.over&&!await idle(sid))free=false
+        calm=free?calm+1:0
+      }
+      await update.install(sha)
+    }catch(e){flaw=e instanceof RangeError?e.message:'The update could not be installed there.'}finally{renewing='';tell()}
+  }
   // Removes the copy of an objective that the main computer has finished. Work that never got there is kept as a commit.
   async function clear(oid){
     const t=cfg.trees[oid],at=repo(t.project);if(await used(oid))return
@@ -54,8 +67,13 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
     for(const oid of Object.keys(cfg.trees))if(!trees.includes(oid))await clear(oid).catch(()=>{})
     for(const [sid,j] of Object.entries(cfg.jobs))if(j.over&&Date.now()-j.over>30*86400000&&!cfg.trees[j.oid]){delete cfg.jobs[sid];save()}
   }
-  const on={
+  const known1={
     about,keep,
+    async update({sha,version:to}){
+      ok(update,'It cannot update itself');ok(!renewing,'It is being updated already');ok(/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(sha),'Unexpected version');renewing=String(to).slice(0,40);flaw=''
+      try{await update.pick(sha)}catch(e){renewing='';throw e}
+      tell();renew(sha);return true
+    },
     async want({project,refs,lfs,setup}){
       await folder(root());const at=await repository(repo(project),setup??{});let whole=true
       for(const s of Object.values(refs))if(!await has(at,s))whole=false
@@ -83,7 +101,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       t.got=head;save();await tidyIn(at);return {cwd:t.tree.cwd}
     },
     async begin({oid,scope,selection,info,title,role,suite}){
-      const t=tree(oid);ok(!cfg.paused,os.hostname()+' is paused');ok(scope!=='full access'||cfg.full,os.hostname()+' does not allow full access');ok(!await used(oid),'A session still works on this here')
+      const t=tree(oid);ok(!cfg.paused,os.hostname()+' is paused');ok(!renewing,os.hostname()+' is being updated');ok(scope!=='full access'||cfg.full,os.hostname()+' does not allow full access');ok(!await used(oid),'A session still works on this here')
       const at=await ctx.workspaceRegistry.create(repo(t.project),t.name),{sessionId:sid}=await api.create({workspaceId:at.id})
       cfg.jobs[sid]={oid,role:String(role).slice(0,80),cwd:t.tree.cwd,suite:!!suite,at:Date.now()};take(sid,selection,info)
       const agent=await open(sid);if(!agent)throw Error('DSH did not open the session')
@@ -114,7 +132,10 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
     answer({id,v}){const x=prompts().get(id);ok(x&&Object.hasOwn(cfg.jobs,x.sid),'This was already answered, or the session no longer waits for it');return x.answer(v)},
     async archive({sids}){for(const sid of sids)if(Object.hasOwn(cfg.jobs,sid))await ctx.workspaceRegistry.archiveSession(sid).catch(()=>{})}
   }
+  const on=Object.fromEntries(Object.entries(known1).map(([k,f])=>[k,k==='about'||k==='update'?f:x=>{fit();return f(x)}]))
+  function fit(){if(state==='old')throw new Away('The versions do not fit.')}
   async function got(path,{op,project,refs,x,id,name}){
+    fit()
     if(op==='bundle')return void await unpack(repo(project),path,refs)
     if(op==='large')return void await keepLarge(repo(project),x,path)
     ok(op==='paper'&&/^[\w-]{1,64}$/.test(id)&&typeof name==='string'&&name===basename(name)&&!/[\\/:]/.test(name)&&!/^\.+$/.test(name),'Unexpected file')
@@ -132,7 +153,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
         cfg.last=socket.remoteAddress?.replace(/^::ffff:/,'')??cfg.last
         await new Promise((done,no)=>{
           link=line(socket,{on,got,into:join(dir,'worker-in'),ended(){state='trying';since=Date.now();done()}})
-          about().then(me=>link.call('hello',me,30000)).then(async said=>{state='on';for(const go of waiting.splice(0))go();error=said.refused??'';since=Date.now();fails=0;asked='';if(cfg.main.name!==said.name){cfg.main.name=said.name;save()}await keep(said);show()}).catch(e=>{link.close();no(e)})
+          about().then(me=>link.call('hello',me,30000)).then(async said=>{error=said.refused??'';since=Date.now();fails=0;asked='';if(said.refused){state='old';return}state='on';for(const go of waiting.splice(0))go();if(cfg.main.name!==said.name){cfg.main.name=said.name;save()}await keep(said);show()}).catch(e=>{link.close();no(e)})
         })
       }catch(e){
         if(!since)since=Date.now()
@@ -141,7 +162,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       if(!closed&&mine===turn)await sleep(Math.min(30000,step*2**Math.min(5,fails++)))
     }
   }
-  const watch=setInterval(show,look),fresh=setInterval(()=>{if(state==='on'){own=undefined;about().then(me=>link.call('about',me)).catch(()=>{})}},600000);watch.unref?.();fresh.unref?.()
+  const watch=setInterval(show,look),fresh=setInterval(()=>{own=undefined;tell()},600000);watch.unref?.();fresh.unref?.()
   offer();if(cfg.id)run()
   return {
     find:s=>{const j=Object.hasOwn(cfg.jobs,s.id)&&cfg.jobs[s.id];return j?{tree:j.cwd,worker:true}:undefined},
@@ -159,7 +180,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
     },
     set(x){
       for(const k of ['paused','full'])if(x[k]!==undefined){ok(typeof x[k]==='boolean','Choose on or off');if(x[k])cfg[k]=true;else delete cfg[k]}
-      save();if(state==='on')about().then(me=>link.call('about',me)).catch(()=>{})
+      save();tell()
     },
     close(){closed=true;for(const go of waiting.splice(0))go();clearInterval(watch);clearInterval(fresh);link?.close()}
   }

@@ -18,7 +18,7 @@ try {
       webServer:{register(){routes++;return ()=>routes--}}
     })
     await new Promise(resolve=>setImmediate(resolve))
-    assert.deepEqual([routes,guards],[1,10])
+    assert.deepEqual([routes,guards],[2,10])
     dispose()
     assert.deepEqual([routes,guards],[0,0])
   }

@@ -2,7 +2,8 @@ import {readdirSync,mkdirSync,copyFileSync,statSync,writeFileSync} from 'node:fs
 import {join} from 'node:path'
 import {randomUUID as uid,randomBytes} from 'node:crypto'
 import os from 'node:os'
-import {listen,line,speaks,Away} from './wire.js'
+import {listen,line,fits,Away} from './wire.js'
+import {compare} from '../changelog.js'
 import {facts,words,lacks} from './facts.js'
 import {lender} from './models.js'
 import {readFileSync} from 'node:fs'
@@ -17,16 +18,16 @@ export function addresses(all=os.networkInterfaces()){
   const list=Object.values(all).flat().filter(x=>x&&x.family==='IPv4'&&!x.internal&&!x.address.startsWith('169.254.')).map(x=>x.address),tail=a=>{const [x,y]=a.split('.').map(Number);return x===100&&y>=64&&y<128}
   return [...list.filter(tail),...list.filter(a=>!tail(a))].slice(0,8)
 }
-export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=()=>{},papers=join(dir,'files'),network=addresses,bind,now=Date.now}){
+export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=()=>{},sha=async()=>{throw new RangeError('This copy cannot tell its version')},papers=join(dir,'files'),network=addresses,bind,every=60000,now=Date.now}){
   const lines=new Map(),pairs=new Map(),kits=new Map(),homeward=new Map(),sending=new Map();let keys,server,trouble='',closed=false,mine,changed=()=>{}
   const list=()=>db().machines??[],find=id=>list().find(m=>m.id===id),name=id=>find(id)?.name??'the other computer'
   const project=id=>{const p=db().projects.find(x=>x.id===id);ok(p,'Unknown project');return p}
-  const at=id=>{const l=lines.get(id);if(!l?.hello){if(!find(id)){const e=Error('This computer was removed');e.code='session/not-found';throw e}throw new Away('No contact with '+name(id)+'.')}return l}
+  const at=id=>{const l=lines.get(id);if(old(l))throw new Away(`Workstreams on ${name(id)} does not fit the version here.`);if(!l?.hello){if(!find(id)){const e=Error('This computer was removed');e.code='session/not-found';throw e}throw new Away('No contact with '+name(id)+'.')}return l}
   const call=(id,...a)=>{try{return at(id).line.call(...a)}catch(e){return Promise.reject(e)}}
   const steps=()=>db().projects.flatMap(p=>p.objectives.map(o=>({p,o})))
   // What a computer still has to know: its live sessions, and the objectives whose copy may be needed again.
   const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted').map(({o})=>o.id)})
-  const old=l=>l?.hello&&(l.hello.speaks??1)!==speaks
+  const old=l=>!!l?.hello&&!fits(l.hello)
   function start(){
     if(server||closed||!keys||!list().length&&!pairs.size)return
     if(!/^The key/.test(trouble))trouble='';server=listen({port:db().network?.port??usualPort,address:bind,key:n=>n.startsWith('pair:')?pairs.get(n.slice(5))?.key:Object.hasOwn(keys,n)&&find(n)?keys[n]:undefined,met,failed(e){trouble=e.code==='EADDRINUSE'?'Another program already uses this port. Choose another one.':'Other computers cannot connect: '+e.code;server?.close();server=undefined;if(list().length)setTimeout(start,5000).unref?.();changed()}})
@@ -38,12 +39,15 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     const l={since:now(),info:new Map(),papers:new Map()}
     // It may use a model only while a session of the board runs there with it.
     l.loan=lender({ctx,allowed:(provider,model)=>steps().some(({o})=>o.live?.host===id&&o.live.selection.provider===provider&&o.live.selection.model===model)})
-    l.line=line(socket,{flows:{model:l.loan.stream},into:join(dir,'machine-in'),got:(path,about)=>arrived(id,path,about),ended(){if(lines.get(id)===l){lines.delete(id);gone.set(id,now());changed()}},on:{
+    l.line=line(socket,{flows:{async* model(x,signal){
+      // An older worker asks again at once.
+      if(old(l)){await new Promise(go=>setTimeout(go,5000));throw new Away('The versions do not fit.')}yield* l.loan.stream(x,signal)
+    }},into:join(dir,'machine-in'),got:(path,about)=>{at(id);return arrived(id,path,about)},ended(){if(lines.get(id)===l){lines.delete(id);gone.set(id,now());changed()}},on:{
       hello(x){l.hello=x;gone.delete(id);changed();return {name:os.hostname(),...(old(l)?{refused:`Workstreams ${x.version} runs here and ${version} on the main computer. Update the older one.`}:{}),...wanted(id)}},
       about(x){l.hello=x;changed()},
-      asks:x=>questions(id,l,x),
-      pictures:ids=>l.loan.lacking(ids),
-      lacking:({project:p,list})=>lacking(project(p).cwd,list)
+      asks:x=>{at(id);return questions(id,l,x)},
+      pictures:ids=>{at(id);return l.loan.lacking(ids)},
+      lacking:({project:p,list})=>at(id)&&lacking(project(p).cwd,list)
     }});lines.set(id,l)
   }
   const gone=new Map()
@@ -121,7 +125,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
   function view(){
     return {here:{name:os.hostname(),facts:mine,tags:db().hereTags??[]},network:{port:db().network?.port??usualPort,address:db().network?.address,addresses:network(),trouble},
-      list:list().map(m=>{const l=lines.get(m.id),h=l?.hello;return {id:m.id,on:!!h,...(h?{facts:h.facts,paused:h.paused,full:h.full,since:l.since,...(old(l)?{old:h.version}:{})}:{gone:gone.get(m.id)??0,facts:seen.get(m.id)})}}),
+      list:list().map(m=>{const l=lines.get(m.id),h=l?.hello,gap=h&&compare(h.version,version);return {id:m.id,on:!!h,...(h?{facts:h.facts,paused:h.paused,full:h.full,since:l.since,version:h.version,...(old(l)?{old:h.version}:{}),...(gap<0?{behind:h.updates?'can':'alone'}:gap>0?{ahead:true}:{}),...(h.updating?{updating:h.updating}:{}),...(h.trouble?{trouble:h.trouble}:{})}:{gone:gone.get(m.id)??0,facts:seen.get(m.id)})}}),
       pair:[...pairs.values()].filter(x=>!x.used).map(({code,until})=>({code,until}))[0]}
   }
   const seen={get:id=>find(id)?.facts}
@@ -130,20 +134,20 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   changed=()=>{if(!closed)learn()}
   const about=s=>ctx.llm.resolveModelInfo(s.provider,s.model,AbortSignal.timeout(15000))
   let round=0;const timer=setInterval(()=>{
-    if(++round%10===0)for(const {o} of steps())if(o.live?.host&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
+    if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
     for(const [id,x] of pairs)if(x.until<now())pairs.delete(id)
-    for(const [id,l] of lines)if(l.hello)l.line.call('keep',wanted(id),60000).catch(()=>{})
-  },60000);timer.unref?.()
+    for(const [id,l] of lines)if(l.hello&&!old(l))l.line.call('keep',wanted(id),60000).catch(()=>{})
+  },every);timer.unref?.()
   const begun=(async()=>{
     // DSH may open its store for secrets later than this.
     while(!keys&&!closed)try{keys=JSON.parse(await secrets.get()||'{}')}catch{await new Promise(go=>setTimeout(go,2000).unref?.())}
     if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';start();mine=await facts(dir)})()
   return {
-    begun,view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello,port:()=>server?.port(),
+    begun,view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),
     /** Why a computer cannot take this step, or nothing. Being full is not a reason here. */
     unfit(m,{rule,scope}){
       const l=lines.get(m.id),no=lacks(rule,m);if(no.length)return 'it is not '+no.join(', ')
-      if(!l?.hello)return 'it is not connected';if(old(l))return 'its version of Workstreams does not fit this one';if(m.off||l.hello.paused)return 'it is paused'
+      if(!l?.hello)return 'it is not connected';if(old(l))return 'its version of Workstreams does not fit this one';if(l.hello.updating)return 'it is being updated';if(m.off||l.hello.paused)return 'it is paused'
       if(scope==='full access'&&!l.hello.full)return 'it does not allow full access'
     },
     hereLacks:rule=>lacks(rule,{name:os.hostname(),facts:mine,tags:db().hereTags}),
@@ -186,13 +190,19 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         return save()
       }
       const m=find(a.id);ok(m,'This computer is no longer in the list')
+      if(a.op==='machineUpdate'){
+        const l=lines.get(m.id);ok(l?.hello,m.name+' is not connected');ok(l.hello.updates,m.name+' has a version that cannot be updated from here yet. Update it there once.');ok(!l.hello.updating,m.name+' is being updated already')
+        const mine=await sha();l.hello={...l.hello,updating:version,trouble:undefined}
+        try{await l.line.call('update',{sha:mine,version},120000)}catch(e){l.hello={...l.hello,updating:undefined};throw e instanceof RangeError?e:new RangeError(m.name+' did not answer')}
+        return
+      }
       if(a.op==='machineEdit'){
         if(a.name!==undefined){ok(typeof a.name==='string'&&a.name.trim()&&a.name.length<=60,'Enter a name');m.name=unique(a.name.trim(),m)}
         if(a.limit!==undefined){ok(Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=20,'Choose 1–20 sessions');m.limit=a.limit}
         if(a.off!==undefined){ok(typeof a.off==='boolean','Choose on or off');if(a.off)m.off=true;else delete m.off}
         if(a.tags!==undefined)m.tags=words(a.tags);return save()
       }
-      ok(a.op==='machineRemove','Unknown action');ok(!lines.get(m.id)?.hello||!wanted(m.id).sids.length,'Sessions still run on '+m.name+'. Stop them or let them finish first.')
+      ok(a.op==='machineRemove','Unknown action');ok(!lines.get(m.id)?.hello||old(lines.get(m.id))||!wanted(m.id).sids.length,'Sessions still run on '+m.name+'. Stop them or let them finish first.')
       delete keys[m.id];await secrets.set(JSON.stringify(keys));db().machines=list().filter(x=>x!==m);for(const p of db().projects)if(p.machines)p.machines=p.machines.filter(x=>x!==m.id);lines.get(m.id)?.line.close();save();if(!list().length&&!pairs.size)stop()
     },
     close(){closed=true;clearInterval(timer);stop();for(const l of lines.values())l.line.close()}

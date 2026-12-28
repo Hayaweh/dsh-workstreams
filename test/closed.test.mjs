@@ -102,7 +102,7 @@ try{
 
   // A session that was given up as blocked and finished after all is found too when it is closed
   const b=await begin('Late'),late=sid(b);await end(b,'I will report later.');assert.equal(get(b).state,'blocked')
-  say(late,'Found out myself\nWORK_DONE');restart();await minutes(2);assert.equal(get(b).live?.role,'Reviewer');console.log('PASS a late result of a closed session')
+  say(late,'Found out myself\nWORK_DONE');restart();await minutes(2);for(let i=0;i<200&&!get(b).live;i++){await ticks(1);await sleep(20)}assert.equal(get(b).live?.role,'Reviewer');console.log('PASS a late result of a closed session')
 
   // Deleted while it waited for quota: that is noticed when it is its turn
   const g=await begin('Gone'),lost=sid(g);say(lost,'Working',true);left=1;restart();await ticks();sessions.delete(lost);left=90

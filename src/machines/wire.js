@@ -9,9 +9,17 @@ import {randomUUID} from 'node:crypto'
 const cipher={ciphers:'ECDHE-PSK-CHACHA20-POLY1305',minVersion:'TLSv1.2',maxVersion:'TLSv1.2'}
 const most=48*1024*1024,part=256*1024
 
+/**
+ * What two versions of Workstreams have to agree on. `speaks` goes up with every change to what the computers tell each other;
+ * the test of machines fails until it does. `hears` is the oldest one that this version still works with. Raise it when an older
+ * one would get something wrong. Two that do not fit count as without contact: nothing starts and what runs waits. Only `hello`,
+ * `about` and `update` pass then, so they must never change in a way that an older one cannot read.
+ */
+export const speaks=2,hears=1
+export const fits=(x,y={speaks,hears})=>(x?.speaks??1)>=y.hears&&y.speaks>=(x?.hears??x?.speaks??1)
+/** For the test that watches what is said. */
+export const tap={}
 /** An error with a message for the owner that passes to the other side as it is. */
-/** Raise this when a request between two computers changes, so that an older Workstreams takes no work. Other versions may differ. */
-export const speaks=1
 export class Away extends Error{constructor(message){super(message);this.code='machine/away'}}
 
 /** Requests and files over one socket, in both directions. on: {op: async data => answer}. got: (path, about) => answer for a file. */
@@ -82,18 +90,18 @@ export function line(socket,{on={},flows={},got,into,ended=()=>{},beat=10000,qui
   })
   return {
     close,open:()=>open,
-    call:(op,data,ms=15000)=>ask(id=>say({id,op,data}),ms),
+    async call(op,data,ms=15000){const v=await ask(id=>say({id,op,data}),ms);tap.heard?.('call '+op,data,v);return v},
     async* flow(op,data,signal){
       signal?.throwIfAborted();const id=++n,queue=[];let wake;const push=x=>{queue.push(x);wake?.()},stop=()=>push({stop:true})
       streams.set(id,push);signal?.addEventListener('abort',stop,{once:true})
       try{
         say({flow:id,op,data})
-        for(;;){while(!queue.length)await new Promise(go=>{wake=go});const x=queue.shift();if(x.stop)signal.throwIfAborted();if(x.error)throw fault(x.error);if(x.end)return;yield x.v}
+        for(;;){while(!queue.length)await new Promise(go=>{wake=go});const x=queue.shift();if(x.stop)signal.throwIfAborted();if(x.error)throw fault(x.error);if(x.end)return;tap.heard?.('flow '+op,data,x.v);yield x.v}
       }finally{signal?.removeEventListener('abort',stop);if(streams.delete(id))try{say({cut:id})}catch{ /* Nobody is there to hear it. */ }}
     },
     // Parts wait for room, so requests pass in between.
     file(path,about,told=()=>{}){
-      const bytes=statSync(path).size
+      const bytes=statSync(path).size;tap.heard?.('file '+about.op,about)
       return ask(id=>{
         say({id,file:id,about,size:bytes});let sent=0
         ;(async()=>{

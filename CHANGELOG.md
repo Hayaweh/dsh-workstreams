@@ -2,6 +2,20 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.4.2 - 2026-12-28
+
+### New
+
+- **Update your other computers from this one.** The Machines page says which version runs there, and a button installs the one you have here. It waits for the sessions there to finish. A computer with an older version than this one has to be updated there once first.
+
+### Better
+
+- **Two versions that do not fit can do no harm.** Sessions on the other computer then wait and go on when both fit again. Until now only new ones were held back. Small differences still do not matter.
+
+### Fixed
+
+- **Workstreams that was added with DSH's Add Plugin button can update itself.** Before, it said that it is not a Git clone. Remove it under Plugins and add it again once to get this version. Your board and settings stay.
+
 ## 0.4.1 - 2026-12-28
 
 ### Fixed

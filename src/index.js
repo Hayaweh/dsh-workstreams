@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {engine,suiteBy} from './engine/core.js'
 import {refuse,stay} from './guards/guard.js'
 import {budget} from './quota/budget.js'
@@ -60,15 +60,24 @@ export function apply(ctx){
     // Other computers that work for this one, and this one working for another.
     const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version,asked=()=>prompts.open
     const vault=ref=>{const store=()=>{const c=ctx.get('credentials');if(!c)throw new RangeError('DSH credential storage is not available');return c};return {get:async()=>(await store().resolve(ref).catch(()=>undefined))?.value,set:v=>store().set(ref,v),unset:()=>store().unset(ref)}}
-    const hosts=hub({ctx,bind:own.listen,dir,db:()=>app.db,save:()=>app.save(),version,secrets:vault('WORKSTREAMS_MACHINES'),prompts:asked,over:(sid,id)=>app.over(sid,id)})
+    const hosts=hub({ctx,bind:own.listen,dir,db:()=>app.db,save:()=>app.save(),version,secrets:vault('WORKSTREAMS_MACHINES'),prompts:asked,over:(sid,id)=>app.over(sid,id),sha:()=>fresh.sha()})
     const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner paused all work.')}},money:()=>spend.ledger(),hosts})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
     const prompts=asks({live:sid=>{for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===sid)return o.live;return far.live(sid)},hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts)
-    const far=worker(ctx,{dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},log:x=>ctx.logger.warn(x)}),whose=s=>app.find(s)||far.find(s)
+    const far=worker(ctx,{dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},update:{pick:sha=>fresh.pick(sha),async install(sha){await outside(await fresh.prepare(false,sha))},failed:()=>{const {last}=fresh.state;return last?.state==='failed'?String(last.problem??'It did not start.'):undefined}},log:x=>ctx.logger.warn(x)}),whose=s=>app.find(s)||far.find(s)
     const discord=notifier({asked:prompts.open,give:prompts.give,attach:app.attach,offer:o=>app.offer(o),file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a),off:()=>alive.off,spent:spend.spent,tests:()=>spend.testing().sessions,quotas:()=>app.route(true)})
     const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,projects:app.db.projects.map(p=>p.cards?{...p,cards:shown(p)}:p),off:alive.off,update:fresh.state,prompts:prompts.list(),hosts:hosts.view(),works:far.view()??null,picks:picks(app.db.projects)}),heart=setInterval(alive.beat,30000),since=changes()
     // DSH hands out services in the name of the plugin that asks. This plugin ends in the middle of an update, so the service itself is used.
     const fresh=updater({file:join(dir,'update.json'),board:join(dir,'board.json'),manager:()=>{const pm=ctx.get('pluginManager');return pm?.[Symbol.for('cordis.original')]??pm},used:()=>app.db.projects.length>0,log:x=>console.info(x)})
+    // An update must not start from anything this plugin began itself: DSH counts that as part of the reload that made it, and
+    // refuses another. A request to its own web server comes from outside. The key is good for one start.
+    let leave;const hatch=ctx.webServer.register({kind:'exact',path:'/local-workstreams-go',auth:'anonymous',handler(req,res){
+      const x=leave,mine=!!x&&req.method==='POST'&&req.headers['x-workstreams']===x.key;if(mine)leave=undefined;res.writeHead(mine?204:404);res.end();if(mine)setImmediate(x.go)
+    }})
+    async function outside(go){
+      const web=ctx.webServer,{request}=await import(web.protocol==='https:'?'node:https':'node:http'),key=randomBytes(24).toString('base64url'),host=[undefined,'0.0.0.0','::'].includes(web.host)?'127.0.0.1':web.host
+      await new Promise((yes,no)=>{leave={key,go:()=>Promise.resolve(go()).then(yes,no)};const r=request({host,port:web.port,path:'/local-workstreams-go',method:'POST',headers:{'x-workstreams':key},rejectUnauthorized:false},x=>{x.resume();if(x.statusCode!==204)no(new RangeError('DSH did not let the update start there. Open Workstreams on that computer and press Update.'))});r.on('error',no);r.end()})
+    }
     let tail=Promise.resolve(),pending=false,picking=false
     function serial(fn){const next=tail.then(fn);tail=next.catch(()=>{});return next}
     serial(app.onboard).catch(()=>ctx.logger.warn('Project onboarding unavailable'))
@@ -124,6 +133,8 @@ export function apply(ctx){
         if(a.op==='promptText')return reply(prompts.text(a.prompt))
         if(a.op==='updateIdle')return reply({go:fresh.idle(a.idle)})
         if(/^update/.test(a.op))return reply(await fresh.action(a))
+        // It asks the other computer to look for the version, which can take a while.
+        if(a.op==='machineUpdate'){await hosts.action(a);return reply(full())}
         if(/^machine/.test(a.op)){await serial(()=>hosts.action(a));return reply(full())}
         if(a.op==='workerJoin'){await far.join(a.code);return reply(full())}
         if(a.op==='workerLeave'){await far.leave();return reply(full())}
@@ -146,6 +157,6 @@ export function apply(ctx){
     const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
     // Hourly, so usage survives sessions and worktrees that are deleted later.
     const meter=setInterval(spend.scan,3600000)
-    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();off()}
+    return ()=>{clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();hatch();off()}
   },'Workstreams board')
 }

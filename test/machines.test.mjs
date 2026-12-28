@@ -1,6 +1,7 @@
 import {engine} from '../src/engine/core.js'
 import {hub} from '../src/machines/hub.js'
 import {worker} from '../src/machines/worker.js'
+import {tap,speaks,fits} from '../src/machines/wire.js'
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,existsSync,rmSync,realpathSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
@@ -39,7 +40,7 @@ const vault=()=>{let v;return {get:async()=>v,set:async x=>{v=x},unset:async()=>
 const here=dsh('m',cwd,{anthropic:'opus',openai:'astra'}),there=dsh('w',join(temp,'away'),{}),mainDir=join(temp,'main'),farDir=join(temp,'far'),farHome=join(temp,'fartrees'),farLogs=join(temp,'farlogs');for(const d of [mainDir,farDir,farLogs])mkdirSync(d)
 const mainVault=vault(),farVault=vault(),mainAsks=new Map(),farAsks=new Map(),file=join(mainDir,'board.json');let app,hosts,far,stopped=[],running
 const openMain=()=>{
-  hosts=hub({ctx:here.ctx,dir:mainDir,db:()=>app.db,save:()=>app.save(),version:'1',secrets:mainVault,prompts:()=>mainAsks,over:(a,b)=>app.over(a,b),network:()=>['127.0.0.1'],bind:'127.0.0.1'})
+  hosts=hub({ctx:here.ctx,dir:mainDir,db:()=>app.db,save:()=>app.save(),version:'1',secrets:mainVault,prompts:()=>mainAsks,sha:async()=>'c'.repeat(64),over:(a,b)=>app.over(a,b),network:()=>['127.0.0.1'],every:700,bind:'127.0.0.1'})
   app=engine(here.ctx,file,join(temp,'trees'),{access:async()=>true,hosts})
 }
 const openFar=(more={})=>{far=worker(there.ctx,{dir:farDir,home:()=>farHome,version:'2',secrets:farVault,prompts:()=>farAsks,sessions:farLogs,step:20,look:20,tests:{of:()=>running,job:()=>undefined,stop:s=>stopped.push(s),quiet:s=>stopped.push(s)},...more})}
@@ -47,6 +48,13 @@ const P=()=>app.db.projects[0],by=t=>P().objectives.find(x=>x.goal.startsWith(t)
 const tick=async(k=1)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick();await sleep(5)}},till=(f,what)=>until(async()=>{await tick();return f()},what)
 const F='```',plan=(...tasks)=>JSON.stringify({team:'Pair',tasks}),pair={name:'Pair',roles:[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',selection:gpt}]}
 const say=(d,sid,text)=>{const s=d.S(sid);d.log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text}]}});d.log(s,'turn/end',{reason:{kind:'completed'}});s.running=false}
+// The form of everything the two say: names and kinds of values, without the values. What DSH itself answers, and conversations, are not ours.
+const talk=new Set(),kinds=(v,at,out)=>{
+  if(v===undefined)return;if(v===null||typeof v!=='object')return void out(at+': '+(v===null?'null':typeof v))
+  if(Array.isArray(v)){out(at+': list');for(const x of v)kinds(x,at+'[]',out);return}
+  for(const [k,x] of Object.entries(v)){const p=at+'.'+(/^refs\//.test(k)?'(branch)':k);if(/^(call api|flow model) (asks\.args|gets)|^flow model asks\.messages|\.reasoning\.|\.setup\./.test(p))out(p.replace(/(asks\.args|gets).*/,'$1'));else kinds(x,p,out)}
+}
+tap.heard=(what,said,answer)=>{kinds(said,what+' asks',x=>talk.add(x));kinds(answer,what+' gets',x=>talk.add(x))}
 const connected=()=>hosts.view().list[0]?.on
 try{
   mkdirSync(cwd);git(cwd,'init','-q','-b','main');for(const [k,x] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']])git(cwd,'config',k,x)
@@ -111,8 +119,34 @@ try{
   await act('resume',z.id,{selection:claude});await hosts.action({op:'machineRelease',project:P().id,id:z.id});await hosts.action({op:'machineRules',project:P().id,role:'Engineer',rule:'',machines:[]});await till(()=>z.live,'here');assert.equal(z.live.host,undefined)
   console.log('PASS stopped work stays where it is, and the owner can go on without it')
 
+  // Versions that do not fit: what runs there waits for a model as if the contact was lost, and nothing new goes there.
+  await until(connected,'back 1');assert.ok(fits({})&&fits({speaks:9,hears:speaks})&&!fits({speaks:9,hears:speaks+1})&&!fits({speaks:9})&&!fits({speaks:1},{speaks:9,hears:2}))
+  await hosts.action({op:'machineRules',project:P().id,role:'Engineer',rule:'Laptop',machines:[m.id]});await act('plan',null,{goal:'Fly',selection:claude,preset:''});const w=by('Fly');await till(()=>w.live,'planner 3');say(w.live.host?there:here,w.live.sid,plan('Wing','Check'));await till(()=>w.state==='staffing','plan 3')
+  await act('approve',w.id,{items:w.items.map((x,i)=>({...x,selection:i?gpt:claude})),preset:''});await till(()=>w.live?.host&&there.started.some(x=>x[0]===w.live.sid),'engineer 3');const three=w.live;far.close();await until(()=>!connected(),'lost 3')
+  const asks=[];openFar({talk:{speaks:9,hears:9},update:{pick:async sha=>{asks.push(sha)},install:async()=>{asks.push('install')},failed:()=>undefined}});await until(connected,'connected, but does not fit');const row=()=>hosts.view().list[0]
+  assert.equal(row().old,'2');assert.equal(hosts.has(m.id),false);assert.match(hosts.unfit(app.db.machines[0],{}),/does not fit/);await until(()=>far.view().state==='old','knows it');assert.match(far.view().error,/Update the older one/)
+  await till(()=>w.away,'away');assert.deepEqual([w.state,w.live===three],['running',true]);let done;const model=(async()=>{for await(const x of ad().stream({provider:'workstreams-anthropic',model:'opus',sessionId:three.sid,messages:[msg('user','x')]}))done=x})();await sleep(200);assert.equal(done,undefined,'waits')
+  // The update passes all the same, and does not wait for a session that cannot go on.
+  assert.equal(row().ahead,true);await hosts.action({op:'machineUpdate',id:m.id});assert.equal(asks[0],'c'.repeat(64));await until(()=>asks.includes('install'),'installs')
+  model.catch(()=>{});far.close();await until(()=>!connected(),'lost 4');asks.length=0;let broken='';openFar({version:'0.9',update:{pick:async()=>{if(broken)throw new RangeError(broken)},install:async()=>{asks.push('install');throw new RangeError('No room')},failed:()=>undefined}});await until(connected,'fits again');await till(()=>!w.away,'back in contact');assert.equal(w.live,three)
+  assert.deepEqual([row().behind,row().version],['can','0.9']);broken='Not published';await assert.rejects(hosts.action({op:'machineUpdate',id:m.id}),/Not published/);assert.equal(row().updating,undefined);broken=''
+  // While a session works there it waits, and nothing new starts.
+  there.S(three.sid).running=true;await hosts.action({op:'machineUpdate',id:m.id});await until(()=>row().updating==='1','says so');assert.match(hosts.unfit(app.db.machines[0],{}),/being updated/);await sleep(400);assert.equal(asks.length,0,'waits for the session')
+  say(there,three.sid,'Done\nWORK_DONE');await until(()=>asks.length,'after the session');await until(()=>row().trouble,'told why not');assert.equal(row().trouble,'No room');assert.equal(row().updating,undefined);await till(()=>w.index===1,'home')
+  far.close();openFar();await until(()=>connected()&&row().version==='2','as before');await assert.rejects(hosts.action({op:'machineUpdate',id:m.id}),/cannot be updated from here/);if(w.live)await act('cancel',w.id)
+  console.log('PASS versions that do not fit wait for each other, and one computer updates another')
+
   // Removed: its sessions are gone, and what it had is cleaned up there without losing a commit.
   await until(connected,'back 2');await hosts.action({op:'machineRemove',id:m.id});await until(()=>/refused|reached|removed/.test(far.view().error),'refused');await far.leave();assert.equal(far.view(),undefined)
   const kept=join(farHome,readdirSync(farHome)[0],'.repos');assert.ok(existsSync(kept))
   console.log('PASS a removed computer is refused')
+
+  // Compared with the record. After a deliberate change: raise speaks (and hears, if an older one would get it wrong), then run with RECORD=1.
+  const record=new URL('talk.json',import.meta.url),said=[...talk].sort(),was=existsSync(record)?JSON.parse(readFileSync(record,'utf8')):{speaks:0,talk:[]},fresh=said.filter(x=>!was.talk.includes(x)),gone=was.talk.filter(x=>!talk.has(x))
+  if(process.env.RECORD){assert.ok(speaks>was.speaks||!fresh.length&&!gone.length,'Raise speaks first');writeFileSync(record,JSON.stringify({speaks,talk:said},null,1)+'\n')}
+  else{
+    assert.deepEqual({fresh,gone},{fresh:[],gone:[]},'What the computers tell each other has changed. Raise speaks in wire.js, and hears if an older version would get it wrong. Then run this with RECORD=1.')
+    assert.equal(speaks,was.speaks,'speaks was raised: record what is said now with RECORD=1')
+  }
+  console.log('PASS nothing in what they say changed unnoticed')
 }finally{Date.now=now;far?.close();hosts?.close();app?.close();await sleep(100);rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

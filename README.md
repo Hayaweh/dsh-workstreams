@@ -93,7 +93,7 @@ Let a laptop or a second PC take some of the sessions. Your main computer keeps 
 - **It copes with a lost connection.** Sessions wait and go on by themselves when the contact is back. Take the laptop on a trip: pause it first, or just close it.
 - **No accounts over there.** Sessions use the models of your main computer, with its sign-ins, quota and limits.
 
-To add one, install DSH and Workstreams there, and open **Machines** on both. The main computer shows a code that you paste on the other one. Their versions of Workstreams may differ a little; the page says when one has to be updated. They need a network in which the other computer can reach the main one, for example your home network or Tailscale. More computers give you more room for tests and builds, not more quota.
+To add one, install DSH and Workstreams there, and open **Machines** on both. The main computer shows a code that you paste on the other one. Their versions of Workstreams may differ a little; the page says when one has to be updated, and can do it for you. They need a network in which the other computer can reach the main one, for example your home network or Tailscale. More computers give you more room for tests and builds, not more quota.
 
 Sessions there use the tools of that computer: programs, plugins and MCP servers that your project needs have to be installed on it.
 
@@ -158,7 +158,7 @@ Sessions use your model subscriptions or paid keys. **Without a [quota source](d
 
 When there is a new version, an **Update** button appears at the top right of every Workstreams page. Press it, and the new version is installed and started within seconds. Running sessions continue. A window then lists what is new, better and fixed since the version you had. If the new version does not start, the one before comes back and you see why.
 
-Under **Settings → Updates** you can follow another branch or a fork, or turn this off. This needs Git and a clone, as above. Files you changed or commits you made in that folder are never overwritten: the update stops and tells you.
+Under **Settings → Updates** you can follow another branch or a fork, or turn this off. This needs Git. If you added Workstreams with DSH's own button instead of a clone, the first update makes a clone in `~/.dsh/workstreams/app` and uses that from then on. Files you changed or commits you made in that folder are never overwritten: the update stops and tells you.
 
 Versions before 0.2.33 do not have the button yet. Update those once by hand: pull the repository, then turn the plugin off and on in DSH. From 0.2.2 or older, restart DSH instead.
 
