@@ -277,7 +277,17 @@ The Gap checker gets the known gaps with numbers. Its report ends with this bloc
 
 - `fixed` counts only with a reason, `planned` only with an unfinished objective of the project.
 - Of gaps that are the same, the most important one stays.
-- On the board: `sifted` of the objective is `{at,drop,note}`, with `{fixed}`, `{same}` or `{in}` for each key in `drop`.
+- `needs` names the role for a gap that nobody in the team can fix, or `Owner`. Such a gap stays on the list.
+- On the board: `sifted` of the objective is `{at,drop,needs,note}`, with `{fixed}`, `{same}` or `{in}` for each key in `drop`.
+
+## Fix round
+
+Each finding of a review can have `fixer`: the role that can fix it. A review of a fix round adds `"fixed":[1,3]` to its evidence block: the numbers of the listed points that are really fixed.
+
+- `gaps` of a finished objective has `by` (a role of the team) or `needs` (a missing role) for each gap.
+- Action `mend{gaps}` starts a fix round for the picked gaps while the work waits to be accepted. Those that need another role are left out.
+- Action `unmend` drops the round before its first session has started.
+- Its steps have `mend:{at,keys}`, the same for all of one round.
 
 ## Parsed review
 

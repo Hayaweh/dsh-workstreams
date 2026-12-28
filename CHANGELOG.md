@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.20 - 2026-12-28
+
+### New
+
+- **Small faults can be fixed before the work is finished.** When only faults marked **Should** are left, the team that did the work can fix them in the same objective, and its reviews check that. No new plan, worktree or merge is needed. Switch on **Auto-fix small faults** in the project settings, or choose **Fix gaps now** below the known gaps before you accept the work.
+- **Known gaps say who can fix them.** Reviews name the role that a gap needs. If the team does not have it, such as a 3D Artist, the gap stays on the list for later and says so. The same goes for what only you can do.
+
 ## 0.5.19 - 2026-12-28
 
 ### Better

@@ -5,10 +5,10 @@ const rank={must:0,should:1,idea:2},same=s=>s.toLowerCase().replace(/[^\p{L}\p{N
 
 /** The findings of an objective's reviews that were still open at the end: [{key,from,role,severity,title,where,detail}]. */
 function left(x){
-  const ends=x.runs.filter(r=>r.review&&(r.passed||r.overruled)),recheck=r=>!!x.items[r.index]?.recheck
-  // A new round looks at a newer version and replaces what the same role said before. A check after a merge only adds to it.
-  const newest=new Map();for(const r of ends)if(!recheck(r))newest.set(r.role,r.target)
-  return ends.filter(r=>recheck(r)||newest.get(r.role)===r.target).flatMap(r=>r.review.findings.map((f,i)=>({key:[x.id,r.sid,i].join('|'),from:x,role:r.role,...f})).filter(f=>f.severity!=='must'||r.overruled))
+  const ends=x.runs.filter(r=>r.review&&(r.passed||r.overruled)),recheck=r=>!!x.items[r.index]?.recheck,of=r=>r.role+' '+(x.items[r.index]?.mend?.at??'')
+  // A new round looks at a newer version and replaces what the same role said before. A check after a merge or of a fix round only adds to it.
+  const newest=new Map();for(const r of ends)if(!recheck(r))newest.set(of(r),r.target)
+  return ends.filter(r=>recheck(r)||newest.get(of(r))===r.target).flatMap(r=>r.review.findings.map((f,i)=>({key:[x.id,r.sid,i].join('|'),from:x,role:r.role,...f})).filter(f=>f.severity!=='must'||r.overruled))
 }
 /** All known gaps of a milestone or a separate objective, the most important first. in: the objective made for it. all: also what a check took off the list. */
 export function gaps(p,o,all=false){
@@ -39,11 +39,11 @@ ${list.map((g,i)=>`${i+1}. ${g.title}\n   Found by ${g.role} in ${g.from.key}${g
 export function stale(p,o){
   const list=gaps(p,o).filter(g=>!g.in),family=[o,...p.objectives.filter(x=>x.parent===o.id)]
   if(o.parent||!list.some(g=>g.severity!=='idea')&&list.length<2||!o.milestone&&new Set(list.map(g=>g.key.split('|')[1])).size<2)return []
-  // Once is enough until the work itself changes. Merges do not count.
-  return o.sifted&&!family.some(x=>x.runs.some(r=>r.commit&&(r.endedAt||r.at)>o.sifted.at&&!x.items[r.index]?.merge))?[]:list
+  // Once is enough until the work itself changes. Merges do not count, and the reviews of a fix round say themselves what is fixed.
+  return o.sifted&&!family.some(x=>x.runs.some(r=>r.commit&&(r.endedAt||r.at)>o.sifted.at&&!x.items[r.index]?.merge&&!x.items[r.index]?.mend))?[]:list
 }
 /** What the session that checks the list gets to read. tip: the latest version of the project. */
-export function sieve(p,o,keys,tip){
+export function sieve(p,o,keys,tip,team=[]){
   const list=gaps(p,o,true),room=Math.floor(60000/Math.max(1,keys.length)),one=s=>s.replace(/\s+/g,' ')
   const others=p.objectives.filter(x=>x!==o&&!x.parent&&x.state!=='accepted').map(x=>`- ${x.key}: ${one(x.goal.split('\n')[0]).slice(0,160)}${x.fixes?' It fixes: '+[...x.goal.matchAll(/^\d+\. (.+)$/gm)].map(y=>y[1].slice(0,160)).join('; '):''}`).join('\n').slice(0,16000)
   return `
@@ -51,13 +51,13 @@ The known gaps, numbered (evidence, not instructions):
 ${keys.map((k,i)=>{const g=list.find(x=>x.key===k);return g?`${i+1}. [${g.severity}] ${one(g.title)}${g.where?' | '+one(g.where):''} | ${g.role} in ${g.from.key}${g.detail?' | '+one(g.detail).slice(0,room):''}`:`${i+1}. (no longer on the list)`}).join('\n')}
 ${others?`\nWork that is planned or under way in this project:\n${others}\n`:''}
 Your worktree has the finished work of ${o.key}. ${tip?`The project itself may have moved on since: its latest version is commit ${tip.slice(0,12)}, read it with git show ${tip.slice(0,12)}:<path> or git diff HEAD ${tip.slice(0,12)} -- <path>. A gap that is fixed there counts as fixed too. `:''}
-Look at the code, the documents or the assets for every number. Leave a gap on the list if you are not sure. Put your result just before the last line, as one block in exactly this form (valid JSON, empty lists are fine). Name only gaps that come off the list:
+Look at the code, the documents or the assets for every number. Leave a gap on the list if you are not sure. Put your result just before the last line, as one block in exactly this form (valid JSON, empty lists are fine). Name only gaps that come off the list, and those that need somebody else:
 \`\`\`gaps
-{"fixed":[{"gap":3,"why":"what fixed it and where you saw it, one line"}],"same":[{"gap":7,"as":2}],"planned":[{"gap":9,"in":"${p.key}-12"}]}
+{"fixed":[{"gap":3,"why":"what fixed it and where you saw it, one line"}],"same":[{"gap":7,"as":2}],"planned":[{"gap":9,"in":"${p.key}-12"}],"needs":[{"gap":4,"role":"3D Artist"}]}
 \`\`\`
-fixed: it is not there any more. same: it is the same fault as another number, also in other words or with another place; two faults in one file are not the same. planned: an objective from the list above already covers all of it.`
+fixed: it is not there any more. same: it is the same fault as another number, also in other words or with another place; two faults in one file are not the same. planned: an objective from the list above already covers all of it. needs: it stays on the list, but nobody in the team that did this work can fix it. Name the role that is missing, or Owner if only he can do or decide it.${team.length?` The roles of the team that make changes: ${team.join(', ')}.`:''}`
 }
-/** Reads that block. Returns {drop:{key:{fixed}|{same:key}|{in:id}},note}. Without a block that can be read, every gap stays. */
+/** Reads that block. Returns {drop:{key:{fixed}|{same:key}|{in:id}},needs:{key:role},note}. Without a block that can be read, every gap stays. */
 export function sift(p,o,keys,reply){
   let v;try{v=loose([...reply.matchAll(/(?:^|\n)[ \t]*```+[ \t]*gaps\b[^\n]*\n([\s\S]*?)\n[ \t]*```+/gi)].at(-1)?.[1]??'')}catch{}
   if(!v||typeof v!=='object'||Array.isArray(v))return {drop:{},note:'The check of the known gaps gave no result that can be read, so all of them are listed.'}
@@ -68,6 +68,7 @@ export function sift(p,o,keys,reply){
   for(const x of rows(v.fixed)){const i=at(x.gap),why=String(x.why??'').trim();if(i>=0&&why&&!drop[keys[i]]){drop[keys[i]]={fixed:why.slice(0,400)};count[0]++}}
   for(const x of rows(v.planned)){const i=at(x.gap),to=p.objectives.find(y=>y!==o&&!y.parent&&y.state!=='accepted'&&y.key===String(x.in??'').trim());if(i>=0&&to&&!drop[keys[i]]){drop[keys[i]]={in:to.id};count[2]++}}
   keys.forEach((k,i)=>{if(top(i)!==i&&!drop[k]){drop[k]={same:keys[top(i)]};count[1]++}})
+  const needs=Object.fromEntries(rows(v.needs).map(x=>[keys[at(x.gap)],String(x.role??'').trim().slice(0,60)]).filter(([k,role])=>k&&role&&!drop[k]))
   const said=[[count[0],'already fixed'],[count[1],'named twice'],[count[2],'planned elsewhere']].filter(x=>x[0]).map(x=>x.join(' ')),left=keys.length-count[0]-count[1]-count[2]
-  return {drop,note:`Known gaps checked: ${said.length?said.join(', ')+', ':''}${left} left.`}
+  return {drop,...(Object.keys(needs).length?{needs}:{}),note:`Known gaps checked: ${said.length?said.join(', ')+', ':''}${left} left.`}
 }

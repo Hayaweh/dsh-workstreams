@@ -13,6 +13,7 @@ import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fi
 import {aids,aidStep} from './aids.js'
 import {answered} from './choices.js'
 import {gaps,worth,mending,stale,sieve,sift} from './gaps.js'
+import {makers,hands,mendSteps,mended} from './mend.js'
 import {isDoc} from './blend.js'
 import {readFileSync,realpathSync,statSync} from 'node:fs'
 import {store} from '../store.js'
@@ -109,7 +110,7 @@ const research=o=>reads(o.items[o.index])&&author(o)<0&&!o.tree?.head&&!o.branch
 // The index stays on that step until the new steps are approved. A milestone gets more objectives instead.
 const planning=o=>o.items[o.index]?.plan
 // Assignments of the current plan. Extra review rounds, merges and what came before a follow-up plan do not use up the team size.
-export const sized=items=>items.slice(items.findLastIndex(x=>x.plan)+1).filter(x=>!x.round&&!x.merge&&!x.sift).length
+export const sized=items=>items.slice(items.findLastIndex(x=>x.plan)+1).filter(x=>!x.round&&!x.merge&&!x.sift&&!x.mend).length
 // Reports for the next role. Each keeps at least its end; the newest get the room that is left.
 function handover(runs){
   let room=24000
@@ -187,7 +188,8 @@ const testRule=(o,item)=>!item||item.sift?'':suiteBy(o,item)?(isQA(item)?'You ar
 // merged: all steps of an objective, to check it after a merge. A team approved during such a check was only for that merge, so the
 // usual reviews run again next time, on the model that team used.
 function inForce(items,merged){
-  const reviews=x=>judging(x)&&!x.plan&&!x.advice&&!x.sift,like=(x,y)=>x.role.toLowerCase()===y.role.toLowerCase(),same=(x,y)=>like(x,y)&&x.task===y.task,out=new Set(),once=new Set(),moved=[]
+  // The checks of a fix round looked at the fixes only, so they do not stand in for the real reviews.
+  const reviews=x=>judging(x)&&!x.plan&&!x.advice&&!x.sift&&!(merged&&x.mend),like=(x,y)=>x.role.toLowerCase()===y.role.toLowerCase(),same=(x,y)=>like(x,y)&&x.task===y.task,out=new Set(),once=new Set(),moved=[]
   items.forEach((x,i)=>{
     if(x.result!=='regrouped')return
     const end=items.findIndex((y,j)=>j>i&&(y.plan||y.merge&&!y.round)),crew=items.slice(i+1,end<0?undefined:end),to=crew.findLast(y=>reviews(y)&&like(x,y)&&y.selection&&!sameModel(y.selection,x.selection))
@@ -205,6 +207,8 @@ function inForce(items,merged){
 export const again=(items,round,merged)=>inForce(items,merged).map(({result,recheck,...x})=>({...x,round:round??(x.round||1)+1}))
 // The author fixes the findings, then every review since the author's last turn runs again.
 // After every so many rounds a new session looks at all of them together first: fresh, 0 for never.
+// The next step is the first of a fix round, and nobody has begun it.
+const mendAhead=o=>!!o.items[o.index]?.mend&&o.items[o.index-1]?.mend?.at!==o.items[o.index].mend.at&&!o.runs.some(r=>r.index>=o.index)
 function sendBack(o,r,fresh=0){
   const at=author(o),round=extra(o)+2,{result,...fix}=o.items[at]
   r.returned=true;o.findings={sid:r.sid,role:r.role}
@@ -257,7 +261,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   function commit(){
     check(!closed,'Workstreams stopped');tint();db.rev++
     for(const p of db.projects)for(const o of p.objectives){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open
-      const left=['verification','accepted'].includes(o.state)?gaps(p,o).map(g=>({key:g.key,...(g.in?{in:g.in}:{})})):[];if(left.length)o.gaps=left;else delete o.gaps}
+      const all=['verification','accepted'].includes(o.state)?gaps(p,o):[],who=o.state==='verification'&&all.length?hands(p,o,all,judging):new Map(),left=all.map(g=>({key:g.key,...(g.in?{in:g.in}:who.get(g.key))}));if(left.length)o.gaps=left;else delete o.gaps}
     // Work that is not written down could be done twice, so without a place to save nothing goes on.
     try{disk.save(JSON.stringify(db))}catch(e){closed=true;db.stopped={at:Date.now(),code:e.code||'unknown'};throw e}
   }
@@ -307,16 +311,30 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   function complete(p,o,note){
     if(o.parent)return mark(o,'merging',note)
     if(o.milestone&&parts(p,o).some(x=>x.state!=='accepted'||unanswered(p,x).length))return mark(o,o.state==='paused'?'paused':'running',note)
-    return recheckGaps(p,o)||mark(o,'verification',note)
+    return recheckGaps(p,o)||mendNow(p,o)||mark(o,'verification',note)
   }
   // The reviews wrote their findings at different times. Before the owner gets the list, one session compares it with the finished work.
   function recheckGaps(p,o){
-    if(db.sift===false)return false
+    if(db.sift===false||o.items.at(-1)?.mend)return false
     const list=stale(p,o),team=[...parts(p,o).flatMap(x=>x.items),...o.items].filter(x=>!x.merge&&!x.plan&&!x.advice&&!x.sift&&x.selection),by=team.findLast(reads)??team.findLast(judging)??team.at(-1)
     if(!list.length||!by||!o.tree||o.tree.removed)return false
     o.items.push({role:'Gap checker',mandate:'Compare the list of known gaps with the finished work.',scope:'read only',tools:'',selection:by.selection,...(by.fallbacks?{fallbacks:by.fallbacks}:{}),instance:1,instances:1,sift:list.map(g=>g.key),
       task:`Check ${list.length===1?'the known gap':'the '+list.length+' known gaps'} before the owner gets the list\nReviews let these points pass at different times. Find out which ones later work has fixed, which ones are the same fault, and which ones another objective already covers. Look for nothing new, judge nothing else and change nothing.`})
     const note='Checking the known gaps against the finished work';if(o.state==='paused')mark(o,'paused',note);else enqueue(o,note);return true
+  }
+  // Only small faults are left, and the team that did the work can fix them: that happens here, before the work is finished.
+  // By itself only once per plan. Reviews nearly always find something new, so more rounds might never end.
+  function mendNow(p,o){
+    if(!p.auto?.fix||o.unmended||o.acceptedAt||o.merged||!o.tree?.head||o.tree.removed)return false
+    const since=o.items.findLastIndex(x=>x.plan&&x.result!=='dropped'),tried=new Set(o.items.flatMap(x=>x.mend?.keys||[]))
+    if(o.items.slice(since+1).some(x=>x.mend))return false
+    return startMend(p,o,gaps(p,o).filter(g=>!g.in&&g.severity==='should'&&!tried.has(g.key)))
+  }
+  function startMend(p,o,list){
+    const steps=mendSteps(p,o,list,judging,again);if(!steps.length)return false
+    const n=steps[0].mend.keys.length,note=`Fixing ${n===1?'a small fault':n+' small faults'} before the work is finished`
+    o.items.push(...steps);for(const k of ['findings','scripts','from','unmended'])delete o[k]
+    if(o.state==='paused')mark(o,'paused',note);else enqueue(o,note);return true
   }
   const live=()=>all().filter(({o})=>o.live)
   // Paused at once by the owner (o.still): this objective or its milestone. Its session keeps its place in the work and goes on where it was.
@@ -754,8 +772,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // Existing IDs stay, because folders and branches carry them.
     if(a.op==='key'){p.key=projectKey(a.key,p);return commit()}
     if(a.op==='auto'){
-      const {start,plans,teams,results,gaps=false}=a;check(a.conflicts===undefined||typeof a.conflicts==='boolean','Choose who resolves conflicts');check([start,plans,teams,results,gaps].every(x=>typeof x==='boolean'),'Choose what happens without you');check(Number.isInteger(a.at)&&a.at>=1&&a.at<=10,'Choose 1–10 at once')
-      if(start||plans||teams||results||gaps)p.auto={start,plans,teams,results,gaps,at:a.at};else delete p.auto
+      const {start,plans,teams,results,gaps=false,fix=false}=a;check(a.conflicts===undefined||typeof a.conflicts==='boolean','Choose who resolves conflicts');check([start,plans,teams,results,gaps,fix].every(x=>typeof x==='boolean'),'Choose what happens without you');check(Number.isInteger(a.at)&&a.at>=1&&a.at<=10,'Choose 1–10 at once')
+      if(start||plans||teams||results||gaps||fix)p.auto={start,plans,teams,results,gaps,...(fix?{fix}:{}),at:a.at};else delete p.auto
       // On unless switched off, also without any other automation.
       if(a.conflicts===false)p.autoresolve=false;else if(a.conflicts){delete p.autoresolve;seen.clear()}
       delete p.pilot;handled.clear();pilotAt=0;return commit()
@@ -1100,6 +1118,16 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(o.items[o.index]?.sift&&!o.live&&['queued','paused','blocked'].includes(o.state),'No check of the known gaps is waiting')
       o.items.splice(o.index,1);delete o.preflight;o.sifted={at:Date.now(),drop:o.sifted?.drop||{},note:''};return complete(p,o,'The known gaps were not checked again')
     }
+    // The owner wants the picked gaps fixed right here, by the team that did the work.
+    if(a.op==='mend'){
+      check(o.state==='verification'&&!o.parent&&o.tree?.head&&!o.tree.removed,'Small faults can be fixed here when the work is finished and not accepted yet')
+      const list=pickGaps(p,o,a.gaps);check(list.length,'Choose which gaps to fix')
+      check(startMend(p,o,list),'Nobody in this team can fix these. Accept the work, and they can become an objective of their own.');return
+    }
+    if(a.op==='unmend'){
+      check(mendAhead(o)&&!o.live&&['queued','paused','blocked'].includes(o.state),'No fixes are waiting to start')
+      o.items.splice(o.index);delete o.preflight;o.unmended=true;return mark(o,'verification','The small faults stay on the list')
+    }
     if(a.op==='unmerge'){
       check(merging&&['paused','blocked'].includes(o.state),'No merge to cancel')
       let n=1;while(o.items[o.index+n]?.recheck)n++
@@ -1138,7 +1166,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const ask=text(a.text),at=Date.now();o.planner=selection(a.selection??o.planner,await route(true));const added=joined()
       ;(o.decisions??=[]).push({at,role:'Orchestrator',text:ask})
       o.items.push({role:'Orchestrator',mandate:'Plan the steps for the changes the owner asks for.',scope:'read only',tools:'',task:ask,selection:o.planner,instance:1,instances:1,plan:{at,...(added.length?{files:added}:{})}})
-      vetter(o,a);delete o.scripts;delete o.from;return enqueue(o,'Owner asked for changes')
+      vetter(o,a);delete o.scripts;delete o.from;delete o.unmended;return enqueue(o,'Owner asked for changes')
     }
     // The owner takes the request back. The result is as it was.
     if(a.op==='keep'){
@@ -1281,11 +1309,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const context=`Project: ${p.name}\nBrief: ${o.brief}${course}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${testRule(o,item)}`
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
     const advised=item&&!item.advice&&!reads(item)&&o.items[o.index-1]?.advice?'\nThe report of the Adviser is about all rounds so far. Follow it, unless it contradicts the objective.':''
-    const findings=item?.sift?sieve(p,o,item.sift,await tipOf(p).catch(()=>'')):item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}`:!found?'':checks(o)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
+    const findings=item?.sift?sieve(p,o,item.sift,await tipOf(p).catch(()=>''),makers(p,o,judging).map(x=>x.role)):item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}`:!found?'':checks(o)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
       `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.${advised}`
-    const asking=item?.sift?'':'The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. '+onCard+' If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model),checks(o)&&author(o)>=0,hosts.spots(p)):'')
+    const asking=item?.sift?'':item?.mend&&!judging(item)?'This is an extra round for small faults, so ask the owner nothing. What needs his decision or another role stays on the list: say so in your report. ':'The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. '+onCard+' If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge&&!item.mend?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model),checks(o)&&author(o)>=0,hosts.spots(p)):'')
     const ending=item?.sift?'End with a separate line WORK_DONE when the list is checked. Ask the owner nothing: what you are not sure about stays on the list.':item?.advice?'End with a separate line WORK_DONE when your advice is ready; the next session follows it. If the way to finish needs a decision that only the owner can make, such as stopping with known gaps, splitting the work or changing the goal, end with BLOCKED and ask him.':
-      checks(o)&&author(o)>=0?(reads(item)?'':`You may write files for your checks, but you do not repair the work yourself: what you find goes back to ${o.items[author(o)].role}, and then you check it again. `)+'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+(reads(item)?format:''):
+      checks(o)&&author(o)>=0?(reads(item)?'':`You may write files for your checks, but you do not repair the work yourself: what you find goes back to ${o.items[author(o)].role}, and then you check it again. `)+'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+(reads(item)?format+` The roles of this team that make changes: ${makers(p,o,judging).map(x=>x.role).join(', ')||o.items[author(o)].role}.`:''):
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
     const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.about?`(${y.role} asked: ${y.about.replace(/\s+/g,' ')}) Answer: `:y.note?`(to ${y.role} while it worked) `:''}${y.text}${y.files?.length?`\n  Files from the owner with this. Open the ones your work needs and leave them where they are:${named(y.files)}`:''}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team&&!y.note)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
@@ -1594,6 +1622,11 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const by=o.items[o.index];r.art=undefined
     if(r.commit&&!by?.merge&&!artist(by)){const files=await art3dFiles(o.tree.cwd,r.commit).catch(()=>[]);if(files.length)r.art=files.slice(0,50)}
     delete o.unsaved;r.passed=true;o.index++
+    if(by?.mend){
+      // Nothing was changed, so there is nothing to check.
+      if(!judging(by)&&(!o.items[o.index]||judging(o.items[o.index]))&&!o.runs.some(x=>x.commit&&o.items[x.index]?.mend?.at===by.mend.at))o.items.splice(o.index)
+      else if(judging(by))o.sifted={...o.sifted,at:Date.now(),drop:{...o.sifted?.drop,...mended(by,r)},note:o.sifted?.note||''}
+    }
     if(r.commit)await survey(p,o)
     const note=by?.sift?o.sifted?.note:r.commit?`${r.role} committed ${r.commit.slice(0,10)}${r.art?'. It changed 3D files, which only the 3D Artist should do: '+r.art.slice(0,3).join(', '):''}`:''
     return o.index===o.items.length?complete(p,o,note):mark(o,o.state==='paused'?'paused':'queued',note)

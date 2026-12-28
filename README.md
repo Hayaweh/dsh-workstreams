@@ -34,7 +34,7 @@ A reviewer names the version it checked, the tests it ran and what must change. 
 ![A review that asks for changes: one finding that must be fixed, one idea, the tests that were run, and buttons to choose what happens next](docs/images/review.png)
 
 - **Plans can be checked too.** Let a second model look at a plan before you do. It finds missing requirements, wrong claims about your project and objectives that would get in each other’s way, and the planner corrects them.
-- **Small faults are not forgotten.** Reviews may let small gaps and ideas pass. When you accept the work, tick the ones you want fixed, and they become an objective in the backlog. Before that, a session can check which gaps are still real.
+- **Small faults are not forgotten.** Reviews may let small gaps and ideas pass. When you accept the work, tick the ones you want fixed, and they become an objective in the backlog. Before that, a session can check which gaps are still real, and the team that did the work can fix the small faults it is able to fix.
 - **Long back and forth gets a fresh look.** If you allow many rounds, an Adviser reads the findings of all of them after every five and says why the work keeps coming back.
 
 ## Several teams at once
@@ -79,7 +79,7 @@ The timeline shows when each role worked, across all your projects, and what hel
 ## Leave it running
 
 - **Ask one chat instead of reading every report.** Each project has a *lead* that knows its board, reports and files. Ask what is stuck or what should come next, and let it propose your next milestone. Nothing changes before you press **Do it**. The direction you keep there goes to every planner.
-- **It can work while you are away.** Per project you switch on what may happen without a click: start approved plans, approve plans, approve other teams, accept results, and turn known gaps into new objectives. All of it is off at first.
+- **It can work while you are away.** Per project you switch on what may happen without a click: start approved plans, approve plans, approve other teams, accept results, fix small faults first, and turn known gaps into new objectives. All of it is off at first.
 - **Decide from your phone.** Connect Discord, and you get a message when you are needed, with buttons to answer. If you allow it, you can also approve plans, permit a command and accept results there.
 - **Get a daily report** in Discord: what was finished, what it cost and where the time went, at a time you choose.
 - **It survives a restart.** After a crash or restart, sessions go on where they stopped, and a question that waits for you stays open. If it is not clear what happened, the objective pauses and says so.

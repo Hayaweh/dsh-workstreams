@@ -108,4 +108,37 @@ try{
   await act('startDraft',auto1.id,{selection:claude});await ticks();await turn(auto1.id,'{}');await act('approve',auto1.id,{items:feature,preset:''});await ticks();await work(auto1.id,'weeds.txt',['should','Roots']);await ticks(3);assert.deepEqual([get(auto1.id).state,get(auto1.id).unsifted,mended().length],['accepted',true,before+1],'this would never end')
   const c=await begin('Fence');await work(c,'fence.txt',['idea','Paint it']);await ticks(3);assert.deepEqual([get(c).state,get(c).unsifted],['accepted',undefined],'ideas alone ask for nothing')
   console.log('PASS gaps of a milestone, accepted by itself, with and without the switch')
+
+  // --- The fix round: the team that did the work fixes the small faults before the work is finished
+  const says=(list,extra={})=>`Fine.\n${F}review\n${JSON.stringify({commit:'',tests:[],findings:list.map(([severity,title,fixer,where='a.txt:1'])=>({severity,title,where,fixer,detail:'Because '+title})),...extra})}\n${F}\nWORK_DONE`,steps=o=>get(o).items.map(x=>x.role+(x.mend?'+':'')+(x.round>1?x.round:''))
+  await auto({fix:true});assert.equal(P().auto.fix,true);const q=await begin('Bridge');put(q,'bridge.txt');await turn(q,'Built\nWORK_DONE');assert.match(last(),/Under fixer put who can fix it/);assert.match(last(),/The roles of this team that make changes: Engineer\./)
+  const base=()=>get(q).tree.head.slice(0,12),was=base();await turn(q,says([['should','Rust','Engineer'],['idea','Flags','Engineer'],['should','Statue','3D Artist'],['should','Sign','Reviewer']]))
+  assert.deepEqual([get(q).live?.role,get(q).gaps,get(q).note],['Engineer',undefined,get(q).note]);assert.deepEqual(steps(q),['Engineer','Reviewer','Engineer+','Reviewer+']);assert.match(last(),/Fix 2 known gaps before the work is finished/);assert.match(last(),/1\. Rust[^]*2\. Sign/);assert.ok(!/\d\. (Statue|Flags)/.test(last()),'another role and ideas are left out');assert.match(last(),/ask the owner nothing/);assert.ok(!/OWNER DECISION/.test(last()))
+  // Sent back like any other work, then only the fixes are judged
+  put(q,'rust.txt');await turn(q,'Built\nWORK_DONE');assert.match(last(),new RegExp('git diff '+was+' HEAD'));assert.match(last(),/"fixed":\[1,3\]/);await turn(q,'Wrong paint\nCHANGES_NEEDED');assert.deepEqual(steps(q),['Engineer','Reviewer','Engineer+','Reviewer+','Engineer+2','Reviewer+2']);assert.match(last(),/Wrong paint/)
+  put(q,'rust2.txt');await turn(q,'Built\nWORK_DONE');await turn(q,says([['should','Bolts','Engineer']],{fixed:[1,9,'x']}))
+  assert.deepEqual([get(q).state,steps(q).length],['verification',6],'once, although the last review found something new')
+  const names=o=>get(o).gaps.map(g=>{const [id,sid,i]=g.key.split('|');return [get(id).runs.find(r=>r.sid===sid).review.findings[i].title,g.by??g.needs]})
+  assert.deepEqual(names(q),[['Statue','3D Artist'],['Sign','Engineer'],['Bolts','Engineer'],['Flags','Engineer']],'only what the review saw fixed comes off, and nothing older gets lost');assert.match(Object.values(get(q).sifted.drop)[0].fixed,/checked by Reviewer/)
+  // The owner picks more himself, also ideas. What needs another role is no reason to start
+  const key=(o,name)=>get(o).gaps[names(o).findIndex(x=>x[0]===name)].key;await assert.rejects(act('mend',q,{gaps:[key(q,'Statue')]}),/Nobody in this team/);await assert.rejects(act('mend',q,{gaps:[]}),/Choose/);assert.equal(get(q).state,'verification')
+  await act('mend',q,{gaps:[key(q,'Statue'),key(q,'Flags')]});assert.match(get(q).note,/Fixing a small fault/);await ticks();assert.match(last(),/1\. Flags/);assert.ok(!/\d\. Statue/.test(last()))
+  // Nothing had to be changed: no review
+  await turn(q,'Already there\nWORK_DONE');assert.deepEqual([get(q).state,steps(q).length,get(q).gaps.length],['verification',7,4])
+  // Left alone by the owner before anything started. A restart keeps that
+  left.openai=1;left.anthropic=1;await act('mend',q,{gaps:[key(q,'Bolts')]});assert.deepEqual([get(q).state,!!get(q).live],['queued',false]);app.close();open();await act('unmend',q);assert.deepEqual([get(q).state,steps(q).length,get(q).gaps.length],['verification',7,4]);await assert.rejects(act('unmend',q),/No fixes/);left.openai=90;left.anthropic=90;await ticks()
+  // What is left goes into the backlog when it is accepted, and a merge check later uses the real review
+  await act('accept',q,{merge:true,gaps:[key(q,'Statue')]});assert.equal(get(q).state,'accepted');assert.match(mended()[0].goal,/1\. Statue/)
+  console.log('PASS a fix round for small faults that the team can fix')
+
+  // --- 3D files need the 3D Artist, whoever is named. Ideas alone, or nothing for this team: no round
+  const z=await begin('Gate');put(z,'gate.txt');await turn(z,'Built\nWORK_DONE');await turn(z,says([['should','Hinge','Engineer','art/gate.glb'],['should','Name','Owner'],['idea','Moat']]));assert.deepEqual([get(z).state,names(z)],['verification',[['Hinge','3D Artist'],['Name','Owner'],['Moat','Engineer']]])
+  // A milestone: the check of the list says who is missing, the team of the part fixes the rest in the finished whole
+  await act('plan',null,{goal:'Harbour',selection:claude,milestone:true});const y=by('Harbour').id;await ticks();await turn(y,JSON.stringify({objectives:['Pier','Crane'].map((goal,i)=>({id:String(i+1),goal,after:[],team:'Pair',tasks:['do','check']}))}));await act('approveMilestone',y,get(y).proposal);await ticks()
+  await work(by('Pier').id,'pier.txt',['should','Planks']);await work(by('Crane').id,'crane.txt',['should','Hook']);await ticks();assert.equal(get(y).live.role,'Gap checker');assert.match(last(),/The roles of the team that make changes: Engineer\./)
+  await turn(y,`Looked.\n${F}gaps\n{"fixed":[],"needs":[{"gap":2,"role":"Sound Designer"},{"gap":7,"role":"X"}]}\n${F}\nWORK_DONE`);await ticks();assert.deepEqual([get(y).live?.role,steps(y)],['Engineer',['Gap checker','Engineer+','Reviewer+']]);assert.match(last(),/1\. (Planks|Hook)/);assert.equal(last().match(/\d\. (Planks|Hook)/g).length,1)
+  put(y,'planks.txt');await turn(y,'Built\nWORK_DONE');await turn(y,says([],{fixed:[1]}));assert.deepEqual([get(y).state,steps(y).length,names(y).map(x=>x[1])],['verification',3,['Sound Designer']],'no second check of the list')
+  // The page shows it, and off stays off
+  await auto({});assert.equal(P().auto,undefined);const w=await begin('Moor');await work(w,'moor.txt',['should','Fog']);assert.deepEqual([get(w).state,get(w).gaps[0].by],['verification','Engineer'])
+  console.log('PASS who can fix a gap, milestones, and without the switch')
 }finally{app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

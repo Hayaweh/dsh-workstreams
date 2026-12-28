@@ -457,7 +457,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   const planned=(o,r)=>!r.vets&&(r.index<0||!!o.items[r.index]?.plan&&r.role===o.items[r.index].role)
   // The first step that can still be changed, and how many steps count for the size of the team.
   const open1=o=>Math.max(0,o.index)+(o.items[o.index]?.plan?1:0)
-  const sized=items=>items.slice(items.findLastIndex(x=>x.plan)+1).filter(x=>!x.round&&!x.merge&&!x.sift).length
+  const sized=items=>items.slice(items.findLastIndex(x=>x.plan)+1).filter(x=>!x.round&&!x.merge&&!x.sift&&!x.mend).length
   const begun=x=>!!x.live||x.runs.some(r=>r.index>=0)
   const alike=(a,b)=>a?.provider===b?.provider&&a?.model===b?.model&&(a?.reasoningEffort||'')===(b?.reasoningEffort||'')
   // Other models for work that was already approved, one choice for each role of each team.
@@ -552,7 +552,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const joining=(p,o)=>{const m=o.parent&&o.state==='queued'&&!o.live&&bookOf(p).ids.get(o.parent);return m&&m.items[m.index]&&!['paused','blocked'].includes(m.state)?m:null}
   const takesIn=m=>`${m.key||title(m)} takes in the current project version first, and this one starts from the result. It cannot start before that, also when places are free.`
   // A milestone also runs while only its objectives work, so its card says what its own session does.
-  const ownWork=o=>{const x=o.items[o.index];return !o.milestone||!o.live||status(o)!=='Running'?'':!x||x.plan?'Planning':x.merge?'Resolving a conflict':x.recheck?'Checking the merge':x.sift?'Checking the known gaps':o.live.role+' at work'}
+  const ownWork=o=>{const x=o.items[o.index];return !o.milestone||!o.live||status(o)!=='Running'?'':!x||x.plan?'Planning':x.merge?'Resolving a conflict':x.recheck?'Checking the merge':x.sift?'Checking the known gaps':x.mend?'Fixing small faults':o.live.role+' at work'}
   // Which review round the work is in, for work that goes back and forth.
   const roundOf=o=>o.milestone||['accepted','backlog','verification','merging'].includes(o.state)?0:o.items.slice(0,o.index+1).findLast(x=>x.round)?.round||0
   const rounds1=o=>roundOf(o)>1&&h('span',{className:'count round'+(roundOf(o)>5?' warn':''),title:`The work was sent back ${roundOf(o)-1} ${roundOf(o)===2?'time':'times'}`},'Round '+roundOf(o))
@@ -1288,7 +1288,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     // The current step starts anew: its last session is history, and it may have had another model.
     const again=i=>i===done&&!o.live&&['queued','waiting','paused'].includes(o.state),dry1=x=>x.selection&&models?.length>0&&!offered(models,spareOf(models,x))
     const vetLine=(r,key,n)=>line(key,'Plan review'+(n?' · Again':''),[r],{tone:colors[o.live?.sid===r.sid?1:3],label:o.live?.sid===r.sid?status(o,true):result(o,r)[0]})
-    const checks1=i=>o.runs.filter(r=>r.vets&&r.index===i),steps=o.items.map((x,i)=>[line(i,`${i+1}. ${x.role}${x.scope==='full access'?' · Full access':''}${x.plan?' · Plan for your changes':''}${x.round>1?' · Round '+x.round:''}${typeof x.on==='string'?' · on '+seatName(x.on):''}`,o.runs.filter(r=>r.index===i&&!r.vets),{task:x.task,seat:ahead(o).some(y=>y.item===x)&&!x.merge&&!x.plan&&seatPick(x.on,on=>act('place',{index:i,role:x.role,on:on??null})),selection:x.selection,again:again(i),off:i>done,
+    const checks1=i=>o.runs.filter(r=>r.vets&&r.index===i),steps=o.items.map((x,i)=>[line(i,`${i+1}. ${x.role}${x.scope==='full access'?' · Full access':''}${x.plan?' · Plan for your changes':''}${x.mend?' · Small faults':''}${x.round>1?' · Round '+x.round:''}${typeof x.on==='string'?' · on '+seatName(x.on):''}`,o.runs.filter(r=>r.index===i&&!r.vets),{task:x.task,seat:ahead(o).some(y=>y.item===x)&&!x.merge&&!x.plan&&seatPick(x.on,on=>act('place',{index:i,role:x.role,on:on??null})),selection:x.selection,again:again(i),off:i>done,
       tone:i===done?shade(o):colors[i<done?ends[x.result]?2:3:0],label:i<done?ends[x.result]||'✓ Done':i===done?again(i)&&o.state==='queued'&&dry1(x)?'Waiting for quota':status(o,true):'Not started'}),...checks1(i).map((r,n)=>vetLine(r,'v'+i+'-'+n,n))])
     const fold=Math.min(done,steps.length)-2,past=fold>2?steps.splice(0,fold):[]
     const limit=!o.milestone&&!['accepted','staffing'].includes(o.state)&&o.items.some(x=>x.scope==='read only')
@@ -1424,9 +1424,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // A switch with its name and what it does.
   const flip=(key,name,help,state,go)=>h('button',{key,role:'switch','aria-checked':state,'aria-label':name,className:'auto1'+(key==='all'?' all':'')+(state===true?' on':state==='mixed'?' part':''),onClick:go},h('span',null,h('strong',null,name),h('small',null,help)),h('i',{'aria-hidden':true}))
   // What the reviews let pass. The engine names them; the texts are in the reports.
-  const gapsOf=(p,o,list=o.gaps||[])=>list.flatMap(({key,in:to})=>{
+  const gapsOf=(p,o,list=o.gaps||[])=>list.flatMap(({key,in:to,by,needs})=>{
     const [id,sid,n]=key.split('|'),x=p.objectives.find(y=>y.id===id),r=x?.runs.find(y=>y.sid===sid),f=r?.review?.findings[n]
-    return f?[{key,x,role:r.role,f,to:to&&p.objectives.find(y=>y.id===to)}]:[]
+    return f?[{key,x,role:r.role,f,to:to&&p.objectives.find(y=>y.id===to),by,needs}]:[]
   })
   // What the check took off the list, with the reason.
   const settled=(p,o)=>{const on=new Set((o.gaps||[]).map(g=>g.key)),drop=Object.entries(o.sifted?.drop||{}).filter(([key])=>!on.has(key));return gapsOf(p,o,drop.map(([key])=>({key}))).map(g=>({...g,why:o.sifted.drop[g.key]}))}
@@ -1434,9 +1434,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const gone=settled(p,o),reason=({same,in:to,fixed})=>same?'Same as: '+(gapsOf(p,o,[{key:same}])[0]?.f.title||'another gap'):to?'Planned in '+(p.objectives.find(x=>x.id===to)?.key||'another objective'):'Fixed: '+fixed
     const free=list.filter(g=>!g.to),set=(key,on)=>tick(on?[...ticks,key]:ticks.filter(k=>k!==key))
     return h('details',{className:'gaps',open:o.state==='verification'||!!o.unsifted},h('summary',null,'Known gaps',h('span',{className:'count'},free.length||list.length)),
-      h('p',null,'The reviews found these and let them pass. '+(free.length?'Choose what you want fixed later.':list.length?'All of them have an objective.':'Nothing is left to fix.')),
-      h('ul',null,...list.map(({key,x,role,f,to})=>h('li',{key},h('label',null,!to&&h('input',{type:'checkbox',checked:ticks.includes(key),onChange:e=>set(key,e.target.checked)}),
-        h('span',null,h('span',{className:'name'},chip({must:'Must fix',should:'Should',idea:'Idea'}[f.severity],tones[f.severity]),h('strong',null,f.title)),h('small',null,[x!==o&&x.key,role,f.where].filter(Boolean).join(' · ')))),
+      h('p',null,'The reviews found these and let them pass. '+(free.length?'Choose what you want fixed.':list.length?'All of them have an objective.':'Nothing is left to fix.')),
+      h('ul',null,...list.map(({key,x,role,f,to,needs})=>h('li',{key},h('label',null,!to&&h('input',{type:'checkbox',checked:ticks.includes(key),onChange:e=>set(key,e.target.checked)}),
+        h('span',null,h('span',{className:'name'},chip({must:'Must fix',should:'Should',idea:'Idea'}[f.severity],tones[f.severity]),h('strong',null,f.title)),h('small',null,[x!==o&&x.key,role,f.where,needs&&(/^owner$/i.test(needs)?'Needs you':'Needs another role: '+needs)].filter(Boolean).join(' · ')))),
         to&&h('button',{className:'link',onClick:()=>show(to.id)},'In '+to.key),f.detail&&h('details',null,h('summary',null,'Details'),h('p',null,...inline(f.detail)))))),
       free.length>1&&row(btn('Choose all',()=>tick(free.map(g=>g.key))),btn('Tick none',()=>tick([]))),foot,
       gone.length>0&&h('details',{className:'gone'},h('summary',null,'Taken off the list',h('span',{className:'count'},gone.length)),h('p',null,'A session compared the list with the finished work.'),h('ul',null,...gone.map(({key,x,role,f,why})=>h('li',{key},h('strong',null,f.title),h('small',null,[x!==o&&x.key,role].filter(Boolean).join(' · ')),h('p',null,...inline(reason(why))))))))
@@ -1450,7 +1450,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     // Conflicts come first once the owner can do something about them. Hooks stay above every early return.
     const canResolve=o.tree&&!o.tree.removed&&!o.live&&['paused','blocked','verification','accepted'].includes(o.state)
     const hits=merging?[]:clash.filter(c=>c.conflict),shared=merging?[]:clash.filter(c=>!c.conflict),due=hits.length>0&&canResolve&&o.state!=='paused',[view,look]=K('view '+o.id,due&&!asks?'conflicts':'work')
-    const known=o.parent?[]:gapsOf(p,o),[marked,tick]=K('gaps '+o.id,null),ticks=known.filter(g=>!g.to&&(marked?marked.includes(g.key):g.f.severity!=='idea')).map(g=>g.key),pick=known.length?{gaps:ticks}:{}
+    const known=o.parent?[]:gapsOf(p,o),[marked,tick]=K('gaps '+o.id,null),ticks=known.filter(g=>!g.to&&(marked?marked.includes(g.key):g.f.severity!=='idea')).map(g=>g.key),pick=known.length?{gaps:ticks}:{},here=known.filter(g=>g.by&&ticks.includes(g.key))
     if(o.state==='backlog'){
       const deps=needs(p,o),waits=deps.some(x=>x.state!=='accepted'),plan=o.proposal?.objectives.map(x=>x.goal.trim().split('\n')[0])??o.items.map(x=>x.role+': '+x.task.split('\n')[0])
       const turn=p.auto?.start&&(p.auto.plans||o.ready)&&h('div',null,h('aside',null,o.hold?'On hold: it does not start by itself.':'Starts by itself when it is its turn.'),row(!o.hold&&btn('Do this next',()=>act('first')),btn(o.hold?'Release':'Hold',()=>act('hold',{on:!o.hold}))))
@@ -1479,7 +1479,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       !o.live&&['queued','blocked','paused'].includes(o.state)&&o.runs.at(-1)?.host&&o.runs.at(-1).void&&!o.runs.at(-1).left&&o.runs.at(-1).index===o.index&&o.runs.at(-1).access?.sandbox!=='read-only'&&savedWork(o.runs.at(-1),act),
       o.live&&o.testing&&!o.input&&h('aside',null,!o.open?.length&&h('strong',null,'Nothing for you to do. '),o.testing==='command'?`${o.live.role} started a command and goes on by itself when it ends${o.job?` (running since ${new Date(o.job.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})})`:''}. `:o.testing==='running'?`${o.live.role} runs a full test and goes on by itself when it ends. `:`${o.live.role} is in line for its turn to run a full test, and goes on by itself. `,pausing(o)&&'You paused this, so nothing new starts after this step. ',o.testing==='command'&&o.job&&h('code',null,o.job.label)),
       finished&&!up&&!o.merged&&o.tree?.head&&h('aside',null,'Merging adds this work to the branch open in your project folder. '+(synced(p)?`It gets the newest commits from ${p.sync.remote} first and pushes the result, including commits of yours that are not pushed yet. `:'It is not pushed. ')+'It stops if local edits or conflicts are in the way, or if the work changes scripts that Git hooks run.'),
-      finished&&(known.length>0||settled(p,o).length>0)&&h(Gaps,{key:'gaps',p,o,list:known,ticks,tick,show,foot:o.state==='verification'?h('p',{className:'then',role:'status'},ticks.length?`Accepting also puts one objective for ${plural(ticks.length,'gap')} in the backlog, under Fixes for known gaps.`:'Accepting creates nothing for these. You can still do it afterwards.'):
+      finished&&(known.length>0||settled(p,o).length>0)&&h(Gaps,{key:'gaps',p,o,list:known,ticks,tick,show,foot:o.state==='verification'?h('div',null,here.length>0&&row(btn(`Fix ${plural(here.length,'gap')} now`,()=>act('mend',{gaps:here.map(g=>g.key)})),h('small',null,`${listOf([...new Set(here.map(g=>g.by))])} did this work and can fix it here. The reviews check it, then the work is ready again.${here.length<ticks.length?' The rest is not for this team and stays on the list.':''}`)),h('p',{className:'then',role:'status'},ticks.length?`Accepting also puts one objective for ${plural(ticks.length,'gap')} in the backlog, under Fixes for known gaps.`:'Accepting creates nothing for these. You can still do it afterwards.')):
         known.some(g=>!g.to)&&row(h('button',{className:'primary',disabled:!ticks.length,onClick:async()=>{const old=new Set(p.objectives.map(x=>x.id)),v=await act('gaps',{gaps:ticks}),made=v&&v.projects?.find(x=>x.id===p.id)?.objectives.find(x=>x.fixes?.of===o.id&&!old.has(x.id));if(made)show(made.id)}},ticks.length?`Create an objective for ${plural(ticks.length,'gap')}`:'Create an objective'),o.unsifted&&btn('None of these',()=>act('gaps',{gaps:[]})))}),
       o.state==='verification'&&!up&&h(Changes,{key:'changes',o,act,models}),o.items[o.index]?.plan&&h(Changes,{key:'wanted',o,act,models}),
       resting&&o.state==='paused'&&!o.still&&h('aside',null,'Sessions that were already running may still finish. Nothing new starts until you continue.')),
@@ -1492,6 +1492,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       ...(o.open||[]).map(x=>h(AskOwner,{key:'ask'+x.sid,o,x,act})),
       asks&&h(Decide,{key:o.runs.length,o,up,act,report:asked,models,presets}),
       o.items[o.index]?.sift&&!o.live&&['queued','paused','blocked'].includes(o.state)&&h('section',null,h('aside',null,'The work is finished. Before you get the list of known gaps, a session takes off what is already fixed or named twice.'),row(btn('Skip this check',()=>act('unsift')))),
+      o.items[o.index]?.mend&&o.items[o.index-1]?.mend?.at!==o.items[o.index].mend.at&&!o.live&&!o.runs.some(r=>r.index>=o.index)&&['queued','paused','blocked'].includes(o.state)&&h('section',null,h('aside',null,'The work passed its reviews. The team that did it fixes the small faults they left, then it is finished.'),row(btn('Skip the fixes',()=>act('unmend')))),
       o.vet&&o.vet.phase!=='done'&&!o.live&&['queued','paused','blocked'].includes(o.state)&&h('section',null,h('aside',null,vets?'The plan is ready. '+(o.checker?.model??'Another model')+' checks it before you get it.':'The plan is ready, but the plan reviewer found points to change. The planner corrects it first.'),row(btn('Show me the plan now',()=>act('unvet')))),
       o.state==='staffing'&&h(Vetted,{key:'vetted',v:o.vet}),
       merging&&['paused','blocked'].includes(o.state)&&h('section',null,h('aside',null,drop?'Discards this merge attempt and its edits. Earlier commits stay.':'A merge is in progress in this worktree.'),
@@ -1538,6 +1539,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     ['teams','Auto-approve team revisions','When an agent finds that a role is missing, the team it suggests takes over. New roles, full access to your PC and other questions still wait for you.'],
     ['results','Auto-accept results','Finished work goes into your project at once, and is pushed if syncing is on. There is no time to ask for changes first.'],
     ['conflicts','Auto-resolve conflicts','When finished work conflicts with the project, a session of the model that did the work combines both, and the reviews run again. You are asked only when the two goals contradict each other. When this is off, conflicts wait until you choose Resolve conflict.'],
+    ['fix','Auto-fix small faults','When only small faults are left, the team that did the work fixes them before the work is finished, and its reviews check that. This happens once. What needs a role that the team does not have stays on the list of known gaps, and so do ideas.'],
     ['gaps','Auto-create objectives for gaps','Reviews let small faults pass. When work is accepted by itself or from Discord, they become one objective in the backlog, under Fixes for known gaps. Automatic starts come to it last. Ideas are left out, and so are gaps found while fixing gaps. You find those on the accepted work.']]
   const automatic=(p,k)=>k==='conflicts'?p.autoresolve!==false:!!p.auto?.[k]
   function Automations({p,act}){

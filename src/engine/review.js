@@ -4,9 +4,10 @@ import {loose} from './loose.js'
 const fence='```'
 export const format=`Put your evidence just before that last line, as one block in exactly this form (valid JSON, empty lists are fine):
 ${fence}review
-{"commit":"what git rev-parse --short=12 HEAD prints in your worktree","tests":[{"name":"what you ran","result":"pass, fail or skipped","detail":"numbers, or why it was skipped"}],"findings":[{"severity":"must, should or idea","title":"one line","where":"file:line","detail":"what is wrong and how you know"}]}
+{"commit":"what git rev-parse --short=12 HEAD prints in your worktree","tests":[{"name":"what you ran","result":"pass, fail or skipped","detail":"numbers, or why it was skipped"}],"findings":[{"severity":"must, should or idea","title":"one line","where":"file:line","fixer":"role","detail":"what is wrong and how you know"}]}
 ${fence}
 Use must only for what has to change before this can pass. List every check you really ran, and each finding once: the block holds the details, so keep the text around it short.
+Under fixer put who can fix it: a role of this team that makes changes, or, if it needs a skill that none of them has, such as new 3D models or sounds, the role that is missing. Put Owner if only he can do or decide it.
 The owner gets the should and idea findings as a list of work for later, so write each one so that it can be understood on its own. Include what he or an earlier step knowingly left for later. In a new round, list again what is still open: what is missing from your last block counts as done. This does not make anything less strict: what the objective or the project rules require is a must and has to be fixed now.`
 
 const block=/(?:^|\n)[ \t]*```+[ \t]*(review|json)[^\n]*\n([\s\S]*?)\n[ \t]*```+[ \t]*(?=\n|$)/gi
@@ -19,9 +20,10 @@ function parse(kind,text){
   const severity=s=>/^(must|block|critical|high)/i.test(s)?'must':/^(should|major|medium)/i.test(s)?'should':'idea'
   return {
     ...(Array.isArray(v.open)?{open:v.open.map(Number).filter(Number.isInteger)}:{}),
+    ...(Array.isArray(v.fixed)?{fixed:v.fixed.map(Number).filter(n=>Number.isInteger(n)&&n>0).slice(0,500)}:{}),
     commit:/^[0-9a-f]{7,64}$/i.test(String(v.commit).trim())?String(v.commit).trim().toLowerCase():'',
     tests:list(v.tests).map(x=>({name:cut(x.name,200)||'Unnamed check',result:result(cut(x.result,40)),detail:cut(x.detail,600)})),
-    findings:list(v.findings).map(x=>({severity:severity(cut(x.severity,40)),title:cut(x.title,300)||cut(x.detail,300)||'Untitled',where:cut(x.where,300),detail:cut(x.detail,1500)}))
+    findings:list(v.findings).map(x=>({severity:severity(cut(x.severity,40)),title:cut(x.title,300)||cut(x.detail,300)||'Untitled',where:cut(x.where,300),...(cut(x.fixer,60)?{fixer:cut(x.fixer,60)}:{}),detail:cut(x.detail,1500)}))
   }
 }
 const blocks=reply=>[...reply.matchAll(block)].map(m=>({at:m.index,end:m.index+m[0].length,value:parse(m[1].toLowerCase(),m[2])})).filter(x=>x.value)
