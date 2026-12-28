@@ -1842,10 +1842,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const brief=f=>f?[{windows:'Windows',linux:'Linux',macos:'macOS'}[f.system]||f.system,f.memory&&f.memory+' GB',f.gpus&&f.gpus[0]&&f.gpus[0].name.replace(/NVIDIA |GeForce |AMD |Radeon /g,'')].filter(Boolean).join(' · '):''
   const listOf=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1)
   function Machines({db,run,models}){
-    const v=db.hosts||{list:[],here:{},network:{}},[adding,add]=S(false),[code,write]=S(''),[drop,ask]=S(''),[busy,wait]=S(false),[open,show]=K('machine open',''),[part,choose]=K('machine project',''),[find,seek]=S(''),[menu,point]=S(''),[form,draw]=S(null),[panel,flap]=S(''),[tool,type]=S(''),[by,pickBy]=S(null),[hidden,hide]=S(''),away=db.works
+    const v=db.hosts||{list:[],here:{},network:{}},[adding,add]=S(false),[code,write]=S(''),[drop,ask]=S(''),[busy,wait]=S(false),[open,show]=K('machine open',''),[part,choose]=K('machine project',''),[find,seek]=S(''),[menu,point]=S(''),[form,draw]=S(null),[panel,flap]=S(''),[tool,type]=S(''),[by,pickBy]=S(null),[hidden,hide]=S(''),[seeks,search]=S(''),away=db.works
     const go=async(op,data,seen)=>{wait(true);try{return await run(op,data,seen)}finally{wait(false)}},copy=x=>navigator.clipboard?.writeText(x)
     const runs=id=>db.projects.flatMap(p=>p.objectives.filter(o=>o.live&&(o.live.host||'')===id).map(o=>({p,o})))
-    const all=[{id:'',name:v.here.name||'This PC',here:true,on:true,facts:v.here.facts,tags:v.here.tags,jobs:v.here.jobs||[],limit:db.limit||2,tools:true},...(db.machines||[]).map(m=>{const live=v.list.find(x=>x.id===m.id)||{};return {...m,...live,name:m.name,facts:live.facts||m.facts}})].map(m=>{
+    const all=[{id:'',name:v.here.name||'This PC',here:true,on:true,facts:v.here.facts,tags:v.here.tags,jobs:v.here.jobs||[],looked:v.here.looked,limit:db.limit||2,tools:true},...(db.machines||[]).map(m=>{const live=v.list.find(x=>x.id===m.id)||{};return {...m,...live,name:m.name,facts:live.facts||m.facts}})].map(m=>{
       const why=m.here?'':!m.on?(m.gone?'no contact for '+quietFor(m.gone):'not connected'):m.old?'its version does not fit':m.updating?'being updated':m.off?'paused':m.paused?'paused there':''
       const list=runs(m.id),busy=list.filter(x=>going(x.o));return {...m,list,busy,rests:list.length-busy.length,why,key:m.id||'here'}}),named=id=>(all.find(m=>m.id===id)||{name:'a removed computer'}).name
     const fit=(p,m)=>v.fit?.[p.id]?.[m.id]||{},needs=p=>v.needs?.[p.id]||{list:[],hints:[]},takes=(p,m)=>!fit(p,m).no&&(m.here||!fit(p,m).missing)
@@ -1870,9 +1870,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     ].filter(Boolean).filter(x=>!hidden.includes('|'+x[0]+'|'))
     const underway=m=>(m.jobs||[]).filter(j=>j.state!=='failed'),stage=j=>j.state==='waiting'?'waits for the one before it':j.state==='unpacking'?'is being unpacked':'is being downloaded'+(j.part?' · '+j.part+'%':''),doing=(m,list=underway(m))=>list.map(j=>h('p',{key:'doing '+j.need,className:'fLine'},h('b',null,nameOfNeed(j.need)),h('small',null,stage(j))))
     // The server says which ones Workstreams can install, and gives a command for some of the others.
-    const fetchTools=(list,m,p)=>{
+    // A tool that was just installed by hand does not have to wait for the next look, which comes every ten minutes.
+    const checkOn=(of,key=of.map(m=>m.key).join())=>of.length>0&&of.every(m=>m.on&&m.tools)&&h('button',{key:'check',title:'Looks for all tools on '+listOf(of.map(m=>m.name))+' now. Otherwise that happens every ten minutes.',onClick:async()=>{search(key);try{for(const m of of)await go('machineTools',{id:m.id,look:true})}finally{search('')}}},seeks===key?'Checking…':'Check again')
+    const lookedAt=m=>m.on&&m.looked&&h('small',{key:'looked'},'Last checked '+(Date.now()-m.looked<60000?'just now':quietFor(m.looked)+' ago')+'.')
+    const fetchTools=(list,m,p,of=[m])=>{
       const can=list.some(x=>x.able)&&m&&m.on&&m.tools&&!underway(m).length,hand=list.filter(x=>!x.able&&x.command)
-      return [can&&btn('Install',()=>go('machineTools',{id:m.id,...(p?{project:p.id}:{})})),...hand.map(x=>h('button',{key:x.need,title:x.command,onClick:()=>copy(x.command)},hand.length>1||can?'Copy command for '+x.label:'Copy install command'))]
+      return [can&&btn('Install',()=>go('machineTools',{id:m.id,...(p?{project:p.id}:{})})),...hand.map(x=>h('button',{key:x.need,title:x.command,onClick:()=>copy(x.command)},hand.length>1||can?'Copy command for '+x.label:'Copy install command')),m&&!underway(m).length&&checkOn(of)]
     }
     const titles={dotnet:'.NET',node:'Node',python:'Python',godot:'Godot',blender:'Blender','git-lfs':'Git LFS',git:'Git',go:'Go',cargo:'Rust',cmake:'CMake',ffmpeg:'FFmpeg',docker:'Docker',java:'Java'}
     const lackOf=m=>{const lack=new Map();for(const p of db.projects)if(!fit(p,m).no)for(const x of fit(p,m).missing||[]){if(!lack.has(x.need))lack.set(x.need,{...x,of:[]});lack.get(x.need).of.push(p.name)}return lack}
@@ -1881,18 +1884,19 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const inside=m=>{
       const lack=lackOf(m),list=[...lack.values()],now=new Map(underway(m).map(j=>[j.need,j])),extra=underway(m).filter(j=>!lack.has(j.need)),has=[...new Set((m.facts?.tools||[]).filter(t=>titles[t.name]).map(t=>titles[t.name]+(t.version?' '+t.version.split('.').slice(0,2).join('.'):'')+(t.net?' (.NET)':'')))]
       return h('div',{key:m.key+' in',className:'fIn'},
-        !m.here&&list.length>0&&h('div',{className:'fLack'},h('div',null,h('h4',null,'Missing for your projects'),...list.map(x=>h('p',{key:x.need,className:'fLine'},h('b',null,x.label),h('small',null,'for '+listOf(x.of)+(now.has(x.need)?' · '+stage(now.get(x.need)):'')))),list.some(x=>x.able)&&h('small',null,'Install loads it from its makers and puts it into the folder of the worktrees. Nothing else on the computer changes.')),h('div',{className:'fActs'},...fetchTools(list,m))),
+        !m.here&&list.length>0&&h('div',{className:'fLack'},h('div',null,h('h4',null,'Missing for your projects'),...list.map(x=>h('p',{key:x.need,className:'fLine'},h('b',null,x.label),h('small',null,'for '+listOf(x.of)+(now.has(x.need)?' · '+stage(now.get(x.need)):'')))),list.some(x=>x.able)&&h('small',null,'Install loads it from its makers and puts it into the folder of the worktrees. Nothing else on the computer changes.'),lookedAt(m)),h('div',{className:'fActs'},...fetchTools(list,m))),
         h('div',null,...[['Running',m.busy],['Paused, takes no place',m.list.filter(x=>!m.busy.includes(x))]].flatMap(([name,list])=>list.length?[h('h4',{key:name},name),...list.map(({p,o})=>h('p',{key:o.id,className:'fLine'},h('b',null,o.key),' '+o.live.role+' · '+o.live.selection.model,h('small',null,p.name)))]:[]),
           h('h4',null,'Computer'),h('p',null,specs(m.facts).join(' · ')||'Not seen yet'),
           h('h4',null,'Tools'),has.length?h('div',{className:'fTags'},...has.map(n=>h('span',{key:n},n))):h('small',null,m.facts?.tools?'None found.':m.here?'Looking…':'Its version of Workstreams does not say. Update it to see them.'),
+          !list.length&&h('div',{className:'row'},checkOn([m]),lookedAt(m)),
           extra.length>0&&h('h4',null,'Being installed'),...doing(m,extra),...(m.here&&list.length?[h('h4',{key:'not found'},'Not found for your projects'),...list.map(x=>h('p',{key:x.need,className:'fLine'},h('b',null,x.label),h('small',null,'for '+listOf(x.of)+(now.has(x.need)?' · '+stage(now.get(x.need)):'')))),
-          h('div',{key:'get',className:'row'},...fetchTools(list,m),h('small',null,'Work here goes on without them: they may be somewhere Workstreams does not look.')),list.some(x=>x.able)&&h('small',{key:'how'},'Install loads it from its makers and puts it into the folder of the worktrees. Nothing else on the computer changes.')]:[])),
+          h('div',{key:'get',className:'row'},...fetchTools(list,m),h('small',null,'Work here goes on without them: they may be somewhere Workstreams does not look.'),lookedAt(m)),list.some(x=>x.able)&&h('small',{key:'how'},'Install loads it from its makers and puts it into the folder of the worktrees. Nothing else on the computer changes.')]:[])),
         h('div',null,...(m.here?[h('h4',{key:1},'Sessions at once'),h('p',{key:2},'Up to '+m.limit+', see Settings → Work. The board, plans, merges and your decisions always stay here.')]:[
             h('h4',{key:1},'Name'),h(Line,{key:'n'+m.name,label:'Name',value:m.name,save:name=>name&&go('machineEdit',{id:m.id,name})}),h('h4',{key:2},'Sessions at once'),h(NumberField,{key:'l'+m.limit,label:'Sessions at once on '+m.name,value:m.limit,min:1,max:20,save:limit=>go('machineEdit',{id:m.id,limit})}),
             h('h4',{key:3},'Works on'),h('div',{key:4,className:'fChoice'},h('button',{'aria-pressed':!m.only,onClick:()=>m.only&&go('machineEdit',{id:m.id,projects:null})},'All my projects'),h('button',{'aria-pressed':!!m.only,onClick:()=>!m.only&&go('machineEdit',{id:m.id,projects:db.projects.filter(p=>!fit(p,m).no).map(p=>p.id)})},'Only these')),
             m.only&&h('div',{key:5,className:'fChips'},...db.projects.map(p=>h('button',{key:p.id,className:'fChip','aria-pressed':m.only.includes(p.id),onClick:()=>go('machineEdit',{id:m.id,projects:m.only.includes(p.id)?m.only.filter(x=>x!==p.id):[...m.only,p.id]})},(m.only.includes(p.id)?'✓ ':'')+p.name)))]),
           h('h4',null,'Tags'),h(Line,{key:'t'+(m.tags||[]).join(),label:'Tags of '+m.name,placeholder:'for example headset, fast',value:(m.tags||[]).join(', '),save:tags=>go(m.here?'machineHere':'machineEdit',{...(m.here?{}:{id:m.id}),tags})}),
-          m.here?h('div',{className:'row'},btn('Look for tools again',()=>go('machineTools',{id:'',look:true}))):drop===m.id?h('div',{className:'refuse'},h('p',null,'Remove '+m.name+'? It can only come back with a new code.'),row(btn('Remove',async()=>{if(await go('machineRemove',{id:m.id}))ask('')},'danger'),btn('Back',()=>ask('')))):h('div',{className:'row'},btn(m.off?'Give it work again':m.list.length?'Pause after the current steps':'Pause',()=>go('machineEdit',{id:m.id,off:!m.off})),btn('Remove…',()=>ask(m.id)))))
+          m.here?null:drop===m.id?h('div',{className:'refuse'},h('p',null,'Remove '+m.name+'? It can only come back with a new code.'),row(btn('Remove',async()=>{if(await go('machineRemove',{id:m.id}))ask('')},'danger'),btn('Back',()=>ask('')))):h('div',{className:'row'},btn(m.off?'Give it work again':m.list.length?'Pause after the current steps':'Pause',()=>go('machineEdit',{id:m.id,off:!m.off})),btn('Remove…',()=>ask(m.id)))))
     }
     const line=m=>m.why?m.why.replace(/^./,c=>c.toUpperCase()):[...m.busy.slice(0,3).map(x=>x.o.key+' '+x.o.live.role),m.busy.length>3&&(m.busy.length-3)+' more',m.rests>0&&m.rests+' paused'].filter(Boolean).join(' · ')||'Free'
     const chipOf=(m,more,on)=>h('button',{key:m.key,className:'fChip'+(m.why?' off':''),onClick:on||(()=>show(m.key))},h('b',null,m.name),more&&h('small',null,more))
@@ -1921,7 +1925,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
               !['project','modules','only'].includes(k)&&btn('Run '+p.name+' only on '+m.name,()=>rule(p,{kind:'only',on:[m.id]})),
               !['project','modules'].includes(k)&&btn('Only for one role…',()=>{draw({p:p.id,role:rolesOf(p)[1]||'Orchestrator',kind:'only',to:m.id,words:''});point('')}),
               btn('Show '+m.name,()=>{show(m.key);point('')}))),
-          ready.length>1&&g.missing.some(x=>x.able)?btn('Install on '+plural(ready.length,'computer'),async()=>{for(const m of ready)await go('machineTools',{id:m.id,project:p.id})}):h('div',{className:'fActs'},...(g.missing?fetchTools(g.missing,ready[0],p):[])))
+          ready.length>1&&g.missing.some(x=>x.able)?btn('Install on '+plural(ready.length,'computer'),async()=>{for(const m of ready)await go('machineTools',{id:m.id,project:p.id})}):h('div',{className:'fActs'},...(g.missing?fetchTools(g.missing,ready[0],p,ready):[])))
       })
     }
     const about=p=>{

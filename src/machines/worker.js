@@ -36,8 +36,8 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
   let renewing='',flaw=''
-  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,updates:!!update,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs()}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
-  const tell=()=>{if(state==='on'||state==='old')about().then(me=>link.call('about',me)).catch(()=>{})}
+  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,updates:!!update,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const tell=async()=>{if(state==='on'||state==='old')await about().then(me=>link.call('about',me)).catch(()=>{})}
   // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
   async function renew(sha){
     try{
@@ -70,7 +70,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   }
   const known1={
     about,keep,
-    async tools({needs,forget,look}){ok(kit,'It cannot install tools');if(look)await kit.refresh();if(forget)kit.forget(forget);if(needs)kit.install(needs);return true},
+    async tools({needs,forget,look}){ok(kit,'It cannot install tools');if(look){await kit.refresh();await tell()}if(forget)kit.forget(forget);if(needs)kit.install(needs);return true},
     async update({sha,version:to}){
       ok(update,'It cannot update itself');ok(!renewing,'It is being updated already');ok(/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(sha),'Unexpected version');renewing=String(to).slice(0,40);flaw=''
       try{await update.pick(sha)}catch(e){renewing='';throw e}

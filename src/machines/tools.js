@@ -3,7 +3,7 @@ import {createHash,randomUUID as uid} from 'node:crypto'
 import {createWriteStream,existsSync,mkdirSync,readdirSync,renameSync,statfsSync} from 'node:fs'
 import {access,cp,readdir,rm} from 'node:fs/promises'
 import {pipeline} from 'node:stream/promises'
-import {basename,delimiter,dirname,join,parse} from 'node:path'
+import {basename,delimiter,dirname,isAbsolute,join,parse} from 'node:path'
 import os from 'node:os'
 import {parts,meets,pick,label} from './match.js'
 
@@ -14,6 +14,15 @@ const ask=(file,args,env)=>new Promise(done=>{try{execFile(file,args,{windowsHid
 const exists=path=>access(path).then(()=>true,()=>false),listed=path=>readdir(path,{withFileTypes:true}).catch(()=>[])
 const number=s=>/(\d+(?:\.\d+)+)/.exec(s)?.[1]
 const more=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<4;i++)if((x[i]??0)!==(y[i]??0))return (x[i]??0)-(y[i]??0);return 0}
+/** An installer adds its folder to the search path, but DSH keeps the one it was started with. The new folders go behind the others here, as
+    after a restart, so that sessions and Git find the tool too. Nothing is taken away. */
+export async function widen(){
+  const said=!win?'':await new Promise(done=>{try{execFile('cmd.exe',['/d','/c','chcp 65001>nul & reg query "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" /v Path & reg query HKCU\\Environment /v Path'],{cwd:join(process.env.SystemRoot??'C:\\Windows','System32'),windowsHide:true,windowsVerbatimArguments:true,timeout:15000},(e,out)=>done(String(out??'')))}catch{done('')}})
+  const plain=x=>x.trim().replace(/^"|"$/g,'').replace(/(?<=[^:])[\\/]+$/,''),same=x=>win?plain(x).toLowerCase():plain(x),had=(process.env.PATH??'').split(delimiter).filter(Boolean),known=new Set(had.map(same)),fresh=[]
+  const dirs=[...said.matchAll(/^\s+Path\s+REG_\w+\s+(.+)$/gim)].flatMap(m=>m[1].split(';')).map(x=>plain(x.replace(/%([^%;]+)%/g,(all,k)=>process.env[k]??all))).filter(Boolean)
+  for(const x of [...dirs,join(os.homedir(),'.cargo','bin'),...(mac?['/opt/homebrew/bin','/usr/local/bin']:[])])if(isAbsolute(x)&&!known.has(same(x))&&await exists(x)){known.add(same(x));fresh.push(x)}
+  if(fresh.length)process.env.PATH=[...had,...fresh].join(delimiter)
+}
 async function onPath(name){
   const out=[];for(const dir of (process.env.PATH??'').split(delimiter).filter(Boolean))for(const end of win?['.exe','.cmd']:['']){const at=join(dir.replace(/^"|"$/g,''),name+end);if(!out.includes(at)&&await exists(at))out.push(at)}
   return out
@@ -30,6 +39,7 @@ async function engines(dir,depth=2){
 const plain=['git','go','cargo','cmake','ninja','java','ffmpeg','docker','pnpm','yarn','bun','deno','ruby','php','make','gcc','clang']
 /** All tools found, for the page and for the rules. first: this is what its name runs on this computer. own: it was installed by Workstreams. */
 export async function look(dir){
+  await widen().catch(()=>{})
   const out=[],mine=(await listed(dir)).filter(x=>x.isDirectory()&&!x.name.startsWith('.')).map(x=>x.name),add=(x,first,own)=>{if(!out.some(y=>y.at.toLowerCase()===x.at.toLowerCase()))out.push({...x,...(first?{first:true}:{}),...(own?{own:true}:{})})}
   const inside=(name,...rest)=>mine.filter(x=>x===name||x.startsWith(name+'-')).map(x=>join(dir,x,...rest)),exe=name=>name+(win?'.exe':'')
   const jobs=[
@@ -108,10 +118,10 @@ const web={windows:{'git-lfs':'winget install GitHub.GitLFS',git:'winget install
 export const command=(need,sys)=>{const {tool,net}=parts(need);return tool==='godot'&&net&&sys==='macos'?'brew install --cask godot-mono':web[sys]?.[tool]}
 
 export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
-  let found,closed=false,looking,turn=Promise.resolve();const jobs=new Map(),stopper=new AbortController()
+  let found,looked,closed=false,looking,turn=Promise.resolve();const jobs=new Map(),stopper=new AbortController()
   const fetched=async(u,ms=30000)=>{const r=await get(u,{headers:{'user-agent':'workstreams'},signal:AbortSignal.any([stopper.signal,AbortSignal.timeout(ms)])});if(!r.ok)throw new RangeError(`${new URL(u).host} answered ${r.status}`);return r}
   const net={json:async u=>(await fetched(u)).json(),text:async u=>(await fetched(u)).text()}
-  const refresh=()=>looking??=look(dir()).then(x=>{found=x;changed()}).finally(()=>{looking=undefined})
+  const refresh=()=>looking??=look(dir()).then(x=>{found=x;looked=Date.now();changed()}).finally(()=>{looking=undefined})
   async function unpack(file,to){
     mkdirSync(to,{recursive:true});const zip=/\.(zip|nupkg)$/.test(file),[tool,args]=zip&&!win&&!mac?['unzip',['-q',file,'-d',to]]:[win?join(process.env.SystemRoot??'C:\\Windows','System32','tar.exe'):'tar',['-xf',file,'-C',to]]
     await new Promise((yes,no)=>execFile(tool,args,{windowsHide:true,timeout:900000},e=>e?no(new RangeError('The download could not be unpacked')):yes()))
@@ -142,6 +152,8 @@ export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
     refresh,
     /** undefined until they were looked for. */
     list:()=>found,
+    /** When that was. */
+    looked:()=>looked,
     /** What is being installed, and what went wrong. */
     jobs:()=>[...jobs.values()].map(({need,state,got,total,why})=>({need,state,...(total?{part:Math.round(got/total*20)*5}:{}),...(why?{why}:{})})),
     install(needs){

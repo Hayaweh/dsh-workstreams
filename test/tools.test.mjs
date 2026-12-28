@@ -1,5 +1,5 @@
 import {pick,needsOf,hints,shortOf,barred,parts,tidy,label,meets,surroundings,said} from '../src/machines/match.js'
-import {toolbox,able,command} from '../src/machines/tools.js'
+import {toolbox,able,command,widen} from '../src/machines/tools.js'
 import {scan} from '../src/machines/needs.js'
 import {hub} from '../src/machines/hub.js'
 import {copyFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,rmSync,realpathSync} from 'node:fs'
@@ -38,6 +38,16 @@ try{
   assert.equal(env[key].split(delimiter)[0],join(temp,'t'));assert.equal(env[key].split(delimiter).length,process.env[key].split(delimiter).length+1);assert.equal(env.DOTNET_ROOT,join(temp,'t'));assert.equal(env.GODOT,process.env.GODOT?undefined:'/g/Godot')
   assert.deepEqual(surroundings(['node 24','godot 4.8'],[node,godot],true),{});assert.match(said(['godot 4.8'],[godot]),/Godot 4\.8 \(\.NET\): \/g\/Godot/);assert.equal(said(['godot 4.8'],[]),'')
   console.log('PASS a session finds the tools of its project')
+
+  // A tool that was installed while DSH runs: its folder is in the settings of Windows, but not yet in the search path of this program
+  {
+    const was=process.env.PATH,home=['HOME','USERPROFILE'].map(k=>[k,process.env[k]]),bin=join(temp,'home','.cargo','bin'),list=()=>process.env.PATH.split(delimiter).filter(Boolean).map(x=>x.toLowerCase());mkdirSync(bin,{recursive:true})
+    try{
+      for(const [k] of home)process.env[k]=join(temp,'home');const system=join(process.env.SystemRoot??'C:\\Windows','System32').toLowerCase();if(process.platform==='win32')process.env.PATH=was.split(delimiter).filter(x=>x.toLowerCase().replace(/\\$/,'')!==system).join(delimiter)
+      const before=list();await widen();assert.deepEqual(list().slice(0,before.length),before,'what was there stays first');assert.ok(list().includes(bin.toLowerCase()));if(process.platform==='win32')assert.ok(list().includes(system));const once=process.env.PATH;await widen();assert.equal(process.env.PATH,once,'nothing twice')
+    }finally{process.env.PATH=was;for(const [k,v] of home)if(v===undefined)delete process.env[k];else process.env[k]=v}
+    console.log('PASS a tool that was just installed is found without a restart')
+  }
 
   // What the files say.
   const repo=join(temp,'repo'),git=(...a)=>execFileSync('git',['-C',repo,...a],{stdio:'pipe'});mkdirSync(repo);git('init','-q')

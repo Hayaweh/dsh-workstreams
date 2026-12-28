@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.14 - 2026-12-28
+
+### Better
+
+- **Check again.** On **Machines**, a button beside **Install** and **Copy install command** looks for the tools of a computer right away, and the page says when it was last checked. Before, you had to wait up to ten minutes.
+
+### Fixed
+
+- **A tool you install by hand is found without restarting DSH.** Rust, for example, still showed as missing on a computer where DSH was already running. The computer itself needs this version for that.
+
 ## 0.5.13 - 2026-12-28
 
 ### Better
