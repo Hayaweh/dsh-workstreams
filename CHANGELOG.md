@@ -2,6 +2,15 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.11 - 2026-12-28
+
+### Better
+
+- **The Lead page is easier to follow.** It shows one project at a time, with the others in a list beside it, and starts with the one that has something to decide. **Proposals**, **Chat** and **Direction** are separate views under it.
+- **Proposals are a short list.** One is open, the others are a line each. After a decision the next one opens.
+- **A changed direction shows only what changes.** The rest of the text is one click away.
+- **The direction is there to read.** Its headings are listed beside it, and **Edit** opens the text.
+
 ## 0.5.10 - 2026-12-28
 
 ### New

@@ -207,6 +207,10 @@ The commands of a session get these tools through DSH's shell environment servic
 
 The owner can pause everything (`db.rest`), or one objective or milestone (`o.still`), after the current steps or at once. At once means: the turn of each session is cancelled, its commands and tests are stopped, and the run is marked `rested`. It stays the live run of its step. When the owner continues, the same session is told what happened and goes on. A command that ends in between wakes a session, so it is stopped again as long as the pause lasts. A session paused by itself gives its place to other work; after Continue it counts as taking a place again at once, so nothing new slips in, and it goes on when fewer than the limit really work. A report that was finished in that moment counts. `mark` removes `still` as soon as the state is no longer `paused`.
 
+## The page Lead
+
+It shows one project at a time, with the others beside it, and starts with the one that has something to decide. The name of the project, what its lead does and the way into the chat stay at the top. Under that are three views: **Proposals**, **Chat** and **Direction**. Only one proposal is open at a time, and after a decision that is the next one. A changed direction shows only the lines that are different. The direction is there to read, with its headings beside it, until the owner presses **Edit**.
+
 ## What a lead is doing
 
 Its card asks for the end of the chat (`leadTalk`, `talk.js`) every few seconds while the page Lead is open. The answer is made from the events that DSH keeps, and only when the chat has moved on. A chat that sleeps is read, not woken.
