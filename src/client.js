@@ -620,11 +620,12 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // A link to a file or folder on this computer. Links also stand inside other buttons, so this is not a button itself.
   const onDisk=x=>/^(file:\/\/\/|\/?[a-z]:[\\/]|\/(?!\/))/i.test(x)
   function Place({to,label}){
-    const [bad,say]=S(''),go=e=>{e.preventDefault();e.stopPropagation();say('');post('show',{path:to}).then(v=>say(v?.error||''),x=>say(x.message))}
-    return h('span',null,h('a',{className:'ref',role:'link',tabIndex:0,title:'Open on this computer: '+to,onClick:go,onKeyDown:e=>{if(e.key==='Enter')go(e)}},label),bad&&h('span',{className:'lost',role:'alert'},' '+bad))
+    // A file on another computer takes a moment to come here.
+    const [bad,say]=S(''),[busy,wait]=S(false),go=e=>{e.preventDefault();e.stopPropagation();if(busy)return;say('');const t=setTimeout(()=>wait(true),400);post('show',{path:to}).then(v=>say(v?.error||v?.note||''),x=>say(x.message)).finally(()=>{clearTimeout(t);wait(false)})}
+    return h('span',null,h('a',{className:'ref',role:'link',tabIndex:0,title:'Open on this computer: '+to,onClick:go,onKeyDown:e=>{if(e.key==='Enter')go(e)}},label),busy&&h('small',{role:'status'},' opening…'),bad&&h('span',{className:'lost',role:'alert'},' '+bad))
   }
   function inline(s){
-    const out=[],find=/\[([^\]\n]+)\]\((?:<([^>\n]+)>|([^)\s]+))\)|`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]+)*)\*\*/g;let at=0
+    const out=[],find=/!?\[([^\]\n]+)\]\((?:<([^>\n]+)>|([^)\s]+))\)|`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]+)*)\*\*/g;let at=0
     for(const m of s.matchAll(find)){
       if(m.index>at)out.push(s.slice(at,m.index));at=m.index+m[0].length;const to=m[2]||m[3]
       out.push(to?/^https?:/.test(to)?h('a',{key:at,href:to,target:'_blank',rel:'noreferrer'},m[1]):onDisk(to)?h(Place,{key:at,to,label:m[1]}):h('span',{key:at},m[1],m[1].includes(to)?'':h('code',null,' '+to)):m[4]?h('code',{key:at},m[4]):h('strong',{key:at},...inline(m[5])))

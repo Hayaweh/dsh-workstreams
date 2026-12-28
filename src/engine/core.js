@@ -20,6 +20,7 @@ import {isAbsolute,resolve,dirname,join} from 'node:path'
 import {shelf,sized as sizeOf} from './files.js'
 import {userInfo} from 'node:os'
 import {alone} from '../machines/hub.js'
+import {renamed} from '../open.js'
 import {tip} from '../machines/copy.js'
 
 export {quota,forecast,catalog} from '../quota/quota.js'
@@ -1701,8 +1702,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       const b=hosts.bring(r.host,p,o,r);if(!b||b.lost)return
       if(b.state==='home')r.home=true;else if((r.astray=(r.astray||0)+1)<4)return
     }
-    if(r.host)reply=reply.replaceAll(r.cwd,o.tree.cwd)
     if(r.said){reply=(r.said+'\n\n'+reply).trim();delete r.said}
+    if(r.host)reply=renamed(reply,r.cwd,o.tree.cwd)
     delete o.testing;delete o.job;delete r.heard;busyAt.delete(r.sid);asleep.delete(r.sid)
     r.endedAt=Date.now();delete r.ask;later.delete(r.sid);rested(r);forget(o,r)
     // Evidence for the 5-point step per extra session.

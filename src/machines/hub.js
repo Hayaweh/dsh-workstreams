@@ -1,5 +1,5 @@
-import {readdirSync,mkdirSync,copyFileSync,statSync,writeFileSync} from 'node:fs'
-import {join} from 'node:path'
+import {rmSync,readdirSync,mkdirSync,copyFileSync,statSync,writeFileSync} from 'node:fs'
+import {join,basename} from 'node:path'
 import {randomUUID as uid,randomBytes} from 'node:crypto'
 import os from 'node:os'
 import {listen,line,fits,Away} from './wire.js'
@@ -11,6 +11,7 @@ import {able,command} from './tools.js'
 import {scan} from './needs.js'
 import {readFileSync} from 'node:fs'
 import {git} from '../engine/isolation.js'
+import {renamed} from '../open.js'
 import {ok,tip,pack,unpack,adopt,large,lacking,largeAt,keepLarge,setupOf,tidyIn,clearFile} from './copy.js'
 
 // The main computer's side: which computers work for it, what runs there, and what comes back. The board stays here.
@@ -86,10 +87,11 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     setTimeout(()=>l.close(),20000).unref?.()
   }
   function unique(s,own){let n=1,t=s;while(list().some(m=>m!==own&&m.name.toLowerCase()===t.toLowerCase())||t.toLowerCase()===os.hostname().toLowerCase())t=s+' '+ ++n;return t}
-  async function arrived(id,path,{op,project:p,refs,x,sid,name:n,id:picture,mediaType}){
+  async function arrived(id,path,{op,project:p,refs,x,sid,name:n,id:picture,mediaType,ticket}){
     if(op==='picture')return void await lines.get(id).loan.picture(picture,{data:readFileSync(path),mediaType,name:n})
     if(op==='bundle'){const [[ref,head]]=Object.entries(refs);ok(steps().some(({p:q,o})=>q.id===p&&o.live?.host===id&&'refs/heads/'+o.tree?.branch===ref),'Nobody waits for this');return void await unpack(project(p).cwd,path,{[ref]:head})}
     if(op==='large')return void await keepLarge(project(p).cwd,x,path)
+    if(op==='shown'){ok(showing.has(ticket)&&typeof n==='string'&&n===basename(n)&&!/[\\/:]/.test(n)&&!/^\.+$/.test(n),'Nobody waits for this');const to=join(showing.get(ticket),n);mkdirSync(showing.get(ticket),{recursive:true,mode:0o700});copyFileSync(path,to);return void showing.set(ticket+'/',to)}
     if(op==='mark'){
       const [[ref,head]]=Object.entries(refs),o=project(p).objectives.find(o=>o.runs.at(-1)?.sid===sid&&o.runs.at(-1).host===id&&ref==='refs/heads/kept/'+o.key),cwd=project(p).cwd;ok(o,'Nobody waits for this')
       await unpack(cwd,path,{[ref]:head});return void await git(cwd,'update-ref',keptAt(o),head)
@@ -116,7 +118,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   async function reach(id,x,r){
     if(typeof x==='string'){
       let s=x;for(const f of attached(x)){const l=at(id),key=f.path+statSync(f.path).mtimeMs;let to=l.papers.get(key);if(!to){to=await l.line.file(f.path,{op:'paper',id:f.id,name:f.name});l.papers.set(key,to)}s=s.replaceAll(f.path,to)}
-      if(r?.here)for(const f of [x=>x,x=>JSON.stringify(x).slice(1,-1),x=>x.replaceAll('\\','/')])s=s.replaceAll(f(r.here),f(r.cwd))
+      if(r?.here)s=renamed(s,r.here,r.cwd)
       return s
     }
     if(Array.isArray(x))return Promise.all(x.map(y=>reach(id,y,r)))
@@ -155,6 +157,14 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     })().catch(()=>{}).finally(()=>marking.delete(r.sid));marking.set(r.sid,job);return job
   }
   // The last state is wanted, but a slow connection must not hold the owner up.
+  // One file from another computer, for the owner to look at. The copies are thrown away after a day.
+  const showing=new Map(),copies=join(dir,'machine-shown')
+  async function fetch(id,{oid,path}){
+    const l=at(id);if(!l.hello.files)throw new RangeError(`This file is on ${name(id)}. Update Workstreams there, and it can be opened from here.`)
+    try{for(const x of readdirSync(copies))if(now()-statSync(join(copies,x)).mtimeMs>86400000)rmSync(join(copies,x),{recursive:true,force:true})}catch{ /* None yet, or one is still open. */ }
+    const ticket=uid();showing.set(ticket,join(copies,ticket))
+    try{const {folder}=await l.line.call('file',{oid,path,ticket},600000);return {folder,path:showing.get(ticket+'/')}}finally{showing.delete(ticket);showing.delete(ticket+'/')}
+  }
   const soon=list=>Promise.race([Promise.all(list),new Promise(go=>setTimeout(go,20000).unref?.())])
   const log=(id,sid)=>{call(id,'log',{sid},600000).catch(()=>{})}
   /** Brings finished work home into the objective's own worktree. undefined while that goes on. */
@@ -200,7 +210,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     while(!keys&&!closed)try{keys=JSON.parse(await secrets.get()||'{}')}catch{await new Promise(go=>setTimeout(go,2000).unref?.())}
     if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';carry();start();await Promise.all([facts(place()).then(x=>{mine=x}),kit.refresh(),study()])})()
   return {
-    begun,mark,
+    begun,mark,fetch,
     /** Takes over what was saved of a step whose computer is gone or was given up. */
     async claim(p,o,r){await adopt(p,o,r.kept.head);await forgetKept(p,o)},
     view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),

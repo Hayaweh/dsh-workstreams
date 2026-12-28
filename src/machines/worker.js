@@ -1,6 +1,6 @@
 import {put} from '../store.js'
-import {existsSync,mkdirSync,readFileSync,copyFileSync,readdirSync,rmSync,statSync} from 'node:fs'
-import {join,basename} from 'node:path'
+import {existsSync,mkdirSync,readFileSync,copyFileSync,readdirSync,rmSync,statSync,realpathSync} from 'node:fs'
+import {join,basename,resolve,relative,isAbsolute} from 'node:path'
 import {randomUUID as uid} from 'node:crypto'
 import os from 'node:os'
 import {workspace,save as commitWork,preflight,unchanged,controllable,folder,git} from '../engine/isolation.js'
@@ -36,7 +36,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
   let renewing='',flaw=''
-  const about=async()=>({name:os.hostname(),version,...talk,marks:true,updates:!!update,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs()}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,updates:!!update,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs()}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
   const tell=()=>{if(state==='on'||state==='old')about().then(me=>link.call('about',me)).catch(()=>{})}
   // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
   async function renew(sha){
@@ -122,6 +122,14 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
         await send(t,head,[since],{});t.back=head;save()
       }
       return {head}
+    },
+    // A file that a report names, for the owner to look at. Only from the work here or a folder for temporary files, also behind links.
+    async file({oid,path,ticket}){
+      const t=tree(oid),real=x=>{try{return realpathSync.native(x)}catch{}};ok(typeof path==='string'&&path&&!path.includes('\0'),'This is not a path')
+      const at=real(resolve(t.tree.cwd,path));if(!at)return {}
+      ok([t.tree.cwd,root(),os.tmpdir()].map(real).some(d=>d&&(x=>!x.startsWith('..')&&!isAbsolute(x))(relative(d,at))),'Only files of the work on that computer can be opened from here')
+      const x=statSync(at);if(!x.isFile())return {folder:true};ok(x.size<=1073741824,'This file is larger than 1 GB. Open it on that computer.')
+      await link.file(at,{op:'shown',ticket,name:basename(at)});return {}
     },
     // What a session has so far, for the case that this computer never comes back. have: commits of the main computer, first the one the step began with.
     async mark({sid,oid,have}){

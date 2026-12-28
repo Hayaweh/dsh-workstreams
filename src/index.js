@@ -13,7 +13,7 @@ import {updater} from './update.js'
 import {asks} from './engine/asks.js'
 import {changes} from './changed.js'
 import {picks} from './engine/choices.js'
-import {locate,show} from './open.js'
+import {seek,show} from './open.js'
 import {hub} from './machines/hub.js'
 import {worker} from './machines/worker.js'
 import {toolbox} from './machines/tools.js'
@@ -131,7 +131,7 @@ export function apply(ctx){
         if(a.op==='paces')return reply(await app.paces())
         if(a.op==='usage')return reply(spend.read())
         if(a.op==='show'){
-          const found=locate(a.path,app.db.projects.flatMap(p=>p.objectives.flatMap(o=>o.tree?.cwd?[[o.tree.cwd,p.cwd]]:[])))
+          const found=await seek(a.path,app.db.projects,{fetch:hosts.fetch,known:id=>hosts.find(id)?.name})
           await show(found);return reply(found)
         }
         if(a.op==='testing'){const v=spend.testing(),tag=createHash('sha1').update(JSON.stringify(v)).digest('base64');return reply(a.have===tag?{same:true}:{...v,tag})}

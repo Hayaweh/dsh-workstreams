@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.8 - 2026-12-28
+
+### Fixed
+
+- **Links to files of another computer open.** A report of a session that worked there named its files as they are called there, and opening one said that it does not exist. Now the copy that came here with the finished step opens, also from reports you already have.
+
+### New
+
+- **Files that are still on the other computer come here when you open them.** That goes for steps that are still at work, and for files that Git leaves out, such as screenshots in a build folder. Both computers need this version for it.
+
 ## 0.5.7 - 2026-12-28
 
 ### New

@@ -87,6 +87,9 @@ try{
   await act('message',o.id,{sid:e.sid,text:'Look at this',files:[paper]});await till(()=>there.started.length===2,'message');const told=there.started[1][1],path=told.match(/- (.+photo of it\.txt)/)[1];assert.ok(path.startsWith(farDir),path);assert.equal(readFileSync(path,'utf8'),'picture')
   let heard;farAsks.set('q1',{id:'q1',sid:e.sid,role:'Engineer',at:1,questions:[{id:'a',question:'Red?',options:[]}],answer(v){heard=v;farAsks.delete('q1');return true}});await until(()=>mainAsks.has('q1'),'question');assert.equal(mainAsks.get('q1').answer({answers:[{id:'a',selected:[],custom:'Blue'}]}),true);await until(()=>heard,'answer');assert.equal(heard.answers[0].custom,'Blue');assert.equal(mainAsks.size,0)
   running='running';await tick(2);assert.equal(o.testing,'running');running=undefined;await tick();assert.equal(o.testing,undefined)
+  // A file of the work there opens here, and nothing else does.
+  mkdirSync(join(e.cwd,'shots'));writeFileSync(join(e.cwd,'shots','one two.png'),'shot');const copy=await hosts.fetch(m.id,{oid:o.id,path:'shots/one two.png'});assert.equal(readFileSync(copy.path,'utf8'),'shot');assert.ok(copy.path.startsWith(mainDir)&&copy.path.endsWith('one two.png'),copy.path)
+  assert.deepEqual(await hosts.fetch(m.id,{oid:o.id,path:'shots'}),{folder:true,path:undefined});assert.equal((await hosts.fetch(m.id,{oid:o.id,path:'shots/none.png'})).path,undefined);await assert.rejects(hosts.fetch(m.id,{oid:o.id,path:process.execPath}),/Only files of the work/);rmSync(join(e.cwd,'shots'),{recursive:true})
   console.log('PASS messages, files, questions and test runs pass between them')
 
   // The other computer has no accounts. Its session asks the model through this one, and only the one it was given.
