@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import {talk,calling} from '../src/engine/talk.js'
+import {talk,calling,enclosed,spoken,queued} from '../src/engine/talk.js'
 import {engine} from '../src/engine/core.js'
 import {leads,overview,details,report,search,happened,money,charter} from '../src/engine/lead.js'
 import {suggest,shown,told,hindered} from '../src/engine/proposals.js'
-import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -31,6 +31,10 @@ const board=()=>({id:'p',name:'Racer',key:'RC',cwd:'C',brief:'',objectives:[
   let v=talk(list,true);assert.deepEqual(v.lines.map(l=>[l.who,l.text??l.n]),[['you','What next?'],['lead','I look.'],['tools',2]]);assert.equal(v.now,'tools');assert.deepEqual(v.calls,[{name:'web_fetch',what:'example.org/x'}]);assert.equal(v.lines[2].calls[0].what,'objective RC-5')
   list.push(got('b'));assert.equal(talk(list,true).now,'thinks');list.push(e('compaction/start',{}),e('tool/result',{message:{toolCallId:'a'}},{surfaceOp:{op:'replace'}}));assert.equal(talk(list,true).now,'room');list.push(e('compaction/end',{}),say('Do RC-6.'),e('turn/end',{reason:{kind:'completed'}}));v=talk(list,false);assert.equal(v.lines.at(-1).text,'Do RC-6.');assert.ok(!v.now&&!v.cut)
   assert.equal(talk([...list,e('turn/start',{}),use('c','read',null),e('turn/end',{reason:{kind:'aborted'}})],false).cut,'stopped');assert.deepEqual(calling('pwsh','{"broken'),{name:'pwsh'});assert.deepEqual(talk([],false).lines,[])
+  // A longer look back, files of a message, a question, and what still waits
+  assert.ok(!v.older);assert.deepEqual([talk(list,false,2).lines.length,talk(list,false,2).older],[2,true]);assert.ok(v.lines.every(l=>Number.isInteger(l.id)));assert.equal(calling('ask_user_question',{questions:[{question:'Red?'}]}).what,'Red?')
+  const sent='Look at this\n\n'+enclosed+'\n- C:\\f\\a (1).png (12 KB)\n- /f/b.txt (3 bytes)';assert.deepEqual(spoken(sent),{text:'Look at this',files:[{name:'a (1).png',size:'12 KB'},{name:'b.txt',size:'3 bytes'}]});assert.deepEqual(spoken('Hi'),{text:'Hi'})
+  assert.deepEqual(queued([{id:'1',placement:'context',content:[]},{id:'2',placement:'steering',content:[{type:'text',text:'Wait'}]}]),[{id:'2',text:'Wait'}])
 }
 console.log('PASS what its card shows')
 }
@@ -72,7 +76,7 @@ const feature=[make('Engineer','workspace edits',claude,{task:'build'}),make('Re
 const plan=(...tasks)=>JSON.stringify({team:'Pair',tasks}),split=(...goals)=>JSON.stringify({objectives:goals.map((goal,i)=>({id:String(i+1),goal,after:[],team:'Pair',tasks:['do','check']}))})
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-lead-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
 const left={anthropic:90,openai:90},soon=new Date(Date.now()+90*3600000).toISOString(),win=leftPct=>({window:'7d',leftPct,resetsAt:soon})
-const sessions=new Map(),started=[];let app,n=0,chase=false
+const sessions=new Map(),started=[],sent1=[],stopped=[];let app,n=0,chase=false
 const S=id=>sessions.get(id),log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
 const ctx={
   tools:{get:k=>k==='plan_quota'?{execute:()=>JSON.stringify({providers:Object.entries(left).map(([provider,x])=>({provider,measuredMinutesAgo:1,windows:[win(x)]}))})}:undefined},
@@ -83,9 +87,9 @@ const ctx={
   permissionPresets:{resolve:name=>({sandbox:name,approval:'ask'}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode})}},
   sessionController:{
     create:async()=>{const sessionId='s'+n++,s={cwd,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
-    resolveAgent:async()=>({}),cancel:async()=>{},
-    state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:[]}),
-    prompt:async a=>{const s=S(a.sessionId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
+    resolveAgent:async()=>({}),cancel:async({sessionId})=>{stopped.push(sessionId)},
+    state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:S(sessionId).queue||[]}),
+    prompt:async a=>{const s=S(a.sessionId);sent1.push(a);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
     events:async({address:{sessionId}})=>({cursor:S(sessionId).log.length-1,hasMore:false,records:S(sessionId).log.map(event=>({event}))}),
     projections:async({sessionId})=>{const s=S(sessionId);return {kind:'sequenced',asOfSeq:s.log.length-1,values:{workingDirectory:s.cwd,permissions:{currentValue:s.mode}}}},
     wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:{cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:[]},reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).map(event=>({event}))}}}
@@ -112,7 +116,18 @@ try{
   // The chat: read only, in the project folder, on the chosen model, and nothing is sent until the owner writes
   const before=started.length;await act('lead',null,{selection:claude});const {sid}=P().lead;assert.deepEqual([S(sid).mode,S(sid).cwd,S(sid).model.model,started.length],['read-only',cwd,'opus',before]);assert.deepEqual(await app.peek(sid),{});assert.ok(!P().objectives.some(o=>o.runs.some(r=>r.sid===sid)))
   {const v=await app.overhear(P().id);assert.deepEqual([v.running,v.lines],[false,[]]);assert.deepEqual(await app.overhear(P().id,v.tag),{same:true});log(S(sid),'assistant/message',{message:{content:[{type:'text',text:'Hello'}]}});assert.equal((await app.overhear(P().id,v.tag)).lines.at(-1).text,'Hello');await assert.rejects(app.overhear('x'),/no chat/)}
-  await act('lead',null,{selection:gpt});assert.notEqual(P().lead.sid,sid);await assert.rejects(app.peek(sid),/Unknown session/);sessions.delete(P().lead.sid);assert.deepEqual(await app.peek(P().lead.sid),{gone:true})
+  {// Written on the page: with files, before its next step while it works, once, and never into a chat that is gone
+    const s=S(sid),one=app.attach('sketch.png',Buffer.from('abc')),n='say-00000001',from=started.length
+    await assert.rejects(app.speak(P().id,{text:' ',n}),/Write a message/);await assert.rejects(app.speak(P().id,{text:'Hi',n:'x'}),/Invalid/);assert.equal(started.length,from)
+    assert.deepEqual(await app.speak(P().id,{text:'Look',files:[one],n}),{sent:true});assert.deepEqual([sent1.at(-1).mode,sent1.at(-1).requestId,sent1.at(-1).sessionId],['queue',n,sid])
+    const said=spoken(started.at(-1)[1]);assert.deepEqual(said,{text:'Look',files:[{name:'sketch.png',size:said.files[0].size}]});assert.ok(existsSync(/- (.+sketch\.png) \(/.exec(started.at(-1)[1])[1]))
+    await app.speak(P().id,{files:[one],n:n+'2'});assert.equal(sent1.at(-1).mode,'steer','it works, so it reads this before its next step');assert.equal(P().lead.files.length,1);s.queue=[{id:'q',placement:'steering',content:[{type:'text',text:'Later'}]}]
+    let v=await app.overhear(P().id);assert.deepEqual(v.queue,[{id:'q',text:'Later'}]);s.queue=[];assert.ok(!(await app.overhear(P().id,v.tag)).same,'read meanwhile')
+    for(let i=0;i<30;i++)log(s,'assistant/message',{message:{content:[{type:'text',text:'L'+i}]}});v=await app.overhear(P().id);assert.deepEqual([v.lines.length,v.older],[14,true]);const all=await app.overhear(P().id,v.tag,60);assert.ok(all.lines.length>=30&&!all.older)
+    assert.equal(app.hand(sid,[one])[0].path.endsWith('sketch.png'),true);await app.hush(P().id);assert.equal(stopped.at(-1),sid);s.running=false
+    const file1=P().lead.files[0];await act('lead',null,{selection:claude});sessions.delete(P().lead.sid);assert.deepEqual(await app.speak(P().id,{text:'Hi',n}),{gone:true});assert.ok(file1);await act('lead',null,{selection:claude});await assert.rejects(app.speak('x',{text:'Hi',n}),/Start a chat/)
+  }
+  const sid2=P().lead.sid;await act('lead',null,{selection:gpt});assert.notEqual(P().lead.sid,sid2);await assert.rejects(app.peek(sid),/Unknown session/);sessions.delete(P().lead.sid);assert.deepEqual(await app.peek(P().lead.sid),{gone:true})
   console.log('PASS the chat of the lead')
   // The cards: carried out by the same actions as the buttons, checked again, and never twice
   const offer=a=>{app.suggest(P().id,{why:'W',...a});return P().carded},card=(n,more={})=>act('card',null,{n,yes:true,...more}),state=n=>P().cards.find(x=>x.n===n)

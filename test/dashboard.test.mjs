@@ -29,6 +29,8 @@ function render(){
     if(x.type.name==='Place'){const at=offset;offset=900+links++;const y=x.type(x.props);offset=at;return walk(y)}
     // So does the message box of a step.
     if(x.type.name==='Mailbox'){const at=offset;offset=2000+20*boxes++;walk(x.type(x.props));offset=at;return}
+    // And where he writes to a lead.
+    if(x.type.name==='TalkBox'){const at=offset;offset=8000;walk(x.type(x.props));offset=at;return}
     // And the lists that draw only what is near the screen.
     if(x.type.name==='Rolls'){const at=offset;offset=6000+4*rolls++;Object.assign(x,x.type(x.props));offset=at}
     if(typeof x.type==='function')return walk(x.type(x.props))
@@ -230,7 +232,17 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
   // A long one has its parts beside it
   set('# Course\n\n## Goal\nWin\n\n## First\n- Cars\n\n## Later\nBoats');const parts=render().find(x=>x.props?.className==='inside1');assert.deepEqual(parts.children.slice(1).map(x=>x.children[0]),['Goal','First','Later']);assert.deepEqual(render().filter(x=>x.type==='h3').map(x=>x.children[0]),['Goal','First','Later']);p.direction=was
 }
-    db.projects[0].lead={sid:'l',selection,at:1};fresh();click('lead');assert.ok(render().some(x=>x.children?.[0]==='Open chat'));look('Chat');assert.ok(!render().some(x=>x.props?.className==='talk'),'nothing before the first answer');delete db.projects[0].lead
+    db.projects[0].lead={sid:'l',selection,at:1};fresh();click('lead');assert.ok(render().some(x=>x.children?.[0]==='Open in DSH'));look('Chat');assert.ok(!render().some(x=>x.props?.className==='talkLines'),'nothing before the first answer')
+    {// Writing to it: Enter sends once, Shift+Enter does not, and the text stays when it did not arrive
+      const at=sent.length,field=()=>render().find(x=>x.props?.['aria-label']==='Message to the lead'),go=()=>render().find(x=>x.type==='button'&&['Send','Sending…'].includes(x.children?.[0])),key=more=>{let kept1=true;field().props.onKeyDown({key:'Enter',preventDefault(){kept1=false},...more});return kept1},rest=()=>new Promise(r=>setTimeout(r,5))
+      assert.ok(go().props.disabled);assert.ok(!key());assert.equal(sent.length,at,'nothing to send');field().props.onChange({target:{value:'What is stuck?'}});assert.ok(key({shiftKey:true}));assert.ok(key({nativeEvent:{isComposing:true}}));assert.equal(sent.length,at)
+      const good=global.fetch;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:false,json:async()=>({error:'DSH did not take the message. Try again.'})}};key();await rest();assert.equal(field().props.value,'What is stuck?');assert.ok(render().some(x=>x.props?.role==='alert'&&/did not take/.test(x.children?.[0])))
+      global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>({sent:true})}};key();await rest();assert.equal(field().props.value,'');const [a,b]=sent.slice(at);assert.deepEqual([a.op,a.text,b.text,a.project],['leadSay','What is stuck?','What is stuck?',db.projects[0].id]);assert.equal(a.n,b.n,'sent again under the same name')
+      field().props.onChange({target:{value:'What is stuck?'}});key();await rest();assert.notEqual(sent.at(-1).n,b.n,'the same words later are a new message');global.fetch=good
+      // Its question is answered here and counts beside Lead
+      db.prompts=[{id:'q9',sid:'l',role:'Lead',at:1,questions:[{id:'a',question:'Red or blue?',options:[{label:'Red'}]}]}];assert.ok(render().some(x=>x.children?.[0]==='Lead has a question for you'));assert.ok(render().some(x=>x.props?.className==='count warn'&&x.children?.[0]===1));delete db.prompts
+    }
+    delete db.projects[0].lead
     // Its proposals: do it, change it first, or turn it down with a reason
     db.projects[0].direction={text:'One\nTwo\nThree',at:1};db.projects[0].cards=[{n:1,kind:'add',state:'open',at:1,why:'You asked',head:'Add an objective: Boats',what:'It goes to the backlog.',goal:'Boats'},{n:2,kind:'direction',state:'open',at:1,why:'Decided',head:'Change the direction',what:'',text:'One\nTwo and a half\nThree'},{n:3,kind:'pause',state:'open',at:1,why:'W',head:'Pause X',what:'',no:'X is not running.'},{n:4,state:'done',done:2,result:'Added as X-9: Cars'}]
     fresh();click('lead');const words=x=>typeof x==='string'?x:[].concat(x?.children??x??[]).filter(y=>y&&typeof y!=='boolean').map(y=>typeof y==='object'?words(y):String(y)).join(''),cards=()=>render().filter(x=>/^offer( open)?$/.test(x.props?.className||'')),unfold=i=>{const x=cards()[i];if(x.props.className==='offer')x.children[0].props.onClick()},press=async(i,label)=>{unfold(i);const inside=[],walk=x=>{if(Array.isArray(x))return x.forEach(walk);if(x&&typeof x==='object'){inside.push(x);walk(x.children)}};walk(cards()[i]);const b=inside.find(x=>x.type==='button'&&words(x)===label);assert.ok(b,label);return b}

@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.17 - 2026-12-28
+
+### New
+
+- **Talk to the lead in Workstreams.** The **Chat** view of **Lead** has a field to write in, and takes files you drop, paste or pick. A message you send while the lead works is read before its next step, and **Stop** ends what it is doing. The questions of the lead can be answered there too, and **Show earlier messages** looks further back. It is the same chat as in DSH, so you can go on in either place.
+
 ## 0.5.16 - 2026-12-28
 
 ### Fixed

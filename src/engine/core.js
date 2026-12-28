@@ -1,5 +1,5 @@
 import {randomUUID as uid} from 'node:crypto'
-import {talk} from './talk.js'
+import {talk,enclosed,queued} from './talk.js'
 import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
 import {scan,context} from './memory.js'
@@ -233,7 +233,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     db.metered=true;if(used.length)db.providers=[...new Set(used)].flatMap(x=>account(x)==='openai'?['openai','codex-runtime']:[x]).filter((x,i,l)=>l.indexOf(x)===i)
   }
   const desk=shelf(join(dirname(file),'files')),holds=list=>list.flatMap(o=>[o.id,...[o,...(o.decisions||[]),...o.runs].flatMap(x=>x.files||[]).map(x=>x.id)])
-  desk.sweep(new Set(holds(db.projects.flatMap(p=>p.objectives))))
+  const told1=p=>(p.lead?.files||[]).map(x=>x.id)
+  desk.sweep(new Set([...holds(db.projects.flatMap(p=>p.objectives)),...db.projects.flatMap(told1)]))
   // Unattended work was one setting with levels before.
   // Conflicts were one setting for all projects.
   if(db.autoresolve===false)for(const p of db.projects)p.autoresolve=false
@@ -441,16 +442,32 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // What its card shows. Read again only when something happened in the chat, and without waking up a chat that sleeps.
   const heard1=new Map()
-  async function overhear(project,have){
-    const sid=db.projects.find(p=>p.id===project)?.lead?.sid;check(sid,'There is no chat with this lead')
-    const state=ctx.agents.get(sid)?await api.state({sessionId:sid},AbortSignal.timeout(5000)):undefined,tag=sid+' '+(state?state.cursor+' '+!!state.running+' '+!!state.pendingInput?.length:'asleep')
+  async function overhear(project,have,most){
+    most=Math.min(200,Math.max(14,Math.trunc(most)||14));const sid=db.projects.find(p=>p.id===project)?.lead?.sid;check(sid,'There is no chat with this lead')
+    const state=ctx.agents.get(sid)?await api.state({sessionId:sid},AbortSignal.timeout(5000)):undefined,tag=sid+' '+most+' '+(state?[state.cursor,!!state.running,!!state.pendingInput?.length,...(state.queue||[]).map(x=>x.id)].join(' '):'asleep')
     if(have===tag)return {same:true}
     if(heard1.get(project)?.tag!==tag){
-      const page=await api.events({address:{kind:'session',sessionId:sid},maxMessages:150},AbortSignal.timeout(8000))
-      heard1.set(project,{tag,...talk(page.records.map(x=>x.event),state?.running),...(state?.pendingInput?.length?{asks:true}:{})})
+      const page=await api.events({address:{kind:'session',sessionId:sid},maxMessages:most>14?600:150},AbortSignal.timeout(8000)),waits=queued(state?.queue)
+      heard1.set(project,{tag,...talk(page.records.map(x=>x.event),state?.running,most),...(page.hasMore?{older:true}:{}),...(waits.length?{queue:waits}:{}),...(state?.pendingInput?.length?{asks:true}:{})})
     }
     return heard1.get(project)
   }
+  const leadOf=project=>{const lead=db.projects.find(p=>p.id===project)?.lead;check(lead,'Start a chat with the lead first');return lead}
+  const keepFor=(lead,files)=>{if(files.length){lead.files=[...(lead.files||[]).filter(x=>!files.some(y=>y.id===x.id)),...files];commit()}}
+  // What the owner writes on the page Lead. While it works, it reads that before its next step. n: names the message, so that one
+  // sent again after an error does not arrive twice.
+  async function speak(project,{text:words1,files:list,n}={}){
+    const lead=leadOf(project),files=list?.length?desk.take(list):[],said=words1?.trim?.()?text(words1,20000):''
+    check(said||files.length,'Write a message first');check(/^[\w-]{8,64}$/.test(n||''),'Invalid message')
+    if((await peek(lead.sid)).gone)return {gone:true}
+    keepFor(lead,files)
+    try{
+      const {running}=await api.state({sessionId:lead.sid},AbortSignal.timeout(5000))
+      await api.prompt({sessionId:lead.sid,requestId:n,mode:running?'steer':'queue',content:[{type:'text',text:[said,files.length&&enclosed+files.map(y=>`\n- ${desk.path(y)} (${sizeOf(y.size)})`).join('')].filter(Boolean).join('\n\n')}]},AbortSignal.timeout(10000))
+    }catch{throw new RangeError('DSH did not take the message. Try again.')}
+    return {sent:true}
+  }
+  async function hush(project){await api.cancel({sessionId:leadOf(project).sid});return {stopped:true}}
   // A short session that reads what a project needs. Its list goes to the owner, who decides about each tool.
   const wrote=e=>e?.type==='assistant/message'?(e.data?.message?.content??[]).filter(c=>c.type==='text').map(c=>c.text).join(''):''
   async function inquire(p){
@@ -791,7 +808,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       for(const x of trees)await removable(p,x,api,commit)
       for(const x of trees)await discard(p,x,commit)
       for(const x of p.objectives)await tidy(x)
-      desk.drop(holds(p.objectives));db.projects=db.projects.filter(x=>x!==p);db.presets=db.presets.filter(x=>x.project!==p.id);return commit()
+      desk.drop([...holds(p.objectives),...told1(p)]);db.projects=db.projects.filter(x=>x!==p);db.presets=db.presets.filter(x=>x.project!==p.id);return commit()
     }
     // Who checks the plan of an objective, if anyone. Without a choice it is the one of the settings, else a milestone takes the last choice of the project.
     const vetter=(o,a={})=>{
@@ -1972,7 +1989,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   const sources=id=>{const p=db.projects.find(x=>x.id===id);check(p,'Select a project');return branches(p.cwd)}
   // Files that go to a running session with an answer. They stay with its run, so a session that has to take over gets them too.
   function hand(sid,list){
-    const files=desk.take(list),r=all().find(({o})=>o.live?.sid===sid)?.o.runs.find(r=>r.sid===sid);check(r,'This session has ended meanwhile')
+    const files=desk.take(list),lead=db.projects.find(p=>p.lead?.sid===sid)?.lead;if(lead){keepFor(lead,files);return files.map(x=>({path:desk.path(x),size:sizeOf(x.size)}))}
+    const r=all().find(({o})=>o.live?.sid===sid)?.o.runs.find(r=>r.sid===sid);check(r,'This session has ended meanwhile')
     r.files=[...(r.files||[]),...files];commit();return files.map(x=>({path:desk.path(x),size:sizeOf(x.size)}))
   }
   // What the owner can approve now as it is, for a place where he cannot edit it. A plan he is changing on the page is left out.
@@ -1988,5 +2006,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return where({op:'decide',then:'team',items:wish.steps.map(full)},wish.steps.map(x=>x.on))
   }
   function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
-  return {db,action,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,overhear,used,route,supply,onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  return {db,action,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }

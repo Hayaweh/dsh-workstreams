@@ -215,6 +215,12 @@ The owner can pause everything (`db.rest`), or one objective or milestone (`o.st
 
 It shows one project at a time, with the others beside it, and starts with the one that has something to decide. The name of the project, what its lead does and the way into the chat stay at the top. Under that are three views: **Proposals**, **Chat** and **Direction**. Only one proposal is open at a time, and after a decision that is the next one. A changed direction shows only the lines that are different. The direction is there to read, with its headings beside it, until the owner presses **Edit**.
 
+## Talking to a lead
+
+The view Chat is the chat that DSH keeps, so the owner can go on in either place. What he writes is a normal prompt (`leadSay`). While the lead works it is sent as `steer`, so it is read before the next step, and shown as *not read yet* until then. The page names every message, and DSH takes the same name only once, so sending again after an error is safe. Files are kept with the lead of the project and go along as paths. A question of the lead waits on the page and in DSH at the same time, like those of worker sessions. An empty chat is gone after a restart of DSH: the page then offers a new one and keeps what was written.
+
+These operations do not wait for the engine, which can be busy with Git for a while.
+
 ## What a lead is doing
 
 Its card asks for the end of the chat (`leadTalk`, `talk.js`) every few seconds while the page Lead is open. The answer is made from the events that DSH keeps, and only when the chat has moved on. A chat that sleeps is read, not woken.
