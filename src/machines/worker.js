@@ -120,7 +120,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       await commitWork({cwd:at},o,{index:0,sid,role:j.role,access});const head=await tip(t.tree.cwd,'HEAD');save()
       if(head!==since){
         const list=await link.call('lacking',{project:t.project,list:await large(t.tree.cwd,head,since)});for(const x of list){const path=await largeAt(at,x);if(path)await link.file(path,{op:'large',project:t.project,x})}
-        const out=join(dir,'worker-'+uid()+'.bundle');try{await pack(at,out,['refs/heads/'+t.tree.branch],[since]);await link.file(out,{op:'bundle',project:t.project,refs:{['refs/heads/'+t.tree.branch]:head}})}finally{clearFile(out)}
+        const out=join(dir,'worker-'+uid()+'.bundle');try{const refs=await pack(at,out,{['refs/heads/'+t.tree.branch]:head},[since]);await link.file(out,{op:'bundle',project:t.project,refs})}finally{clearFile(out)}
         t.back=head;save()
       }
       return {head}

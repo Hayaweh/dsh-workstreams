@@ -5,6 +5,11 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomBytes} from 'node:crypto'
 import assert from 'node:assert/strict'
+import {pack,unpack,repository,known,has} from '../src/machines/copy.js'
+import {execFileSync as runGit} from 'node:child_process'
+import {mkdtempSync as makeDir,writeFileSync as writeTo,rmSync as removeAll} from 'node:fs'
+import {join as joined} from 'node:path'
+import {tmpdir as tempDir} from 'node:os'
 
 const dir=mkdtempSync(join(tmpdir(),'workstreams-line-')),keys={laptop:randomBytes(32).toString('base64url'),tower:randomBytes(32).toString('base64url')},met=[]
 let main,mainEnded=0;const got=[]
@@ -42,3 +47,15 @@ try{
   assert.deepEqual(lacks('Linux, 32 GB, 8 GB graphics, headset',pc),[]);assert.deepEqual(lacks('windows, 64gb, 12 gb vram, tower',pc),['windows','64gb','12 gb vram']);assert.deepEqual(lacks('',pc),[])
   console.log('PASS rules about system, memory, graphics and tags')
 }finally{server.close();main?.close();rmSync(dir,{recursive:true,force:true,maxRetries:5})}
+// Project code for a computer that has one of two branches already: what is left out of the bundle is not asked for
+{
+  const base=makeDir(joined(tempDir(),'workstreams-bundle-')),main=joined(base,'main'),there=joined(base,'there'),file=joined(base,'x.bundle'),git=(...a)=>runGit('git',['-C',main,'-c','user.name=T','-c','user.email=t@example.com',...a],{encoding:'utf8',stdio:'pipe'}).trim(),save=(name,text)=>{writeTo(joined(main,name),text);git('add','-A');git('commit','-q','-m',text);return git('rev-parse','HEAD')}
+  try{
+    runGit('git',['init','-q','-b','main',main],{stdio:'pipe'});save('a','one');git('checkout','-q','-b','work');const work=save('b','two');git('checkout','-q','main');const head=save('a','three'),refs={HEAD:head,'refs/heads/work':work}
+    for(const first of [{HEAD:head},{'refs/heads/work':work},undefined]){
+      await repository(there);if(first)await unpack(there,file,await pack(main,file,first))
+      const sent=await pack(main,file,refs,await known(there));assert.deepEqual(Object.keys(sent),Object.keys(refs).filter(x=>!(x in (first??{}))));await unpack(there,file,sent);assert.ok(await has(there,head)&&await has(there,work));removeAll(there,{recursive:true,force:true})
+    }
+  }finally{removeAll(base,{recursive:true,force:true})}
+}
+console.log('PASS code for a computer that has a part of it already')

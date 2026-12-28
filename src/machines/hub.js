@@ -131,7 +131,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       if(m?.tree?.branch)refs['refs/heads/'+m.tree.branch]=await tip(p.cwd,'refs/heads/'+m.tree.branch)
       const want=await l.line.call('want',{project:p.id,refs,lfs:await large(p.cwd,refs[mineRef]),setup:await setupOf(p.cwd)},120000)
       if(!want.whole){
-        const file=join(dir,'machine-'+uid()+'.bundle');try{await pack(p.cwd,file,Object.keys(refs),want.have);let shown=0;await l.line.file(file,{op:'bundle',project:p.id,refs},(n,all)=>{const s=Math.floor(n/all*100);if(s!==shown){shown=s;kit.note=`Copying the project to ${name(id)}: ${s}%.`}})}finally{clearFile(file)}
+        const file=join(dir,'machine-'+uid()+'.bundle');try{const sent=await pack(p.cwd,file,refs,want.have);let shown=0;await l.line.file(file,{op:'bundle',project:p.id,refs:sent},(n,all)=>{const s=Math.floor(n/all*100);if(s!==shown){shown=s;kit.note=`Copying the project to ${name(id)}: ${s}%.`}})}finally{clearFile(file)}
       }
       for(const [i,x] of want.lacking.entries()){const path=await largeAt(p.cwd,x);if(path){kit.note=`Copying large files to ${name(id)}: ${i+1} of ${want.lacking.length}.`;await l.line.file(path,{op:'large',project:p.id,x})}}
       kit.note=`Preparing the worktree on ${name(id)}.`;Object.assign(kit,{head:refs[mineRef],cwd:(await l.line.call('place',{oid:o.id,key:o.key,project:p.id,name:p.name,refs,branch:o.tree.branch},900000)).cwd,state:'ready'})

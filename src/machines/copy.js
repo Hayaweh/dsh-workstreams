@@ -13,10 +13,13 @@ export const commons=async cwd=>git(cwd,'rev-parse','--path-format=absolute','--
 /** Newest commits a repository has, so the other side can leave out what they contain. */
 export const known=async cwd=>[...new Set((await git(cwd,'for-each-ref','--format=%(objectname)')).split('\n').filter(x=>sha.test(x)))].slice(-300)
 
-/** Writes the refs into a bundle. have: commits of the other side; ones that are unknown here do no harm. */
+/** Writes the refs, {ref: sha}, into a bundle. have: commits of the other side; ones that are unknown here do no harm.
+ *  Returns the refs that are in it: Git leaves out a branch whose commits the other side has already, and there it must not be asked for. */
 export async function pack(cwd,file,refs,have=[]){
-  for(const x of refs)ok(x==='HEAD'||ref.test(x),'Unexpected branch name')
-  await plain(['-C',cwd,'bundle','create','-q',file,'--ignore-missing',...refs,...(have.length?['--not',...have.filter(x=>sha.test(x))]:[])],'Git could not pack the project code. Check disk space.',1800000)
+  for(const x of Object.keys(refs))ok(x==='HEAD'||ref.test(x),'Unexpected branch name')
+  await plain(['-C',cwd,'bundle','create','-q',file,'--ignore-missing',...Object.keys(refs),...(have.length?['--not',...have.filter(x=>sha.test(x))]:[])],'Git could not pack the project code. Check disk space.',1800000)
+  const inside=new Set((await git(cwd,'bundle','list-heads',file)).split('\n').map(x=>x.slice(x.indexOf(' ')+1).trim()))
+  return Object.fromEntries(Object.entries(refs).filter(([x])=>inside.has(x)))
 }
 /** Takes refs from a bundle. want: {ref: sha}. Afterwards each commit is here, under refs/workstreams/in/. */
 export async function unpack(cwd,file,want){

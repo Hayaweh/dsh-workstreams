@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.4 - 2026-12-28
+
+### Fixed
+
+- **Work starts on another computer again when that computer already has part of the code.** It stopped with "Git could not read the project code that arrived" when another objective had brought the newest state of the project there first. Only this PC needs the new version.
+
 ## 0.5.3 - 2026-12-28
 
 ### New
