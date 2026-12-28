@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.5 - 2026-12-28
+
+### Fixed
+
+- **A project on the Machines page opens wherever you click its row.** Only the left part reacted, not the exceptions and the arrow on the right.
+
 ## 0.5.4 - 2026-12-28
 
 ### Fixed
