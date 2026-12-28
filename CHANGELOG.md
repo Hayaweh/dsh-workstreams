@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.2 - 2026-12-28
+
+### New
+
+- **See how full the drives are.** Each computer on the Machines page has a small bar for the drive with the worktrees, and says how much is free. It turns orange below 60 GB and red below 20 GB.
+
+### Fixed
+
+- **The free space of this PC was that of another drive.** It was read where Workstreams keeps its data, not where the worktrees are.
+
 ## 0.5.1 - 2026-12-28
 
 ### Fixed

@@ -5,7 +5,7 @@ import {randomUUID as uid} from 'node:crypto'
 import os from 'node:os'
 import {workspace,save as commitWork,preflight,unchanged,controllable,folder,git} from '../engine/isolation.js'
 import {dial,line,speaks,hears,Away} from './wire.js'
-import {facts} from './facts.js'
+import {facts,room} from './facts.js'
 import {surroundings} from './match.js'
 import {borrowed,via,named} from './models.js'
 import {ok,tip,known,has,pack,unpack,large,lacking,largeAt,keepLarge,repository,bringTo,setAside,tidyIn,clearFile} from './copy.js'
@@ -164,7 +164,8 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       if(!closed&&mine===turn)await sleep(Math.min(30000,step*2**Math.min(5,fails++)))
     }
   }
-  const watch=setInterval(show,look),fresh=setInterval(()=>{own=undefined;if(cfg.id)kit?.refresh();tell()},600000);watch.unref?.();fresh.unref?.()
+  const watch=setInterval(show,look),fresh=setInterval(()=>{own=undefined;if(cfg.id)kit?.refresh();tell()},600000)
+  const gauge=setInterval(()=>{if(cfg.id&&own)room(home()).then(x=>{if(own&&x.disk!==own.disk){own={...own,...x};tell()}})},60000);watch.unref?.();fresh.unref?.();gauge.unref?.()
   offer();if(cfg.id)run()
   return {
     tell,
@@ -187,6 +188,6 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       for(const k of ['paused','full'])if(x[k]!==undefined){ok(typeof x[k]==='boolean','Choose on or off');if(x[k])cfg[k]=true;else delete cfg[k]}
       save();tell()
     },
-    close(){closed=true;for(const go of waiting.splice(0))go();clearInterval(watch);clearInterval(fresh);link?.close()}
+    close(){closed=true;for(const go of waiting.splice(0))go();clearInterval(watch);clearInterval(fresh);clearInterval(gauge);link?.close()}
   }
 }

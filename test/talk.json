@@ -1,5 +1,5 @@
 {
- "speaks": 3,
+ "speaks": 4,
  "talk": [
   "call about asks.facts.arch: string",
   "call about asks.facts.cpu: string",
@@ -9,6 +9,7 @@
   "call about asks.facts.gpus[].name: string",
   "call about asks.facts.memory: number",
   "call about asks.facts.release: string",
+  "call about asks.facts.space: number",
   "call about asks.facts.system: string",
   "call about asks.facts.threads: number",
   "call about asks.facts.tools: list",
@@ -82,6 +83,7 @@
   "call hello asks.facts.gpus[].name: string",
   "call hello asks.facts.memory: number",
   "call hello asks.facts.release: string",
+  "call hello asks.facts.space: number",
   "call hello asks.facts.system: string",
   "call hello asks.facts.threads: number",
   "call hello asks.facts.tools: list",

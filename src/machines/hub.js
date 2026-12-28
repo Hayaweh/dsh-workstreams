@@ -4,7 +4,7 @@ import {randomUUID as uid,randomBytes} from 'node:crypto'
 import os from 'node:os'
 import {listen,line,fits,Away} from './wire.js'
 import {compare} from '../changelog.js'
-import {facts,words,lacks} from './facts.js'
+import {facts,room,words,lacks} from './facts.js'
 import {lender} from './models.js'
 import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said} from './match.js'
 import {able,command} from './tools.js'
@@ -29,7 +29,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const at=id=>{const l=lines.get(id);if(old(l))throw new Away(`Workstreams on ${name(id)} does not fit the version here.`);if(!l?.hello){if(!find(id)){const e=Error('This computer was removed');e.code='session/not-found';throw e}throw new Away('No contact with '+name(id)+'.')}return l}
   const call=(id,...a)=>{try{return at(id).line.call(...a)}catch(e){return Promise.reject(e)}}
   const steps=()=>db().projects.flatMap(p=>p.objectives.map(o=>({p,o})))
-  const self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list()},tags:db().hereTags}),may=(m,p)=>!m.only||m.only.includes(p.id)
+  const place=()=>db().home||dir,self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list()},tags:db().hereTags}),may=(m,p)=>!m.only||m.only.includes(p.id)
   const because=(p,role,m)=>{const no=barred(p,role,m.id,m);if(no!=='only')return no&&'you decided against it';const asked=(p.rules??[]).filter(r=>r.kind==='only'&&r.words&&(!r.role||r.role===role)).map(r=>r.words);return asked.length?'it is not '+asked.join(' or '):'you chose other computers for it'}
   const lost=(need,m)=>({need,label:label(need),...(able(need,m.facts?.system)?{able:true}:{}),...(command(need,m.facts?.system)?{command:command(need,m.facts?.system)}:{})})
   // All versions of .NET go into one folder, so a missing one brings the others along.
@@ -165,10 +165,13 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
   const seen={get:id=>find(id)?.facts}
   // Remembered, so that a rule can be checked and shown while the computer is off.
-  function learn(){let any=false;for(const m of list()){const h=lines.get(m.id)?.hello;if(h&&JSON.stringify(m.facts)!==JSON.stringify(h.facts)){m.facts=h.facts;any=true}}if(any)save()}
+  // Not the free space: it changes all the time, and each save writes the whole board.
+  const lasting=f=>JSON.stringify({...f,disk:0})
+  function learn(){let any=false;for(const m of list()){const h=lines.get(m.id)?.hello;if(h&&lasting(m.facts)!==lasting(h.facts)){m.facts=h.facts;any=true}}if(any)save()}
   changed=()=>{if(!closed)learn()}
   const about=s=>ctx.llm.resolveModelInfo(s.provider,s.model,AbortSignal.timeout(15000))
   let round=0;const timer=setInterval(()=>{
+    room(place()).then(x=>{if(mine)mine={...mine,...x}})
     if(round%5===4)study();if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
     for(const [id,x] of pairs)if(x.until<now())pairs.delete(id)
     for(const [id,l] of lines)if(l.hello&&!old(l))l.line.call('keep',wanted(id),60000).catch(()=>{})
@@ -176,7 +179,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const begun=(async()=>{
     // DSH may open its store for secrets later than this.
     while(!keys&&!closed)try{keys=JSON.parse(await secrets.get()||'{}')}catch{await new Promise(go=>setTimeout(go,2000).unref?.())}
-    if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';carry();start();await Promise.all([facts(dir).then(x=>{mine=x}),kit.refresh(),study()])})()
+    if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';carry();start();await Promise.all([facts(place()).then(x=>{mine=x}),kit.refresh(),study()])})()
   return {
     begun,view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),
     /** Why a computer cannot take this step, or nothing. Being full is not a reason here. */

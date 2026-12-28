@@ -182,6 +182,8 @@ One computer has the board. Others (*workers*) run sessions for it. `src/machine
 
 **Needs** (`needs.js`, `match.js`). What a project needs is read from its files, again after each new commit; [INTERFACES.md](INTERFACES.md#what-a-project-needs) lists them. `p.needs` keeps apart what the files say for certain (`sure`), what they only hint at (`maybe`), what a session found (`found`), and what the owner added or took away (`add`, `no`). Only `sure` and `add` count: a hint is a question to the owner and never stops work. A project that was not read yet gets no other computer. A tool that is missing on the main computer stops nothing either, because it may only be somewhere Workstreams does not look. The same holds for a worker whose version does not tell its tools.
 
+**Drives.** `facts.disk` and `facts.space` are the free GB and the size of the drive with the worktrees, read once a minute on each computer. The board keeps the last value it was saved with, but a change of the free space alone does not save it.
+
 **Exceptions** (`p.rules`): `{role?,kind:'never'|'only',on:[machine ids],words?}`, where `''` is this computer. `words` instead of `on` asks for a system, an amount of memory or a tag.
 
 **Tools** (`tools.js`). `look()` finds what a computer has, without running anything unknown. **Install** takes only fixed sources of the makers over HTTPS, compares the checksum they publish, unpacks into a hidden folder and renames it when it is complete. All .NET versions share one folder, since a project may need two at once. Its first run happens outside the sandbox, which could not do it.

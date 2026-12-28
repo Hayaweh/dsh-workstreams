@@ -70,6 +70,7 @@ try{
   await assert.rejects(rule({kind:'only',on:['x']}),/Unknown/);await assert.rejects(rule({kind:'only'}),/Choose/);await rule({role:'QA',kind:'only',words:'16 GB graphics'});assert.equal(two.rules.at(-1).words,'16 gb graphics');await rule({drop:two.rules.at(-1).id});assert.equal(two.rules.length,2)
   const need=x=>h.action({op:'machineNeeds',project:'p1',...x});await need({add:['Blender 5.2']});assert.ok(needsOf(one).includes('blender 5.2'));assert.deepEqual(h.view().needs.p1.hints,[]);await need({add:['blender 5.3']});assert.deepEqual(one.needs.add,['blender 5.3']);await need({no:['blender 5.3','godot 4.8 .net']});assert.ok(!needsOf(one).some(x=>/blender|godot/.test(x)));await need({add:['godot 4.8 .net']});assert.ok(needsOf(one).includes('godot 4.8 .net'))
   await h.action({op:'machineTools',id:'',project:'p1'});assert.ok(installed.includes('dotnet 10')&&installed.includes('dotnet 8')&&installed.includes('godot 4.8 .net')&&!installed.includes('git-lfs'),installed.join());await assert.rejects(h.action({op:'machineTools',id:'m',project:'p1'}),/not connected/)
+  const {room}=await import('../src/machines/facts.js'),d=await room(join(temp,'not','there','yet'));assert.ok(d.space>=d.disk&&d.space>0,'a folder that does not exist yet has a drive already')
   await h.action({op:'machineEdit',id:'m',projects:null});assert.equal(db.machines[0].only,undefined);h.close()
   console.log('PASS settings of 0.4 are carried over')
 }finally{rmSync(temp,{recursive:true,force:true})}

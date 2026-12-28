@@ -1,6 +1,7 @@
 import os from 'node:os'
 import {execFile} from 'node:child_process'
-import {statfsSync} from 'node:fs'
+import {statfs} from 'node:fs/promises'
+import {dirname,resolve} from 'node:path'
 
 // What a computer is, for the page and for the rules that say where work may run.
 const names={win32:'windows',darwin:'macos',linux:'linux'},GB=1024**3
@@ -11,10 +12,14 @@ async function cards(){
   const said=await ask('powershell.exe',['-NoProfile','-NonInteractive','-Command','Get-CimInstance Win32_VideoController | ForEach-Object Name'])
   return said.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/virtual|basic|remote/i.test(x)).slice(0,4).map(name=>({name:name.slice(0,80)}))
 }
+/** The drive a folder is on, or will be on: GB free, and its size. */
+export async function room(dir){
+  for(let at=resolve(dir);;at=dirname(at))try{const d=await statfs(at);return {disk:Math.round(d.bavail*d.bsize/GB),space:Math.round(d.blocks*d.bsize/GB)}}catch{if(dirname(at)===at)return {}}
+}
+/** dir: where the copies of the projects go. */
 export async function facts(dir){
   const cpu=os.cpus(),out={system:names[process.platform]??process.platform,release:os.version?.()||os.release(),arch:process.arch,cpu:(cpu[0]?.model??'').trim().slice(0,80),threads:cpu.length,memory:Math.round(os.totalmem()/GB),gpus:await cards()}
-  try{const d=statfsSync(dir);out.disk=Math.round(d.bavail*d.bsize/GB)}catch{ /* Not everywhere. */ }
-  return out
+  return {...out,...await room(dir)}
 }
 /** Words of a rule: "linux", a tag, "32 GB" of memory or "8 GB graphics". All of them have to be true. */
 export const words=s=>[...new Set(String(s??'').toLowerCase().split(/[,;\n]/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean))].slice(0,12)
