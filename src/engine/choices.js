@@ -1,3 +1,4 @@
+import {stepsOf,leans} from './steps.js'
 // Finds the options in a question that a session wrote in its report, so that the owner can pick one instead of typing it.
 // Only lists that are clearly options count. When in doubt there are none, and the owner answers in his own words.
 const lettered=/^[ \t>]*(?:[-*•]\s+)?[*_]*(?:[Oo]ption\s+)?([A-H])(?![\w'’])[*_]*\s*(\([^)\n]*\))?[*_]*\s*[.:,)–—-]\s*(.+)$/
@@ -48,11 +49,11 @@ export function pending(o){
   if(o.open?.length&&!(o.state==='blocked'&&o.asks))return o.open[0].question
   if(['paused','blocked'].includes(o.state)&&!o.live&&o.asks&&!o.asks.changes&&!o.asks.team&&!o.asks.misfit)return o.asks.question
 }
-/** What the owner can pick from on the page, per session that asks. */
+/** What the owner can pick from on the page, per session that asks. steps: what he has to do first. look: the question speaks of the report. */
 export function picks(projects){
   const out={}
   for(const p of projects)for(const o of p.objectives)for(const q of [o.asks,...(o.open||[])])if(q?.question){
-    const {list,rest}=asking(q.question);if(list.length)out[q.sid]={rest,list:list.map(x=>({question:x.question,options:x.options.map(y=>({text:y.value,good:/\(recommended\)/.test(y.label)}))}))}
+    const {list,rest}=asking(q.question),steps=stepsOf(o,q),look=!steps.length&&leans(q.question);if(list.length||steps.length||look)out[q.sid]={...(steps.length?{steps}:{}),...(look?{look}:{}),rest,list:list.map(x=>({question:x.question,options:x.options.map(y=>({text:y.value,good:/\(recommended\)/.test(y.label)}))}))}
   }
   return out
 }

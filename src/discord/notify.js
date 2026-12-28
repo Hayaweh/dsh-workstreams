@@ -4,6 +4,7 @@ import {randomUUID as uid,createHash} from 'node:crypto'
 import {reply,hint,questionHint,answers,buttons,form,decisive,mayNot} from './replies.js'
 import {permissionCard,questionCard,planCard,reportCard,resultCard,gapLine} from './cards.js'
 import {choices,pending,picked} from '../engine/choices.js'
+import {stepsText} from '../engine/steps.js'
 import {gateway} from './gateway.js'
 import {compose as daily,gather,slots,valid} from './report.js'
 
@@ -12,6 +13,8 @@ export const ref='WORKSTREAMS_DISCORD_TOKEN'
 const api='https://discord.com/api/v10',red=0xED4245,orange=0xE67E22,green=0x57F287
 const short=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s}
 const title=o=>short(o.goal.trim().split('\n')[0],180)
+// What the owner has to do before he can answer comes before the question.
+const first=(o,x)=>(s=>s?s+'\n\n':'')(stepsText(o,x))
 
 // What the owner has to act on now, or should know: work that stopped because the quota ran out. Things the owner did (pause, stop) are left out.
 // q: the open request of its session, if any. a: what the owner can approve, and p its project, when somebody may decide in Discord.
@@ -20,7 +23,7 @@ export function needs(o,q,a,p,may){
   const at=o.history?.length||0,mark=x=>':'+createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0,12)
   if(o.live&&q)return {key:`${o.id}:input:${o.live.sid}:${q.id}`,input:true,q:q.id,color:orange,...(q.permission?{head:'Asks for permission',...permissionCard(q)}:{head:'Needs your answer',...questionCard(o.live.role,q.questions)})}
   if(o.live&&o.input)return {key:`${o.id}:input:${o.live.sid}`,input:true,head:'Needs your decision',text:`${o.live.role} is waiting for you. Answer it in Workstreams.`,color:orange}
-  if(o.open?.length&&!(o.state==='blocked'&&o.asks)){const x=o.open[0];return {key:`${o.id}:asks:${x.sid}`,head:'Question for you',text:`${x.role} asks:\n${x.question}`,color:orange}}
+  if(o.open?.length&&!(o.state==='blocked'&&o.asks)){const x=o.open[0];return {key:`${o.id}:asks:${x.sid}`,head:'Question for you',text:`${first(o,x)}${x.role} asks:\n${x.question}`,color:orange}}
   if(o.live&&o.dry&&o.state==='running'){
     const back=Date.parse(o.dry.back)
     return {key:`${o.id}:quota:${o.dry.at}`,patient:!o.dry.low,head:'Waiting for quota',text:`${o.live.role} was cut off: ${o.live.selection.model} ran out of quota.${back?` It resets <t:${Math.floor(back/1000)}:f>.`:''}\nNothing to do. The same session goes on by itself when there is quota again, and other work can use its place meanwhile.`,color:orange}
@@ -30,10 +33,10 @@ export function needs(o,q,a,p,may){
   if(o.state==='verification'&&may)return {key:`${o.id}:ready:${at}${mark((o.joined?.head===o.tree?.head?o.joined?.was:o.tree?.head)??'')}`,head:'Ready to accept',color:orange,...resultCard(p,o)}
   if(o.state==='verification')return {key:`${o.id}:ready:${at}`,head:'Ready to accept',text:(o.note||'All assignments are finished.')+(g=>g?`\n\n**${g===1?'1 known gap':g+' known gaps'}** from the reviews.`:'')(o.gaps?.filter(x=>!x.in).length||0),color:orange}
   if(o.state==='blocked'&&may&&o.asks){
-    const x=o.asks,r=o.runs.findLast(r=>r.sid===x.sid),team=a?planCard(o,{...a,team:'**Suggested team**'}):null,said=x.question?`**${x.role} asks**\n${x.question}`:reportCard(r).text||o.note
+    const x=o.asks,r=o.runs.findLast(r=>r.sid===x.sid),team=a?planCard(o,{...a,team:'**Suggested team**'}):null,said=x.question?`${first(o,x)}**${x.role} asks**\n${x.question}`:reportCard(r).text||o.note
     return {key:`${o.id}:blocked:${at}${a?mark(a):''}`,head:x.changes?'Changes asked for':team?'Another team suggested':'Needs your decision',color:orange,...(team??(r?.reply?{file:{name:'report.md',text:r.reply}}:{})),text:short([x.changes&&o.note,said,x.misfit&&`It also suggests a different team, but ${x.misfit}. Choose the team in Workstreams.`,team?.text].filter(Boolean).join('\n\n'),3600)}
   }
-  if(o.state==='blocked'&&o.asks?.question)return {key:`${o.id}:blocked:${at}`,head:'Needs your decision',text:`${o.asks.role} asks:\n${o.asks.question}${o.asks.team?`\nSuggested team: ${o.asks.team.join(', ')}`:o.asks.misfit?`\nIt also suggests a different team, but ${o.asks.misfit}. Choose the team in Workstreams.`:''}`,color:orange}
+  if(o.state==='blocked'&&o.asks?.question)return {key:`${o.id}:blocked:${at}`,head:'Needs your decision',text:`${first(o,o.asks)}${o.asks.role} asks:\n${o.asks.question}${o.asks.team?`\nSuggested team: ${o.asks.team.join(', ')}`:o.asks.misfit?`\nIt also suggests a different team, but ${o.asks.misfit}. Choose the team in Workstreams.`:''}`,color:orange}
   if(o.state==='blocked'&&!/^Stopped\./.test(o.note||''))return {key:`${o.id}:blocked:${at}`,head:'Blocked',text:o.note||'Open it in Workstreams.',color:red}
   if(o.state==='paused'&&/^(Recovered|Monitoring|Prompt receipt)/.test(o.note||''))return {key:`${o.id}:paused:${at}`,head:'Paused, needs a check',text:o.note,color:orange}
 }

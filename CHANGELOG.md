@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.19 - 2026-12-28
+
+### Better
+
+- **A question shows what you have to do.** When a session asks you to test something first, the card shows the steps above the question, under **Do this first**. You no longer have to look for them in the report. This also works for questions that already wait, and in Discord.
+- **Questions stand on their own.** Sessions are told not to point to something "above" or in their report. If a question still does, the report is already open below it.
+
 ## 0.5.18 - 2026-12-28
 
 ### New

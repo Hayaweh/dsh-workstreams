@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {blend,isDoc,mergeArgs} from '../src/engine/blend.js'
 import {picks,answered,choices,picked,pending,advises} from '../src/engine/choices.js'
+import {firstSteps,stepsText} from '../src/engine/steps.js'
 
 const dir=mkdtempSync(join(tmpdir(),'workstreams-blend-'))
 const merge=async(...x)=>{const files=x.map((s,i)=>{const f=join(dir,String(i));writeFileSync(f,s);return f});const r=spawnSync('git',mergeArgs(files));assert.ok(r.status>=0&&r.status<128,String(r.stderr));return r.stdout.toString('utf8')}
@@ -51,4 +52,22 @@ try{
   assert.match(answered(two,[0,1]),/^1\. .*Option A: leave out\.\n2\. .*Option B: later\.$/);assert.match(answered(two,[null,0],' And hurry. '),/^2\. .*Option A: first goal\.\n\nAnd hurry\.$/)
   for(const bad of [[5,0],[0,0,0],['x',0],[undefined,0]])assert.equal(answered(two,bad),undefined);assert.equal(answered('What now?',[0]),undefined);assert.equal(answered(two,[null,null],'Mine'),'Mine')
   console.log('PASS options to pick on the page')
+}
+{
+  // What the owner has to do first is shown with the question: marked by the session, or found in its report
+  const ask='OWNER DECISION\nPlease do the 2 steps above. Does it work?\n- A: Yes.\n- B: No.\n\nBLOCKED',report='Ready.\n\n## Checks\n1. Built.\n2. Tested.\n\n## Your test, **10 minutes**\nIt changes nothing.\n\n1. Open [the page](<W:/x y/a.html>) and [help](https://e.x/).\n2. Press `P`.\n\nPress it again if it stays red.\n\n'+ask,q='Please do the 2 steps above. Does it work?\n- A: Yes.\n- B: No.'
+  const got=firstSteps(report,q);assert.deepEqual([got.title,got.found],['Your test, 10 minutes',true]);assert.match(got.text,/^It changes nothing\.[^]*2\. Press `P`\.\n\nPress it again if it stays red\.$/)
+  assert.deepEqual(firstSteps('Ready.\n\n**OWNER STEPS:**\n1. Open it.\n2. Look.\n\n'+ask,'Is it green?'),{title:'',text:'1. Open it.\n2. Look.'})
+  // No steps when nothing asks for them, or when they are in the question already
+  for(const x of ['Which colour?','The next step can start. Shall it?','Do these steps:\n1. Open it.\n2. Look.\nIs it green?'])assert.equal(firstSteps(report,x),undefined,x);assert.equal(firstSteps('No list here.\n\n'+ask,q),undefined);assert.equal(firstSteps(undefined,q),undefined)
+  assert.equal(firstSteps('```\n# not a heading\n```\n1. One\n2. Two\n\n'+ask,q).title,'')
+  const o={asks:{sid:'r',question:q},runs:[{sid:'r',role:'QA',reply:report}]},w=picks([{objectives:[o]}]).r;assert.equal(w.steps[0].title,'Your test, 10 minutes');assert.equal(w.list.length,1);assert.equal(w.look,undefined)
+  assert.match(stepsText(o,o.asks),/^\*\*Do this first: Your test, 10 minutes\*\*\n[^]*Open the page and \[help\]\(https:\/\/e\.x\/\)/);assert.match(stepsText(o,o.asks,60),/The rest is in Workstreams/)
+  // Without steps, a question that speaks of the report opens it
+  o.runs[0].reply='Short.';assert.deepEqual([picks([{objectives:[o]}]).r.steps,picks([{objectives:[o]}]).r.look],[undefined,true])
+  // Several sessions that ask at the end: each with its own steps
+  const both={asks:{sid:'b',question:'**A:** x\n\n**B:** y'},runs:[{sid:'a',role:'QA',reply:report},{sid:'b',role:'Reviewer',reply:'OWNER STEPS\n1. Read.\n\nOWNER DECISION\nFine?\n\nWORK_DONE',over:[{sid:'a',role:'QA',question:q}]}]}
+  assert.deepEqual(picks([{objectives:[both]}]).b.steps.map(x=>[x.role,x.title]),[['QA','Your test, 10 minutes'],['Reviewer','']])
+  both.runs[1].reply=report.replace(/OWNER DECISION[^]*/,'WORK_DONE');assert.deepEqual(picks([{objectives:[both]}]).b.steps.map(x=>x.role),['QA'],'one that asks nothing itself')
+  console.log('PASS what to do before answering')
 }

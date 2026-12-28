@@ -190,7 +190,9 @@ The chat in `lead.sid` of a project has the tool `workstreams`. All of its calls
 
 Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `direction`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs.
 
-On a project, `lead` is `{sid, selection, at}` and `direction` is `{text, at}`. The action `memory` decides about the excerpts of a project: `use` is `true` for the new version, `"keep"` for the one before and `false` for none, and `draft` is the text he saw. `approved` is what planners read, `reviewed` the last version he decided about, at `decided`.
+On a project, `lead` is `{sid, selection, at}` and `direction` is `{text, at}`. `picks` holds, per session that asks, what the page shows with the question: `list` and `rest` (the options), `steps` (`title`, `text`: what the owner has to do first) and `look` (the question speaks of the report, so it is opened).
+
+The action `memory` decides about the excerpts of a project: `use` is `true` for the new version, `"keep"` for the one before and `false` for none, and `draft` is the text he saw. `approved` is what planners read, `reviewed` the last version he decided about, at `decided`.
 
 `lead.files` are the files the owner sent to it. `leadTalk` with `most` (up to 200) reads the last lines of the chat. `leadSay` with `text`, `files` and `n`, a name for the message, writes to it and answers `{sent:true}`, or `{gone:true}` if DSH no longer has the chat. `leadStop` ends its turn. The action `lead` with a `selection` starts a new chat, and `direction` with a `text` saves it, or deletes it if the text is empty.
 
