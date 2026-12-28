@@ -110,7 +110,9 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   function questions(id,l,x){
     const open=prompts();ok(Array.isArray(x)&&x.length<200,'Unexpected questions')
     for(const q of x)if(!open.has(q.id)&&steps().some(({o})=>o.live?.sid===q.sid&&o.live.host===id)){
-      open.set(q.id,{...q,host:id,answer(v){at(id);if(!open.delete(q.id))return false;over(q.sid,q.id);reach(id,v).then(v=>call(id,'answer',{id:q.id,v},30000)).catch(()=>{});return true}})
+      const card={...q,host:id,answer(v){at(id);if(!open.delete(q.id))return false;over(q.sid,q.id);reach(id,v).then(v=>call(id,'answer',{id:q.id,v},30000)).catch(e=>{
+        // The answer did not get there, so the question is still open. A RangeError says that it was answered already.
+        if(!(e instanceof RangeError)&&steps().some(({o})=>o.live?.sid===q.sid)&&!open.has(q.id))open.set(q.id,card)});return true}};open.set(q.id,card)
     }
     for(const [k,q] of open)if(q.host===id&&!x.some(y=>y.id===k)){open.delete(k);over(q.sid,k)}
   }

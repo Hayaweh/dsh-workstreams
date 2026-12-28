@@ -99,8 +99,8 @@ export function apply(ctx){
     const untool=ctx.tools?.register(slotTool(slots,name,maySuite)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
     const watch=setInterval(()=>slots.look(),3000)
     const lead=leads(ctx,{db:()=>app.db,suggest:app.suggest,save:app.save,ask:o=>needs(o,o.live&&[...prompts.open.values()].find(x=>x.sid===o.live.sid)),paces:app.paces,costs:spend.read,cost:r=>spend.ledger()?.sessions.get(r.sid)})
-    // Prepended, so they see a request before DSH's own card does.
-    const unasks=[ctx.on('tools/pre-execute',(exec,next)=>{prompts.saw(exec);return next()},true),ctx.on('user-questions/request',(request,next)=>prompts.question(request,next),true),ctx.on('approval/request',(request,next)=>prompts.permission(request,next),true)]
+    // First in line, so they see a request before DSH's own card does. DSH 0.4 ignores the short form, which was true.
+    const first={prepend:true},unasks=[ctx.on('tools/pre-execute',(exec,next)=>{prompts.saw(exec);return next()},first),ctx.on('user-questions/request',(request,next)=>prompts.question(request,next),first),ctx.on('approval/request',(request,next)=>prompts.permission(request,next),first)]
     const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){
       function reply(body,status=200){res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(typeof body==='string'?body:JSON.stringify(body))}
       // The header says which board the page has. A page from before 0.2.74 does not send it and gets all of it.

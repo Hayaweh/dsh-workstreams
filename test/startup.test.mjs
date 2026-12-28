@@ -10,15 +10,17 @@ try {
   assert.equal(homedir(),temp)
   const {apply}=await import('../src/index.js')
   for(let i=0;i<2;i++){
-    let dispose, routes=0, guards=0
+    let dispose, routes=0, guards=0;const early=[]
     apply({
       agents:{list:()=>[]}, sessionController:{}, get:()=>undefined,
       effect(fn){dispose=fn()},
-      on(){guards++;return ()=>guards--},
+      // DSH 0.4 takes options only: with true, DSH's own card would get a request and Workstreams would never see it.
+      on(name,fn,options){assert.ok(options===undefined||typeof options==='object',name);if(options?.prepend)early.push(name);guards++;return ()=>guards--},
       webServer:{register(){routes++;return ()=>routes--}}
     })
     await new Promise(resolve=>setImmediate(resolve))
     assert.deepEqual([routes,guards],[2,10])
+    for(const name of ['tools/pre-execute','user-questions/request','approval/request'])assert.ok(early.includes(name),name)
     dispose()
     assert.deepEqual([routes,guards],[0,0])
   }

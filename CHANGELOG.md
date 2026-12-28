@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.21 - 2026-12-28
+
+### Fixed
+
+- **Questions and permission requests show up again with DSH 0.4.** Workstreams saw that a session was waiting, but not what for. The request was only in the window of DSH on the computer where the session runs.
+- **An answer for another computer does not get lost.** If the connection breaks at that moment, the question comes back.
+
 ## 0.5.20 - 2026-12-28
 
 ### New
