@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.7 - 2026-12-28
+
+### New
+
+- **Unfinished work survives the loss of a computer.** While a session works on another computer, a copy of what it changed comes here every few minutes, and when you pause or stop it. The session does not notice.
+
+### Better
+
+- **Started work stays on its computer.** Only when you remove that computer, or choose **Go on elsewhere**, does a new session take over. It goes on from the last copy that arrived here. Without one, the step starts from the beginning, and the page says which it is.
+
 ## 0.5.6 - 2026-12-28
 
 ### New

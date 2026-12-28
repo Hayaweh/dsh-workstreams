@@ -8,7 +8,7 @@ import {dial,line,speaks,hears,Away} from './wire.js'
 import {facts,room} from './facts.js'
 import {surroundings} from './match.js'
 import {borrowed,via,named} from './models.js'
-import {ok,tip,known,has,pack,unpack,large,lacking,largeAt,keepLarge,repository,bringTo,setAside,tidyIn,clearFile} from './copy.js'
+import {ok,tip,known,has,pack,unpack,large,lacking,largeAt,keepLarge,repository,bringTo,setAside,snapshot,tidyIn,clearFile} from './copy.js'
 
 // This computer working for another one: it calls the main computer, runs the sessions it is given in their own copy of the
 // project, and sends back what they made. It decides nothing about the work. The main computer never connects to it.
@@ -36,7 +36,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
   let renewing='',flaw=''
-  const about=async()=>({name:os.hostname(),version,...talk,updates:!!update,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs()}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const about=async()=>({name:os.hostname(),version,...talk,marks:true,updates:!!update,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs()}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
   const tell=()=>{if(state==='on'||state==='old')about().then(me=>link.call('about',me)).catch(()=>{})}
   // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
   async function renew(sha){
@@ -119,11 +119,19 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       const t=tree(oid),j=job(sid),at=repo(t.project),o={id:oid,key:t.key,tree:t.tree,runs:[],items:[{task:String(task??'')}]}
       await commitWork({cwd:at},o,{index:0,sid,role:j.role,access});const head=await tip(t.tree.cwd,'HEAD');save()
       if(head!==since){
-        const list=await link.call('lacking',{project:t.project,list:await large(t.tree.cwd,head,since)});for(const x of list){const path=await largeAt(at,x);if(path)await link.file(path,{op:'large',project:t.project,x})}
-        const out=join(dir,'worker-'+uid()+'.bundle');try{const refs=await pack(at,out,{['refs/heads/'+t.tree.branch]:head},[since]);await link.file(out,{op:'bundle',project:t.project,refs})}finally{clearFile(out)}
-        t.back=head;save()
+        await send(t,head,[since],{});t.back=head;save()
       }
       return {head}
+    },
+    // What a session has so far, for the case that this computer never comes back. have: commits of the main computer, first the one the step began with.
+    async mark({sid,oid,have}){
+      const t=tree(oid),at=repo(t.project);job(sid);const x=await snapshot(t.tree.cwd,join(dir,'worker-'+uid()+'.index')),was=t.mark
+      if(x.head===have[0])return {}
+      if(was&&was.tree===x.tree&&was.parent===x.parent&&await has(at,was.head))x.head=was.head
+      if(have.includes(x.head))return {head:x.head}
+      const ref='refs/heads/kept/'+t.key;await git(at,'update-ref',ref,x.head)
+      try{await send(t,x.head,have,{op:'mark',sid,ref})}finally{await git(at,'update-ref','-d',ref)}
+      t.mark=x;save();return {head:x.head}
     },
     // Its log holds what it cost and how long its tests took.
     async log({sid}){
@@ -136,6 +144,11 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   }
   const on=Object.fromEntries(Object.entries(known1).map(([k,f])=>[k,k==='about'||k==='update'?f:x=>{fit();return f(x)}]))
   function fit(){if(state==='old')throw new Away('The versions do not fit.')}
+  // Sends commits of an objective to the main computer, with the large files they need.
+  async function send(t,head,have,to){
+    const at=repo(t.project),list=await link.call('lacking',{project:t.project,list:await large(t.tree.cwd,head,have[0])});for(const x of list){const path=await largeAt(at,x);if(path)await link.file(path,{op:'large',project:t.project,x})}
+    const out=join(dir,'worker-'+uid()+'.bundle'),ref=to.ref??'refs/heads/'+t.tree.branch;try{const refs=await pack(at,out,{[ref]:head},have);await link.file(out,{op:'bundle',project:t.project,...to,refs})}finally{clearFile(out)}
+  }
   async function got(path,{op,project,refs,x,id,name}){
     fit()
     if(op==='bundle')return void await unpack(repo(project),path,refs)

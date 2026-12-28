@@ -67,6 +67,18 @@ export async function setAside(cwd,name,always){
   if(dirty){await git(cwd,'add','-A');await plain(['-C',cwd,'-c','commit.gpgSign=false','commit','-q','--no-verify','-m','Left behind when newer work arrived'],'Git could not keep what was left in the worktree.',120000)}
   if(dirty||always)await git(cwd,'update-ref',`refs/workstreams/kept/${name}-${Date.now()}`,'HEAD')
 }
+/** A commit of a worktree as it is now, for safety. Neither the branch nor the files nor what is staged change, so a session can go on working.
+ *  index: a file name for the time being. */
+export async function snapshot(cwd,index){
+  const head=await tip(cwd,'HEAD'),clean=async()=>({head,parent:head,tree:await tip(cwd,head,'tree')})
+  if(!await git(cwd,'status','--porcelain','--untracked-files=all','--ignore-submodules=none'))return clean()
+  const real=await git(cwd,'rev-parse','--path-format=absolute','--git-path','index'),at=async(...args)=>(await plain(['-C',cwd,...args],'Git could not save the unfinished work.',600000,[0],{GIT_INDEX_FILE:index})).out
+  try{
+    if(existsSync(real))copyFileSync(real,index)
+    await at('add','-A');const tree=await at('write-tree');if(tree===await tip(cwd,head,'tree'))return clean()
+    return {head:await at('-c','commit.gpgSign=false','commit-tree',tree,'-p',head,'-m','Unfinished work, saved while a session was at it'),parent:head,tree}
+  }finally{clearFile(index);clearFile(index+'.lock')}
+}
 /** Brings a worktree on a worker to a commit. Nothing that was in it is thrown away. */
 export async function bringTo(cwd,to,name){
   if(await tip(cwd,'HEAD')===to)return

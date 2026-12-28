@@ -10,6 +10,7 @@ import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said} from './match.j
 import {able,command} from './tools.js'
 import {scan} from './needs.js'
 import {readFileSync} from 'node:fs'
+import {git} from '../engine/isolation.js'
 import {ok,tip,pack,unpack,adopt,large,lacking,largeAt,keepLarge,setupOf,tidyIn,clearFile} from './copy.js'
 
 // The main computer's side: which computers work for it, what runs there, and what comes back. The board stays here.
@@ -89,6 +90,10 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     if(op==='picture')return void await lines.get(id).loan.picture(picture,{data:readFileSync(path),mediaType,name:n})
     if(op==='bundle'){const [[ref,head]]=Object.entries(refs);ok(steps().some(({p:q,o})=>q.id===p&&o.live?.host===id&&'refs/heads/'+o.tree?.branch===ref),'Nobody waits for this');return void await unpack(project(p).cwd,path,{[ref]:head})}
     if(op==='large')return void await keepLarge(project(p).cwd,x,path)
+    if(op==='mark'){
+      const [[ref,head]]=Object.entries(refs),o=project(p).objectives.find(o=>o.runs.at(-1)?.sid===sid&&o.runs.at(-1).host===id&&ref==='refs/heads/kept/'+o.key),cwd=project(p).cwd;ok(o,'Nobody waits for this')
+      await unpack(cwd,path,{[ref]:head});return void await git(cwd,'update-ref',keptAt(o),head)
+    }
     ok(op==='log'&&/^[\w-]{1,100}$/.test(sid)&&['session.v4.jsonl.zstd','session.jsonl.zstd'].includes(n)&&steps().some(({o})=>o.runs.some(r=>r.sid===sid&&r.host===id)),'Unexpected file')
     const to=join(dir,'machines',id,sid);mkdirSync(to,{recursive:true,mode:0o700});copyFileSync(path,join(to,n))
     // Its folder there means nothing here, so its costs are counted for the objective's own worktree.
@@ -138,6 +143,19 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     })().catch(e=>{kit.state='failed';kit.lost=['machine/away','machine/slow'].includes(e.code);kit.why=e instanceof RangeError?e.message:kit.lost?`The contact with ${name(id)} was lost.`:`The project could not be copied to ${name(id)}.`})
     return kit
   }
+  // Unfinished work comes here as a commit of its own from time to time. Nothing uses it as long as that computer belongs to this one.
+  const keptAt=o=>'refs/workstreams/kept/'+o.key,forgetKept=(p,o)=>git(p.cwd,'update-ref','-d',keptAt(o)).catch(()=>{}),marking=new Map()
+  function mark(p,o,r=o.runs.at(-1)){
+    const l=r?.host&&lines.get(r.host);if(!l?.hello?.marks||old(l)||!o.key||!o.tree||r.home||r.left||r.index<0||r.access?.sandbox==='read-only'||r!==o.runs.at(-1)||r.kept?.at>=r.endedAt)return Promise.resolve()
+    let job=marking.get(r.sid);if(job)return r.endedAt?job.then(()=>mark(p,o,r)):job
+    job=(async()=>{
+      const at=now(),since=await tip(o.tree.cwd,'HEAD'),{head}=await l.line.call('mark',{sid:r.sid,oid:o.id,have:[since,...(r.kept?[r.kept.head]:[])]},1800000)
+      if(r.home||r.left||head===r.kept?.head&&!r.endedAt)return
+      if(head)r.kept={head,at};else delete r.kept;save()
+    })().catch(()=>{}).finally(()=>marking.delete(r.sid));marking.set(r.sid,job);return job
+  }
+  // The last state is wanted, but a slow connection must not hold the owner up.
+  const soon=list=>Promise.race([Promise.all(list),new Promise(go=>setTimeout(go,20000).unref?.())])
   const log=(id,sid)=>{call(id,'log',{sid},600000).catch(()=>{})}
   /** Brings finished work home into the objective's own worktree. undefined while that goes on. */
   function bring(id,p,o,r){
@@ -146,6 +164,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     next.done=(async()=>{
       const since=await tip(o.tree.cwd,'HEAD'),{head}=await l.line.call('collect',{sid:r.sid,oid:o.id,since,task:o.items[r.index]?.task,access:r.access},1800000)
       if(head!==since){await adopt(p,o,head);await tidyIn(p.cwd)}
+      if(r.kept){delete r.kept;await forgetKept(p,o)}
     })().then(()=>{next.state='home';log(id,r.sid)},e=>{next.state='failed';next.lost=e.code==='machine/away';next.why=e instanceof RangeError?e.message:`The work could not be fetched from ${name(id)}.`})
   }
   function view(){
@@ -172,7 +191,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const about=s=>ctx.llm.resolveModelInfo(s.provider,s.model,AbortSignal.timeout(15000))
   let round=0;const timer=setInterval(()=>{
     room(place()).then(x=>{if(mine)mine={...mine,...x}})
-    if(round%5===4)study();if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
+    if(round%5===4){study();for(const {p,o} of steps())if(o.live?.host||o.runs.at(-1)?.void)mark(p,o)}if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
     for(const [id,x] of pairs)if(x.until<now())pairs.delete(id)
     for(const [id,l] of lines)if(l.hello&&!old(l))l.line.call('keep',wanted(id),60000).catch(()=>{})
   },every);timer.unref?.()
@@ -181,7 +200,10 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     while(!keys&&!closed)try{keys=JSON.parse(await secrets.get()||'{}')}catch{await new Promise(go=>setTimeout(go,2000).unref?.())}
     if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';carry();start();await Promise.all([facts(place()).then(x=>{mine=x}),kit.refresh(),study()])})()
   return {
-    begun,view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),
+    begun,mark,
+    /** Takes over what was saved of a step whose computer is gone or was given up. */
+    async claim(p,o,r){await adopt(p,o,r.kept.head);await forgetKept(p,o)},
+    view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),
     /** Why a computer cannot take this step, or nothing. Being full is not a reason here. */
     unfit(m,{p,role,scope,on}){
       // A step that was bound to one computer goes there and nowhere else. That is more exact than the exceptions for all steps of a role.
@@ -242,7 +264,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       }
       if(a.op==='machineHere'){db().hereTags=words(a.tags);return save()}
       // The next session starts from what is here, without what the last one changed over there.
-      if(a.op==='machineRelease'){const o=project(a.project).objectives.find(x=>x.id===a.id),r=o?.runs.at(-1);ok(r?.void&&r.host&&!o.live,'Nothing waits for another computer here');r.left=true;return save()}
+      if(a.op==='machineRelease'){const o=project(a.project).objectives.find(x=>x.id===a.id),r=o?.runs.at(-1);ok(r?.void&&r.host&&!o.live,'Nothing waits for another computer here');await soon([mark(project(a.project),o,r)]);ok(o.runs.at(-1)===r&&!o.live,'This moved on meanwhile');r.left=true;return save()}
       if(a.op==='machineRule'){
         const p=project(a.project),rules=p.rules??[];if(a.drop!==undefined){p.rules=rules.filter(r=>r.id!==a.drop);return save()}
         if(a.lift!==undefined){p.rules=rules.map(r=>r.kind==='never'&&!r.role&&!r.words?{...r,on:r.on.filter(x=>x!==a.lift)}:r).filter(r=>r.words||r.on.length);return save()}
@@ -282,10 +304,11 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         if(a.tags!==undefined)m.tags=words(a.tags);return save()
       }
       ok(a.op==='machineRemove','Unknown action');ok(!lines.get(m.id)?.hello||old(lines.get(m.id))||!wanted(m.id).sids.length,'Sessions still run on '+m.name+'. Stop them or let them finish first.')
+      await soon(steps().filter(({o})=>o.runs.at(-1)?.host===m.id&&o.runs.at(-1).void).map(({p,o})=>mark(p,o)));if(!find(m.id))return
       delete keys[m.id];await secrets.set(JSON.stringify(keys));db().machines=list().filter(x=>x!==m);for(const p of db().projects)if(p.rules)p.rules=p.rules.map(r=>r.words?r:{...r,on:r.on.filter(x=>x!==m.id)}).filter(r=>r.words||r.on.length);lines.get(m.id)?.line.close();save();if(!list().length&&!pairs.size)stop()
     },
     close(){closed=true;clearInterval(timer);stop();for(const l of lines.values())l.line.close()}
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */
-export const alone={has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}
+export const alone={has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}

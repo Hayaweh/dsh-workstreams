@@ -122,6 +122,7 @@ try{
   // Without contact it can be stopped too. Back again, the session there is told.
   const two=z.live;await until(()=>there.started.some(x=>x[0]===two.sid),'prompt 3');far.close();await until(()=>!connected(),'lost 2');await act('cancel',z.id);assert.equal(z.live,null);assert.match(z.note,/Stopped without contact with Laptop/);ahead+=300000;openFar();await until(()=>there.cancelled.includes(two.sid),'told to stop')
   await act('resume',z.id,{selection:claude});await hosts.action({op:'machineRelease',project:P().id,id:z.id});await hosts.action({op:'machineRule',project:P().id,drop:P().rules.find(r=>r.role==='Engineer').id});await hosts.action({op:'machineEdit',id:m.id,projects:[]});await till(()=>z.live,'here');assert.equal(z.live.host,undefined)
+  assert.equal(z.runs.at(-2).claimed,true,'what arrived before is taken over');assert.equal(readFileSync(join(z.tree.cwd,'half.txt'),'utf8'),'half');await until(()=>here.started.some(x=>x[0]===z.live.sid),'prompt here');assert.match(here.started.find(x=>x[0]===z.live.sid)[1],/as the newest commits: the last one may hold unfinished work/)
   console.log('PASS stopped work stays where it is, and the owner can go on without it')
 
   // A plan can bind a step to a computer. The owner's exceptions count for the planner, and what he chooses himself counts more.
@@ -155,8 +156,21 @@ try{
   far.close();openFar();await until(()=>connected()&&row().version==='2','as before');await assert.rejects(hosts.action({op:'machineUpdate',id:m.id}),/cannot be updated from here/);if(w.live)await act('cancel',w.id)
   console.log('PASS versions that do not fit wait for each other, and one computer updates another')
 
+  // Unfinished work is saved here while the session goes on, and nobody there notices.
+  await until(connected,'back 2');await app.action({op:'settings',limit:6});await hosts.action({op:'machineEdit',id:m.id,limit:4,off:false});for(const goal of ['Keep','Lose']){await act('plan',null,{goal,selection:claude,preset:''});const o=by(goal);await till(()=>o.live,'planner '+goal);say(o.live.host?there:here,o.live.sid,plan('Do','Look'));await till(()=>o.state==='staffing','plan '+goal);await act('approve',o.id,{items:o.items.map((x,i)=>i?x:{...x,on:m.id}),preset:''});await till(()=>o.live?.host===m.id&&there.started.some(x=>x[0]===o.live.sid),'engineer '+goal)}
+  const keep1=by('Keep'),lose1=by('Lose'),kr=keep1.live,gitIn=(cwd,...a)=>execFileSync('git',['-C',cwd,...a],{encoding:'utf8'}).trim();writeFileSync(join(kr.cwd,'one.txt'),'one');gitIn(kr.cwd,'add','one.txt');gitIn(kr.cwd,'commit','-qm','First part');writeFileSync(join(kr.cwd,'two.txt'),'two');writeFileSync(join(kr.cwd,'a.txt'),'changed\n')
+  const asItWas=[gitIn(kr.cwd,'rev-parse','HEAD'),gitIn(kr.cwd,'status','--porcelain')];await hosts.mark(P(),keep1,kr);assert.ok(kr.kept?.head);assert.deepEqual([gitIn(kr.cwd,'rev-parse','HEAD'),gitIn(kr.cwd,'status','--porcelain')],asItWas,'the worktree there stays as it is');assert.equal(keep1.live,kr)
+  assert.equal(gitIn(cwd,'rev-parse','refs/workstreams/kept/'+keep1.key),kr.kept.head);assert.equal(gitIn(cwd,'show',kr.kept.head+':two.txt'),'two');assert.equal(gitIn(cwd,'rev-parse',kr.kept.head+'^'),asItWas[0]);assert.equal(existsSync(join(keep1.tree.cwd,'two.txt')),false,'not used yet');assert.equal(gitIn(kr.cwd,'branch','--list','kept/*'),'')
+  const firstCopy=kr.kept.head;await hosts.mark(P(),keep1,kr);assert.equal(kr.kept.head,firstCopy,'nothing new');writeFileSync(join(kr.cwd,'three.txt'),'three');await hosts.mark(P(),q);assert.equal(lose1.live.kept,undefined,'no changes')
+  await assert.rejects(hosts.action({op:'machineRemove',id:m.id}),/Sessions still run/);await act('cancel',keep1.id);await act('cancel',lose1.id);await till(()=>!keep1.live&&!lose1.live,'both stopped')
+
   // Removed: its sessions are gone, and what it had is cleaned up there without losing a commit.
-  await until(connected,'back 2');await hosts.action({op:'machineRemove',id:m.id});await until(()=>/refused|reached|removed/.test(far.view().error),'refused');await far.leave();assert.equal(far.view(),undefined)
+  for(const o of P().objectives.filter(o=>o.live?.host===m.id)){await act('cancel',o.id);await till(()=>!o.live,'none left')}
+  await hosts.action({op:'machineRemove',id:m.id});assert.notEqual(kr.kept.head,firstCopy,'the last state came along');await until(()=>/refused|reached|removed/.test(far.view().error),'refused');await far.leave();assert.equal(far.view(),undefined)
+  for(const o of [keep1,lose1]){await assert.doesNotReject(act('resume',o.id,{selection:claude}));await till(()=>/the one this step was meant for is gone/.test(o.note),'bound to it');await act('place',o.id,{index:0,role:'Engineer',on:null});await till(()=>o.live&&here.started.some(x=>x[0]===o.live.sid),'goes on here')}
+  assert.deepEqual(['one','two','three'].map(x=>readFileSync(join(keep1.tree.cwd,x+'.txt'),'utf8')),['one','two','three']);assert.equal(kr.claimed,true);assert.throws(()=>gitIn(cwd,'rev-parse','--verify','-q','refs/workstreams/kept/'+keep1.key))
+  assert.equal(lose1.runs.at(-2).claimed,false);assert.match(here.started.find(x=>x[0]===lose1.live.sid)[1],/nothing of what it changed is here\. Start from the beginning/)
+  console.log('PASS unfinished work outlives the computer it was done on')
   const kept=join(farHome,readdirSync(farHome)[0],'.repos');assert.ok(existsSync(kept))
   console.log('PASS a removed computer is refused')
 

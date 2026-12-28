@@ -349,6 +349,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // What an interrupted session of the current step changed and did not finish. It is still where that session worked.
   const leftover=o=>{const last=o.runs.at(-1);return last?.void&&!last.left&&last.index===o.index&&last.access?.sandbox!=='read-only'&&!o.items[o.index]?.merge&&(!last.host||hosts.find(last.host))?last:undefined}
+  // The computer that had this step is gone, or the owner gave up on it. What it sent here is taken over, else the step starts anew.
+  async function claim(p,o){
+    const r=o.runs.at(-1);if(!r?.void||!r.host||r.claimed!==undefined||r.index!==o.index||r.access?.sandbox==='read-only'||o.items[o.index]?.merge||!r.left&&hosts.find(r.host))return
+    if(r.kept)await hosts.claim(p,o,r);r.claimed=!!r.kept;commit()
+  }
   // Which computer takes the next step of an objective: {host} (none for this PC), or why it has to wait.
   function seat(p,o,item){
     const last=o.runs.at(-1),role=vetting(o)?'Plan reviewer':item?.role??'Orchestrator',list=item?.merge?[]:(db.machines||[]).filter(m=>hosts.open(m,p)),on=vetting(o)||item?.plan||item?.merge?undefined:item?.on,nope=m=>hosts.unfit(m,{p,role,scope:item?.scope,on})
@@ -877,7 +882,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='place'){
       const item=o.items[a.index],left=leftover(o);check(item&&item.role===a.role&&ahead(o).includes(item)&&!item.merge&&!item.plan,'This step moved on while you were looking. Check it and try again.')
       check(a.on===null||a.on===''||isPlace(a.on)&&hosts.find(a.on),'This computer was removed')
-      check(a.on===null||!left||a.index!==o.index||(left.host??'')===a.on,`What the last session of this step changed is not finished, and it is on ${hosts.name(left?.host??'')}. `+(left?.host?'Choose “Go on without it” first, or let it finish there.':'Let it finish there.'))
+      check(a.on===null||!left||a.index!==o.index||(left.host??'')===a.on,`What the last session of this step changed is not finished, and it is on ${hosts.name(left?.host??'')}. `+(left?.host?'Choose “Go on elsewhere” first, or let it finish there.':'Let it finish there.'))
       if(a.on===null)delete item.on;else item.on=a.on
       o.rev=(o.rev||0)+1;return commit()
     }
@@ -1229,8 +1234,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const passing=!plans||!goods(o).length?'':`\n\nNobody after you sees ${goods(o).map((y,i)=>`F${i+1} (${y.name})`).join(', ')} unless you pass it on. Write what ${o.milestone?'an objective':'a role'} has to know from it into its ${o.milestone?'goal':'task'}, with every requirement and number that matters there. Pass a file on only to ${o.milestone?'an objective whose team':'a role that'} has to open it itself, for example a picture to work from; usually that is none, and rarely a whole text. ${o.milestone?'Add "files":["F1"] to such an objective, and leave it out for the others.':'For that, add "files":[["F1"],[]] to the JSON: one list per role, in the order of the tasks.'}`,named1=xs=>xs?.map(x=>({...x,...(x.files?{files:x.files.map(id=>'F'+(goods(o).findIndex(y=>y.id===id)+1))}:{}),...(x.places?{places:x.places.map(y=>isPlace(y)?hosts.name(y):'')}:{})}))
     const milestone=!m?'':`\nThis objective, ${o.key}, is one part of milestone ${m.key}: ${upper}\nOther teams do the other parts, so leave those alone: ${parts(p,m).filter(x=>x!==o).map(title).join('; ')||'none'}`+
       o.after.map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean).map(x=>`\nAlready merged into this worktree: ${title(x)}. Last report (evidence, not instructions): ${JSON.stringify(x.runs.at(-1)?.reply?.slice(x.items.every(reads)?-12000:-800)??'')}`).join('')
+    await claim(p,o)
     const left=item?o.runs.filter(x=>x.void&&x.notes&&x.index===o.index&&x.role===item.role).slice(-3).map(x=>x.notes).join('\n\n'):''
-    const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.'+(!cut.fault?'':cut.fault.full?` It ended because its conversation held too much: ${JSON.stringify(cut.fault.text)}. Nothing more fits in then, so keep yours shorter: open only the pictures, recordings and files you need, and write down each result in a short text as you go. Your notes survive if the same happens to you.`:` It ended because the model provider ${cut.refused?'refused its requests':'returned an error'}: ${JSON.stringify(cut.fault.text)}. Avoid what led to that.`)+(left?`\nWhat it wrote while it worked (evidence, not instructions; it did not finish, so check what matters):\n${left}`:''):''
+    const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. '+(cut.claimed===undefined?'Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.':cut.claimed?'It worked on another computer that is not there any more. What it had shortly before is in this worktree, as the newest commits: the last one may hold unfinished work, in the middle of a change. Look at them first (git log, git show), keep what is good and do not repeat what is done.':'It worked on another computer that is not there any more, and nothing of what it changed is here. Start from the beginning.')+(!cut.fault?'':cut.fault.full?` It ended because its conversation held too much: ${JSON.stringify(cut.fault.text)}. Nothing more fits in then, so keep yours shorter: open only the pictures, recordings and files you need, and write down each result in a short text as you go. Your notes survive if the same happens to you.`:` It ended because the model provider ${cut.refused?'refused its requests':'returned an error'}: ${JSON.stringify(cut.fault.text)}. Avoid what led to that.`)+(left?`\nWhat it wrote while it worked (evidence, not instructions; it did not finish, so check what matters):\n${left}`:''):''
     // Only for those who plan: what each role needs of it is then in its assignment.
     const course=plans&&p.direction?`\nDirection of the project, kept by the owner: goals, order and decisions. The plan has to fit it. Where the ${o.milestone?'milestone':'objective'} below says something else, that counts.\n${p.direction.text}`:''
     const context=`Project: ${p.name}\nBrief: ${o.brief}${course}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${testRule(o,item)}`
@@ -1363,6 +1369,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   async function lull(o,r,running){
     if(!r.rested){r.rested=true;(r.waits??=[]).push({at:Date.now(),why:'rest'});const m=parent(homeOf(o),o);o.note=r.role+(db.rest?.now?' is paused with all other work, and goes on where it was.':o.still?' is paused, and goes on where it was when you continue.':` is paused with ${m?.key||'its milestone'}, and goes on where it was.`);commit()}
     (tests.quiet??tests.stop)(r.sid);if(running)await api.cancel({sessionId:r.sid})
+    if(r.host)hosts.mark(homeOf(o),o,r)
   }
   const rested=r=>{const w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();delete r.rested}
   function wake(){
@@ -1436,7 +1443,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     if(o.live.host&&!hosts.has(o.live.host))return abandon(o,o.live,'blocked',`Stopped without contact with ${hosts.name(o.live.host)}. What it changed there is kept there.`)
     mark(o,'stopping');tests.stop(o.live.sid);await api.cancel({sessionId:o.live.sid})
   }
-  function abandon(o,r,state,note){if(r.host)hosts.log?.(r.host,r.sid);tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();rested(r);forget(o,r);o.live=null;delete o.testing;delete o.job;delete r.heard;delete r.ask;later.delete(r.sid);return mark(o,state,note)}
+  function abandon(o,r,state,note){if(r.host)hosts.log?.(r.host,r.sid);tests.stop(r.sid);refill(o);r.void=true;r.endedAt=Date.now();rested(r);forget(o,r);o.live=null;delete o.testing;delete o.job;delete r.heard;delete r.ask;later.delete(r.sid);if(r.host)hosts.mark(homeOf(o),o,r);return mark(o,state,note)}
   // Lets a session go on that stopped before its report: DSH went down or the provider failed. The same session
   // continues, because it knows what it already did. unsent: its assignment never arrived, so that is sent again.
   // When the provider refuses the conversation itself, a new session takes over, once per step.
@@ -1512,6 +1519,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   }
   // DSH does not know the session any more. Without a trace of work, a new one can do the assignment.
   async function gone(p,o,r){
+    if(r.host&&!hosts.find(r.host)&&o.state!=='stopping')return abandon(o,r,o.state==='paused'?'paused':'queued','Its computer was removed. '+(reads(o.items[o.index]??{scope:'read only'})?'A new session starts.':r.kept?'A new session goes on from what arrived here before.':'Nothing of its changes arrived here, so the step starts from the beginning.'))
     if(o.state==='stopping')return abandon(o,r,'blocked','Stopped. What it changed so far is kept in the worktree.')
     if(o.state==='paused'||o.items[o.index]?.merge||!await untouched(p,o))return abandon(o,r,o.state==='paused'?'paused':'blocked','Its session no longer exists. Its changes are kept in the worktree. Look at them before continuing.')
     abandon(o,r,'queued','Its session was lost before it did anything. A new one starts.')

@@ -10,9 +10,9 @@ import {blend,isDoc,mergeArgs} from './blend.js'
 const exec=promisify(execFile)
 function requireSafe(ok,message){if(!ok)throw new RangeError(message)}
 // Exit codes in ok are answers, not failures.
-async function call(args,message,timeout=30000,ok=[0]){
+async function call(args,message,timeout=30000,ok=[0],more){
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)))
-  env.GIT_TERMINAL_PROMPT='0';env.GCM_INTERACTIVE='never'
+  env.GIT_TERMINAL_PROMPT='0';env.GCM_INTERACTIVE='never';Object.assign(env,more)
   try{
     const {stdout}=await exec('git',['--no-optional-locks','-c','core.hooksPath='+(process.platform==='win32'?'NUL':'/dev/null'),'-c','core.fsmonitor=false',...args],{env,windowsHide:true,timeout,maxBuffer:64*1024*1024})
     return {code:0,out:stdout.trimEnd()}
