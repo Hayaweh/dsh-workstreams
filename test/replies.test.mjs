@@ -6,7 +6,7 @@ import {engine} from '../src/engine/core.js'
 import {notifier,ref,needs} from '../src/discord/notify.js'
 import {gateway} from '../src/discord/gateway.js'
 import {permissionCard,questionCard,planCard,reportCard} from '../src/discord/cards.js'
-import {answers,nextStep,hint,buttons,reply} from '../src/discord/replies.js'
+import {answers,nextStep,hint,buttons,reply,mayNot} from '../src/discord/replies.js'
 import {asks} from '../src/engine/asks.js'
 
 const dir=mkdtempSync(join(tmpdir(),'workstreams-replies-')),token='t'.repeat(60),s={provider:'openai',model:'m'}
@@ -167,8 +167,16 @@ try{
     assert.deepEqual(did,[['approve',undefined,undefined,['Engineer','Reviewer']],['accept',undefined,true,undefined],['accept',undefined,undefined,undefined],['decide','next',undefined,undefined]])
     Object.assign(o,{state:'verification',tree:{head:'c'}});assert.deepEqual(buttons(o,{},undefined,{may:true}).flatMap(x=>x.components).map(x=>x.label),['Accept and merge','Accept without merging','Request changes…']);assert.deepEqual(buttons(o,{}).flatMap(x=>x.components).map(x=>x.label),['Request changes…']);assert.deepEqual(labels({components:buttons(o,{},undefined,{may:true,whole:false})}),['Request changes…'])
     // The real thing, from the button to the board
-    reset(1,{state:'staffing',index:0,items:[item('Engineer'),item('Reviewer',{scope:'read only'})],asks:undefined,review:undefined,tree:undefined,open:undefined,history:[{at:1},{at:5}]});get(1).live=null;await n.tick();post=about(1);assert.match(post.embeds[0].title,/Plan ready/);assert.match(desc(post),/\*\*1\. Engineer\*\* · m · changes files/);assert.match(post.file,/# 2\. Reviewer/);assert.deepEqual(labels(post),['Approve and start'])
+    reset(1,{state:'staffing',index:0,items:[item('Engineer'),item('Reviewer',{scope:'read only'})],asks:undefined,review:undefined,tree:undefined,open:undefined,history:[{at:1},{at:5}]});get(1).live=null;await n.tick();post=about(1);assert.match(post.embeds[0].title,/Plan ready/);assert.match(desc(post),/\*\*1\. Engineer\*\* · m · changes files/);assert.match(post.file,/# 2\. Reviewer/);assert.deepEqual(labels(post),['Approve and start','Approve, start later'])
     get(1).items[0].task='Another task';out=await press(post,'ws:approve');assert.match(out[0][2].data.content,/has changed/);assert.equal(get(1).state,'staffing','what was approved is what was shown');await n.tick();out=await press(about(1),'ws:approve');assert.match(out[1][2].content,/is approved/);assert.equal(get(1).state,'queued')
+    // Approved, but started another time, with the button or in words, also for the plan of a milestone
+    const team=()=>[item('Engineer'),item('Reviewer',{scope:'read only'})],plan=(more,at)=>{reset(1,{state:'staffing',index:0,items:team(),ready:undefined,history:[{at:1},{at}],...more});get(1).live=null;return n.tick()}
+    await plan({},6);assert.equal((await press(about(1),'ws:later',{user:'100002'}))[0][2].data.content,mayNot);out=await press(about(1),'ws:later');assert.match(out[1][2].content,/is approved\. It waits in the backlog until you start it/);assert.deepEqual([get(1).state,get(1).ready,get(1).items.length],['backlog',true,2])
+    app.db.projects[0].auto={start:true};await plan({},7);await says(/is approved\. It starts when it is its turn/,'later',{to:about(1).id});assert.equal(get(1).state,'backlog');delete app.db.projects[0].auto
+    await plan({},8);await says(/takes no extra text/,'later please',{to:about(1).id});assert.equal(get(1).state,'staffing')
+    // Work that has started already goes on when its next steps are approved, so there is no later
+    const going={state:'staffing',index:0,items:[item('Planner',{plan:true}),item('Engineer')]};assert.deepEqual(labels({components:buttons(going,{},undefined,{may:true,a:{op:'approve'}})}),['Approve the steps','Revise plan…']);assert.doesNotMatch(hint(going,true,{op:'approve'}),/later/);assert.match(await run('later',going),/not waiting for that/)
+    const big={milestone:true,state:'staffing',index:-1,items:[]};assert.deepEqual(labels({components:buttons(big,{},undefined,{may:true,a:{op:'approveMilestone'}})}),['Approve and start','Approve, start later','Revise plan…']);assert.match(hint(big,true,{op:'approveMilestone'}),/`later` to approve it and start it another time/);assert.deepEqual(labels({components:buttons(big,{},undefined,{a:{op:'approveMilestone'}})}),['Revise plan…'])
   }
   // Files, in the form of a button and with a reply
   {

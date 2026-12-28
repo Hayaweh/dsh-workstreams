@@ -2,7 +2,7 @@
 // of its own. Deleting, choosing another team and merging changed hook scripts stay in Workstreams.
 import {cut} from './cards.js'
 import {choices,advises,pending} from '../engine/choices.js'
-export const decisive=w=>['approve','accept','merge','allow','refuse','next'].includes(w)
+export const decisive=w=>['approve','later','accept','merge','allow','refuse','next'].includes(w)
 const many=q=>q.length>1
 
 // How to answer without buttons.
@@ -28,6 +28,8 @@ export function answers(q,text){
   })
 }
 const replans=o=>o.state==='staffing'&&!!o.items[o.index]?.plan
+// A plan can be approved without starting it. Work that has started already just goes on.
+const waits=(o,a)=>!!a&&a.op!=='decide'&&!replans(o)
 // Stopped without saying what it needs.
 const silent=x=>x&&!x.question&&!x.team&&!x.misfit&&!x.changes&&!x.research
 // Going on although this role is not satisfied, or not done.
@@ -55,7 +57,7 @@ export function statusText(board,needs){
 // may: somebody here has the right to decide. a: what can be approved, see offer() in the engine.
 export function hint(o,may,a){
   const step=nextStep(o),skip=may&&passes(o),also=skip?' Reply `next` to go on without that: '+skip.toLowerCase()+'.':''
-  if(may&&a)return a.op==='decide'?`_Reply \`approve\` to use this team, or \`answer\` and your decision to keep the current one.${also}_`:`_Reply \`approve\` to start${o.milestone||replans(o)?', or `feedback` and what should change':''}._`
+  if(may&&a)return a.op==='decide'?`_Reply \`approve\` to use this team, or \`answer\` and your decision to keep the current one.${also}_`:`_Reply \`approve\` to start${waits(o,a)?', `later` to approve it and start it another time':''}${o.milestone||replans(o)?', or `feedback` and what should change':''}._`
   if(may&&o.state==='verification')return `_Reply ${o.tree?.head?'`merge` to accept it and merge it into the project, `accept` to accept it without merging':'`accept` to accept it'}${o.parent?'':', or `feedback` and what should change'}._`
   if(o.open?.length&&!o.asks)return '_Reply `answer` and your decision. Every step that starts after that gets it._'
   if(o.milestone&&o.state==='staffing')return '_Reply `feedback` and what should change to have the plan revised. Approve it in Workstreams._'
@@ -89,6 +91,7 @@ export function buttons(o,e,q,{done=[],may=false,a,whole=true}={}){
     for(let i=0;i<options.length;i+=5)first.push({type:1,components:options.slice(i,i+5).map((x,j)=>b(`say:${k}:${i+j+1}`,x.label,1))})
     if(plain)list.push(b('agree','Agree with the recommendation',1))
     if(may&&a&&!inform)list.push(b('approve',a.op==='decide'?'Use this team':replans(o)?'Approve the steps':'Approve and start',3))
+    if(may&&!inform&&waits(o,a))list.push(b('later','Approve, start later'))
     if(may&&o.state==='verification'&&!inform){if(o.tree?.head)list.push(b('merge','Accept and merge',3));list.push(b('accept',o.tree?.head?'Accept without merging':'Accept',o.tree?.head?2:3))}
     const free=options.length?'Other answer…':'Answer…',light=options.length||plain?2:1
     if(o.open?.length&&!o.asks)list.push(b('answer',free,light))
@@ -111,7 +114,7 @@ export function form(word,o,x,k,done=[]){
   return {custom_id:'ws:'+word+(x?':'+k:''),title:cut(word==='feedback'?(o.state==='verification'?'Request changes to ':'Revise plan ')+o.key:'Answer '+o.key,45),
     components:x?[...shown,field(0,'Your answer'),files]:[...shown,field(0,word==='feedback'?(o.state==='verification'?'What should change?':'What should be different?'):word==='more'?'What is missing?':'Your answer'),files]}
 }
-const help='I understand `status`, `pause`, `continue`, `answer`, `more` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it. With the right to approve, also `approve`, `accept`, `merge`, `next`, `allow` and `refuse`, always as a reply to the message about it.'
+const help='I understand `status`, `pause`, `continue`, `answer`, `more` and `feedback`. Reply to one of my messages, or add an ID such as `pause SG-5`. To answer a question, reply to it. With the right to approve, also `approve`, `later` (approve now, start another time), `accept`, `merge`, `next`, `allow` and `refuse`, always as a reply to the message about it.'
 const vague=/^(approved|delete|overrule|yes|no|ok|okay|lgtm)\b/i
 export const mayNot='You may reply here, but not approve. That is a separate choice under Workstreams → Settings.'
 
@@ -141,7 +144,7 @@ export async function reply({text,post,board,asked,needs,run,action,may=false,of
     if(!give(q,list))return 'This was already answered.'
     return `Sent to ${q.role}: `+list.map(x=>x.selected.length?x.selected.map(s=>cut(s,150)).join(', '):x.custom?'your text':'skipped').join(' · ')+(list.some(x=>x.files)?' · with files':'')
   }
-  const m=text.match(/^(status|pause|continue|retry|feedback|answer|more|approve|accept|merge|next|allow|refuse)(?=$|[\s:])[\s:]*([\s\S]*)$/i)
+  const m=text.match(/^(status|pause|continue|retry|feedback|answer|more|approve|later|accept|merge|next|allow|refuse)(?=$|[\s:])[\s:]*([\s\S]*)$/i)
   if(!m)return vague.test(text)?'I need the exact word, so nothing was done. '+help:help
   const word=m[1].toLowerCase();let rest=m[2].trim(),key
   if(!post){const id=rest.match(/^([a-z][a-z0-9]{1,5}-\d+)(?=$|[\s:])[\s:]*([\s\S]*)$/i);if(id){key=id[1].toUpperCase();rest=id[2].trim()}}
@@ -165,6 +168,7 @@ export async function reply({text,post,board,asked,needs,run,action,may=false,of
       if(['allow','refuse'].includes(word))return cannot
       if(word!=='next'&&!post.whole)return 'What you would decide on is not shown here in full. Decide it in Workstreams.'
       if(word==='approve'){if(!a)return cannot;await go(a);return a.op==='decide'?`${o.key} goes on with the suggested team.`:`The plan of ${o.key} is approved. Work starts as soon as there is a free session.`}
+      if(word==='later'){if(!waits(o,a))return cannot;await go({...a,later:true});return `The plan of ${o.key} is approved. ${p.auto?.start?'It starts when it is its turn.':'It waits in the backlog until you start it in Workstreams.'}`}
       if(word==='next'){if(!passes(o))return cannot;const said=passes(o);await go({op:'decide',then:'next'});return `${o.key}: ${said.toLowerCase()}. Done.`}
       if(o.state!=='verification')return cannot
       if(word==='merge'&&!o.tree?.head)return 'There are no changes to merge. Reply `accept` instead.'

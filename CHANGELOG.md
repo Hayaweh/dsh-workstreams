@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.3 - 2026-12-28
+
+### New
+
+- **Approve a plan from Discord without starting it.** Next to **Approve and start** there is now **Approve, start later**, for objectives and milestones. You can also reply `later`. The plan then waits in the backlog, as on the page.
+
 ## 0.5.2 - 2026-12-28
 
 ### New
