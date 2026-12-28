@@ -282,6 +282,11 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
     const sent=[];db.prompts=[{...db.prompts[0],permission:undefined,guarded:undefined,questions:[{id:'q',question:'See the [Picture index](<W:/x y/pictures>), [notes](docs/n.md) and [site](https://e.x/).'}]}];state[0]=db;openIt()
     global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:false,json:async()=>({error:'This does not exist any more'})}}
     const link=()=>render().find(x=>x.props?.className==='ref');assert.equal(link().children[0],'Picture index');link().props.onClick({preventDefault(){},stopPropagation(){}});await new Promise(r=>setTimeout(r,20));const open=sent.find(x=>x.op==='show');assert.equal(open.path,'W:/x y/pictures');assert.match(all(),/This does not exist any more/);assert.match(all(),/docs\/n\.md/);assert.match(all(),/"href":"https:\/\/e\.x\/"/)
+    // Right click copies where it is now, or the path as written when it cannot be found
+    const nav=Object.getOwnPropertyDescriptor(globalThis,'navigator'),later=global.setTimeout;global.setTimeout=()=>0;const copied=[],event={preventDefault(){copied.push('no menu')},stopPropagation(){}};Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async x=>{copied.push(x)}}}})
+    await link().props.onContextMenu(event);assert.deepEqual(copied.splice(0),['no menu','W:/x y/pictures']);assert.match(all(),/Path copied as written\. This does not exist/);assert.deepEqual([sent.at(-1).op,sent.at(-1).copy],['show',true])
+    global.fetch=async()=>({ok:true,json:async()=>({path:'W:\\y\\pictures',kind:'folder'})});await link().props.onContextMenu(event);assert.deepEqual(copied.splice(0),['no menu','W:\\y\\pictures']);assert.match(all(),/"Path copied"|" Path copied"/)
+    global.fetch=async()=>({ok:true,json:async()=>({path:'W:\\c\\a.png',from:'Laptop'})});await link().props.onContextMenu(event);assert.match(all(),/a copy from Laptop/);Object.defineProperty(globalThis,'navigator',nav);global.setTimeout=later
   }
   global.fetch=was;delete db.prompts;[o.live,o.input,o.state]=keep;state.length=0;state.push(db,[{...selection,left:60,efforts:[]}])
 }
@@ -371,7 +376,7 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   await find('Use this team').props.onClick();assert.equal(sent.at(-1).then,'team');assert.ok(sent.at(-1).items.length>0);fail.runs[0].reply=plainReply;if(asked)fail.asks.question=asked;delete fail.runs[0].misfit;delete fail.asks.misfit
   fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 2')).props.onClick()
   // Reports are shown as text and tables, and their markup is never turned into HTML
-  const nodes=render(),report=nodes.slice(nodes.findIndex(x=>x.props?.className==='report')).find(x=>x.props?.className==='prose');assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title==='Open on this computer: C:/x y.md'));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
+  const nodes=render(),report=nodes.slice(nodes.findIndex(x=>x.props?.className==='report')).find(x=>x.props?.className==='prose');assert.ok(nodes.some(x=>x.type==='td'));assert.match(text(report),/<b>raw<\/b>/);assert.ok(!/BLOCKED|\*\*|\|/.test(text(report)));assert.ok(nodes.some(x=>x.props?.className==='ref'&&x.props.title.startsWith('Open on this computer: C:/x y.md')));assert.ok(nodes.some(x=>x.type==='h4'));assert.ok(nodes.every(x=>!x.props?.dangerouslySetInnerHTML))
   assert.ok(nodes.some(x=>x.props?.className==='steps'));assert.match(seenIn('steps'),/3 min/)
   for(const k of Object.keys(fail))delete fail[k];Object.assign(fail,kept);global.fetch=was
 }

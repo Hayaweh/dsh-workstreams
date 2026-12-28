@@ -135,7 +135,7 @@ export function apply(ctx){
         if(a.op==='usage')return reply(spend.read())
         if(a.op==='show'){
           const found=await seek(a.path,app.db.projects,{fetch:hosts.fetch,known:id=>hosts.find(id)?.name})
-          await show(found);return reply(found)
+          if(a.copy!==true)await show(found);return reply(found)
         }
         if(a.op==='testing'){const v=spend.testing(),tag=createHash('sha1').update(JSON.stringify(v)).digest('base64');return reply(a.have===tag?{same:true}:{...v,tag})}
         if(a.op==='updateInstall'){

@@ -8,6 +8,7 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 - **Project memory has its own tab.** It is between **Work** and **Project settings** and shows everything planners read about a project: the excerpts of your notes with their files and dates, your owner notes and the latest results.
 - **See what changed in a new version.** Each note is marked **New**, **Changed** or **Left out**, changed ones are compared sentence by sentence, and a note that was left out says why. You can now also keep the older version.
+- **Right click a file link to copy its path.** Works for links in reports and questions. You get the path where the file is now, also when its worktree was cleaned up or another computer made it.
 
 ### Better
 

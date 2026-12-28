@@ -630,7 +630,18 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function Place({to,label}){
     // A file on another computer takes a moment to come here.
     const [bad,say]=S(''),[busy,wait]=S(false),go=e=>{e.preventDefault();e.stopPropagation();if(busy)return;say('');const t=setTimeout(()=>wait(true),400);post('show',{path:to}).then(v=>say(v?.error||v?.note||''),x=>say(x.message)).finally(()=>{clearTimeout(t);wait(false)})}
-    return h('span',null,h('a',{className:'ref',role:'link',tabIndex:0,title:'Open on this computer: '+to,onClick:go,onKeyDown:e=>{if(e.key==='Enter')go(e)}},label),busy&&h('small',{role:'status'},' opening…'),bad&&h('span',{className:'lost',role:'alert'},' '+bad))
+    // Right click: the path as it is on this computer now. The file may be in another place than when the report was written.
+    const [done,tell]=S(''),copy=async e=>{
+      e.preventDefault();e.stopPropagation();if(busy)return;say('');tell('');const t=setTimeout(()=>wait(true),400);let path='',why='',from=''
+      try{const v=await post('show',{path:to,copy:true});path=v?.path||'';why=v?.error||'';from=v?.from||''}catch(x){why=x.message}
+      clearTimeout(t);wait(false)
+      try{
+        await navigator.clipboard.writeText(path||to.replace(/^file:\/\/\//i,'').replace(/^\/(?=[a-z]:)/i,''))
+        if(!path)return say('Path copied as written. '+why)
+        tell(from?`Path copied. It is a copy from ${from}, kept here for a day.`:'Path copied');setTimeout(()=>tell(''),from?8000:2500)
+      }catch{say('The path could not be copied: '+(path||to))}
+    }
+    return h('span',null,h('a',{className:'ref',role:'link',tabIndex:0,title:'Open on this computer: '+to+'\nRight click copies the path.',onContextMenu:copy,onClick:go,onKeyDown:e=>{if(e.key==='Enter')go(e)}},label),busy&&h('small',{role:'status'},' looking for it…'),done&&h('small',{role:'status',className:'copied'},' '+done),bad&&h('span',{className:'lost',role:'alert'},' '+bad))
   }
   function inline(s){
     const out=[],find=/!?\[([^\]\n]+)\]\((?:<([^>\n]+)>|([^)\s]+))\)|`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]+)*)\*\*/g;let at=0
@@ -2142,6 +2153,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   @container(max-width:760px){.wsb .roles .head,.wsb .roles .score{grid-template-columns:minmax(0,1fr) 104px 76px;gap:8px 18px}.wsb .roles .head .keys,.wsb .roles .score .bar{grid-column:1/-1}.wsb .roles .head .keys{order:2}.wsb .roles .head>small{grid-column:3}.wsb .roles .score .bar{order:2}.wsb .journal>section{padding:14px}.wsb .journal .entry{grid-template-columns:9px 50px minmax(0,1fr) auto;gap:6px 10px}.wsb .journal div.entry>.time{display:none}.wsb .journal .entry>button:last-child{grid-column:3/-1;justify-self:start}.wsb .journal div.entry>.what{display:grid;gap:0}.wsb .journal .why{grid-column:3/-1}.wsb .journal .event>.entry{grid-template-columns:9px 50px minmax(0,1fr) auto}.wsb .journal .event .time,.wsb .journal .turn{display:none}.wsb .steps1{padding-left:10px}.wsb .line1{grid-template-columns:52px minmax(0,1fr) auto;padding:5px 0}.wsb .line1 button{grid-column:2;justify-self:start}}
   .wsb .proof{display:grid;gap:10px;margin:4px 0 12px}.wsb .proof .chips{display:flex;flex-wrap:wrap;gap:6px}.wsb .proofChip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;color:color-mix(in srgb,var(--tone) 72%,CanvasText);background:color-mix(in srgb,var(--tone) 15%,transparent)}
   .wsb .either{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}.wsb .either button{margin:0}.wsb .either button:has(small){display:grid;gap:2px;text-align:left;flex:1 1 230px;padding:11px 15px}.wsb .offer .mailrow .prose{margin-top:10px;padding-top:10px;border-top:1px solid var(--edge)}.wsb .offer details{margin:0}.wsb .offer details .versus{margin-top:8px}
+  .wsb .copied{color:#24ae8b}
   .wsb .onHost{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--quiet)}.wsb .onFar,.wsb .onHost.far{color:color-mix(in srgb,#8b7cf0 75%,var(--dsw-alias-label-primary));font-weight:600}.wsb .journal.counted .entry.placed{grid-template-columns:9px 58px minmax(0,1fr) 130px 190px 78px 10px}
   @container(max-width:820px){.wsb .journal.counted .entry.placed{grid-template-columns:9px 50px minmax(0,1fr) auto}.wsb .entry.placed .onHost{grid-column:3/-1;grid-row:2}}
   .wsb .memory .lead1{margin:0 0 14px;color:var(--quiet)}.wsb .memory section>p{margin:8px 0}.wsb .memory .memoSum{font-weight:600}.wsb .desk .memory .memo{margin:0;padding:13px 0;border:0;border-top:1px solid var(--edge);border-radius:0;background:none}.wsb .memory .row+.memo,.wsb .memory h2+.memo{margin-top:14px}.wsb .desk .memory .memo:last-child{padding-bottom:0}.wsb .memory .memo>summary strong{font-weight:600}.wsb .memory h2 .count{margin-left:8px}.wsb .memory section>.row{margin-top:12px}.wsb .memory .memo>summary small{color:var(--quiet);font-weight:400}.wsb .memory .memo>*:not(summary){display:block;margin:8px 0 0}.wsb .memory .memoAt{overflow-wrap:anywhere}.wsb .memory .memoText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}.wsb .memory .memoText.gone{color:var(--quiet)}.wsb .memory .versus .gap1{opacity:.7}
