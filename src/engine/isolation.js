@@ -241,7 +241,7 @@ export async function permissions(api,sid,scope,cwd,cursor){
   const sandbox=events.findLast(e=>e.type==='sandbox/mode')?.data?.mode
   const approval=events.findLast(e=>e.type==='approval/policy')?.data?.policy
   const modes=scope==='read only'?['read-only']:scope==='workspace edits'?['workspace-write']:scope==='full access'?['danger-full-access']:['read-only','workspace-write']
-  requireSafe(modes.includes(sandbox)&&(approval==='ask'||scope==='full access'&&approval==='never')&&v.permissions?.currentValue===sandbox,`Set this session to ${modes.join(' or ')} with Ask approval, then recheck. No prompt sent.`)
+  requireSafe(modes.includes(sandbox)&&(approval==='ask'||scope==='full access'&&approval==='never')&&v.permissions?.currentValue===sandbox,`This session needs ${modes.join(' or ')} with Ask approval. Set that and then recheck. No prompt sent.`)
   return {sandbox,approval}
 }
 
