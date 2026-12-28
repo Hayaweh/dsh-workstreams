@@ -4,7 +4,7 @@ import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,exi
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join,dirname} from 'node:path'
-import {unchanged} from '../src/engine/isolation.js'
+import {unchanged,preflight} from '../src/engine/isolation.js'
 
 // A role with full access to the PC: only the owner gives it, and what uses it waits for him.
 const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'astra'},F='```'
@@ -13,7 +13,7 @@ const feature=[make('Engineer','workspace edits',claude,{task:'build'}),make('Re
 const admin={name:'Admin',about:'Work outside the project',roles:[make('Installer','full access',claude),make('Reviewer','read only',gpt)]}
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-rights-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
 const left={anthropic:90,openai:90},soon=new Date(Date.now()+90*3600000).toISOString(),win=leftPct=>({window:'7d',leftPct,resetsAt:soon})
-const sessions=new Map(),started=[];let app,n=0
+const sessions=new Map(),started=[];let app,n=0,fresh='workspace-write'
 const S=id=>sessions.get(id),log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
 const ctx={
   tools:{get:k=>k==='plan_quota'?{execute:()=>JSON.stringify({providers:Object.entries(left).map(([provider,x])=>({provider,measuredMinutesAgo:1,windows:[win(x)]}))})}:undefined},
@@ -23,7 +23,7 @@ const ctx={
   agents:{get:id=>S(id)?{session:{id,header:{cwd}},model:{select(m){S(id).model=m}}}:undefined},
   permissionPresets:{resolve:name=>({sandbox:name,approval:name==='danger-full-access'?'never':'ask'}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode});log(S(s.id),'approval/policy',{policy:mode==='danger-full-access'?'never':'ask'})}},
   sessionController:{
-    create:async()=>{const sessionId='s'+n++,s={cwd,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
+    create:async()=>{const sessionId='s'+n++,s={cwd,mode:fresh,log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:fresh==='danger-full-access'?'never':'ask'});return {sessionId}},
     resolveAgent:async()=>({}),cancel:async()=>{},
     state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:[]}),
     prompt:async a=>{const s=S(a.sessionId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
@@ -56,6 +56,23 @@ try{
   await turn(a,'Undo it\nCHANGES_NEEDED');assert.deepEqual([get(a).live.role,get(a).live.access.sandbox],['Installer','danger-full-access'],'a second round keeps what the owner gave');await turn(a,'Undone\nWORK_DONE');await turn(a,'Good\nWORK_DONE');assert.equal(get(a).state,'verification')
   const plain=await begin('Plain work');assert.equal(get(plain).live.access.sandbox,'workspace-write');assert.ok(!/full access to his PC/.test(last()))
   console.log('PASS a role with full access')
+
+  // --- New chats in DSH start with full access: a session gives up what its role does not have, in one step, and nothing else is touched
+  {
+    fresh='danger-full-access';const wide={sandbox:fresh,approval:'never'},edits={sandbox:'workspace-write',approval:'ask'},reads={sandbox:'read-only',approval:'ask'},modes=s=>s.log.filter(e=>e.type==='sandbox/mode').map(e=>e.data.mode)
+    await act('plan',null,{goal:'Wide default',selection:claude});const {id}=by('Wide default'),now=()=>[get(id).live?.role,get(id).live?.access,modes(S(get(id).live?.sid))];await ticks();assert.deepEqual(now(),['Orchestrator',reads,[fresh,'read-only']])
+    await turn(id,JSON.stringify({team:'Pair',tasks:['a','b']}));await act('approve',id,{items:[...get(id).items,make('Installer','full access',claude,{task:'install'}),make('Helper',undefined,claude,{task:'help'})],preset:''});await ticks()
+    assert.deepEqual(now(),['Engineer',edits,[fresh,'workspace-write']]);await turn(id,'Built\nWORK_DONE');assert.deepEqual(now(),['Reviewer',reads,[fresh,'read-only']]);await turn(id,'Good\nWORK_DONE')
+    assert.deepEqual(now(),['Installer',wide,[fresh]],'its role has it');await turn(id,'Installed\nWORK_DONE');assert.deepEqual(now(),['Helper',edits,[fresh,'workspace-write']]);await act('cancel',id);await ticks()
+
+    const {permissionPresets:presets,sessionController:api}=ctx,{resolve}=presets,start=async()=>S((await api.create()).sessionId),check=s=>preflight(ctx,[...sessions].find(x=>x[1]===s)[0],'workspace edits',cwd)
+    const refused=async(s,why)=>{const {mode}=s,had=s.log.length;await assert.rejects(check(s),why);assert.deepEqual([s.mode,s.log.length],[mode,had],'left as it is')}
+    let s=await start();log(s,'turn/start');await refused(s,/Session changed/);s=await start();s.running=true;await refused(s,/Session busy/);s=await start();s.cwd=temp;await refused(s,/directory or cursor changed/)
+    s=await start();s.mode='custom';await refused(s,/Set this session to workspace-write with Ask approval/)
+    for(const odd of [()=>{throw Error('unknown preset')},()=>({sandbox:'workspace-write',approval:'never'}),()=>({sandbox:fresh,approval:'ask'})]){presets.resolve=odd;await refused(await start(),/Cannot safely restrict this session to Workspace-write \+ Ask/)}
+    presets.resolve=resolve;assert.deepEqual((await check(await start())).access,edits);fresh='workspace-write'
+  }
+  console.log('PASS sessions get the rights of their role also where new chats have full access')
 
   // --- Files from the owner reach every session, and a long goal comes as a file
   {

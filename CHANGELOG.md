@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.14 - 2026-12-28
+
+### Fixed
+
+- **Steps start also where new chats have full access.** If that is the default in DSH, every step without full access was blocked with "Set this session to workspace-write with Ask approval, then recheck". Now Workstreams gives each of its new sessions the rights of its role before the first prompt. Your default and your own chats stay as they are.
+
 ## 0.5.13 - 2026-12-28
 
 ### Better

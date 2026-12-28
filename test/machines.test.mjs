@@ -14,7 +14,9 @@ const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-machin
 const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
 const now=Date.now;let ahead=0;Date.now=()=>now()+ahead
 const sleep=ms=>new Promise(go=>setTimeout(go,ms)),until=async(f,what,ms=120000)=>{const end=performance.now()+ms;while(!await f()){if(performance.now()>end)throw Error('Never: '+what+' '+JSON.stringify(app.db.projects[0]?.objectives.map(o=>[o.goal,o.state,o.note,o.live?.host]))+JSON.stringify(hosts.view()).slice(0,900)+' '+JSON.stringify(far?.view()));await sleep(20)}}
-function dsh(letter,home,models){
+// fresh: the permissions that new chats start with in this DSH.
+function dsh(letter,home,models,fresh='workspace-write'){
+  const asks=mode=>mode==='danger-full-access'?'never':'ask'
   const sessions=new Map(),started=[],cancelled=[],asked=[],lent=new Map();let n=0,answer=async function*(){yield {type:'text-delta',index:0,text:'Hi'};yield {type:'finish',reason:{kind:'stop'}}};const S=id=>{const s=sessions.get(id);if(!s){const e=Error('unknown');e.code='session/not-found';throw e}return s},log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
   const soon=new Date(now()+90*3600000).toISOString(),st=s=>({cursor:s.log.length-1,running:!!s.running,pendingInput:s.asks??[],queue:[]})
   return {asked,lent,saved:[],answer(f){answer=f},sessions,started,cancelled,S,log,ctx:{
@@ -25,9 +27,9 @@ function dsh(letter,home,models){
     workspaceRegistry:{create:async path=>{assert(existsSync(path));return {id:path}},archiveSession:async()=>{}},
     workingDirectory:{get:s=>S(s.id).cwd,set:async(a,path)=>{S(a.session.id).cwd=path}},
     agents:{get:id=>sessions.has(id)?{session:{id,header:{cwd:home}},model:{select(m){S(id).model=m}}}:undefined},
-    permissionPresets:{resolve:name=>({sandbox:name,approval:'ask'}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode})}},
+    permissionPresets:{resolve:name=>({sandbox:name,approval:asks(name)}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode});log(S(s.id),'approval/policy',{policy:asks(mode)})}},
     sessionController:{
-      create:async()=>{const sessionId=letter+n++,s={cwd:home,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
+      create:async()=>{const sessionId=letter+n++,s={cwd:home,mode:fresh,log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:asks(fresh)});return {sessionId}},
       resolveAgent:async()=>({}),cancel:async({sessionId})=>{cancelled.push(sessionId);const s=S(sessionId);if(s.running){log(s,'turn/end',{reason:{kind:'aborted'}});s.running=false}},
       state:async({sessionId})=>st(S(sessionId)),
       prompt:async a=>{const s=S(a.sessionId);if((s.seen??=new Set()).has(a.requestId))return;s.seen.add(a.requestId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
@@ -37,7 +39,7 @@ function dsh(letter,home,models){
     }}}
 }
 const vault=()=>{let v;return {get:async()=>v,set:async x=>{v=x},unset:async()=>{v=undefined}}}
-const here=dsh('m',cwd,{anthropic:'opus',openai:'astra'}),there=dsh('w',join(temp,'away'),{}),mainDir=join(temp,'main'),farDir=join(temp,'far'),farHome=join(temp,'fartrees'),farLogs=join(temp,'farlogs');for(const d of [mainDir,farDir,farLogs])mkdirSync(d)
+const here=dsh('m',cwd,{anthropic:'opus',openai:'astra'}),there=dsh('w',join(temp,'away'),{},'danger-full-access'),mainDir=join(temp,'main'),farDir=join(temp,'far'),farHome=join(temp,'fartrees'),farLogs=join(temp,'farlogs');for(const d of [mainDir,farDir,farLogs])mkdirSync(d)
 const mainVault=vault(),farVault=vault(),mainAsks=new Map(),farAsks=new Map(),file=join(mainDir,'board.json');let app,hosts,far,stopped=[],running
 const openMain=()=>{
   hosts=hub({ctx:here.ctx,dir:mainDir,db:()=>app.db,save:()=>app.save(),version:'1',secrets:mainVault,prompts:()=>mainAsks,sha:async()=>'c'.repeat(64),over:(a,b)=>app.over(a,b),network:()=>['127.0.0.1'],every:700,bind:'127.0.0.1'})
@@ -78,7 +80,7 @@ try{
   await hosts.action({op:'machineNeeds',project:P().id,add:['Blender 5.2']});await hosts.action({op:'machineEdit',id:m.id,projects:null});await till(()=>/Laptop.*Blender 5\.2 is missing there/.test(o.note),'a tool is missing')
   let look=hosts.view();assert.deepEqual(look.fit[P().id][m.id].missing.map(x=>[x.label,x.able]),[['Blender 5.2',true]]);assert.deepEqual([look.waits[0].count,look.waits[0].missing],[1,['Blender 5.2']])
   await hosts.action({op:'machineTools',id:m.id,project:P().id});await until(()=>hosts.view().list[0].jobs[0]?.why==='Broken','told what went wrong');await hosts.action({op:'machineTools',id:m.id,forget:'blender 5.2'});await until(()=>!hosts.view().list[0].jobs.length,'forgotten');await hosts.action({op:'machineTools',id:m.id,look:true})
-  box.works=true;await hosts.action({op:'machineTools',id:m.id});await till(()=>o.live,'engineer there');const e=o.live;assert.equal(e.host,m.id);assert.equal(e.role,'Engineer')
+  box.works=true;await hosts.action({op:'machineTools',id:m.id});await till(()=>o.live,'engineer there');const e=o.live;assert.equal(e.host,m.id);assert.equal(e.role,'Engineer');assert.deepEqual(e.access,{sandbox:'workspace-write',approval:'ask'},'new chats there have full access, this role does not')
   await until(()=>there.started.length===1,'prompt');const s1=there.S(e.sid);assert.ok(s1.cwd.startsWith(realpathSync(farHome)));assert.equal(e.cwd,s1.cwd);assert.deepEqual(s1.model,{provider:'workstreams-anthropic',model:'opus'});assert.equal(readFileSync(join(s1.cwd,'a.txt'),'utf8'),'a\n');assert.match(there.started[0][1],/You work on the computer Laptop/);assert.match(there.started[0][1],/Blender 5\.2\.1: \/tools\/blender/);assert.match(far.env(e.sid).BLENDER??process.env.BLENDER,/blender/);assert.equal(far.env('other'),undefined);assert.equal(hosts.view().waits.length,0)
   assert.deepEqual(far.find({id:e.sid}),{tree:s1.cwd,worker:true});assert.deepEqual(await app.peek(e.sid),{host:'Laptop'})
   console.log('PASS a step starts on the other computer, in its own copy of the code')
