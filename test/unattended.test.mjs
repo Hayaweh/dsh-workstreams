@@ -114,7 +114,7 @@ try{
     const w=get(d).runs.at(-1).waits.at(-1);assert.equal(w.why,'still');assert.ok(w.end-w.at>=4*60000);await ticks();assert.equal(started.length,k+1,'told once')
     // During a pause of all work it counts as paused at once, and Resume wakes it without another wait
     jam();await minutes(2);await app.action({op:'rest',on:true,now:true});await ticks();assert.ok(get(d).runs.at(-1).rested);await minutes(30);assert.equal(started.length,k+1)
-    await app.action({op:'rest',on:false});await minutes(1);assert.equal(started.length,k+2);assert.match(started.at(-1)[1],/the owner paused all work/);const all=get(d).runs.at(-1).waits.slice(-2).sort((a,b)=>a.at-b.at);assert.deepEqual(all.map(x=>x.why),['still','rest']);assert.ok(all[0].end<=all[1].at)
+    await app.action({op:'rest',on:false});await minutes(1);assert.equal(started.length,k+2);assert.match(started.at(-1)[1],/the owner paused your work/);const all=get(d).runs.at(-1).waits.slice(-2).sort((a,b)=>a.at-b.at);assert.deepEqual(all.map(x=>x.why),['still','rest']);assert.ok(all[0].end<=all[1].at)
     assert.equal(app.db.rests.length,1);assert.ok(app.db.rests[0].to-app.db.rests[0].from>=30*60000);say(one,'x',true);stop(one,{kind:'aborted',reason:{kind:'user'}});await ticks();assert.equal(get(d).state,'blocked')
   }
   // DSH stopping again and again is counted apart
