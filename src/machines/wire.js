@@ -10,6 +10,8 @@ const cipher={ciphers:'ECDHE-PSK-CHACHA20-POLY1305',minVersion:'TLSv1.2',maxVers
 const most=48*1024*1024,part=256*1024
 
 /** An error with a message for the owner that passes to the other side as it is. */
+/** Raise this when a request between two computers changes, so that an older Workstreams takes no work. Other versions may differ. */
+export const speaks=1
 export class Away extends Error{constructor(message){super(message);this.code='machine/away'}}
 
 /** Requests and files over one socket, in both directions. on: {op: async data => answer}. got: (path, about) => answer for a file. */

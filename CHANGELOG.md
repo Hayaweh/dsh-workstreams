@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.4.1 - 2026-12-28
+
+### Fixed
+
+- **Work no longer stops because another program reads the board file.** A backup, a virus scanner or a search index could have it open at the wrong moment on Windows. Workstreams then stood still without a word until DSH was restarted.
+- **Another computer keeps working after a small update.** Until now both had to have exactly the same version of Workstreams.
+- **You are told when the board cannot be saved.** For example on a full disk: the page and Discord now say so, and what to do.
+
 ## 0.4.0 - 2026-12-27
 
 ### New

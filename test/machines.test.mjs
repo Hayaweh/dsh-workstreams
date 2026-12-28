@@ -42,7 +42,7 @@ const openMain=()=>{
   hosts=hub({ctx:here.ctx,dir:mainDir,db:()=>app.db,save:()=>app.save(),version:'1',secrets:mainVault,prompts:()=>mainAsks,over:(a,b)=>app.over(a,b),network:()=>['127.0.0.1'],bind:'127.0.0.1'})
   app=engine(here.ctx,file,join(temp,'trees'),{access:async()=>true,hosts})
 }
-const openFar=(more={})=>{far=worker(there.ctx,{dir:farDir,home:()=>farHome,version:'1',secrets:farVault,prompts:()=>farAsks,sessions:farLogs,step:20,look:20,tests:{of:()=>running,job:()=>undefined,stop:s=>stopped.push(s),quiet:s=>stopped.push(s)},...more})}
+const openFar=(more={})=>{far=worker(there.ctx,{dir:farDir,home:()=>farHome,version:'2',secrets:farVault,prompts:()=>farAsks,sessions:farLogs,step:20,look:20,tests:{of:()=>running,job:()=>undefined,stop:s=>stopped.push(s),quiet:s=>stopped.push(s)},...more})}
 const P=()=>app.db.projects[0],by=t=>P().objectives.find(x=>x.goal.startsWith(t)),act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?P().objectives.find(x=>x.id===id).rev||0:0,...data})
 const tick=async(k=1)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick();await sleep(5)}},till=(f,what)=>until(async()=>{await tick();return f()},what)
 const F='```',plan=(...tasks)=>JSON.stringify({team:'Pair',tasks}),pair={name:'Pair',roles:[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',selection:gpt}]}

@@ -1,4 +1,5 @@
-import {readFileSync,writeFileSync,renameSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
+import {put} from '../store.js'
 import {randomUUID as uid,createHash} from 'node:crypto'
 import {reply,hint,questionHint,answers,buttons,form,decisive,mayNot} from './replies.js'
 import {permissionCard,questionCard,planCard,reportCard,resultCard,gapLine} from './cards.js'
@@ -67,7 +68,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
   const reset=()=>{sendProblem=readProblem='';nextAt=fails=readAt=readFails=0}
   function save(){
     if(closed)return
-    const tmp=file+'.'+uid();writeFileSync(tmp,JSON.stringify(cfg),{mode:0o600,flush:true});renameSync(tmp,file)
+    put(file,JSON.stringify(cfg))
   }
   const store=()=>{const c=credentials();if(!c)throw new RangeError('DSH credential storage is not available');return c}
   const secret=async()=>(await credentials()?.resolve(ref).catch(()=>undefined))?.value?.trim()
@@ -211,6 +212,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
         if(!seen.has(e.key)&&now()-first.get(e.key)>=(e.patient?patience:hold))due.push([cfg.attention,p,o,e,true])
       }
       for(const p of board().projects)alert(p,null,unsynced(p))
+      const halt=board().stopped;if(halt)alert(null,null,{key:'stopped:'+halt.at,head:'Workstreams stopped',text:`The board could not be saved (${halt.code}). Sessions that run go on, but nothing new starts. Workstreams shows what to do.`,color:red})
       const denied=board().denied;if(denied)alert(null,null,{key:'folder:'+createHash('sha256').update(denied.path).digest('hex').slice(0,16),head:'No session can start',text:`DSH does not have full control of the worktree folder ${denied.path}. Workstreams shows how to fix it.`,color:red})
       for(const p of board().projects)for(const o of p.objectives){
         alert(p,o,need(o))

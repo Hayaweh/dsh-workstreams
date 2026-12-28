@@ -93,7 +93,7 @@ Let a laptop or a second PC take some of the sessions. Your main computer keeps 
 - **It copes with a lost connection.** Sessions wait and go on by themselves when the contact is back. Take the laptop on a trip: pause it first, or just close it.
 - **No accounts over there.** Sessions use the models of your main computer, with its sign-ins, quota and limits.
 
-To add one, install DSH and Workstreams there, and open **Machines** on both. The main computer shows a code that you paste on the other one. Both need the same version of Workstreams, and a network in which the other computer can reach the main one, for example your home network or Tailscale. More computers give you more room for tests and builds, not more quota.
+To add one, install DSH and Workstreams there, and open **Machines** on both. The main computer shows a code that you paste on the other one. Their versions of Workstreams may differ a little; the page says when one has to be updated. They need a network in which the other computer can reach the main one, for example your home network or Tailscale. More computers give you more room for tests and builds, not more quota.
 
 Sessions there use the tools of that computer: programs, plugins and MCP servers that your project needs have to be installed on it.
 

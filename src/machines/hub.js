@@ -2,7 +2,7 @@ import {readdirSync,mkdirSync,copyFileSync,statSync,writeFileSync} from 'node:fs
 import {join} from 'node:path'
 import {randomUUID as uid,randomBytes} from 'node:crypto'
 import os from 'node:os'
-import {listen,line,Away} from './wire.js'
+import {listen,line,speaks,Away} from './wire.js'
 import {facts,words,lacks} from './facts.js'
 import {lender} from './models.js'
 import {readFileSync} from 'node:fs'
@@ -26,7 +26,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const steps=()=>db().projects.flatMap(p=>p.objectives.map(o=>({p,o})))
   // What a computer still has to know: its live sessions, and the objectives whose copy may be needed again.
   const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted').map(({o})=>o.id)})
-  const old=l=>l?.hello&&l.hello.version!==version
+  const old=l=>l?.hello&&(l.hello.speaks??1)!==speaks
   function start(){
     if(server||closed||!keys||!list().length&&!pairs.size)return
     if(!/^The key/.test(trouble))trouble='';server=listen({port:db().network?.port??usualPort,address:bind,key:n=>n.startsWith('pair:')?pairs.get(n.slice(5))?.key:Object.hasOwn(keys,n)&&find(n)?keys[n]:undefined,met,failed(e){trouble=e.code==='EADDRINUSE'?'Another program already uses this port. Choose another one.':'Other computers cannot connect: '+e.code;server?.close();server=undefined;if(list().length)setTimeout(start,5000).unref?.();changed()}})
@@ -143,7 +143,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     /** Why a computer cannot take this step, or nothing. Being full is not a reason here. */
     unfit(m,{rule,scope}){
       const l=lines.get(m.id),no=lacks(rule,m);if(no.length)return 'it is not '+no.join(', ')
-      if(!l?.hello)return 'it is not connected';if(old(l))return 'it has another version of Workstreams';if(m.off||l.hello.paused)return 'it is paused'
+      if(!l?.hello)return 'it is not connected';if(old(l))return 'its version of Workstreams does not fit this one';if(m.off||l.hello.paused)return 'it is paused'
       if(scope==='full access'&&!l.hello.full)return 'it does not allow full access'
     },
     hereLacks:rule=>lacks(rule,{name:os.hostname(),facts:mine,tags:db().hereTags}),

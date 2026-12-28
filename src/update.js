@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process'
-import {copyFileSync,existsSync,readFileSync,realpathSync,renameSync,writeFileSync} from 'node:fs'
+import {copyFileSync,existsSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
+import {put} from './store.js'
 import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
@@ -28,7 +29,7 @@ export function updater({file,manager,board='',root=fileURLToPath(new URL('..',i
   const git=async(...args)=>(await exec('git',['-C',root,'-c','core.hooksPath='+nul,'-c','core.fsmonitor=false',...args],{env,windowsHide:true,timeout:60000,maxBuffer:16*1024*1024})).stdout.trim()
   const asked=(...args)=>git(...args).then(()=>true,()=>false)
   const load=()=>{try{const v=JSON.parse(readFileSync(file,'utf8'));return v&&typeof v==='object'?v:{}}catch{return {}}}
-  const save=patch=>{const v={...load(),...patch};for(const k in v)if(v[k]===undefined)delete v[k];writeFileSync(file+'.tmp',JSON.stringify(v),{mode:0o600});renameSync(file+'.tmp',file)}
+  const save=patch=>{const v={...load(),...patch};for(const k in v)if(v[k]===undefined)delete v[k];put(file,JSON.stringify(v))}
   // What changed since the version the owner last read about. Someone who installs Workstreams for the first time has nothing to catch up on.
   let notes=[];try{notes=changelog(readFileSync(join(root,'CHANGELOG.md'),'utf8')).filter(x=>compare(x.version,version)<=0)}catch{ /* A fork without one. */ }
   {const {known,last}=load();if(!known&&!last&&!used())save({known:version})}

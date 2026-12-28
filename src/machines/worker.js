@@ -1,9 +1,10 @@
-import {existsSync,mkdirSync,readFileSync,writeFileSync,renameSync,copyFileSync,readdirSync,rmSync,statSync} from 'node:fs'
+import {put} from '../store.js'
+import {existsSync,mkdirSync,readFileSync,copyFileSync,readdirSync,rmSync,statSync} from 'node:fs'
 import {join,basename} from 'node:path'
 import {randomUUID as uid} from 'node:crypto'
 import os from 'node:os'
 import {workspace,save as commitWork,preflight,unchanged,controllable,folder,git} from '../engine/isolation.js'
-import {dial,line} from './wire.js'
+import {dial,line,speaks} from './wire.js'
 import {facts} from './facts.js'
 import {borrowed,via,named} from './models.js'
 import {ok,tip,known,has,pack,unpack,large,lacking,largeAt,keepLarge,repository,bringTo,setAside,tidyIn,clearFile} from './copy.js'
@@ -20,7 +21,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   let cfg={},closed=false,link,state='off',error='',since=0,turn=0,own,asked=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')log('The worker settings could not be read')}
   cfg.jobs??={};cfg.trees??={};cfg.models??={}
-  const save=()=>{if(closed)return;const tmp=file+'.'+uid();writeFileSync(tmp,JSON.stringify(cfg),{mode:0o600,flush:true});renameSync(tmp,file)}
+  const save=()=>{if(closed)return;put(file,JSON.stringify(cfg))}
   const root=()=>join(home(),'w-'+cfg.main.id.slice(0,4)),repo=project=>{ok(shaped.test(project),'Unknown project');return join(root(),'.repos',project.slice(0,8))}
   const job=sid=>{const j=Object.hasOwn(cfg.jobs,sid)&&cfg.jobs[sid];if(!j){const e=Error('Unknown session');e.code='session/not-found';throw e}return j}
   const tree=oid=>{const t=Object.hasOwn(cfg.trees,oid)&&cfg.trees[oid];ok(t,'This computer has no copy of that objective');return t}
@@ -33,7 +34,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   const loan=borrowed({known:()=>cfg.models,live:()=>Object.values(cfg.jobs).filter(j=>!j.over&&j.model).map(j=>j.model),link:contact,picture:ref=>ctx.get('attachments').imageHostPath(ref),file:ref=>ctx.llm.fileRequestText(ref)})
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
-  const about=async()=>({name:os.hostname(),version,facts:own??=await facts(home()),paused:!!cfg.paused,full:!!cfg.full})
+  const about=async()=>({name:os.hostname(),version,speaks,facts:own??=await facts(home()),paused:!!cfg.paused,full:!!cfg.full})
   // Removes the copy of an objective that the main computer has finished. Work that never got there is kept as a commit.
   async function clear(oid){
     const t=cfg.trees[oid],at=repo(t.project);if(await used(oid))return

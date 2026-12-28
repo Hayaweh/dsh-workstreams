@@ -1,6 +1,7 @@
 // Reads DSH session logs and keeps daily token totals. Runs as its own low-priority process: decoding is heavy.
 // Usage: usage-scan.mjs <sessions dir> <usage.json> <projects as JSON [{cwd,trees,shared}]> <shared folder names as JSON>
-import {readFileSync,writeFileSync,renameSync,readdirSync,statSync,openSync,readSync,closeSync,existsSync} from 'node:fs'
+import {put} from '../store.js'
+import {readFileSync,readdirSync,statSync,openSync,readSync,closeSync,existsSync} from 'node:fs'
 import {join,dirname,resolve,sep} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
@@ -146,7 +147,7 @@ export async function scan(dir,file,projects,{web=true,shared:names=[]}={}){
   const before=JSON.stringify([db.roots,db.prices]),changed=sessions(dir,db)+sessions(join(dirname(file),'machines'),db,true)
   claim(db,projects,worktrees);await prices(db,web)
   if(changed||!existsSync(file)||before!==JSON.stringify([db.roots,db.prices])){
-    const tmp=file+'.'+process.pid;writeFileSync(tmp,JSON.stringify(db),{mode:0o600});renameSync(tmp,file)
+    put(file,JSON.stringify(db))
   }
   return changed
 }

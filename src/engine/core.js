@@ -12,7 +12,8 @@ import {aids,aidStep} from './aids.js'
 import {answered} from './choices.js'
 import {gaps,worth,mending,stale,sieve,sift} from './gaps.js'
 import {isDoc} from './blend.js'
-import {readFileSync,writeFileSync,renameSync,realpathSync,statSync} from 'node:fs'
+import {readFileSync,realpathSync,statSync} from 'node:fs'
+import {store} from '../store.js'
 import {isAbsolute,resolve,dirname,join} from 'node:path'
 import {shelf,sized as sizeOf} from './files.js'
 import {userInfo} from 'node:os'
@@ -215,7 +216,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const tests={of:s=>placed.has(s)?hosts.tests(s).testing:testsHere.of(s),job:s=>placed.has(s)?hosts.tests(s).job:testsHere.job?.(s),stop:s=>placed.has(s)?hosts.stop(placed.get(s),s):testsHere.stop(s),quiet:s=>placed.has(s)?hosts.stop(placed.get(s),s,true):(testsHere.quiet??testsHere.stop)(s)}
   let db={rev:0,projects:[],presets:[]},closed=false,retryAt=0,fileAt=0,sweepAt=0,pilotAt=0,toldAt=0,gaugeAt=0,reviving=false;const busyAt=new Map(),asleep=new Map(),seen=new Map(),later=new Map(),missed=new Map(),handled=new Map(),spared=new Map(),owed=new Map(),blind=new Map(),calm=Date.now()+pause,fading=new Map(),broken=new Set()
   let cardsOf={of:()=>[],restore(){},drop(){}}
-  try{db=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
+  const disk=store(file);db=disk.load()??db;delete db.stopped
   db.home??=home
   for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs)if(r.host)placed.set(r.sid,r.host)
   if(!db.projects.length)db.metered??=false
@@ -247,8 +248,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     check(!closed,'Workstreams stopped');tint();db.rev++
     for(const p of db.projects)for(const o of p.objectives){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open
       const left=['verification','accepted'].includes(o.state)?gaps(p,o).map(g=>({key:g.key,...(g.in?{in:g.in}:{})})):[];if(left.length)o.gaps=left;else delete o.gaps}
-    const tmp=file+'.'+uid()
-    try{writeFileSync(tmp,JSON.stringify(db),{mode:0o600,flush:true});renameSync(tmp,file)}catch(e){closed=true;throw e}
+    // Work that is not written down could be done twice, so without a place to save nothing goes on.
+    try{disk.save(JSON.stringify(db))}catch(e){closed=true;db.stopped={at:Date.now(),code:e.code||'unknown'};throw e}
   }
   function mark(o,state,note=''){
     o.state=state;o.note=note;if(state!=='queued')delete o.thirst;review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
@@ -1810,7 +1811,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   }
   async function tick(){
     if(closed)return
-    pace.note(false);until=Date.now()+patience;if(db.rest?.until<=Date.now())wake()
+    disk.flush();pace.note(false);until=Date.now()+patience;if(db.rest?.until<=Date.now())wake()
     // One session's failure must not hold up the others.
     await Promise.all(live().map(({p,o})=>observe(p,o).then(()=>{
       if(o.away){delete o.away;commit()}
@@ -1904,5 +1905,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return {op:'decide',then:'team',items:wish.steps.map(full)}
   }
   function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
-  return {db,action,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){closed=true}}
+  return {db,action,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,used,route,supply,onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }
