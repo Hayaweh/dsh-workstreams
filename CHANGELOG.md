@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.6.1 - 2026-12-29
+
+### Better
+
+- **Cheaper steps are not taken for cheaper work.** **Costs → Efficiency** now shows how many steps an objective takes before and after each change. If objectives need so many more steps that nothing is saved, the verdict says so and is amber instead of green.
+- **Moving roles to another model.** The page says that such a change is only judged fairly with **All models**.
+
 ## 0.6.0 - 2026-12-29
 
 ### New

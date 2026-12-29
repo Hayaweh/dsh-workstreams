@@ -91,10 +91,16 @@ function drawn(e){
 }
 assert.match(drawn().out,/Reading your session history/);assert.match(drawn({points:[]}).out,/Reading your session history/,'an answer from an older version')
 const page=(after,more={})=>{const e=eff();e.tweaks[0].after={...e.tweaks[0].after,...after};return drawn({...e,...more})}
-{const {out,count}=page({});assert.match(out,/Shorter lists/);assert.match(out,/30% cheaper per step\. Chance alone makes up to/);assert.equal(count.good,1);assert.equal(count.flag,3);assert.equal(count.flagNo,1)}
+{const {out,count}=page({});assert.match(out,/Shorter lists/);assert.match(out,/30% cheaper per step\. Chance alone makes up to/);assert.equal(count.good,1);assert.match(out,/Steps per objective/);assert.match(out,/60 +→ +60 /);assert.doesNotMatch(out,/more steps\.|more steps,/);assert.equal(count.flag,3);assert.equal(count.flagNo,1)}
 assert.match(page({cost:1750}).out,/3% cheaper per step\. Up to \d+% can be chance, so this is no clear difference/);assert.match(page({cost:4000}).out,/122% more expensive per step\. Chance alone/);{const {out}=page({steps:120,hours:3.7,goals:2,reviews:2,returned:2});assert.match(out,/Too early to say: 3 of 48 hours, 120 of 300 steps, 2 of 10 objectives/);assert.match(out,/2 of 2/);assert.doesNotMatch(out,/→ {1,3}100%/)}
 board.tweaks=[{id:'s',at:at-2*H,text:'First'},{id:'t',at,text:'Second'}];{const {out}=drawn(eff());assert.match(out,/Change 2 came too soon to judge this one alone/);assert.match(out,/Together with change 1: 30% cheaper/)}
 board.tweaks=[{id:'r',at:at-3*H,text:'Zero'},{id:'s',at:at-2*H,text:'First'},{id:'t',at,text:'Second'}];assert.match(drawn(eff()).out,/Together with change 1 and those between: 30% cheaper/);board.tweaks=[{id:'t',at,text:'Shorter lists'}]
+// Cheaper steps are no gain when objectives take more of them: part of the saving, all of it, or not known yet
+{const say=x=>page(x),a=say({length:70});assert.match(a.out,/30% cheaper per step\. .* Objectives take 17% more steps, which takes back a part/);assert.equal(a.count.good,1)
+  const b=say({length:90});assert.match(b.out,/But objectives take 50% more steps, so they may not be cheaper/);assert.deepEqual([b.count.good,b.count.mixed],[undefined,1])
+  for(const x of [{objectives:4},{hours:60},{length:undefined}]){const c=say({length:90,...x});assert.match(c.out,/30% cheaper per step.*shows when enough are finished/);assert.deepEqual([c.count.good,c.count.mixed],[undefined,undefined])}
+  const d=say({cost:2700,length:30});assert.match(d.out,/50% more expensive per step.*But objectives take 50% fewer steps/);assert.deepEqual([d.count.bad,d.count.mixed],[undefined,1]);assert.equal(say({cost:2700}).count.bad,1);assert.equal(say({cost:2700,length:undefined}).count.bad,1)
+  assert.match(page({},{models:['anthropic/m','openai/n']}).out,/only for m\. To judge a move of roles to another model, choose All models/);assert.doesNotMatch(a.out,/To judge a move/)}
 // A model that costs nothing
 {const e=eff();delete e.tweaks[0].chance;delete e.tweaks[0].same;assert.match(drawn(e).out,/This model has no price/)}
 // The model says for what it counts

@@ -58,7 +58,7 @@ export function efficiency(usage,board,{by='day',project,model,now=Date.now()}={
   }
   done.sort((a,b)=>a.at-b.at)
   const daily=own.filter(x=>x.unit==='day'),about=(used,ended,judged)=>{const again=sum(ended,'rework'),spent=again+sum(ended,'first')
-    return {steps:sum(used,'n'),cost:sum(used,'cost'),objectives:ended.length,median:median(ended.map(x=>x.first+x.rework)),...(spent?{rework:again/spent}:{}),reviews:judged.length,returned:judged.filter(x=>x.returned).length}
+    return {steps:sum(used,'n'),cost:sum(used,'cost'),objectives:ended.length,median:median(ended.map(x=>x.first+x.rework)),length:median(ended.map(x=>x.steps)),...(spent?{rework:again/spent}:{}),reviews:judged.length,returned:judged.filter(x=>x.returned).length}
   }
   // A change counts from the next session on. So everything goes by when its session began: a review by the work it looked at, and an
   // objective only when all of it was done on one side of the change.
