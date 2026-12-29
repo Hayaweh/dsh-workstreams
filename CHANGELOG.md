@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.28 - 2026-12-29
+
+### Fixed
+
+- **Answers reach another computer also after an update here.** If a session there was waiting for your permission or an answer while Workstreams was updated on the main computer, every answer to it failed. It now gets through as soon as the two are connected again.
+
 ## 0.5.27 - 2026-12-29
 
 ### Fixed

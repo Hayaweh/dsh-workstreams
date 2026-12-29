@@ -109,6 +109,8 @@ try{
   writeFileSync(pic,'pixels');let back;const late=ask(first).then(x=>{back=x});await sleep(150);assert.equal(back,undefined);here.answer(async function*(){yield {type:'finish',reason:{kind:'stop'}}});app.close();openMain();await hosts.begun;await late;assert.deepEqual(back.map(x=>x.type),['finish']);assert.equal(here.asked.at(-1).messages.length,3)
   console.log('PASS sessions there use the models of this computer, without accounts of their own')
 
+  // A question that was open while the main computer got a new version of the plugin: the answer goes over the new line
+  let word;farAsks.set('q2',{id:'q2',sid:e.sid,role:'Engineer',at:2,guarded:true,permission:{tool:'pwsh',command:'ls'},answer(v){word=v;farAsks.delete('q2');return true}});await until(()=>mainAsks.has('q2'),'request');const left=mainAsks.get('q2');hosts.close();app.close();assert.throws(()=>left.answer('allowed-once'),/No contact/);openMain();await hosts.begun;await until(()=>mainAsks.get('q2')!==left,'the new copy takes it over');assert.equal(mainAsks.get('q2').answer('allowed-once'),true);await until(()=>word,'allowed there');assert.equal(word,'allowed-once');assert.equal(mainAsks.size,0)
   // Contact is lost. The session goes on there and nothing is decided here, also not after a restart of the main computer.
   await until(connected,'connected 3');const o3=by('Boat');far.close();await until(()=>!connected(),'lost');await tick(30);assert.ok(o3.away);assert.deepEqual([o3.state,o3.live===o3.runs.at(-1)],['running',true])
   hosts.close();app.close();openMain();await hosts.begun;const q=by('Boat');await tick(5);assert.equal(q.state,'running');assert.ok(q.live)

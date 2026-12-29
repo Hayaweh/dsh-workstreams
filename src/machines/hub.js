@@ -107,13 +107,15 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     // Its folder there means nothing here, so its costs are counted for the objective's own worktree.
     writeFileSync(join(to,'cwd.txt'),steps().find(({o})=>o.runs.some(r=>r.sid===sid)).o.tree.cwd)
   }
-  // Questions of sessions there are shown and answered here like any other.
+  // Questions of sessions there are shown and answered here like any other. They outlive this copy of the plugin, but an answer
+  // goes through the lines of the copy that made the card. So a new copy replaces what an older one left.
+  const dealt=new WeakSet()
   function questions(id,l,x){
     const open=prompts();ok(Array.isArray(x)&&x.length<200,'Unexpected questions')
-    for(const q of x)if(!open.has(q.id)&&steps().some(({o})=>o.live?.sid===q.sid&&o.live.host===id)){
+    for(const q of x)if((!open.has(q.id)||open.get(q.id).host===id&&!dealt.has(open.get(q.id)))&&steps().some(({o})=>o.live?.sid===q.sid&&o.live.host===id)){
       const card={...q,host:id,answer(v){at(id);if(!open.delete(q.id))return false;over(q.sid,q.id);reach(id,v).then(v=>call(id,'answer',{id:q.id,v},30000)).catch(e=>{
         // The answer did not get there, so the question is still open. A RangeError says that it was answered already.
-        if(!(e instanceof RangeError)&&steps().some(({o})=>o.live?.sid===q.sid)&&!open.has(q.id))open.set(q.id,card)});return true}};open.set(q.id,card)
+        if(!(e instanceof RangeError)&&steps().some(({o})=>o.live?.sid===q.sid)&&!open.has(q.id))open.set(q.id,card)});return true}};dealt.add(card);open.set(q.id,card)
     }
     for(const [k,q] of open)if(q.host===id&&!x.some(y=>y.id===k)){open.delete(k);over(q.sid,k)}
   }
