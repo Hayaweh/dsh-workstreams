@@ -66,6 +66,10 @@ For this page, Workstreams needs a *quota source*: a small plugin that reports w
 
 **Costs** shows what the work would cost at API prices, per project, model and day. It needs no quota source.
 
+Its page **Efficiency** shows whether the work gets cheaper. Tell it what you changed, and it compares the time before and after, role by role, and says when a difference can be chance. It also suggests what would save tokens, worked out from your own sessions without asking a model.
+
+![The efficiency page: cost per step for each day, ideas with what they would save, and a change with the cost before and after it](docs/images/efficiency.png)
+
 ## Find out which model does the job best
 
 Do you need the expensive model for this role? **Role statistics** shows how often the work of each role and model passes its review, and how long it usually takes. It also compares your reviewers: how often each model sends work back, how much it finds, and what that costs in time and quota.
@@ -211,7 +215,7 @@ Plain JavaScript modules, without a build step or dependencies.
 | `src/client.js` | The page |
 | `src/update.js` | Finds and installs new versions |
 | `src/engine` | Board, milestones, reviews, Git worktrees, project notes, import and the test slot |
-| `src/quota` | Quota, budget and usage totals |
+| `src/quota` | Quota, budget, usage totals and efficiency |
 | `src/discord` | Messages, replies, buttons and the daily report |
 | `src/guards` | Rules for tools that reach outside a worktree |
 | `test` | The tests |
