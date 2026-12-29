@@ -245,6 +245,14 @@ The planner adds an answer to each point to its plan: `"answers":[{"point":1,"fi
 
 Its sessions are runs with `vets`, and `asked` is how many points were open after it. The action `unvet` shows the plan without waiting. `plan`, `startDraft`, `replan` and `revise` take `checker`: a model, or `null` for none. Without it the default counts. The action `settings` takes `planner` and `checker` as these defaults, and `null` removes one.
 
+## What counts as done
+
+An objective can have `checklist: {at, by, list}`: up to 15 points of up to 400 characters, written by the `planner`, the `lead` or the `owner`. A milestone has none; its objectives have their own.
+
+- The planner gives it as `done` in its JSON: at the top level for one objective, in each entry of `objectives` for a milestone. Until the plan of a milestone is approved it is `proposal.objectives[].done`.
+- Action `checklist{id,list}` replaces it, an empty list removes it. It works for planned objectives that are not accepted, and holds from the next step on.
+- The lead proposes lists with the kind `done` and `lists: [{key, done}]`, 1 to 20 objectives in one card. The owner can send changed `lists: [{id, done}]` with the action `card`; an entry without points is left out.
+
 ## Review evidence
 
 Reviewers end their report with this block and then a last line with `WORK_DONE`, `CHANGES_NEEDED` or `BLOCKED`:
@@ -253,7 +261,7 @@ Reviewers end their report with this block and then a last line with `WORK_DONE`
 ```review
 {"commit":"1a2b3c4d5e6f",
  "tests":[{"name":"npm test","result":"pass","detail":"212 passed"}],
- "findings":[{"severity":"must","title":"Search fails on an empty page","where":"search.js:42","detail":"…"}]}
+ "findings":[{"severity":"must","title":"Search fails on an empty page","why":"The page is blank for new users","where":"search.js:42, list.js:9","detail":"…"}]}
 ```
 ````
 
@@ -261,6 +269,8 @@ Reviewers end their report with this block and then a last line with `WORK_DONE`
 - A `must` finding sends the work back, even if the last line says `WORK_DONE`.
 - The page warns when the named commit is not the one the session had in front of it.
 - A report without the block is still accepted.
+- `why` is the reason behind a finding, and `where` names every place with the same fault. Both are optional.
+- After a fix the reviewer gets the findings that are still open, with numbers (`earlier` of its run holds their keys, `<session>|<index>`). It lists the numbers that are fixed under `"fixed":[1,3]`. One that is not fixed comes again as a finding with `"earlier":2` and `"progress":"same"` or `"better"`. What the role that found it does not name again counts as fixed; what another role found stays open. Without numbers a finding is recognised by its title.
 - Findings that do not send the work back are offered to the owner as known gaps when he accepts it.
 
 ## Checked gaps

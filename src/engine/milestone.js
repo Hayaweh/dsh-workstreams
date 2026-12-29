@@ -1,5 +1,6 @@
 // Planning: choosing teams from the library and splitting a milestone into objectives. No I/O here.
 import {check,text,roster,team,crew,sized,fileIds,isPlace} from './core.js'
+import {points,asksPoints} from './rounds.js'
 
 /** Teams a project can use. A project team replaces a global one with the same name. Roles without a team come last, as one nameless entry. */
 export function library(presets,project,single=[]){
@@ -23,7 +24,8 @@ const named='"models":[{"team":"team name","role":"role title","model":"model ID
 
 export const teamPrompt=(teams,models=[],spots='')=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Choose the team for this objective and write one assignment per role. If it needs both 3D art and other work, define a new team that includes the 3D Artist.
 ${rules(teams,models)}${bind(spots)}
-Reply ONLY with JSON: {"team":"library team name","tasks":["specific assignment and acceptance criteria, one per role in the team's order"],${named}}. For a new team (1–12 roles): {"newTeam":${fresh},"tasks":["..."],"models":[]}.`
+${asksPoints('the whole objective')}
+Reply ONLY with JSON: {"team":"library team name","done":["a result that can be checked"],"tasks":["specific assignment and acceptance criteria, one per role in the team's order"],${named}}. For a new team (1–12 roles): {"newTeam":${fresh},"done":["..."],"tasks":["..."],"models":[]}.`
 
 export const milestonePrompt=(teams,models=[],spots='')=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Split this milestone into 1–10 objectives for separate teams.
 Each objective gets its own worktree. Objectives that do not wait for each other run at the same time. Once an objective passes review, it is merged, and the ones waiting for it start from the merged result.
@@ -34,7 +36,8 @@ Each objective gets its own worktree. Objectives that do not wait for each other
 - Make 3D art a separate objective for the 3D team. Code that needs it waits for it.
 - If there is more than one objective, the last one waits for the rest and checks the whole milestone together.
 ${rules(teams,models)}${bind(spots)}${spots?' Here "places" belongs into each objective that needs it.':''}
-Reply ONLY with JSON: {"objectives":[{"id":"A","goal":"short title on the first line\\nresult and acceptance criteria (under 1200 characters)","after":["ids it waits for"],"branch":"existing branch to continue, or empty","team":"team name","tasks":["assignment for each role in the team's order (under 500 characters)"]}],"newTeams":[${fresh}],${named}}. Leave newTeams empty when the library covers everything.`
+${asksPoints('one objective, so each objective has its own')}
+Reply ONLY with JSON: {"objectives":[{"id":"A","goal":"short title on the first line\\nresult and acceptance criteria (under 1200 characters)","done":["a result that can be checked"],"after":["ids it waits for"],"branch":"existing branch to continue, or empty","team":"team name","tasks":["assignment for each role in the team's order (under 500 characters)"]}],"newTeams":[${fresh}],${named}}. Leave newTeams empty when the library covers everything.`
 
 function parse(reply){
   const plain=reply.replace(/^```(?:json)?\s*|\s*```$/gi,'')
@@ -84,7 +87,7 @@ export function staffing(reply,teams,pick=()=>undefined,goods=[],spot=()=>undefi
   check(t,'Unknown team')
   // One list per role. A single list is meant for all of them.
   const flat=Array.isArray(v.files)&&v.files.some(x=>typeof x==='string'),items=assign(t.roles,v.tasks).map((x,i)=>({...x,...chosen(flat?v.files:v.files?.[i],goods),...placed(spot(x.role,v.places?.[i]))}))
-  return {items,novel:strange(items,teams),...honour(v.models,[{is:()=>true,roles:items}],pick),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
+  return {items,done:points(v.done),novel:strange(items,teams),...honour(v.models,[{is:()=>true,roles:items}],pick),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
 }
 /** Tells a session how to ask for a role that its team does not have. */
 export const regroupPrompt=(o,teams,models=[],sends,spots='')=>`If the rest of this objective needs a role that is missing here, such as a 3D Artist for new or changed models, or a step needs another model, for example because yours cannot hear or see what has to be judged, do not only describe the gap: suggest the team from here on. End with BLOCKED and put this block just before that last line, after any OWNER DECISION:
@@ -128,7 +131,7 @@ export function order(list){
   }
   return out
 }
-const shape=(x,i)=>({id:text(String(x.id??i+1),40),goal:text(x.goal),after:[...new Set((Array.isArray(x.after)?x.after:[]).map(String))],...(typeof x.branch==='string'&&x.branch.trim()?{branch:text(x.branch,250)}:{}),...(fileIds(x.files).length?{files:fileIds(x.files)}:{}),...(Array.isArray(x.places)&&x.places.some(isPlace)?{places:x.places.slice(0,12).map(y=>isPlace(y)?y:null)}:{})})
+const shape=(x,i)=>({id:text(String(x.id??i+1),40),goal:text(x.goal),...(points(x.done).length?{done:points(x.done)}:{}),after:[...new Set((Array.isArray(x.after)?x.after:[]).map(String))],...(typeof x.branch==='string'&&x.branch.trim()?{branch:text(x.branch,250)}:{}),...(fileIds(x.files).length?{files:fileIds(x.files)}:{}),...(Array.isArray(x.places)&&x.places.some(isPlace)?{places:x.places.slice(0,12).map(y=>isPlace(y)?y:null)}:{})})
 const few=list=>{check(Array.isArray(list)&&list.length&&list.length<=10,'Use 1–10 objectives');return list}
 /** The planner's proposal, for the owner to edit. */
 export function proposal(reply,teams,pick=()=>undefined,goods=[],spot=()=>undefined){

@@ -35,6 +35,8 @@ A reviewer names the version it checked, the tests it ran and what must change. 
 
 - **Plans can be checked too.** Let a second model look at a plan before you do. It finds missing requirements, wrong claims about your project and objectives that would get in each other’s way, and the planner corrects them.
 - **Small faults are not forgotten.** Reviews may let small gaps and ideas pass. When you accept the work, tick the ones you want fixed, and they become an objective in the backlog. Before that, a session can check which gaps are still real, and the team that did the work can fix the small faults it is able to fix.
+- **The goal does not move.** Each plan says what counts as done. The team works by that list, the reviews judge by it, and only you can change it.
+- **The same fix is not tried forever.** If a finding is unchanged after two fixes, an Adviser looks for another approach first. If that does not help either, you decide.
 - **Long back and forth gets a fresh look.** If you allow many rounds, an Adviser reads the findings of all of them after every five and says why the work keeps coming back.
 
 ## Several teams at once

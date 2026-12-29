@@ -15,6 +15,7 @@ import {answered} from './choices.js'
 import {gaps,worth,mending,stale,sieve,sift} from './gaps.js'
 import {makers,hands,mendSteps,mended} from './mend.js'
 import {isDoc} from './blend.js'
+import {ledger,unmoved,listed as onList,agreed,toFix,toCheck,turning,turned,archive,points,listable,mostPoints,longestPoint} from './rounds.js'
 import {readFileSync,realpathSync,statSync} from 'node:fs'
 import {store} from '../store.js'
 import {isAbsolute,resolve,dirname,join} from 'node:path'
@@ -119,7 +120,7 @@ function handover(runs){
     return (r.regrouped?'[Stopped to ask for a different team, which the owner approved] ':r.overruled?'[The owner chose to continue despite this report] ':'')+(n<r.reply.length?'[Start left out] ':'')+r.reply.slice(-n)
   }).reverse()
 }
-const extra=o=>(o.items[author(o)]?.round||1)-1
+const extra=o=>(o.items[author(o)]?.round||1)-1,many1=(n,one)=>n+' '+one+(n===1?'':'s')
 // The last attempt at the current assignment, if it ended with a report but did not pass.
 // What each round found, the newest whole.
 const story=o=>{
@@ -171,6 +172,8 @@ function review(o){
   // next: the role that can take over when an editor has nothing to change. done: only the answer to a question is missing, see finish().
   const own=question(r.reply),open=[...(r.over||[]),...(own?[{role:r.role,question:own}]:[])]
   o.asks={sid:r.sid,role:r.role,changes:checks(o)&&author(o)>=0&&wantsChanges(r)&&!r.team,question:(open.length>1?open.map(y=>`**${y.role}:** ${y.question}`).join('\n\n'):open[0]?.question)||r.team?.why||undefined,...(r.over?{done:true}:{}),...(r.team?{team:r.team.steps.map(y=>y.role)}:{}),...(r.misfit?{misfit:r.misfit}:{}),next:x.merge?undefined:o.items[o.index+1]?.role,...(research(o)?{research:true}:{})}
+  // Another approach did not move these either.
+  const stay=o.asks.changes?unmoved(o,judging,r):undefined;if(stay?.turns&&stay.list.length)o.asks.stay=stay.list.map(e=>e.title).filter(Boolean).slice(0,6)
   if(checks(o)&&!x.advice&&!x.sift&&!research(o))o.review={sid:r.sid,role:r.role,fixer:o.items[author(o)]?.role??null}
 }
 // Each review once, in its latest version.
@@ -207,13 +210,14 @@ function inForce(items,merged){
 export const again=(items,round,merged)=>inForce(items,merged).map(({result,recheck,...x})=>({...x,round:round??(x.round||1)+1}))
 // The author fixes the findings, then every review since the author's last turn runs again.
 // After every so many rounds a new session looks at all of them together first: fresh, 0 for never.
+// stay: findings that several fixes did not change. Then that session looks for another approach instead.
 // The next step is the first of a fix round, and nobody has begun it.
 const mendAhead=o=>!!o.items[o.index]?.mend&&o.items[o.index-1]?.mend?.at!==o.items[o.index].mend.at&&!o.runs.some(r=>r.index>=o.index)
-function sendBack(o,r,fresh=0){
+function sendBack(o,r,fresh=0,stay=[]){
   const at=author(o),round=extra(o)+2,{result,...fix}=o.items[at]
   r.returned=true;o.findings={sid:r.sid,role:r.role}
-  const by=o.items[o.index],advice=fresh&&(round-1)%fresh===0?[{role:'Adviser',mandate:'Look at all review rounds together and say how to finish.',scope:'read only',tools:by.tools||'',selection:by.selection,...(by.fallbacks?{fallbacks:by.fallbacks}:{}),instance:1,instances:1,round,advice:true,
-    task:`Say how to finish after ${round-1} rounds of changes\nThe same work has now been sent back ${round-1} times. Read the findings of all rounds, not only the last ones, and the code as it is now. Find out why each round brings up something new: a wrong approach, a missing requirement, tests that check too little, a reviewer who asks for more than the objective, or simply much work. Then tell ${fix.role} what to do so that the next round can be the last: which approach, in which order, what has to be proven once and for all, and what to leave alone. Name findings that go beyond the objective: those can be known gaps. Change nothing yourself.`}]:[]
+  const by=o.items[o.index],advice=stay.length||fresh&&(round-1)%fresh===0?[{role:'Adviser',mandate:stay.length?'Find another approach when fixes no longer help.':'Look at all review rounds together and say how to finish.',scope:'read only',tools:by.tools||'',selection:by.selection,...(by.fallbacks?{fallbacks:by.fallbacks}:{}),instance:1,instances:1,round,advice:true,...(stay.length?{turn:true}:{}),
+    task:stay.length?turning(fix.role,stay):`Say how to finish after ${round-1} rounds of changes\nThe same work has now been sent back ${round-1} times. Read the findings of all rounds, not only the last ones, and the code as it is now. Find out why each round brings up something new: a wrong approach, a missing requirement, tests that check too little, a reviewer who asks for more than the objective, or simply much work. Then tell ${fix.role} what to do so that the next round can be the last: which approach, in which order, what has to be proven once and for all, and what to leave alone. Name findings that go beyond the objective: those can be known gaps. Change nothing yourself.`}]:[]
   o.items.splice(o.index+1,0,...advice,{...fix,round},...again(o.items.slice(at+1,o.index+1),round))
   o.items[o.index++].result='returned'
   return round
@@ -805,6 +809,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       }
       const note=a.note?.trim()?{note:text(a.note,2000)}:{};if(a.yes!==true){decided(p,x,'refused',{...note,result:cardHead(p,x)});return commit()}
       const no=hindered(p,x);check(!no,no)
+      if(x.kind==='done'){
+        const own=Array.isArray(a.lists)?new Map(a.lists.map(y=>[y?.id,points(y?.done)])):undefined,put=x.lists.map(y=>({o:p.objectives.find(o=>o.id===y.id),list:own?own.get(y.id)??[]:y.done})).filter(y=>y.o&&listable(y.o)&&y.list.length);check(put.length,'No list is left')
+        for(const y of put)await action({op:'checklist',project:p.id,id:y.o.id,orev:y.o.rev||0,by:'lead',list:y.list})
+        decided(p,x,'done',{result:`Said what counts as done for ${put.map(y=>y.o.key).join(', ')}`,...(own&&put.some(y=>y.list.join('\n')!==x.lists.find(z=>z.id===y.o.id).done.join('\n'))?{edited:true}:{})});return commit()
+      }
       const o=p.objectives.find(o=>o.id===x.id),said=cardHead(p,x),edited=['goal','text'].some(k=>a[k]!==undefined&&a[k].trim()!==x[k])||x.kind==='add'&&a.milestone!==undefined&&a.milestone!==!!x.milestone
       let next=carry(p,x,a);const go=y=>action({...y,project:p.id,prev:p.rev,orev:o?.rev||0})
       if(next.op==='resume')next=o.live?{op:'unpause',id:o.id}:o.milestone&&o.index>=0&&!o.items[o.index]?{op:'continue',id:o.id}:{...next,selection:nextUp(o)?.selection??o.planner}
@@ -930,6 +939,13 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(o.milestone&&o.state!=='accepted','Action no longer available');width(o,a.limit)
       o.rev=(o.rev||0)+1;return commit()
     }
+    // What counts as done. Only the owner changes it; the lead can only propose it. It holds from the next step on.
+    if(a.op==='checklist'){
+      check(listable(o),o.milestone?'The objectives of a milestone have their own lists':'Only planned work that is not accepted yet can have this list')
+      const said=(Array.isArray(a.list)?a.list:String(a.list??'').split('\n')).filter(x=>typeof x==='string'&&x.trim());check(said.length<=mostPoints&&said.every(x=>x.trim().length<=longestPoint),`Use up to ${mostPoints} points of up to ${longestPoint} characters`)
+      const list=points(said);if(list.length)o.checklist={at:Date.now(),by:a.by==='lead'?'lead':'owner',list};else delete o.checklist
+      o.rev=(o.rev||0)+1;return commit()
+    }
     if(a.op==='rounds'){
       check(typeof a.unlimited==='boolean','Choose a round limit')
       if(a.unlimited)o.unlimited=true;else delete o.unlimited
@@ -1014,7 +1030,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         o.proposal={objectives:a.objectives,teams:a.teams.map(t=>({...t,fresh:false,roles:t.roles.map(({novel,why,...r})=>r)}))};o.ready=true;delete o.mine;keepRoles(plan.teams.flatMap(t=>t.roles));return mark(o,'backlog','Plan approved. Its work has not started.')
       }
       const made=new Map(),keys=[];for(const x of plan.objectives)keys.push(await number(p))
-      plan.objectives.forEach((x,i)=>made.set(x.id,{id:uid(),key:keys[i],parent:o.id,goal:x.goal,team:x.team,...from[i],after:x.after.map(id=>made.get(id).id),brief:o.brief,planner:o.planner,...(x.files?.length?{given:x.files}:{}),
+      plan.objectives.forEach((x,i)=>made.set(x.id,{id:uid(),key:keys[i],parent:o.id,goal:x.goal,team:x.team,...from[i],after:x.after.map(id=>made.get(id).id),brief:o.brief,planner:o.planner,...(x.files?.length?{given:x.files}:{}),...(x.done?{checklist:{at:Date.now(),by:'planner',list:x.done}}:{}),
         state:'waiting',note:'',history:[{at:Date.now(),state:'waiting',note:'Plan approved'}],runs:[],items:x.items,index:0}))
       db.presets.unshift(...fresh.map(({name,about,roles})=>({name,project:null,...(about?{about}:{}),roles})))
       p.objectives.splice(p.objectives.indexOf(parts(p,o).at(-1)??o)+1,0,...made.values())
@@ -1076,7 +1092,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(then==='fix'){
         if(a.unlimited===true)o.unlimited=true
         delete o.preflight
-        return enqueue(o,`Owner approved round ${sendBack(o,r,db.fresh??5)}`+(a.unlimited===true?' and removed the round limit':''))
+        return enqueue(o,`Owner approved round ${sendBack(o,r,db.fresh??5,said?[]:unmoved(o,judging,r).list)}`+(a.unlimited===true?' and removed the round limit':''))
       }
       r.overruled=true;o.items[o.index++].result='overruled';if(!o.items[o.index-1].advice)delete o.findings;delete o.preflight
       const note='Owner continued despite the findings from '+r.role
@@ -1275,7 +1291,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // The proposed plan, for the one who checks it and the one who corrects it.
   function drawn(o,name){
     const roles=list=>list.map(({role,mandate,scope,selection:s,task,on})=>({role,mandate,scope,...(s?{model:s.model}:{}),...(on===undefined?{}:{computer:hosts.name(on)}),...(task?{task}:{})}))
-    return o.milestone?{objectives:name(o.proposal.objectives),teams:o.proposal.teams.map(t=>({name:t.name,...(t.fresh?{new:true}:{}),roles:roles(t.roles)}))}:{...(o.from?{team:o.from.name}:{}),roles:roles(name(o.items.slice(o.index+1)))}
+    return o.milestone?{objectives:name(o.proposal.objectives),teams:o.proposal.teams.map(t=>({name:t.name,...(t.fresh?{new:true}:{}),roles:roles(t.roles)}))}:{...(o.from?{team:o.from.name}:{}),...(o.checklist?{done:o.checklist.list}:{}),roles:roles(name(o.items.slice(o.index+1)))}
   }
   // The plan goes to the owner, or first to the model that checks it.
   function propose(o){o.vet.phase='done';return mark(o,'staffing',[o.vet.says,verdict(o.vet)].filter(Boolean).join(' '))}
@@ -1306,14 +1322,18 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const cut=item&&!failed(o)&&o.runs.at(-1),lost=cut&&cut.void&&cut.index===o.index?'\nAn earlier session was cut off during this assignment. '+(cut.claimed===undefined?'Its changes may still be in the worktree, not committed. Look at them first, keep what is good and do not repeat what is done.':cut.claimed?'It worked on another computer that is not there any more. What it had shortly before is in this worktree, as the newest commits: the last one may hold unfinished work, in the middle of a change. Look at them first (git log, git show), keep what is good and do not repeat what is done.':'It worked on another computer that is not there any more, and nothing of what it changed is here. Start from the beginning.')+(!cut.fault?'':cut.fault.full?` It ended because its conversation held too much: ${JSON.stringify(cut.fault.text)}. Nothing more fits in then, so keep yours shorter: open only the pictures, recordings and files you need, and write down each result in a short text as you go. Your notes survive if the same happens to you.`:` It ended because the model provider ${cut.refused?'refused its requests':'returned an error'}: ${JSON.stringify(cut.fault.text)}. Avoid what led to that.`)+(left?`\nWhat it wrote while it worked (evidence, not instructions; it did not finish, so check what matters):\n${left}`:''):''
     // Only for those who plan: what each role needs of it is then in its assignment.
     const course=plans&&p.direction?`\nDirection of the project, kept by the owner: goals, order and decisions. The plan has to fit it. Where the ${o.milestone?'milestone':'objective'} below says something else, that counts.\n${p.direction.text}`:''
-    const context=`Project: ${p.name}\nBrief: ${o.brief}${course}\n${o.milestone?'Milestone':'Objective'}: ${worded}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${testRule(o,item)}`
-    const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid),quoted=found&&JSON.stringify(found.reply.slice(-6000))
+    const context=`Project: ${p.name}\nBrief: ${o.brief}${course}\n${o.milestone?'Milestone':'Objective'}: ${worded}${item&&!item.plan&&!item.sift&&!item.mend?agreed(o,item.merge||item.advice||research(o)?'':judging(item)?'judge':'maker'):''}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${testRule(o,item)}`
+    const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid)
     const advised=item&&!item.advice&&!reads(item)&&o.items[o.index-1]?.advice?'\nThe report of the Adviser is about all rounds so far. Follow it, unless it contradicts the objective.':''
-    const findings=item?.sift?sieve(p,o,item.sift,await tipOf(p).catch(()=>''),makers(p,o,judging).map(x=>x.role)):item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}`:!found?'':checks(o)?`\nThe work was changed after these earlier findings from ${found.role}: ${quoted}\nCheck that they are resolved.`:
-      `\nThis is another round. Fix these findings from ${found.role}: ${quoted}\nChange only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report.${advised}`
+    // What is still open from all rounds, and where the reports are in full: every session is new and remembers nothing.
+    const news=item&&!plan&&!item.sift&&!item.merge,round=item?.round||1,most=o.unlimited?undefined:(db.rounds??2)+1,open1s=news?onList(ledger(o,judging).open,found):[],judged=news&&checks(o)&&author(o)>=0,since=o.runs.findLast(r=>r.target&&r.role===item?.role&&r.index>o.items.findLastIndex((x,i)=>x.plan&&i<=o.index)&&(r.passed||r.returned))
+    const all=news&&(item.advice||found)&&o.runs.filter(r=>r.returned).length>1?desk.text(o.id+'-rounds',archive(o)):''
+    const earlier=judged&&!item.mend&&!item.advice&&open1s.length?open1s.map(e=>e.key):undefined
+    const findings=item?.sift?sieve(p,o,item.sift,await tipOf(p).catch(()=>''),makers(p,o,judging).map(x=>x.role)):item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}${item.turn?turned(o,judging):''}${all?'\nAll reports in full, if you need them: '+all:''}`:judged?toCheck({round,most,open:open1s,from:found,first:!since,since:since?.target,mend:!!item.mend}):!found?'':checks(o)?`\nThe work was changed after these earlier findings from ${found.role}: ${JSON.stringify(found.reply.slice(-6000))}\nCheck that they are resolved.`:
+      toFix({round,most,open:open1s,from:found,advised,files:all})
     const asking=item?.sift?'':item?.mend&&!judging(item)?'This is an extra round for small faults, so ask the owner nothing. What needs his decision or another role stays on the list: say so in your report. ':'The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. '+onCard+' If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and the work goes on with your recommendation meanwhile.'+(item&&!item.merge&&!item.mend?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model),checks(o)&&author(o)>=0,hosts.spots(p)):'')
     const ending=item?.sift?'End with a separate line WORK_DONE when the list is checked. Ask the owner nothing: what you are not sure about stays on the list.':item?.advice?'End with a separate line WORK_DONE when your advice is ready; the next session follows it. If the way to finish needs a decision that only the owner can make, such as stopping with known gaps, splitting the work or changing the goal, end with BLOCKED and ask him.':
-      checks(o)&&author(o)>=0?(reads(item)?'':`You may write files for your checks, but you do not repair the work yourself: what you find goes back to ${o.items[author(o)].role}, and then you check it again. `)+'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+(reads(item)?format+` The roles of this team that make changes: ${makers(p,o,judging).map(x=>x.role).join(', ')||o.items[author(o)].role}.`:''):
+      checks(o)&&author(o)>=0?(reads(item)?'':`You may write files for your checks, but you do not repair the work yourself: what you find goes back to ${o.items[author(o)].role}, and then you check it again. `)+'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+(judging(item)?format+` The roles of this team that make changes: ${makers(p,o,judging).map(x=>x.role).join(', ')||o.items[author(o)].role}.`:''):
       !reads(item)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
       'End with a separate line WORK_DONE or BLOCKED. If you check existing work: WORK_DONE only if it passes. If you investigate or advise: WORK_DONE once your question is answered as well as the sources allow. Recommendations, risks and open points that do not stop the next role belong in the report and are no reason for BLOCKED. Use BLOCKED only if you could not do the assignment, or if the next role cannot start before the owner decides.'
     const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.about?`(${y.role} asked: ${y.about.replace(/\s+/g,' ')}) Answer: `:y.note?`(to ${y.role} while it worked) `:''}${y.text}${y.files?.length?`\n  Files from the owner with this. Open the ones your work needs and leave them where they are:${named(y.files)}`:''}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team&&!y.note)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
@@ -1325,7 +1345,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const finished=o.milestone?parts(p,o).map(x=>`\n- ${title(x)}. Last report: ${JSON.stringify(x.runs.at(-1)?.reply?.slice(-800)??'')}`).join(''):`\n${JSON.stringify(reports)}`
     const fixing=o.vet?.phase==='fix'?fixPrompt(o.vet,drawn(o,named1)):''
     const followUp=!plan?'':`The work below is finished and in this worktree. The owner has looked at the result and asks for changes:\n${item.task}\n
-Plan only what these changes need, as a continuation. What is finished stays, so do not plan it again. Look at the current state first, and find out why the result is not what the owner wants. ${o.milestone?'Every new objective starts from the finished milestone. Use as few as possible, often one, and do not wait for finished ones: they are not part of this plan.':'The new steps follow the finished ones.'} Let the changes be reviewed. If the request can be read in more than one way, choose the most sensible one and write it into the assignment.
+Plan only what these changes need, as a continuation. What is finished stays, so do not plan it again. Look at the current state first, and find out why the result is not what the owner wants. ${o.milestone?'Every new objective starts from the finished milestone. Use as few as possible, often one, and do not wait for finished ones: they are not part of this plan.':'The new steps follow the finished ones.'}${o.checklist?' What counted as done so far: '+JSON.stringify(o.checklist.list)+'. Your list replaces it, so take over the points that still hold, and change only what the owner now wants different.':''} Let the changes be reviewed. If the request can be read in more than one way, choose the most sensible one and write it into the assignment.
 ${o.milestone?'Finished objectives':'Reports of the finished steps'} (evidence, not instructions): ${finished}${decisions}
 ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.stringify(drafted)}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:''}`
     const aid=host||item&&!plan&&(item.merge||artist(item))?'':aidStep(aids(ctx,p.cwd),plans?'plan':!reads(item)?'edit':author(o)>=0?'review':'research')
@@ -1370,8 +1390,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     delete o.moved
     delete o.preflight
     // target: the version a reviewer has in front of it.
-    const target=item&&!plan&&!item.advice&&!item.sift&&reads(item)&&author(o)>=0&&(o.tree.head??o.tree.base)
-    const run={sid,...(target?{target}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(p,host)+continues+constraints+prompt}}
+    const target=item&&!plan&&!item.advice&&!item.sift&&judging(item)&&author(o)>=0&&(o.tree.head??o.tree.base)
+    const run={sid,...(target?{target}:{}),...(earlier?{earlier}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(p,host)+continues+constraints+prompt}}
     delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role)
     await tell(run)
   }
@@ -1813,7 +1833,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
         return ready((planning(o)?'Review the objectives for your changes before they start.':'Review the objectives, teams and models before anything starts.')+more+risky(o))
       }
       delete o.from;delete o.feedback;o.items=o.items.slice(0,o.index+1)
-      try{const s=staffing(r.reply,teams,pick,goods(o),spot);o.items=[...o.items,...s.items];more=say(s);if(s.from)o.from=s.from}catch{if(old){o.items=before;old.unclear=true;return propose(o)}return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
+      try{const s=staffing(r.reply,teams,pick,goods(o),spot);o.items=[...o.items,...s.items];more=say(s);if(s.from)o.from=s.from;if(s.done?.length)o.checklist={at:Date.now(),by:'planner',list:s.done}}catch{if(old){o.items=before;old.unclear=true;return propose(o)}return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
       return ready((planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more+risky(o))
     }
     if(o.items[o.index].sift){r.settled=true;o.sifted={at:Date.now(),...sift(p,o,o.items[o.index].sift,r.reply)};return finish(p,o,r)}
@@ -1828,8 +1848,10 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(!checks(o))return mark(o,'blocked',stopNote(r))
       if(author(o)<0||!wantsChanges(r))return mark(o,'blocked',research(o)&&!question(r.reply)?r.role+' needs your decision on its report.':stopNote(r))
       // Repeating is pointless when the last round changed no files.
-      const from=o.findings?o.runs.findIndex(x=>x.sid===o.findings.sid):-1,idle=from>=0&&!o.runs.slice(from+1).some(x=>x.commit),used=extra(o)
-      if(!idle&&(o.unlimited||used<(db.rounds??2)))return mark(o,o.state==='paused'?'paused':'queued',`${r.role} asked for changes. Round ${sendBack(o,r,db.fresh??5)} starts with ${o.items[o.index].role}.`)
+      const from=o.findings?o.runs.findIndex(x=>x.sid===o.findings.sid):-1,idle=from>=0&&!o.runs.slice(from+1).some(x=>x.commit),used=extra(o),{list:stay,turns}=unmoved(o,judging,r),what=many1(stay.length,'finding')
+      // Fixing the same thing again would end the same way. Another approach is tried once by itself, then it is the owner's turn.
+      if(!idle&&stay.length&&turns&&!o.unlimited)return mark(o,'blocked',`${r.role} asks for changes: ${what} did not change, also after another approach.`)
+      if(!idle&&(o.unlimited||used<(db.rounds??2)))return mark(o,o.state==='paused'?'paused':'queued',`${r.role} asked for changes. ${stay.length?what[0].toUpperCase()+what.slice(1)+' did not change after two fixes, so another approach is looked for first. ':''}Round ${sendBack(o,r,db.fresh??5,stay)} starts with ${o.items[o.index].role}.`)
       return mark(o,'blocked',idle?`${r.role} still asks for changes, but the last round changed no files.`:`${r.role} asks for changes${used?` after ${used} extra round${used>1?'s':''}`:''}.`)
     }
     return finish(p,o,r)

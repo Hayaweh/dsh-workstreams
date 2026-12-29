@@ -2,6 +2,20 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.22 - 2026-12-29
+
+### New
+
+- **Every plan says what counts as done.** The planner writes a short list of points that can be checked. The team works by it, the reviews judge by it, and only you can change it: before you approve a plan, or later under Description.
+- **Another approach instead of the same fix again.** If a finding is unchanged after two fixes, an Adviser looks for a different way before anybody works on it again. If that does not help either, the work comes to you, even if rounds are left.
+- **The lead can write the lists for older plans.** The page Lead shows which work has none and has a button for it. You get one card with all lists and can change every point.
+
+### Better
+
+- **A new round knows what happened before.** It gets the open findings of all earlier rounds with their reasons, which round it is, how many there are, and where the full reports are. Before, it only got the last report.
+- **Reviews name everything once.** The first review lists all it finds, grouped by cause and with every place. Later ones say of each earlier finding whether it is fixed, better or unchanged. Something new in work that did not change sends it back only if it is serious.
+- **QA reports in the same form as reviewers,** also when it may write files. What it lets pass is now on the list of known gaps too.
+
 ## 0.5.21 - 2026-12-28
 
 ### Fixed
