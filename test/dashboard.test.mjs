@@ -31,6 +31,8 @@ function render(){
     if(x.type.name==='Mailbox'){const at=offset;offset=2000+20*boxes++;walk(x.type(x.props));offset=at;return}
     // And where he writes to a lead.
     if(x.type.name==='TalkBox'){const at=offset;offset=8000;walk(x.type(x.props));offset=at;return}
+    // And what counts as done, which comes and goes with the plan.
+    if(x.type.name==='Counts'){const at=offset;offset=8100;walk(x.type(x.props));offset=at;return}
     // And the lists that draw only what is near the screen.
     if(x.type.name==='Rolls'){const at=offset;offset=6000+4*rolls++;Object.assign(x,x.type(x.props));offset=at}
     if(typeof x.type==='function')return walk(x.type(x.props))
@@ -535,7 +537,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const draft={...base,state:'backlog',index:-1,items:[],runs:[]}
   none();state[1]=[{...A,left:50,efforts:['high']},{...B,left:60,efforts:['high']}]
   // What counts as done is on the page of the objective, and only the owner changes it
-  {const sent=[],was=global.fetch;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}};const list=()=>render().find(x=>x.props?.className==='goalList')?.children.length,b=l=>render().find(x=>x.type==='button'&&x.children[0]===l),tab=()=>render().find(x=>x.props?.role==='tab'&&x.children[0]==='Description').props.onClick(),box=()=>render().find(x=>/^One point per line/.test(x.props?.['aria-label']||''));open({...base,checklist:{at:1,by:'planner',list:['It opens','It closes']}});tab();assert.equal(list(),2);b('Change').props.onClick();assert.ok(b('Save list').props.disabled,'nothing changed');box().props.onChange({target:{value:Array(16).fill('x').join('\n')}});assert.ok(b('Save list').props.disabled);box().props.onChange({target:{value:'It opens\n\nIt locks'}});const n=sent.length;await b('Save list').props.onClick();assert.deepEqual([sent[n].op,sent[n].id,sent[n].list],['checklist','q',['It opens','It locks']]);open(base);tab();assert.equal(list(),undefined);assert.ok(b('Write the list'));global.fetch=was}
+  {const sent=[],was=global.fetch;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}};const list=()=>render().find(x=>x.props?.className==='goalList')?.children.length,b=l=>render().find(x=>x.type==='button'&&x.children[0]===l),box=()=>render().find(x=>/^One point per line/.test(x.props?.['aria-label']||''));open({...base,checklist:{at:1,by:'planner',list:['It opens','It closes']}});assert.equal(list(),2);b('Change').props.onClick();assert.ok(b('Save list').props.disabled,'nothing changed');box().props.onChange({target:{value:Array(16).fill('x').join('\n')}});assert.ok(b('Save list').props.disabled);box().props.onChange({target:{value:'It opens\n\nIt locks'}});const n=sent.length;await b('Save list').props.onClick();assert.deepEqual([sent[n].op,sent[n].id,sent[n].list],['checklist','q',['It opens','It locks']]);open(base);assert.equal(list(),undefined);assert.ok(b('Write the list'));global.fetch=was}
   open(base);assert.equal(value(retry),1);assert.equal(near(retry).effort.props.value,'high');open(base,true);assert.equal(value(plan),0);open(base)
   near(retry).model.props.onChange({target:{value:'0'}});assert.equal(value(retry),0);near(retry).model.props.onChange({target:{value:''}});assert.equal(value(retry),'','clearing stays cleared')
   open({...base,index:-1,planner:A,items:[],runs:[run(A,-1,5)]});assert.equal(value('Continue with the planner'),0)

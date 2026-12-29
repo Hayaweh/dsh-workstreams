@@ -6,7 +6,7 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ### New
 
-- **Every plan says what counts as done.** The planner writes a short list of points that can be checked. The team works by it, the reviews judge by it, and only you can change it: before you approve a plan, or later under Description.
+- **Every plan says what counts as done.** The planner writes a short list of points that can be checked. The team works by it, the reviews judge by it, and only you can change it: before you approve a plan, or later. The list stands at the top of the objective's page, and a milestone shows it under each of its objectives.
 - **Another approach instead of the same fix again.** If a finding is unchanged after two fixes, an Adviser looks for a different way before anybody works on it again. If that does not help either, the work comes to you, even if rounds are left.
 - **The lead can write the lists for older plans.** The page Lead shows which work has none and has a button for it. You get one card with all lists and can change every point.
 
