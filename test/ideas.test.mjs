@@ -57,7 +57,7 @@ try{
   // No limit that DSH refuses
   for(const s of Object.values(usage.files))s.habits.window=2000000;assert.ok(find().limit.to>=400000);for(const s of Object.values(usage.files))s.habits.window=1000000
   // Trimmed results make a session grow slower than its steps say. The real number of summaries counts
-  {const high=find().limit.high;for(const s of Object.values(usage.files))s.habits.grown*=2;assert.ok(Math.abs(find().limit.high/high-1)<.1);for(const s of Object.values(usage.files))s.habits.grown/=2}
+  {const high=find().limit.high;for(const s of Object.values(usage.files))s.habits.grown*=2;assert.ok(Math.abs(find().limit.high/high-1)<.01);for(const s of Object.values(usage.files))s.habits.grown/=2}
   // Nor one that is above what is left for the longest answer
   for(const s of Object.values(usage.files))Object.assign(s.habits,{window:400000,cap:128000});assert.ok((find().limit.to??0)<=206464);for(const s of Object.values(usage.files)){s.habits.window=1000000;delete s.habits.cap}
   // Models that hold different amounts
