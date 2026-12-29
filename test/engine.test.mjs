@@ -66,6 +66,15 @@ try{
     await act('savePreset',{name:'Second',roles:[{...specialist,mandate:'Its own words'},{role:'Extra',mandate:'More'}]});await act('saveRole',{was:name.toUpperCase(),role:{scope:'read only'}})
     assert.deepEqual([of('Default',name).scope,of('Default',name).count,of('Second',name).scope,of('Second',name).mandate],['read only',3,'read only','Its own words'])
     await act('saveRole',{was:name,role:{role:'Renamed'}});assert.ok(of('Default','Renamed')&&of('Second','Renamed'));await assert.rejects(act('saveRole',{was:'Renamed',role:{role:'extra'}}),/already a role/);await assert.rejects(act('saveRole',{was:'Renamed',role:{mandate:' '}}));await assert.rejects(act('saveRole',{was:'Nobody',role:{mandate:'x'}}),/no longer/)
+    // Models of several roles at once: each copy by what it has now, all or nothing
+    {
+      const m=(model,reasoningEffort)=>({provider:'p',model,...(reasoningEffort?{reasoningEffort}:{})}),shot=structuredClone([app.db.presets,app.db.roles]),sel=(t,r)=>of(t,r).selection
+      await act('saveRole',{was:'Extra',role:{selection:m('one','high'),fallbacks:[m('two'),m('three')]}})
+      const was=sel('Default','Renamed')??null;await assert.rejects(act('roleModels',{changes:[{was:'extra',from:m('one','high'),to:m('two','low')},{was:'Extra',from:m('one','low'),to:m('two')}]}),/changed meanwhile/);assert.deepEqual(sel('Second','Extra'),m('one','high'),'nothing was saved')
+      await act('roleModels',{changes:[{was:'extra',from:m('one','high'),to:m('two','low')},{was:'Renamed',from:was,to:m('one')}]});assert.deepEqual(sel('Second','Extra'),m('two','low'));assert.deepEqual(of('Second','Extra').fallbacks,[m('three')]);assert.deepEqual(sel('Default','Renamed'),m('one'))
+      await act('roleModels',{changes:[{was:'Extra',from:m('two','low'),to:null}]});assert.ok(!sel('Second','Extra'));await assert.rejects(act('roleModels',{changes:[]}),/Select roles/)
+      app.db.presets=shot[0];if(shot[1])app.db.roles=shot[1];else delete app.db.roles
+    }
     await act('saveRole',{was:'Renamed',role:{role:name,scope:specialist.scope||'inherit'}});await act('saveRole',{role:{role:'Lonely',mandate:'Alone'}});await assert.rejects(act('saveRole',{role:{role:'lonely',mandate:'Again'}}),/already/);assert.deepEqual(app.db.roles.map(x=>x.role),['Lonely'])
     await assert.rejects(act('removeRole',{was:'Extra'}),/out of its teams first: Second/);await act('removePreset',{name:'Second',replace:true});assert.deepEqual(app.db.roles.map(x=>x.role),['Lonely','Extra'],'the roles of a removed team stay, unless another team has them')
     await act('savePreset',{name:'Third',project:null,roles:[{role:'extra',mandate:'More'}]});assert.deepEqual(app.db.roles.map(x=>x.role),['Lonely']);await act('removePreset',{name:'Third',project:null,replace:true});for(const was of ['Lonely','extra'])await act('removeRole',{was});assert.deepEqual(app.db.roles,[]);assert.equal(app.db.presets.length,count)

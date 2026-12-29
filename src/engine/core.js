@@ -765,6 +765,16 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       teams.forEach((t,i)=>{t.roles=made[i]});if(own.length)db.roles=alone
       return commit()
     }
+    // Models and efforts of several roles at once. from is what the page showed, so a role can keep different models in its teams.
+    if(a.op==='roleModels'){
+      check(Array.isArray(a.changes)&&a.changes.length&&a.changes.length<=500,'Select roles first')
+      const list=a.changes.map(c=>({was:text(c?.was,80),from:c.from?named(c.from):null,to:c.to?named(c.to):null})),hit=new Set()
+      const change=x=>{const c=list.find(c=>sameRole(c.was,x.role)&&(c.from?!!x.selection&&alike(c.from,x.selection):!x.selection));if(!c)return x;hit.add(c);return roster([{...x,selection:c.to}])[0]}
+      const made=db.presets.map(t=>t.roles.map(change)),alone=(db.roles||[]).map(change),lost=list.find(c=>!hit.has(c))
+      check(!lost,lost?.was+' was changed meanwhile, so nothing was saved. Check it and try again.')
+      db.presets.forEach((t,i)=>{t.roles=made[i]});if(db.roles)db.roles=alone
+      return commit()
+    }
     if(a.op==='project'){
       check(isAbsolute(text(a.cwd,1024)),'Use an absolute directory')
       const cwd=realpathSync.native(a.cwd.trim());check(statSync(cwd).isDirectory(),'Not a folder')

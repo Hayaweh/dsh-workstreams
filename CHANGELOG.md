@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.30 - 2026-12-29
+
+### New
+
+- **Change the models of several roles at once.** Under **Teams → Roles**, tick the roles you want and choose a model, an effort or both. The bar shows what changes for each role before you save it. The search also finds roles by their model, for example to move every role from one model to another.
+
 ## 0.5.29 - 2026-12-29
 
 ### Better

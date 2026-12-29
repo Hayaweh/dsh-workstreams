@@ -107,6 +107,20 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
   fresh();click('teams');tapped('Roles');const cards=seen();assert.equal(cards.length,3);assert.match(cards[0],/Reviewer.*A.*B.*Not the same in every team: responsibilities/);assert.match(cards.find(x=>/Listener/.test(x)),/Not in a team yet.*Remove/);assert.doesNotMatch(cards[0],/Remove/)
   global.fetch=async(_,q)=>{asked.push(JSON.parse(q.body));return {ok:true,json:async()=>structuredClone(db)}};render().find(x=>x.props?.className==='preset role1').children.flat().find(x=>JSON.stringify(x).includes('Edit')).children.flat().find(x=>x?.children?.[0]==='Edit').props.onClick()
   const save=()=>render().find(x=>x.type==='button'&&x.children[0]==='Save in 2 teams');assert.ok(save().props.disabled,'nothing changed yet');render().find(x=>x.props?.['aria-label']==='Responsibilities').props.onChange({target:{value:'Look twice'}});await save().props.onClick();const sent1=asked.find(x=>x.op==='saveRole');assert.equal(sent1.was,'Reviewer');assert.deepEqual(sent1.role,{mandate:'Look twice'})
+  // Several roles at once: a model, an effort or both. Each role shows what becomes of it, and copies in teams count one by one
+  {
+    const kept1=state[1],one=(model,reasoningEffort)=>({provider:'p',model,...(reasoningEffort?{reasoningEffort}:{})}),box=l=>render().find(x=>x.props?.['aria-label']===l),bar=()=>words(render().find(x=>x.props?.className==='mixer')).replace(/\s+/g,' '),tick=l=>box('Select '+l).props.onChange(),set=(l,value)=>box(l).props.onChange({target:{value}})
+    state[1]=[{...one('big'),left:50,efforts:['low','high','max']},{...one('small'),left:50,efforts:['low']}];const teams=db.presets
+    db.presets=[{name:'A',color:'#528ff2',roles:[{...r,selection:one('big','high')},{role:'Engineer',mandate:'Build',selection:one('small','low')}]},{name:'B',color:'#123456',roles:[{...r,selection:one('small')}]}];state[0]=db;fresh();click('teams')
+    if(!box('Select Engineer'))tapped('Roles');assert.ok(!box('Model for the selected roles'));tick('Reviewer');tick('Engineer');tick('Listener');assert.match(bar(),/3 roles selected/);assert.match(bar(),/Choose a model, an effort or both/)
+    // Only the effort: a model that lacks it stays as it is, and the page says so
+    set('Effort for the selected roles','max');assert.match(bar(),/Reviewer big · high → big · max/);assert.match(bar(),/does not have this effort: Reviewer \(small\), Engineer \(small\)/)
+    // Another model keeps the effort where it has it, and an effort that it lacks is dropped from the choice
+    set('Model for the selected roles','p\nsmall');assert.equal(box('Effort for the selected roles').props.value,'');assert.match(bar(),/Reviewer big · high → small Listener chosen at staffing → small/);assert.doesNotMatch(bar(),/Engineer/);tick('Listener');set('Effort for the selected roles','low')
+    const go=render().find(x=>x.type==='button'&&words(x)==='Change 1 role');asked.length=0;await go.props.onClick();assert.deepEqual(asked.find(x=>x.op==='roleModels').changes,[{was:'Reviewer',from:one('big','high'),to:one('small','low')},{was:'Reviewer',from:one('small'),to:one('small','low')}]);assert.ok(!box('Model for the selected roles'),'done, so nothing is ticked')
+    // Found by its model
+    const find=render().find(x=>x.props?.['aria-label']==='Search roles, teams or models');find.props.onChange({target:{value:'big'}});assert.equal(seen().length,1);render().find(x=>x.props?.['aria-label']==='Search roles, teams or models').props.onChange({target:{value:''}});db.presets=teams;state[1]=kept1
+  }
   global.fetch=was;db.presets=kept;delete db.roles;state[0]=db;fresh()
 }
 // Pausing lets the session finish its step, so it is not shown as paused yet
