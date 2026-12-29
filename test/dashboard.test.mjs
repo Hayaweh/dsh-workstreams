@@ -277,7 +277,7 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
       global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>({sent:true})}};key();await rest();assert.equal(field().props.value,'');const [a,b]=sent.slice(at);assert.deepEqual([a.op,a.text,b.text,a.project],['leadSay','What is stuck?','What is stuck?',db.projects[0].id]);assert.equal(a.n,b.n,'sent again under the same name')
       field().props.onChange({target:{value:'What is stuck?'}});key();await rest();assert.notEqual(sent.at(-1).n,b.n,'the same words later are a new message');global.fetch=good
       // Its question is answered here and counts beside Lead
-      db.prompts=[{id:'q9',sid:'l',role:'Lead',at:1,questions:[{id:'a',question:'Red or blue?',options:[{label:'Red'}]}]}];assert.ok(render().some(x=>x.children?.[0]==='Lead has a question for you'));assert.ok(render().some(x=>x.props?.className==='count warn'&&x.children?.[0]===1));delete db.prompts
+      db.prompts=[{id:'q9',sid:'l',role:'Lead',at:1,questions:[{id:'a',question:'Red or blue?',options:[{label:'Red'}]}]}];assert.ok(render().some(x=>x.children?.[0]==='Lead has a question for you'));assert.ok(JSON.stringify(render().find(x=>x.props?.className==='talkLines')).includes('Red or blue?'),'in the chat, where the text box does not cover it');assert.ok(render().some(x=>x.props?.className==='count warn'&&x.children?.[0]===1));delete db.prompts
     }
     delete db.projects[0].lead
     // Its proposals: do it, change it first, or turn it down with a reason

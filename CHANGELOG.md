@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.7.1 - 2026-12-29
+
+### Better
+
+- **The text box of the lead stays at the bottom of the window.** The chat fills the room above it, in a window of any height, so you no longer scroll down to write. A question from the lead now appears in the chat as its newest message.
+
 ## 0.7.0 - 2026-12-29
 
 ### New
