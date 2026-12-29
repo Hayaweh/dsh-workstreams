@@ -4,7 +4,7 @@ import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
 import {scan,context,sameNotes} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
-import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,regroupPrompt,artist,art3d} from './milestone.js'
+import {library,teamPrompt,milestonePrompt,staffing,proposal,overlong,approved,regroup,regroupPrompt,artist,art3d} from './milestone.js'
 import {account,catalog,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
@@ -29,6 +29,8 @@ export {quota,forecast,catalog} from '../quota/quota.js'
 
 const palette=['#528ff2','#e59641','#9a7ce8','#25ac99','#e0699f','#d4b43c','#3fb6d8','#e0675a']
 export function check(ok,msg){if(!ok) throw new RangeError(msg)}
+// The final answer of a session counts as a whole: a plan that breaks off cannot be read, and a report that does loses its result. Until 0.5.25 it was cut at 32,000.
+const longestReply=1000000,oldCut=32000
 // Only a guard against a file pasted by accident: every session of an objective gets its whole goal.
 export function text(s,n=50000){check(typeof s==='string' && s.trim() && s.length<=n,`Enter 1–${n} characters`);return s.trim()}
 function selection(s,rows){
@@ -1690,6 +1692,43 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const old=db.projects.flatMap(p=>p.gone||[]).find(x=>x.sids.includes(session.id))
     if(old)return {tree:old.cwd,worker:true}
   }
+  // Why a plan cannot be used, in words for its planner. Nothing if it can.
+  function planFault(p,o,reply){
+    try{(o.milestone?proposal:staffing)(reply,library(db.presets,p.id,db.roles),undefined,goods(o));return overlong(reply)}
+    catch(e){return e instanceof RangeError?e.message:e instanceof SyntaxError?'it is not valid JSON, or it breaks off before its end ('+e.message+')':'it does not have the form that was asked for'}
+  }
+  // A corrected plan that an older version cut off. Its session still has all of it.
+  const reread=new Set()
+  async function restore(p,o){
+    const r=o.runs.at(-1);if(!r||r.vets||r.void||r.reply?.length!==oldCut||reread.has(r.sid)||r.host&&!hosts.has(r.host))return
+    const {state}=await sight(r);if(state.running)return
+    const said=(await lastSaid(r,state.cursor))?.msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim();if(!said)return
+    reread.add(r.sid);if(said.length<=oldCut||planFault(p,o,said)||o.state!=='staffing'||o.live||o.runs.at(-1)!==r||!o.vet?.unclear)return
+    r.reply=said;delete o.vet.unclear;o.vet.phase='fix';await takePlan(p,o,r)
+  }
+  /** What the plan of a session means for its objective. */
+  async function takePlan(p,o,r){
+    // With somebody to check it, the plan goes there first, a corrected one again.
+    const old=o.vet?.phase==='fix'?o.vet:undefined,before=o.items,wish=o.feedback,ready=note=>{
+      if(!o.checker){delete o.vet;return mark(o,'staffing',note)}
+      if(old){heed(old,r.reply);old.phase='check';old.says=note}else o.vet=unvetted(note,wish)
+      return mark(o,o.state==='paused'?'paused':'queued','The plan is checked before you get it.')
+    }
+    const teams=library(db.presets,p.id,db.roles),pick=wanted(await route(true)),off=[],spot=(role,said)=>{const x=hosts.spot(p,role,said);if(x.no)off.push(role+': '+x.no);return x.on},say=({asked,unmet,novel})=>{if(off.length)o.adrift=[...new Set(off)];if(unmet?.length)o.unmet=unmet;if(novel?.length)o.novel=novel;return (asked?.length?` Uses the models you named: ${asked.join(', ')}.`:'')+(unmet?.length?` You asked for ${unmet.join(', ')}, which is not possible here. Choose a model.`:'')+(novel?.length?` New role${novel.length>1?'s':''}: ${novel.join(', ')}. Check the responsibilities and the model before you approve.`:'')+(off.length?` The computer it asked for is not possible for ${o.adrift.join('; ')}. Check where these steps run before you approve.`:'')}
+    delete o.unmet;delete o.novel;delete o.adrift;let more=''
+    if(o.milestone){
+      delete o.feedback
+      try{
+        const {asked,unmet,novel,...plan}=proposal(r.reply,teams,pick,goods(o),spot);more=say({asked,unmet,novel})
+        for(const x of plan.objectives){const {branch}=await source(p,x.branch).catch(()=>({}));if(branch)x.branch=branch;else delete x.branch}
+        o.proposal=plan
+      }catch(e){if(old&&o.proposal){old.unclear=true;return propose(o)}return mark(o,'blocked',`The plan could not be used${e instanceof RangeError?': '+e.message:''}. Ask for a new one.`)}
+      return ready((planning(o)?'Review the objectives for your changes before they start.':'Review the objectives, teams and models before anything starts.')+more+risky(o))
+    }
+    delete o.from;delete o.feedback;o.items=o.items.slice(0,o.index+1)
+    try{const s=staffing(r.reply,teams,pick,goods(o),spot);o.items=[...o.items,...s.items];more=say(s);if(s.from)o.from=s.from;if(s.done?.length)o.checklist={at:Date.now(),by:'planner',list:s.done}}catch{if(old){o.items=before;old.unclear=true;return propose(o)}return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
+    return ready((planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more+risky(o))
+  }
   // The newest message of a session since its assignment. Nothing at all: it wrote something new meanwhile.
   async function lastSaid(r,cursor){
     for(let end=cursor;end>r.cursor&&end>cursor-128;end-=8){
@@ -1715,7 +1754,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     return true
   }
   // Asks the session itself before the owner has to guess: it stopped without a result, or is blocked without a question.
-  async function nudge(o,r,reply,cursor,why){
+  async function nudge(o,r,reply,cursor,why,what){
     if(!chase||why!=='hour'&&(r.nudges||[]).filter(x=>x.why!=='hour').length>=2)return false
     const q=asleep.get(r.sid);if(q?.cursor!==cursor){asleep.set(r.sid,{cursor,at:Date.now()});return true}
     if(Date.now()-q.at<(why==='line'?30000:5000))return true
@@ -1724,13 +1763,13 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       const now=await api.state({sessionId:r.sid},AbortSignal.timeout(5000))
       if(now.running||now.pendingInput.length||!jammed.has(r.sid)&&now.queue?.some(x=>x.placement!=='context'))return true
       // Its report counts, so it does not have to write it again.
-      if(reply)r.said=[r.said,reply.replace(/(^|\n)[^\w\n]*BLOCKED\W*$/,'').trim()].filter(Boolean).join('\n\n').slice(-24000)
+      if(reply)r.said=[r.said,reply.replace(/(^|\n)[^\w\n]*BLOCKED\W*$/,'').trim()].filter(Boolean).join('\n\n').slice(-longestReply)
       const item=o.items[o.index],judges=checks(o)&&!item.advice&&author(o)>=0,help='a line OWNER DECISION, then what you need from the owner (the question, the options and the one you recommend, in plain words and under 120 words), then a last line BLOCKED. '+onCard
-      const text=why==='list'?'Your report has no result block that can be read. Reply with that block only, exactly in the form your assignment asks for: valid JSON between the lines ```review and ```, with an empty list if you found nothing. The rest of your report counts already, so do not repeat it.':why==='hour'?'A background command of yours has been running for over an hour, and this objective waits for it. If you still need it, say so in one line. If it hangs, or is a program that never ends by itself, stop it and go on.':
+      const text=why==='plan'?`Your plan could not be used: ${what}. Reply with the whole plan once more, as JSON alone and exactly in the form your assignment asks for. Keep every requirement. If it broke off because it was too long for one message, say the same in fewer words.`:why==='list'?'Your report has no result block that can be read. Reply with that block only, exactly in the form your assignment asks for: valid JSON between the lines ```review and ```, with an empty list if you found nothing. The rest of your report counts already, so do not repeat it.':why==='hour'?'A background command of yours has been running for over an hour, and this objective waits for it. If you still need it, say so in one line. If it hangs, or is a program that never ends by itself, stop it and go on.':
         why==='question'?'You ended with BLOCKED, but did not write what the owner has to do. He cannot know. If you can go on without him, go on now. If another role has to do the work, suggest that team as your assignment describes. Otherwise reply with '+help+'. Your report counts already, so do not repeat it.':
         'Your turn ended without the last line that your assignment asks for, so nobody can tell whether you are finished. If something is left to do, do it now. If you are finished, add what is missing from your report and end with a separate line WORK_DONE'+(judges?' if the work passes, or CHANGES_NEEDED if it must change':'')+'. If you cannot go on, reply with '+help+'. Your last message counts already, so do not repeat it.'
       ;(r.nudges??=[]).push({at:Date.now(),why});r.cursor=now.cursor;r.ask={id:uid(),text};delete r.parked;asleep.delete(r.sid)
-      if(o.state==='running')o.note=r.role+(why==='list'?' was asked for its result in a form that can be read.':why==='hour'?' has waited for a command for over an hour, and was asked about it.':why==='question'?' is blocked without saying what it needs, and was asked.':' stopped without a clear result, and was asked about it.')
+      if(o.state==='running')o.note=r.role+(why==='plan'?' was asked for its plan once more, because it could not be used.':why==='list'?' was asked for its result in a form that can be read.':why==='hour'?' has waited for a command for over an hour, and was asked about it.':why==='question'?' is blocked without saying what it needs, and was asked.':' stopped without a clear result, and was asked about it.')
       commit();await tell(r);return true
     }catch(e){if(closed)throw e;return false}
   }
@@ -1740,7 +1779,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const {state}=await sight(r)
     if(!state.running){
       const said=(await lastSaid(r,state.cursor))?.msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim()
-      if(!said||r.reply.endsWith(said.slice(0,32000)))return
+      if(!said||r.reply.endsWith(said.slice(0,longestReply))||said.length>oldCut&&r.reply.endsWith(said.slice(0,oldCut)))return
     }
     if(o.state!=='blocked'||o.live)return
     const before=o.history.findLast(x=>x.state!=='blocked')?.state==='paused'
@@ -1777,7 +1816,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     }
     const last=await lastSaid(r,state.cursor);if(!last)return
     const {msg,at}=last
-    let reply=msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,32000)??'',whole=!!reply&&!msg.content.some(x=>x.type==='tool-call')
+    let reply=msg?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,longestReply)??'',whole=!!reply&&!msg.content.some(x=>x.type==='tool-call')
     if(o.state!=='stopping'){
       const kind=await turnOf(r,state.cursor);if(!kind)return
       // Everything could be read again. That comes first, because a session that was cut off is given up in a paused step.
@@ -1792,6 +1831,9 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(kind==='none'&&!whole&&r.ask)return revive(p,o,r,kind,true)
       if(cutOff(kind)&&!ended)return revive(p,o,r,kind)
       if(r.vets&&kind==='completed'&&!evidence(reply)&&!r.nudges?.length&&await nudge(o,r,whole?reply:'',state.cursor,'list'))return
+      if(whole&&!r.vets&&kind==='completed'&&(o.index<0||planning(o))&&!r.nudges?.some(x=>x.why==='plan')){
+        const what=planFault(p,o,reply);if(what&&await nudge(o,r,'',state.cursor,'plan',what))return
+      }
       if(step&&kind==='completed'){
         const why=!ended?'line':/BLOCKED\W*$/.test(reply)&&!question(reply)&&!suggestion(reply)?'question':''
         if(why&&await nudge(o,r,whole?reply:'',state.cursor,why))return
@@ -1820,28 +1862,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(!open||v.done>(db.planRounds??2))return propose(o)
       v.phase='fix';return mark(o,o.state==='paused'?'paused':'queued',`The plan reviewer found ${open} point${open>1?'s':''} to change. The planner corrects the plan.`)
     }
-    if(o.index<0||planning(o)){
-      // With somebody to check it, the plan goes there first, a corrected one again.
-      const old=o.vet?.phase==='fix'?o.vet:undefined,before=o.items,wish=o.feedback,ready=note=>{
-        if(!o.checker){delete o.vet;return mark(o,'staffing',note)}
-        if(old){heed(old,r.reply);old.phase='check';old.says=note}else o.vet=unvetted(note,wish)
-        return mark(o,o.state==='paused'?'paused':'queued','The plan is checked before you get it.')
-      }
-      const teams=library(db.presets,p.id,db.roles),pick=wanted(await route(true)),off=[],spot=(role,said)=>{const x=hosts.spot(p,role,said);if(x.no)off.push(role+': '+x.no);return x.on},say=({asked,unmet,novel})=>{if(off.length)o.adrift=[...new Set(off)];if(unmet?.length)o.unmet=unmet;if(novel?.length)o.novel=novel;return (asked?.length?` Uses the models you named: ${asked.join(', ')}.`:'')+(unmet?.length?` You asked for ${unmet.join(', ')}, which is not possible here. Choose a model.`:'')+(novel?.length?` New role${novel.length>1?'s':''}: ${novel.join(', ')}. Check the responsibilities and the model before you approve.`:'')+(off.length?` The computer it asked for is not possible for ${o.adrift.join('; ')}. Check where these steps run before you approve.`:'')}
-      delete o.unmet;delete o.novel;delete o.adrift;let more=''
-      if(o.milestone){
-        delete o.feedback
-        try{
-          const {asked,unmet,novel,...plan}=proposal(r.reply,teams,pick,goods(o),spot);more=say({asked,unmet,novel})
-          for(const x of plan.objectives){const {branch}=await source(p,x.branch).catch(()=>({}));if(branch)x.branch=branch;else delete x.branch}
-          o.proposal=plan
-        }catch(e){if(old&&o.proposal){old.unclear=true;return propose(o)}return mark(o,'blocked',`The plan could not be used${e instanceof RangeError?': '+e.message:''}. Ask for a new one.`)}
-        return ready((planning(o)?'Review the objectives for your changes before they start.':'Review the objectives, teams and models before anything starts.')+more+risky(o))
-      }
-      delete o.from;delete o.feedback;o.items=o.items.slice(0,o.index+1)
-      try{const s=staffing(r.reply,teams,pick,goods(o),spot);o.items=[...o.items,...s.items];more=say(s);if(s.from)o.from=s.from;if(s.done?.length)o.checklist={at:Date.now(),by:'planner',list:s.done}}catch{if(old){o.items=before;old.unclear=true;return propose(o)}return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
-      return ready((planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more+risky(o))
-    }
+    if(o.index<0||planning(o))return takePlan(p,o,r)
     if(o.items[o.index].sift){r.settled=true;o.sifted={at:Date.now(),...sift(p,o,o.items[o.index].sift,r.reply)};return finish(p,o,r)}
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
     // Advice passes when it ends in any other way than with a question.
@@ -1999,6 +2020,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(!db.rest)for(const {p,o} of all()){const r=o.runs.at(-1);if(o.unsaved&&o.state==='blocked'&&!o.live&&r?.host&&!r.home&&!refetched.has(r.sid)&&hosts.has(r.host)){await finish(p,o,r);if(closed)return}}
       for(const {o} of all())if(o.unfiled&&o.state==='accepted'){await tidy(o,o.unfiled);commit()}
       for(const p of db.projects)if(p.unfiled){await tidy(p,p.unfiled);commit()}
+      for(const {p,o} of all())if(o.vet?.unclear&&o.state==='staffing'&&!o.live)await restore(p,o).catch(e=>{if(closed)throw e})
+      if(closed)return
       await refile();if(closed)return
       for(const p of db.projects){await look(p);await probe(p)}
       await refreshDone();if(closed)return

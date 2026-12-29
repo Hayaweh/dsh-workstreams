@@ -2,6 +2,17 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.26 - 2026-12-29
+
+### Fixed
+
+- **Long plans arrive whole.** Final answers were cut at 32,000 characters. A longer corrected plan could not be read then, and you got the old one with its known faults. Long reports could lose their result the same way. A plan that was lost like that is read again by itself after this update, and goes on to its check.
+
+### Better
+
+- **A plan that cannot be used goes back to its planner first.** It is told what is wrong and sends the plan once more, before you see anything.
+- **Nothing is shortened without a word.** If a point of "Counts as done when" is too long, the planner words it anew. Planners may also write more than the suggested length when a requirement would get lost.
+
 ## 0.5.25 - 2026-12-29
 
 ### Better

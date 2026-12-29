@@ -1,6 +1,6 @@
 // Planning: choosing teams from the library and splitting a milestone into objectives. No I/O here.
 import {check,text,roster,team,crew,sized,fileIds,isPlace} from './core.js'
-import {points,asksPoints} from './rounds.js'
+import {points,asksPoints,mostPoints,longestPoint} from './rounds.js'
 
 /** Teams a project can use. A project team replaces a global one with the same name. Roles without a team come last, as one nameless entry. */
 export function library(presets,project,single=[]){
@@ -37,11 +37,20 @@ Each objective gets its own worktree. Objectives that do not wait for each other
 - If there is more than one objective, the last one waits for the rest and checks the whole milestone together.
 ${rules(teams,models)}${bind(spots)}${spots?' Here "places" belongs into each objective that needs it.':''}
 ${asksPoints('one objective, so each objective has its own')}
-Reply ONLY with JSON: {"objectives":[{"id":"A","goal":"short title on the first line\\nresult and acceptance criteria (under 1200 characters)","done":["a result that can be checked"],"after":["ids it waits for"],"branch":"existing branch to continue, or empty","team":"team name","tasks":["assignment for each role in the team's order (under 500 characters)"]}],"newTeams":[${fresh}],${named}}. Leave newTeams empty when the library covers everything.`
+Reply ONLY with JSON: {"objectives":[{"id":"A","goal":"short title on the first line\\nresult and acceptance criteria (about 1200 characters; more if a requirement would get lost)","done":["a result that can be checked"],"after":["ids it waits for"],"branch":"existing branch to continue, or empty","team":"team name","tasks":["assignment for each role in the team's order (about 500 characters; more if a requirement would get lost)"]}],"newTeams":[${fresh}],${named}}. Leave newTeams empty when the library covers everything.`
 
 function parse(reply){
   const plain=reply.replace(/^```(?:json)?\s*|\s*```$/gi,'')
   try{return JSON.parse(plain)}catch{return JSON.parse(plain.slice(plain.search(/[[{]/),Math.max(plain.lastIndexOf('}'),plain.lastIndexOf(']'))+1))}
+}
+/** Lists of what counts as done that would lose something here: they have a limit. */
+export function overlong(reply){
+  const v=parse(reply)
+  for(const [name,list] of Array.isArray(v?.objectives)?v.objectives.map(x=>[`"done" of objective ${x.id}`,x.done]):[['"done"',v?.done]]){
+    if(!Array.isArray(list))continue
+    if(list.length>mostPoints)return `${name} has ${list.length} points, and ${mostPoints} are the most`
+    const i=list.findIndex(x=>typeof x==='string'&&x.trim().length>longestPoint);if(i>=0)return `point ${i+1} in ${name} has more than ${longestPoint} characters`
+  }
 }
 const same=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase()
 const assign=(roles,tasks)=>roles.map((r,i)=>({...r,task:typeof tasks?.[i]==='string'&&tasks[i].trim()?tasks[i].trim().slice(0,50000):`Do the ${r.role} part of this objective.`}))

@@ -54,7 +54,7 @@ try{
   await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:20})
   const roles=[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',selection:claude}]
   await app.action({op:'savePreset',name:'Pair',roles})
-  const begin=async goal=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await end(id,'{}');await act('approve',id,{items:roles.map(x=>({...x,task:'Do it'})),preset:''});await ticks();return id}
+  const begin=async goal=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await end(id,'{"team":"Pair","tasks":["Do it","Do it"]}');await act('approve',id,{items:roles.map(x=>({...x,task:'Do it'})),preset:''});await ticks();return id}
 
   // Its own background command: in progress, however long it takes, and also after the plugin was loaded again
   let o=await begin('Waits'),id=sid(o),k=started.length;jobs.set(id,{label:'run  the\nsuite',at:Date.now()});await end(o,'The suite takes 5 minutes. I will report then.')
@@ -112,7 +112,7 @@ try{
   for(const x of [A,B,C,D])get(x).queuedAt=get(A).queuedAt;await move(C,{before:A});assert.equal(line().indexOf('A')-line().indexOf('C'),1,'also when they were approved in the same moment')
   await move(B,{top:true});assert.equal(line()[0],'B');assert.ok(get(B).queuedAt<get(runs).queuedAt);const second=line()[1]
   put(get(runs).tree.cwd,'runs.txt','r');await end(runs,'Built\nWORK_DONE');assert.ok(get(B).live,'before the review of what ran');assert.equal(get(runs).state,'queued')
-  await end(B,'{}');assert.ok(get(runs).live,'then the review');assert.equal(line()[0],second)
+  await end(B,'{"team":"Pair","tasks":["Do it","Do it"]}');assert.ok(get(runs).live,'then the review');assert.equal(line()[0],second)
   console.log('PASS the owner orders the queue')
 }finally{
   app?.close();Date.now=now

@@ -106,6 +106,16 @@ try{
     const b=await start('Garbled',{checker:gpt});await turn(b,plan('Build well','Check'));await turn(b,found(['must','Too short']));await turn(b,'Sorry');assert.deepEqual([get(b).state,get(b).items[0].task],['staffing','Build well']);assert.match(get(b).note,/one before it\. 1 point still open/)
     app.close();chase=true;open();const c=await start('Asked again',{checker:gpt});await turn(c,plan('Build','Check'));const sid=get(c).live.sid,before=started.length;await turn(c,'Two things are wrong')
     assert.deepEqual([get(c).live?.sid,started.length],[sid,before+1]);assert.match(last(),/no result block/);await turn(c,found(['must','Wrong']));assert.equal(get(c).vet.phase,'fix');assert.match(get(c).runs[1].reply,/^Two things are wrong/)
+    // A plan that cannot be used goes back to its planner once, with the reason. The owner gets it only then
+    const d=await start('Broken off',{checker:null}),own=get(d).live.sid,n1=started.length;await turn(d,plan('Build','Check').slice(0,-9));assert.deepEqual([get(d).live?.sid,started.length],[own,n1+1]);assert.match(last(),/Your plan could not be used: it is not valid JSON, or it breaks off/)
+    await turn(d,JSON.stringify({...JSON.parse(plan('Build','Check')),done:['x'.repeat(401)]}));assert.equal(get(d).state,'staffing','asked only once');assert.equal(get(d).items[0].task,'Build')
+    const e=await start('Wordy',{checker:null});await turn(e,JSON.stringify({...JSON.parse(plan('Build','Check')),done:['It opens','x'.repeat(401)]}));assert.match(last(),/point 2 in "done" has more than 400 characters/);await turn(e,JSON.stringify({...JSON.parse(plan('Build','Check')),done:['It opens','It closes']}));assert.deepEqual(get(e).checklist.list,['It opens','It closes'])
+    const g=await start('Many parts',{milestone:true,checker:null});await turn(g,JSON.stringify({objectives:[{id:'A',goal:'One',after:[],team:'Nobody',tasks:['do']}],newTeams:[{name:'Nobody',roles:[]}]}));assert.match(last(),/Your plan could not be used/);await turn(g,split('One'));assert.equal(get(g).proposal.objectives.length,1)
+    // A long one arrives whole
+    const long='word '.repeat(9000).trim(),k=await start('Very long',{milestone:true,checker:gpt});await turn(k,split('Short'));await turn(k,found(['must','Say more']));const n2=started.length;await turn(k,split('Long\\n'+long));assert.equal(started.length,n2+1);assert.deepEqual([get(k).vet.phase,live(k)[0]],['check','Plan reviewer']);assert.ok(last().includes(long));assert.ok(get(k).runs.at(-2).reply.length>45000)
+    // Cut off by an older version: it is read again by itself
+    {const o=get(k),planner=o.runs.at(-2),old=o.proposal;S(o.live.sid).running=false;o.runs.pop();o.live=null;planner.reply=planner.reply.slice(0,32000);o.proposal={...old,objectives:old.objectives.map(x=>({...x,goal:'Short'}))};o.vet.phase='done';o.vet.unclear=true;o.state='staffing'}
+    await ticks();assert.deepEqual([get(k).vet.phase,get(k).vet.unclear,live(k)[0]],['check',undefined,'Plan reviewer']);assert.ok(get(k).proposal.objectives[0].goal.endsWith(long));await turn(k,found());assert.equal(get(k).state,'staffing');assert.doesNotMatch(get(k).note,/could not be read/)
     console.log('PASS a report or a plan that cannot be read')
   }
 }finally{app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}
