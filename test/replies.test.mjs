@@ -23,7 +23,7 @@ async function fetch(url,init){
   if(path==='/guilds/1/members/search')return answer(u.searchParams.get('query')==='li'?[{nick:null,user:{id:'100002',username:'lisa'}},{user:{id:'5',username:'librarian',bot:true}}]:[])
   const c=path.match(/^\/channels\/(\d+)\/messages$/)[1]
   if(init.method==='GET'){reads++;const after=u.searchParams.get('after'),all=rooms[c].filter(m=>!after||BigInt(m.id)>BigInt(after)).reverse();return answer(all.slice(0,Number(u.searchParams.get('limit'))))}
-  const m={id:String(++id),type:0,author:{id:'900000',bot:true},timestamp:new Date(time).toISOString(),c,...JSON.parse(init.body?.get?.('payload_json')??init.body)};if(refuseAll&&(m.components||init.body?.get))return answer({},400);if(init.body?.get){if(noFiles)return answer({},403);m.file=await init.body.get('files[0]').text()}rooms[c].push(m);sent.push(m);return answer(m)
+  const m={id:String(++id),type:0,author:{id:'900000',bot:true},timestamp:new Date(time).toISOString(),c,...JSON.parse(init.body?.get?.('payload_json')??init.body)};if(pauseAt&&sent.length>=pauseAt&&!init.body?.get){pauseAt=0;return answer({},429)}if(refuseAll&&(m.components||init.body?.get))return answer({},400);if(init.body?.get){if(noFiles)return answer({},403);m.file=await init.body.get('files[0]').text()}rooms[c].push(m);sent.push(m);return answer(m)
 }
 const write=(content,{to,from='100001',mention=!!to,at=time,room='11111',...more}={})=>{rooms[room].push({id:String(++id),type:to?19:0,author:{id:from},content,timestamp:new Date(at).toISOString(),mentions:mention?[{id:'900000'}]:[],...(to?{message_reference:{message_id:to},referenced_message:{author:{id:'900000'}}}:{}),...more})}
 const item=(role,more={})=>({role,task:'x',mandate:'y',scope:'inherit',tools:'',selection:s,instance:1,instances:1,...more})
@@ -39,7 +39,7 @@ const ctx={get:()=>undefined,agents:{get:()=>undefined},sessionController:{},wor
 const app=engine(ctx,file,dir),get=n=>app.db.projects[0].objectives.find(o=>o.key==='SX-'+n),vault={}
 const held=asks({hand:(sid,list)=>app.hand(sid,list),open:new Map(),live:sid=>app.db.projects.flatMap(p=>p.objectives).find(o=>o.live?.sid===sid)?.live})
 const cfg=join(dir,'discord.json'),make=()=>notifier({asked:held.open,give:held.give,attach:app.attach,offer:o=>app.offer(o),file:cfg,board:()=>app.db,credentials:()=>({resolve:async r=>vault[r]&&{value:vault[r]},set:async(r,v)=>{vault[r]=v},unset:async r=>{delete vault[r]}}),action:a=>app.action(a),fetch,connect:o=>{if(buttonsOn===null)o.problem('No connection');return {ready:buttonsOn,close(){}}},hold:0,now:()=>time})
-let buttonsOn=null,noFiles=false,refuseAll=false,n
+let buttonsOn=null,pauseAt=0,noFiles=false,refuseAll=false,n
 // null: the live connection failed. false: it is not up yet.
 n=make();const last=()=>sent.at(-1).content,says=async(re,...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k+1,'one answer to '+a[0]);assert.match(last(),re)},quiet=async(...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k,'no answer to '+a[0])}
 const about=n=>sent.findLast(m=>m.embeds?.[0].title.startsWith(`SX-${n} `))
@@ -151,9 +151,13 @@ try{
     out=await press(post,'ws:allow',{user:'100002'});assert.match(out[0][2].data.content,/not approve/);await says(/not approve/,'allow',{to:post.id,from:'100002'});assert.equal(held.open.size,1)
     out=await press(post,'ws:allow');assert.equal(await got,'allowed-once');assert.match(out[1][2].content,/Allowed once/);assert.deepEqual(out[2][2],{components:[]})
     got=permit('rm x');await n.tick();await says(/`allow`/,'yes',{to:about(1).id});await says(/was told/,'refuse',{to:about(1).id});assert.equal(await got,'rejected')
-    // Long: all of it as a file. Without the right to attach files there is no way to allow it.
+    // Long: all of it as a file. Without the right to attach files it comes as messages before the one with the buttons
     const long='echo '+'y'.repeat(9000);got=permit(long);await n.tick();post=about(1);assert.equal(post.file,long);assert.match(desc(post),/only the start/);assert.deepEqual(labels(post),['Allow once','Do not allow']);await press(post,'ws:refuse');await got
-    noFiles=true;got=permit(long+'z');await n.tick();post=about(1);assert.deepEqual(labels(post),['Do not allow']);assert.match(desc(post),/may not attach files/);await says(/not shown here in full/,'allow',{to:post.id});assert.equal(held.open.size,1);await press(post,'ws:refuse');await got;noFiles=false
+    noFiles=true;const lines=Array.from({length:700},(_,i)=>'echo line '+i+' ``` '+'q'.repeat(i%30)).join('\n');let was=sent.length;got=permit(lines);pauseAt=sent.length+2;await n.tick();assert.equal(sent.length,was+2,'Discord asked for a pause');time+=120000;await n.tick()
+    let all=sent.slice(was);post=all.at(-1);assert.ok(all.length>4&&all.length<11,String(all.length));assert.equal(all.slice(0,-1).map(m=>desc(m).replace(/^```powershell\n|\n```$/g,'')).join('').replaceAll('\u200b',''),lines,'every page once, in order');assert.ok(all.slice(0,-1).every((m,i)=>!m.components&&!m.content&&m.embeds[0].title===`SX-1 · The whole command, ${i+1} of ${all.length-1}`&&desc(m).split('```').length===3&&desc(m).length<4096))
+    assert.deepEqual(labels(post),['Allow once','Do not allow']);assert.match(desc(post),new RegExp(`only the start\\.\\n\\n⬆️ All of it is in the ${all.length-1} messages above\\.`));assert.ok(!/attached file/.test(desc(post)));await press(post,'ws:allow');assert.equal(await got,'allowed-once')
+    // Far too long even for that
+    got=permit('echo '+'y'.repeat(60000));was=sent.length;await n.tick();assert.equal(sent.length,was+1);post=about(1);assert.deepEqual(labels(post),['Do not allow']);assert.match(desc(post),/only the start\.\n\n⚠️ Discord cannot show all of it here, so decide it in Workstreams/);await says(/not shown here in full/,'allow',{to:post.id});assert.equal(held.open.size,1);await press(post,'ws:refuse');await got;noFiles=false
     // A message Discord does not take goes out in a plain form
     refuseAll=true;got=permit('dir');await n.tick();post=about(1);refuseAll=false;assert.match(desc(post),/^Open it in Workstreams/);assert.deepEqual(labels(post),[]);await says(/was told/,'refuse',{to:post.id});await got
     // Answered elsewhere: the buttons go away

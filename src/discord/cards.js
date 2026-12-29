@@ -7,13 +7,26 @@ const line=(s,n)=>cut(String(s??'').trim().split('\n')[0],n),fence='```',model=(
 const rights=x=>x.scope==='read only'?'only reads':x.scope==='full access'?'**full access to your PC**':'changes files'
 const wider={'danger-full-access':' outside the sandbox, with your full rights','workspace-write':' with the right to change files in its folder'}
 
+export const inFile=' All of it is in the attached file.'
+// The file as pages of a message each, for a channel where the bot may not attach files. Nothing if that would be too many.
+// A fence inside a command would end its code block, so an invisible character parts it.
+export function pages({name,text},size=3800,most=10){
+  const code=/\.txt$/.test(name),out=[''],add=s=>{if(out.at(-1).length+s.length>size)out.push('');out[out.length-1]+=s}
+  for(let rest of (code?text.replaceAll(fence,'`\u200b``'):text).split(/(?<=\n)/)){
+    while(rest.length>size){const n=size-(/[\ud800-\udbff]/.test(rest[size-1])?1:0);add(rest.slice(0,n));rest=rest.slice(n)}
+    add(rest)
+  }
+  const list=out.filter(x=>x.trim());if(list.length>most)return []
+  return list.map(x=>code?`${fence}${/ps1/.test(name)?'powershell':''}\n${x}\n${fence}`:x)
+}
+
 export function permissionCard({role,permission:x}){
   const shell=/^(pwsh|powershell)$/i.test(x.tool)?'powershell':/^(bash|sh)$/i.test(x.tool)?'bash':'',whole=[x.command,x.details].filter(Boolean).join('\n\n')
   const top=`**${role}** wants to use \`${x.tool}\`${wider[x.rights]??''}.${x.why||x.reason?`\n\n**Why**\n${cut(x.why||x.reason,900)}`:''}${x.about?`\n\n**What it does, in its own words**\n${cut(x.about,300)}`:''}`
   if(!whole)return {text:top+'\n\nWhat exactly it wants to do is not known here. Open the session in DSH to see it.',blind:true}
   // A code block ends at the first fence, so a command that has one goes into the file.
   const short=whole.length<=2400&&!whole.includes(fence)
-  return {text:`${top}\n\n**${x.command?'Command':'Details'}**\n`+(short?`${fence}${shell}\n${whole}\n${fence}`:`${fence}${shell}\n${whole.slice(0,600).replaceAll(fence,"'''")}\n${fence}\n⚠️ This is only the start. All of it is in the attached file.`),...(short?{}:{file:{name:shell==='powershell'?'command.ps1.txt':'request.txt',text:whole},needed:true})}
+  return {text:`${top}\n\n**${x.command?'Command':'Details'}**\n`+(short?`${fence}${shell}\n${whole}\n${fence}`:`${fence}${shell}\n${whole.slice(0,600).replaceAll(fence,"'''")}\n${fence}\n⚠️ This is only the start.${inFile}`),...(short?{}:{file:{name:shell==='powershell'?'command.ps1.txt':'request.txt',text:whole},needed:true})}
 }
 
 export function questionCard(role,list,done=[],hint=''){

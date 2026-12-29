@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.27 - 2026-12-29
+
+### Fixed
+
+- **Discord: long commands can be allowed there again.** If the bot may not attach files in a channel, the whole command now comes as a few messages, followed by the one with **Allow once**. Long plans and questions do the same. Before, only **Do not allow** was offered, next to a hint about an attached file that was not there.
+
 ## 0.5.26 - 2026-12-29
 
 ### Fixed

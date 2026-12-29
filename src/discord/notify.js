@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import {put} from '../store.js'
 import {randomUUID as uid,createHash} from 'node:crypto'
 import {reply,hint,questionHint,answers,buttons,form,decisive,mayNot} from './replies.js'
-import {permissionCard,questionCard,planCard,reportCard,resultCard,gapLine} from './cards.js'
+import {permissionCard,questionCard,planCard,reportCard,resultCard,gapLine,pages,inFile} from './cards.js'
 import {choices,pending,picked} from '../engine/choices.js'
 import {stepsText} from '../engine/steps.js'
 import {gateway} from './gateway.js'
@@ -62,7 +62,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
   let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',reportProblem='',reportAt=0,reportFails=0,line,lineAt=0,lineProblem=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   cfg={...blank(),...cfg}
-  const first=new Map(),told=new Set(),started=now()
+  const first=new Map(),told=new Set(),started=now(),laid=new Map() // laid: per message, how many pages of its file are posted
   const may=()=>cfg.people.some(x=>x.reply&&x.decide),answered=new Map() // answered: per request, the answers given so far
   const open=o=>o.live&&cfg.people.some(x=>x.reply)&&[...asked.values()].find(q=>q.sid===o.live.sid&&(!q.guarded||may()))
   const need=o=>may()?needs(o,open(o),offer(o),board().projects.find(p=>p.objectives.includes(o)),true):needs(o,open(o))
@@ -86,11 +86,11 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     const wait=Number(res.headers?.get?.('retry-after'))
     throw Object.assign(new RangeError({401:'Discord rejected the bot token. Paste a new one.',403:`The bot may not ${body?'post in':'read'} this channel. Give it View Channel, Send Messages, Embed Links and Read Message History there.`,404:'This channel no longer exists, or the bot cannot see it.',429:'Discord asked for a pause. Trying again later.'}[res.status]||`Discord answered with error ${res.status}`),{status:res.status,wait})
   }
-  // The message itself. Its buttons are there only while presses can arrive.
-  function compose(p,o,e,tag,whole=true){
+  // The message itself. Its buttons are there only while presses can arrive. above: how many messages before it hold its file.
+  function compose(p,o,e,tag,whole=true,above=0){
     const q=e.q&&asked.get(e.q),done=answered.get(e.q??e.key)||[],a=may()&&o?offer(o):undefined,reads=tag&&o&&cfg.people.some(x=>x.reply)
-    const keys=reads&&line?.ready?buttons(o,e,q,{done,may:may(),a,whole}):[],text=q&&done.length?questionCard(q.role,q.questions,done).text:keys.some(x=>x.components.some(y=>/^ws:say/.test(y.custom_id)))?turn(o,e.text,done):e.text
-    const tip=!whole?'⚠️ This is not all of it, because the bot may not attach files here. Give it Attach Files, or decide in Workstreams.':!reads||keys.length?keys.length&&o.state==='staffing'&&!a&&(o.milestone||o.items[o.index]?.plan)?'_Approve it in Workstreams._':'':q?.permission?'_Reply `allow` to allow this once, or `refuse`._':q?questionHint(q.questions):e.input?'':hint(o,may(),a)
+    const keys=reads&&line?.ready?buttons(o,e,q,{done,may:may(),a,whole}):[],text=q&&done.length?questionCard(q.role,q.questions,done).text:keys.some(x=>x.components.some(y=>/^ws:say/.test(y.custom_id)))?turn(o,e.text,done):whole&&!above?e.text:e.text.replace(inFile,'')
+    const seen=above?`⬆️ All of it is in the ${above>1?above+' messages':'message'} above.\n-# To get it as one file, give the bot the right Attach Files in this channel.`:'',hints=!whole?'⚠️ Discord cannot show all of it here, so decide it in Workstreams.':!reads||keys.length?keys.length&&o.state==='staffing'&&!a&&(o.milestone||o.items[o.index]?.plan)?'_Approve it in Workstreams._':'':q?.permission?'_Reply `allow` to allow this once, or `refuse`._':q?questionHint(q.questions):e.input?'':hint(o,may(),a),tip=[seen,hints].filter(Boolean).join('\n\n')
     return {keys,embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:short([o&&`**${title(o)}**`,text].filter(Boolean).join('\n\n'),3900-tip.length)+(tip?'\n\n'+tip:''),color:e.color,footer:{text:p?.name?`Workstreams · ${p.name}`:'Workstreams'}}]}
   }
   // Several questions in one report are answered one after another, so the message says which one the buttons are for.
@@ -101,18 +101,31 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
   const nonce=s=>createHash('sha256').update(s).digest('hex').slice(0,24)
   // Discord drops a repeated nonce, so a retry after a lost answer does not post twice. Only an attention message tags anyone.
   async function send(channel,p,o,e,tag){
-    const users=tag?cfg.people.filter(x=>x.tag).map(x=>x.id):[],put=(whole,file,plain)=>{
-      const {keys,embeds}=plain?{keys:[],embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:'Open it in Workstreams.',color:e.color}]}:compose(p,o,e,tag,whole)
+    const users=tag?cfg.people.filter(x=>x.tag).map(x=>x.id):[],put=(whole,file,plain,above)=>{
+      const {keys,embeds}=plain?{keys:[],embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:'Open it in Workstreams.',color:e.color}]}:compose(p,o,e,tag,whole,above)
       return call(`/channels/${channel}/messages`,{file,body:{...(keys.length?{components:keys}:{}),...(users.length?{content:users.map(id=>`<@${id}>`).join(' ')}:{}),
       embeds,
-        allowed_mentions:{parse:[],users},nonce:nonce(channel+e.key+(plain?':plain':whole?'':':cut')),enforce_nonce:true}}).then(m=>({m,keys}))
+        allowed_mentions:{parse:[],users},nonce:nonce(channel+e.key+(plain?':plain':above?':pages':whole?'':':cut')),enforce_nonce:true}}).then(m=>({m,keys}))
     }
-    // Without the right to attach files the message goes out alone, and then does not offer to approve what it cannot show.
+    // Without the right to attach files, what a decision needs goes out as messages of its own before the one with the buttons, so
+    // these never come without it. After a pause it goes on where it was. Far too long, and the message does not offer to approve.
+    const lay=async()=>{
+      const list=e.needed?pages(e.file):[],id=channel+e.key,what=/^command/.test(e.file.name)?'The whole command':'The whole text'
+      for(let i=laid.get(id)||0;i<list.length;i++){
+        await call(`/channels/${channel}/messages`,{body:{embeds:[{title:short(`${o?.key?o.key+' · ':''}${what}${list.length>1?`, ${i+1} of ${list.length}`:''}`,250),description:list[i],color:e.color}],allowed_mentions:{parse:[]},nonce:nonce(id+':page'+i),enforce_nonce:true}})
+        laid.set(id,i+1)
+      }
+      return list.length
+    }
     let whole=true,out
     try{out=await put(true,e.file)}catch(x){
       // One message that Discord does not take must not hold up all others.
       if(x.status===400&&o){whole=false;out=await put(false,undefined,true)}
-      else{if(!e.file||x.status!==403)throw x;whole=!e.needed;out=await put(whole)}
+      else{
+        if(!e.file||x.status!==403)throw x
+        const above=await lay().catch(y=>{if(y.status!==400)throw y;return 0});whole=!e.needed||above>0;out=await put(whole,undefined,false,above)
+        laid.delete(channel+e.key)
+      }
     }
     const {m,keys}=out
     if(o){cfg.posts[m.id]={key:e.key,o:o.id,...(whole&&!e.blind?{whole}:{}),...(keys.length?{at:channel}:{}),...(e.input?{input:true,q:e.q}:{})};const ids=Object.keys(cfg.posts);if(ids.length>200)delete cfg.posts[ids.sort((a,b)=>BigInt(a)<BigInt(b)?-1:1)[0]]}
