@@ -14,6 +14,7 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 - **Planners choose by job.** They first decide which jobs the work needs, then take roles that have them. They can suggest a new job for a new role, which always waits for you.
 - **Planners may use roles with full access like any other.** Plans with such roles still wait for you.
+- **Time and cost of QA count as reviewing,** also when it may write files. Before, they were shown as building.
 
 ### Fixed
 
