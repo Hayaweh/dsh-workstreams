@@ -2,6 +2,7 @@ import {createHash,randomBytes} from 'node:crypto'
 import {engine,suiteBy} from './engine/core.js'
 import {refuse,stay} from './guards/guard.js'
 import {budget} from './quota/budget.js'
+import {efficiency} from './quota/efficiency.js'
 import {notifier,needs} from './discord/notify.js'
 import {leads} from './engine/lead.js'
 import {shown} from './engine/proposals.js'
@@ -66,7 +67,7 @@ export function apply(ctx){
     const hosts=hub({ctx,kit,bind:own.listen,dir,db:()=>app.db,save:()=>app.save(),version,secrets:vault('WORKSTREAMS_MACHINES'),prompts:asked,over:(sid,id)=>app.over(sid,id),sha:()=>fresh.sha()})
     const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner paused all work.')}},money:()=>spend.ledger(),hosts})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects,own.shared)
-    const prompts=asks({live:sid=>{if(app.db.projects.some(p=>p.lead?.sid===sid))return {role:'Lead'};for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===sid)return o.live;return far.live(sid)},hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts)
+    const prompts=asks({live:sid=>{if(app.db.projects.some(p=>p.lead?.sid===sid))return {role:'Lead'};for(const p of app.db.projects)for(const o of p.objectives)if(o.live?.sid===sid)return o.live;return far.live(sid)},hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts);app.ran(version)
     far=worker(ctx,{kit,dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{most:()=>app.db.suites??1,of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},update:{pick:sha=>fresh.pick(sha),async install(sha){await outside(await fresh.prepare(false,sha))},failed:()=>{const {last}=fresh.state;return last?.state==='failed'?String(last.problem??'It did not start.'):undefined}},log:x=>ctx.logger.warn(x)})
     const whose=s=>app.find(s)||far.find(s)
     // Every command of a session finds the tools of its project. DSH puts these on top of what the computer itself sets, only for that command.
@@ -133,6 +134,7 @@ export function apply(ctx){
         if(a.op==='branches')return reply(await app.sources(a.project))
         if(a.op==='paces')return reply(await app.paces())
         if(a.op==='usage')return reply(spend.read())
+        if(a.op==='efficiency')return reply(spend.look(usage=>efficiency(usage,app.db,{by:a.by,project:a.project||undefined,model:a.model||undefined})))
         if(a.op==='show'){
           const found=await seek(a.path,app.db.projects,{fetch:hosts.fetch,known:id=>hosts.find(id)?.name})
           if(a.copy!==true)await show(found);return reply(found)

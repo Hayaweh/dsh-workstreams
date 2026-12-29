@@ -97,6 +97,19 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - A project without a share starts nothing on a paced subscription, also not from what others leave or in the free hours before a reset. It is not in line, so it holds nobody up. A project created later has no share until the owner gives it one.
 - With shares and no timeframe, the project furthest behind its share of the last 24 hours goes first.
 
+## Efficiency
+
+The page Costs shows under Efficiency whether a change to the way of working made the work cheaper (`efficiency.js`).
+
+- The measure is the cost of a step, one request to a model. The cost of a whole objective depends mostly on how large it is, so alone it says little about a change.
+- Today's prices count for all times. Otherwise a new price would look like better or worse work.
+- One model at a time, at first the one that did most in the last week. A mix would move the line whenever another model gets more work.
+- The owner enters what he changed (`tweaks` in the board, actions `tweak` and `untweak`). Versions of Workstreams are noted by themselves (`versions`) and are a dashed line only.
+- Before and after reach up to a week, but never past the next change, so that each one is judged alone. The quarter of an hour of the change counts for neither.
+- Short times swing more than long ones. So the time after a change is compared with stretches of as many steps before it, and only what is outside all of them counts as a difference. Below 300 steps there is no verdict.
+- Cheaper is not better when more work comes back. So the share of reviews that sent work back, and of the cost that came after the first of them, are always on the same page. In hours these two still go by days.
+- Sessions that helped in the worktree of an objective count for it. Objectives with missing logs are left out, and the page says how many.
+
 ## Unattended work
 
 Six switches per project, each by itself. Only auto-resolve conflicts is on at first. One more turns all of them on or off.

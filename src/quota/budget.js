@@ -111,6 +111,15 @@ export function budget(dir,file,projects,shared=[]){
       return {...state,...summarize(cache,projects(),Date.now(),shared)}
     }catch{return state}
   }
+  // Anything else that is worked out from the index. Nothing until there is one.
+  function look(f){
+    scan()
+    const state={scanning:!!child,failed}
+    try{
+      const at=statSync(file).mtimeMs;if(at!==stamp){cache=JSON.parse(readFileSync(file,'utf8'));stamp=at}
+      return {...state,...f(cache)}
+    }catch{return state}
+  }
   // Spend of a period for the daily report. Nothing until the logs were read after its end, unless late.
   function spent(from,to,objectives,late){
     if(through<to){scan();if(!late)return}
@@ -142,5 +151,5 @@ export function budget(dir,file,projects,shared=[]){
       return {...state,ready:true}
     }catch{return state}
   }
-  return {read,scan,spent,testing,ledger,close(){closed=true;child?.kill()}}
+  return {read,look,scan,spent,testing,ledger,close(){closed=true;child?.kill()}}
 }
