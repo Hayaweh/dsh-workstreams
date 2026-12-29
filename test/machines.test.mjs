@@ -46,7 +46,7 @@ const openMain=()=>{
   app=engine(here.ctx,file,join(temp,'trees'),{access:async()=>true,hosts})
 }
 const box={had:[],failed:[],list:()=>box.had,jobs:()=>box.failed,refresh:async()=>{},forget:x=>{box.failed=box.failed.filter(j=>j.need!==x);far.tell()},install(needs){if(!box.works){box.failed=needs.map(need=>({need,state:'failed',why:'Broken'}));return far.tell()}box.had=[{name:'blender',version:'5.2.1',at:'/tools/blender-5.2.1/blender',own:true}];far.tell()}}
-const openFar=(more={})=>{far=worker(there.ctx,{kit:box,dir:farDir,home:()=>farHome,version:'2',secrets:farVault,prompts:()=>farAsks,sessions:farLogs,step:20,look:20,tests:{of:()=>running,job:()=>undefined,stop:s=>stopped.push(s),quiet:s=>stopped.push(s)},...more})}
+const openFar=(more={})=>{far=worker(there.ctx,{kit:box,dir:farDir,home:()=>farHome,version:'2',secrets:farVault,prompts:()=>farAsks,sessions:farLogs,step:20,look:20,tests:{most:()=>3,of:()=>running,job:()=>undefined,stop:s=>stopped.push(s),quiet:s=>stopped.push(s)},...more})}
 const P=()=>app.db.projects[0],by=t=>P().objectives.find(x=>x.goal.startsWith(t)),act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?P().objectives.find(x=>x.id===id).rev||0:0,...data})
 const tick=async(k=1)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick();await sleep(5)}},till=(f,what)=>until(async()=>{await tick();return f()},what)
 const F='```',plan=(...tasks)=>JSON.stringify({team:'Pair',tasks}),pair={name:'Pair',roles:[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',selection:gpt}]}
@@ -69,6 +69,9 @@ try{
   assert.equal(P().machines,undefined);assert.equal(hosts.view().pair,undefined);assert.ok(!JSON.stringify([app.db,hosts.view()]).includes(JSON.parse(await mainVault.get())[app.db.machines[0].id]),'the key is not on the board')
   await far.leave();await far.join(code).then(()=>assert.fail('used twice'),e=>assert.match(e.message,/cannot be reached|expired/))
   await hosts.action({op:'machineRemove',id:app.db.machines[0].id});await hosts.action({op:'machineAdd'});await hosts.action({op:'machineAddFor',projects:[]});await far.join(hosts.view().pair.code);await until(connected,'connected again');const m=app.db.machines[0];await hosts.action({op:'machineEdit',id:m.id,name:'Laptop'})
+  // Its own setting counts until the main computer says a number, which it keeps
+  assert.equal(far.suites(),undefined);assert.equal(hosts.view().list[0].suites,3);for(const suites of [0,9,1.5,'2'])await assert.rejects(hosts.action({op:'machineEdit',id:m.id,suites}),/1–8 full test runs/);await hosts.action({op:'machineEdit',id:m.id,suites:2});await until(()=>far.suites()===2&&hosts.view().list[0].suites===2,'the number arrives')
+  far.close();await until(()=>!connected(),'away');await hosts.action({op:'machineEdit',id:m.id,suites:4});openFar();assert.equal(far.suites(),2,'remembered');await until(()=>far.suites()===4,'said with the next contact');assert.equal(far.view().suites,4);await until(connected,'back with four')
   console.log('PASS a computer is added with a code that works once')
 
   // Without the owner's word nothing goes there.

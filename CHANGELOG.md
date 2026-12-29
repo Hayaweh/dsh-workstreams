@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.23 - 2026-12-29
+
+### New
+
+- **Set the full test runs at once for every computer.** The Machines page has this number on each computer, next to its sessions at once. For another computer it works as soon as Workstreams there is updated too. It starts at 1.
+
+### Better
+
+- **Both numbers of this PC can be changed on the Machines page.** Before, it only pointed to the settings. They are still there as well.
+
 ## 0.5.22 - 2026-12-29
 
 ### New

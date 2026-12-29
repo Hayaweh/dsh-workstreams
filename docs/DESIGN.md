@@ -186,6 +186,8 @@ One computer has the board. Others (*workers*) run sessions for it. `src/machine
 
 **Code** (`copy.js`). The worktree here stays the original. Before a step, the worker gets a Git bundle with the commits it lacks, and missing LFS files. Afterwards it commits like Workstreams does here and sends a bundle back, which is only ever taken over by fast-forward into a clean worktree. Anything that would be overwritten on the worker is kept under `refs/workstreams/kept/`. Copying happens beside the scheduler; a step is not over before its work is home.
 
+**Full test runs.** Each computer has its own line for the test slot. The number of runs at once travels with `keep` (every minute, on contact, and right after a change) and stays in `worker.json`. Until the main computer has said a number, the worker's own setting counts, and the page shows that one.
+
 **Sessions.** `run.host` names the computer. Everything that asks DSH about a session goes through one place in `core.js`, which asks that computer instead. Paths in prompts and replies are rewritten, and files the owner attached are sent along. Questions and permissions from there join the ones here.
 
 **Models** (`models.js`). A worker needs no sign-in. Its sessions use a provider named `workstreams-<provider>`, which passes each request to the main computer; that asks the model with its own account and streams the answer back. So quota, limits and costs stay in one place. The main computer only answers for a model that a session of the board uses on that worker at that time. Only new messages of a conversation travel, and each picture once.

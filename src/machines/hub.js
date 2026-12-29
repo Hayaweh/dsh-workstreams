@@ -57,8 +57,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     const head=await tip(p.cwd,'HEAD');if(closed||!head||p.needs?.head===head)continue;const was=JSON.stringify(p.needs),x=await scan(p.cwd);if(closed)return
     p.needs={...p.needs,...x,modules:x.modules,head};if(JSON.stringify(p.needs)!==was)save()
   }catch{ /* Its folder may be gone for now. */ }finally{read.add(p.id)}})().finally(()=>{reading=undefined})
-  // What a computer still has to know: its live sessions, and the objectives whose copy may be needed again.
-  const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted').map(({o})=>o.id)})
+  // What a computer still has to know: its live sessions, the objectives whose copy may be needed again, and how many full test runs may go at once.
+  const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted').map(({o})=>o.id),...(find(id)?.suites?{suites:find(id).suites}:{})})
   const old=l=>!!l?.hello&&!fits(l.hello)
   function start(){
     if(server||closed||!keys||!list().length&&!pairs.size)return
@@ -196,7 +196,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       if(idle.length)waits.push({project:p.id,keys:stuck.map(o=>o.key).filter(Boolean),count:stuck.length,machines:idle.map(m=>m.id),missing:[...new Set(idle.flatMap(m=>fit[p.id][m.id].missing.map(x=>x.label)))]})
     }
     return {fit,needs,waits,here:{name:os.hostname(),facts:self().facts,tags:db().hereTags??[],jobs:kit.jobs(),looked:kit.looked?.()},network:{port:db().network?.port??usualPort,address:db().network?.address,addresses:network(),trouble},
-      list:list().map(m=>{const l=lines.get(m.id),h=l?.hello,gap=h&&compare(h.version,version);return {id:m.id,on:!!h,...(h?{facts:h.facts,paused:h.paused,full:h.full,since:l.since,version:h.version,...(old(l)?{old:h.version}:{}),...(gap<0?{behind:h.updates?'can':'alone'}:gap>0?{ahead:true}:{}),...(h.updating?{updating:h.updating}:{}),...(h.tools?{tools:true}:{}),...(h.looked?{looked:h.looked}:{}),jobs:h.jobs??[],...(h.trouble?{trouble:h.trouble}:{})}:{gone:gone.get(m.id)??0,facts:seen.get(m.id)})}}),
+      list:list().map(m=>{const l=lines.get(m.id),h=l?.hello,gap=h&&compare(h.version,version);return {id:m.id,on:!!h,...(h?{facts:h.facts,paused:h.paused,full:h.full,since:l.since,version:h.version,...(old(l)?{old:h.version}:{}),...(gap<0?{behind:h.updates?'can':'alone'}:gap>0?{ahead:true}:{}),...(h.updating?{updating:h.updating}:{}),...(h.tools?{tools:true}:{}),...(h.suites?{suites:h.suites}:{}),...(h.looked?{looked:h.looked}:{}),jobs:h.jobs??[],...(h.trouble?{trouble:h.trouble}:{})}:{gone:gone.get(m.id)??0,facts:seen.get(m.id)})}}),
       pair:[...pairs.values()].filter(x=>!x.used).map(({code,until,only})=>({code,until,...(only?{only}:{})}))[0]}
   }
   const seen={get:id=>find(id)?.facts}
@@ -316,6 +316,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       if(a.op==='machineEdit'){
         if(a.name!==undefined){ok(typeof a.name==='string'&&a.name.trim()&&a.name.length<=60,'Enter a name');m.name=unique(a.name.trim(),m)}
         if(a.limit!==undefined){ok(Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=20,'Choose 1–20 sessions');m.limit=a.limit}
+        // Said at once, or with the next contact.
+        if(a.suites!==undefined){ok(Number.isInteger(a.suites)&&a.suites>=1&&a.suites<=8,'Choose 1–8 full test runs');m.suites=a.suites;const l=lines.get(m.id);if(l?.hello&&!old(l))l.line.call('keep',wanted(m.id),60000).catch(()=>{})}
         if(a.off!==undefined){ok(typeof a.off==='boolean','Choose on or off');if(a.off)m.off=true;else delete m.off}
         if(a.projects!==undefined){if(a.projects===null)delete m.only;else{ok(Array.isArray(a.projects),'Choose projects');m.only=[...new Set(a.projects.map(x=>project(x).id))]}}
         if(a.tags!==undefined)m.tags=words(a.tags);return save()

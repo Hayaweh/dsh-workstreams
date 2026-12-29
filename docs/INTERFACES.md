@@ -175,7 +175,7 @@ In a team, only **QA** runs the full suite, once, on the finished work. Without 
 - `take` and `done`: for a run that cannot be one command. The slot also goes back when the turn ends, when the time is up, or when others wait and no command of the session has run for five minutes.
 - `done` also takes a waiting command out of the line.
 
-How many runs may go at once (1 at first) and the longest time for one (60 minutes at first) are set in Settings. A run over that time is stopped only when others wait. An objective whose session waits for its tests shows **Waiting to test** or **Testing**. After a restart of DSH the session is told to go on.
+How many runs may go at once (1 at first) and the longest time for one (60 minutes at first) are set in Settings. Every other computer has its own number (`suites` of a machine, op `machineEdit`), set on the Machines page. It gets it with what the main computer still wants from it, keeps it while there is no contact, and it counts before its own setting there. A run over that time is stopped only when others wait. An objective whose session waits for its tests shows **Waiting to test** or **Testing**. After a restart of DSH the session is told to go on.
 
 ## The lead of a project
 

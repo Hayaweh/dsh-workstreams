@@ -36,7 +36,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
   let renewing='',flaw=''
-  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,updates:!!update,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,updates:!!update,suites:cfg.suites??tests.most?.()??1,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
   const tell=async()=>{if(state==='on'||state==='old')await about().then(me=>link.call('about',me)).catch(()=>{})}
   // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
   async function renew(sha){
@@ -61,7 +61,8 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
     delete cfg.trees[oid];save()
   }
   // What the main computer still wants. A session it gave up meanwhile stops here too.
-  async function keep({sids,trees}){
+  async function keep({sids,trees,suites}){
+    if(Number.isInteger(suites)&&suites>=1&&suites<=8&&suites!==cfg.suites){cfg.suites=suites;save();tell()}
     for(const [sid,j] of Object.entries(cfg.jobs))if(!sids.includes(sid)&&!j.over&&Date.now()-j.at>120000){
       tests.quiet(sid);if(!await idle(sid))await api.cancel({sessionId:sid}).catch(()=>{});else{j.over=Date.now();save()}
     }
@@ -194,7 +195,9 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
     env:sid=>{const j=Object.hasOwn(cfg.jobs,sid)&&cfg.jobs[sid];return j&&kit?surroundings(j.needs??[],kit.list()??[]):undefined},
     find:s=>{const j=Object.hasOwn(cfg.jobs,s.id)&&cfg.jobs[s.id];return j?{tree:j.cwd,worker:true}:undefined},
     live:sid=>{const j=Object.hasOwn(cfg.jobs,sid)&&cfg.jobs[sid];return j&&!j.over?j:undefined},
-    view:()=>cfg.id?{main:cfg.main.name,state,since,error,paused:!!cfg.paused,full:!!cfg.full,running:Object.values(cfg.jobs).filter(j=>!j.over).length}:undefined,
+    /** How many full test runs the main computer allows here at once. Nothing if it never said so. */
+    suites:()=>cfg.id?cfg.suites:undefined,
+    view:()=>cfg.id?{main:cfg.main.name,state,since,error,paused:!!cfg.paused,full:!!cfg.full,...(cfg.suites?{suites:cfg.suites}:{}),running:Object.values(cfg.jobs).filter(j=>!j.over).length}:undefined,
     async join(code){
       ok(!cfg.id,'This computer already works for '+cfg.main?.name+'. Disconnect it first.');const c=readCode(code);let socket
       try{socket=await dial({addresses:c.a,port:c.p,name:'pair:'+c.i,key:c.k})}catch{throw new RangeError('The main computer cannot be reached, or the code has expired. Check that both are on the same network, for example Tailscale, and that its firewall lets DeepSeek Harness in.')}
