@@ -2,6 +2,21 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.8.0 - 2026-12-30
+
+### New
+
+- **Split for speed.** A switch for each project, under **Project settings → How plans are split**, off at first. Planners then split a milestone into up to 25 small objectives that run at the same time, and keep the longest chain of objectives that wait for each other as short as possible.
+- **QA only at the big checkpoints.** With the switch on, small objectives are built and reviewed without QA. QA and the full test suite come where large parts join, and always at the end. A single objective can do without QA too, if its change is small. A reviewer always checks.
+- **See how much of a plan runs side by side.** Every plan of a milestone shows how many objectives it has, how many can run at once and how long its longest chain is. With the switch on, you can choose for each objective whether QA works on it.
+
+### Better
+
+- **Plans that are mostly a chain go back to the planner once.** With the switch on, it has to shorten the chain or say why that is not possible. You see the reason on the plan.
+- **Larger plans.** You can add up to 25 objectives to a plan, before it was 10.
+
+A milestone is finished earlier this way, but it uses your quota up faster, and some faults show only at a checkpoint.
+
 ## 0.7.1 - 2026-12-29
 
 ### Better

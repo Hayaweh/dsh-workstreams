@@ -1,0 +1,85 @@
+// Split for speed: short chains, a review everywhere, and QA only at the checkpoints.
+import assert from 'node:assert/strict'
+import {engine,suiteBy} from '../src/engine/core.js'
+import {milestonePrompt,teamPrompt,proposal,approved,staffing,flow,slow} from '../src/engine/milestone.js'
+import {vetPrompt,unvetted} from '../src/engine/vet.js'
+import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+
+const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'astra'}
+const role=(role,job,kind,scope='read only')=>({role,job,kind,mandate:'M',scope,tools:'',count:1,selection:kind==='make'?claude:gpt}),E=role('Engineer','Engineer','make','workspace edits'),R=role('Reviewer','Reviewer','check'),Q=role('QA','QA','test')
+const lib=[{name:'Full',roles:[E,R,Q]},{name:'Bare',roles:[E,Q]},{name:'Quick',roles:[E,R]},{name:'Study',roles:[role('Researcher','Researcher','research')]}]
+const x=(id,after=[],more={})=>({id,goal:'Goal '+id,after,team:'Full',tasks:['build '+id,'review '+id,'try '+id],...more}),plan=(...objectives)=>JSON.stringify({chain:'',objectives}),read=(s,fast=true)=>proposal(s,lib,undefined,[],undefined,undefined,fast)
+{
+  // Only what a later objective waits for can do without QA, and only if its team has a review
+  const s=plan(x('A',[],{checkpoint:false}),x('B',['A'],{checkpoint:false}),x('C',['A'],{checkpoint:false,team:'Bare',tasks:['b','q']}),x('D',['A'],{checkpoint:true}),x('Z',['B','C','D'],{checkpoint:false})),light=p=>p.objectives.filter(y=>y.light).map(y=>y.id)
+  const p=read(s);assert.deepEqual(light(p),['A','B']);assert.equal(p.fast,true);assert.deepEqual(light(read(s,false)),[],'as always without the switch');assert.equal(read(s,false).fast,undefined)
+  const done=approved(p),team=id=>done.objectives.find(y=>y.id===id).items.map(y=>y.role+': '+y.task).join(', ');assert.equal(team('B'),'Engineer: build B, Reviewer: review B');assert.equal(team('C'),'Engineer: b, QA: q');assert.equal(team('Z'),'Engineer: build Z, Reviewer: review Z, QA: try Z')
+  // The owner takes the last one away: the ones before it become checkpoints
+  assert.equal(approved({...p,objectives:p.objectives.filter(y=>y.id!=='Z')}).objectives.find(y=>y.id==='B').items.length,3)
+  assert.deepEqual(flow(p.objectives),{parts:5,chain:3,wide:3})
+  // Chains are sent back, unless the planner says why. So is work without a review
+  const line=[x('1'),x('2',['1']),x('3',['2']),x('4',['3'])];assert.match(slow(plan(...line),lib),/4 objectives, and its longest chain is 4/);assert.equal(slow(JSON.stringify({chain:'One thing is tuned',objectives:line}),lib),undefined)
+  assert.equal(slow(plan(x('1'),x('2',['1']),x('3',['1']),x('4',['1']),x('5',['2','3','4'])),lib),undefined);assert.equal(slow(plan(x('1'),x('2',['1'])),lib),undefined,'two are no chain worth a question')
+  assert.match(slow(plan(x('1',[],{team:'Bare'}),x('2')),lib),/needs a role that reviews it.*: 1\./);assert.equal(slow(plan(x('1',[],{team:'Study',tasks:['look']})),lib),undefined)
+  const many=n=>plan(...Array.from({length:n},(_,i)=>x(String(i))));assert.equal(read(many(25)).objectives.length,25);assert.throws(()=>read(many(26)),/1–25/)
+  // One objective alone
+  const one=(checkpoint,fast=true,team='Full')=>staffing(JSON.stringify({team,checkpoint,tasks:['a','b','c']}),lib,undefined,[],undefined,undefined,fast).items.map(y=>y.role).join();assert.equal(one(false),'Engineer,Reviewer');assert.equal(one(true),'Engineer,Reviewer,QA');assert.equal(one(false,false),'Engineer,Reviewer,QA');assert.equal(one(false,true,'Bare'),'Engineer,QA')
+  assert.equal(suiteBy({items:[E,R],light:true},R),false);assert.equal(suiteBy({items:[E,R]},R),true)
+  // What the planner and the plan reviewer are told
+  const fast=milestonePrompt(lib,[],'',undefined,true),usual=milestonePrompt(lib);assert.match(fast,/1–25 objectives/);assert.match(fast,/longest chain/);assert.match(fast,/"checkpoint":false/);assert.match(usual,/1–10 objectives/);assert.match(usual,/Do not split only to have more parts/);assert.doesNotMatch(usual,/checkpoint|"chain"/);assert.match(teamPrompt(lib,[],'',undefined,true),/"checkpoint":false/);assert.doesNotMatch(teamPrompt(lib),/checkpoint/)
+  assert.match(vetPrompt(unvetted(''),[],{milestone:true,fast:true}),/on purpose/);assert.doesNotMatch(vetPrompt(unvetted(''),[],{milestone:true}),/on purpose/)
+}
+console.log('PASS checkpoints, chains and what planners are told')
+
+const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-speed-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
+const left={anthropic:90,openai:90},soon=new Date(Date.now()+90*3600000).toISOString(),win=leftPct=>({window:'7d',leftPct,resetsAt:soon})
+const sessions=new Map(),started=[];let app,n=0
+const S=id=>sessions.get(id),log=(s,type,data={})=>s.log.push({seq:s.log.length,type,data})
+const ctx={
+  tools:{get:k=>k==='plan_quota'?{execute:()=>JSON.stringify({providers:Object.entries(left).map(([provider,x])=>({provider,measuredMinutesAgo:1,windows:[win(x)]}))})}:undefined},
+  llm:{listProviders:()=>[{id:'anthropic'},{id:'openai'},{id:'paid'}],listModels:async p=>[{id:{anthropic:'opus',openai:'astra',paid:'pricey'}[p]}],resolveModelInfo:async()=>({})},get:()=>undefined,
+  workspaceRegistry:{create:async()=>({id:'w'}),archiveSession:async()=>{}},
+  workingDirectory:{get:s=>S(s.id).cwd,set:async(a,path)=>{S(a.session.id).cwd=path}},
+  agents:{get:id=>S(id)?{session:{id,header:{cwd}},model:{select(m){S(id).model=m}}}:undefined},
+  permissionPresets:{resolve:name=>({sandbox:name,approval:name==='danger-full-access'?'never':'ask'}),current:s=>S(s.id).mode,set:(s,mode)=>{S(s.id).mode=mode;log(S(s.id),'sandbox/mode',{mode});log(S(s.id),'approval/policy',{policy:mode==='danger-full-access'?'never':'ask'})}},
+  sessionController:{
+    create:async()=>{const sessionId='s'+n++,s={cwd,mode:'workspace-write',log:[]};sessions.set(sessionId,s);log(s,'sandbox/mode',{mode:s.mode});log(s,'approval/policy',{policy:'ask'});return {sessionId}},
+    resolveAgent:async()=>({}),cancel:async()=>{},
+    state:async({sessionId})=>({cursor:S(sessionId).log.length-1,running:!!S(sessionId).running,pendingInput:[],queue:[]}),
+    prompt:async a=>{const s=S(a.sessionId);started.push([a.sessionId,a.content[0].text]);log(s,'turn/start');s.running=true},
+    events:async({address:{sessionId}})=>({cursor:S(sessionId).log.length-1,hasMore:false,records:S(sessionId).log.map(event=>({event}))}),
+    projections:async({sessionId})=>{const s=S(sessionId);return {kind:'sequenced',asOfSeq:s.log.length-1,values:{workingDirectory:s.cwd,permissions:{currentValue:s.mode}}}},
+    wait:async({sessionId,afterSeq})=>{const s=S(sessionId);return {state:{cursor:s.log.length-1,running:!!s.running,pendingInput:[],queue:[]},reason:s.running?'timeout':'idle',output:{records:s.log.filter(e=>e.type==='assistant/message'&&e.seq>afterSeq).map(event=>({event}))}}}
+  }}
+const now=Date.now;let ahead=0;Date.now=()=>now()+ahead
+try{
+  mkdirSync(cwd);const git=(at,...args)=>execFileSync('git',['-c','core.hooksPath=NUL',...args],{cwd:at,stdio:['ignore','pipe','pipe']}).toString().trim()
+  git(cwd,'init','-q','-b','main');for(const [k,x] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false'],['core.autocrlf','false']])git(cwd,'config',k,x)
+  writeFileSync(join(cwd,'a.txt'),'a\n');git(cwd,'add','-A');git(cwd,'commit','-qm','a')
+  const open=()=>{app=engine(ctx,file,trees,{access:async()=>true,chase:true})};open()
+  const P=()=>app.db.projects[0],get=id=>P().objectives.find(x=>x.id===id),by=text=>P().objectives.find(x=>x.goal.startsWith(text))
+  const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id)?.rev||0:0,...data})
+  const ticks=async(k=5)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick()}}
+  const turn=async(o,text)=>{const s=S(get(o).live.sid);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false;await ticks()}
+  const last=()=>started.at(-1)[1],put=(o,f)=>writeFileSync(join(get(o).tree.cwd,f),f+'\n')
+  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:10});app.db.presets.unshift(...structuredClone(lib).map(t=>({...t,project:null})))
+  await assert.rejects(act('fast',null,{on:'yes'}),/how plans are split/);await act('fast',null,{on:true});assert.equal(P().fast,true)
+  // A chain comes back to the planner once, the better plan counts
+  await act('plan',null,{goal:'Big',selection:claude,milestone:true});const m=by('Big').id;await ticks();assert.match(last(),/finished as early as possible/)
+  await turn(m,plan(x('1'),x('2',['1']),x('3',['2']),x('4',['3'])));assert.ok(get(m).live,'asked again');assert.match(last(),/longest chain is 4/);assert.match(get(m).note,/more work side by side/)
+  await turn(m,plan(x('A',[],{checkpoint:false}),x('B',[],{checkpoint:false}),x('Z',['A','B'],{checkpoint:true})));assert.equal(get(m).state,'staffing');assert.deepEqual(get(m).proposal.objectives.map(y=>!!y.light),[true,true,false])
+  await act('approveMilestone',m,get(m).proposal);await ticks();const a=by('Goal A').id,b=by('Goal B').id,z=by('Goal Z').id
+  assert.ok(get(a).live&&get(b).live,'side by side');assert.equal(get(a).light,true);assert.deepEqual(get(a).items.map(y=>y.role),['Engineer','Reviewer']);assert.equal(get(z).items.length,3);assert.match(started.find(y=>y[0]===get(a).live.sid)[1],/a later checkpoint of this milestone does that/)
+  put(a,'a1.txt');await turn(a,'Built\nWORK_DONE');assert.equal(get(a).live.role,'Reviewer');assert.match(last(),/a later checkpoint of this milestone does that/);await turn(a,'Wrong\nCHANGES_NEEDED');assert.equal(get(a).live.role,'Engineer','a review still sends it back');put(a,'a2.txt');await turn(a,'Fixed\nWORK_DONE');await turn(a,'Good\nWORK_DONE');assert.equal(get(a).state,'accepted')
+  put(b,'b1.txt');await turn(b,'Built\nWORK_DONE');await turn(b,'Good\nWORK_DONE');assert.equal(get(b).state,'accepted');await ticks()
+  assert.equal(get(z).live.role,'Engineer');assert.match(last(),/QA does that once/);put(z,'z.txt');await turn(z,'Joined\nWORK_DONE');await turn(z,'Good\nWORK_DONE');assert.equal(get(z).live.role,'QA');assert.match(last(),/You are the one who runs the full test suite/)
+  // The planner may keep a chain, and is not asked twice
+  await act('plan',null,{goal:'Chain',selection:claude,milestone:true});const c=by('Chain').id,line=plan(x('1'),x('2',['1']),x('3',['2']));await ticks();await turn(c,line);assert.ok(get(c).live);await turn(c,line);assert.equal(get(c).state,'staffing')
+  // Off again: planned as before
+  await act('fast',null,{on:false});assert.equal(P().fast,undefined);await act('plan',null,{goal:'Usual',selection:claude,milestone:true});const u=by('Usual').id;await ticks();assert.match(last(),/1–10 objectives/);await turn(u,line);assert.equal(get(u).state,'staffing','a chain is fine here')
+  app.close();console.log('PASS a milestone for speed: asked for a better plan, QA only at the checkpoint')
+}finally{Date.now=now;rmSync(temp,{recursive:true,force:true,maxRetries:5})}
+process.exit(0)

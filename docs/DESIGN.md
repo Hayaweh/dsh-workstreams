@@ -62,6 +62,15 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - Planners read the list, first decide which jobs are needed and then take roles that have them. A new role gets one from the list, or a new job with its kind (`jobFor` says what for). A plan with a new role always waits for the owner, and what he approves goes into the list.
 - Roles from before 0.7.0 get their job once, from their names and otherwise from their scope (`dress`). For a role that has full access, the scope it had in plans before counts.
 
+## Split for speed
+
+- A switch for each project (`p.fast`, op `fast`), off at first. It changes how new plans are made, not work that is planned already. Changes to finished work are planned as usual.
+- What decides when a milestone is finished is the longest chain of objectives that wait for each other. Measured on real milestones before 0.8.0, unlimited sessions would have made them only about 1.3 times faster than one step after another, and the last objective, which checks everything, was a third of that chain. So the planner is asked for one short objective for shared interfaces, then everything side by side, then checkpoints for separate areas.
+- QA runs the full suite, which takes long and runs once at a time. With many small objectives that would become the queue. So an objective can be `light`: the roles whose job tests are left out, and its sessions are told that a later checkpoint has the full suite (`suiteBy`, `testRule`).
+- The engine makes sure of the rest, whatever the planner writes (`checkpoints` in milestone.js): an objective that nobody waits for always has QA, and QA is left out only where another role checks. This is applied again when the owner approves, because he can remove objectives.
+- A plan that is mostly a chain, or has work without a review, goes back to the planner once (`slow`). After that it counts as it is, with the planner's reason (`proposal.chain`).
+- The plan reviewer is told that small objectives and missing QA are on purpose, and that a needless wait is a `must`.
+
 ## A missing role
 
 - An agent that finds that the rest of the objective needs a role its team does not have stops and [suggests the team from there on](INTERFACES.md#suggested-team).

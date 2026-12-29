@@ -5,7 +5,7 @@
 Workstreams is a plugin for DeepSeek Harness (DSH), the desktop app in which AI models work on your files. In DSH, one session is one conversation: you ask, wait, check the result and ask again. Workstreams runs many of those sessions for you, as teams. You describe a goal, such as "add a shopping list to the recipe site". It is planned, built and reviewed, and a board shows what is running and what needs you.
 
 - **Teams, not single chats.** An engineer builds, a reviewer checks, QA tries it out. Each on the model you choose.
-- **Several jobs at once.** Every team works in its own copy of the project, so they do not get in each other's way.
+- **Several jobs at once.** Every team works in its own copy of the project, so they do not get in each other's way. If a milestone is urgent, let planners split it for speed: many small objectives side by side, with QA only at checkpoints.
 - **You stay in charge.** You approve the plan and accept the result. Your project changes only then, unless you switch on more freedom.
 - **It keeps going.** Through review rounds, empty quotas and restarts, also while you are away. Discord can tell you when you are needed.
 
