@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url'
 import {zstdDecompressSync} from 'node:zlib'
 import os from 'node:os'
 import {note} from './test-time.mjs'
+import {heard,answered,keep} from './habits.mjs'
 
 const magic=Buffer.from([0x28,0xb5,0x2f,0xfd])
 export const day=at=>{const d=new Date(at),n=x=>String(x).padStart(2,'0');return `${d.getFullYear()}-${n(d.getMonth()+1)}-${n(d.getDate())}`}
@@ -39,7 +40,7 @@ export const sharing=names=>cwd=>names.length>0&&cwd.toLowerCase().split(/[\\/]/
 let shared=()=>false
 const moved=/"(?:workspace-root|working-directory)\/change"/ // DSH renamed this event
 function entry(line,s){
-  if(s.created!==undefined)note(line,s)
+  if(s.created!==undefined){note(line,s);heard(line,s)}
   if(line.includes('"type":"tool/call"')&&shared(s.cwd)){
     s.paths??={}
     for(const m of line.matchAll(/\b([a-z]):[\\/]+([^\\/"'\s:*?<>|]+)[\\/]+([^\\/"'\s:*?<>|]+)(?:[\\/]+([^\\/"'\s:*?<>|]+))?/gi)){
@@ -58,11 +59,13 @@ function entry(line,s){
     if(e.time<s.created||!s.model)return
     const n=[u.inputTokens,u.outputTokens,u.cacheReadTokens,u.cacheWriteTokens].map(x=>x>0?x:0)
     if(!n.some(Boolean))return
-    const row=s.rows[[day(e.time),s.model,size(n[0]+n[2]+n[3]),s.cwd].join('|')]??=[0,0,0,0,0]
-    n.forEach((x,k)=>{row[k]+=x});row[4]++
+    answered(e,n,s)
+    // A summary costs, but is no step of the work. Otherwise fewer summaries would make each step look dearer.
+    const step=e.type==='compaction/summary'?0:1,row=s.rows[[day(e.time),s.model,size(n[0]+n[2]+n[3]),s.cwd].join('|')]??=[0,0,0,0,0]
+    n.forEach((x,k)=>{row[k]+=x});row[4]+=step
     if(e.time<Date.now()-recent)return
     const fine=(s.fine??={})[[Math.floor(e.time/quarter),s.model,size(n[0]+n[2]+n[3]),s.cwd].join('|')]??=[0,0,0,0,0]
-    n.forEach((x,k)=>{fine[k]+=x});fine[4]++
+    n.forEach((x,k)=>{fine[k]+=x});fine[4]+=step
   }
 }
 // home: the folder a session is counted for when it ran on another computer, see machines/hub.js.
@@ -76,11 +79,12 @@ function sessions(dir,db,far){
       const {size:bytes}=statSync(file);let s=db.files[key]
       if(s?.name===name&&s.bytes===bytes)continue
       const home=far?{home:readFileSync(join(dir,group,id,'cwd.txt'),'utf8')}:{}
-      if(!s||s.redo||s.name!==name||bytes<s.offset)s={name,offset:0,rows:{},...home}
+      // Read on by a version that did not know habits: some of them are missing.
+      if(!s||s.redo||s.name!==name||bytes<s.offset||s.habits&&s.habits.at!==s.offset)s={name,offset:0,rows:{},...home}
       const load=()=>{const b=Buffer.alloc(bytes-s.offset),fd=openSync(file,'r');try{return b.subarray(0,readSync(fd,b,0,b.length,s.offset))}finally{closeSync(fd)}}
       let buf=load()
       if(s.offset&&buf.length>3&&!buf.subarray(0,4).equals(magic)){s={name,offset:0,rows:{},...home};buf=load()} // rewritten log
-      s.offset+=read(buf,s);s.bytes=bytes;db.files[key]=s;changed++
+      s.offset+=read(buf,s);if(s.habits)s.habits.at=s.offset;s.bytes=bytes;db.files[key]=s;changed++
     }catch{db.skipped=(db.skipped||0)+1}
   }
   return changed // deleted sessions keep their totals
@@ -143,6 +147,10 @@ export async function scan(dir,file,projects,{web=true,shared:names=[]}={}){
   // Version 3 had only days. For a first report the last few days are read again.
   if(db.version<4){const from=day(Date.now()-3*86400000);for(const s of Object.values(db.files))if(Object.keys(s.rows).some(k=>k.slice(0,10)>=from))Object.assign(s,{redo:true,bytes:-1});db.version=4;db.fine=Date.now()-2*86400000}
   const old=Math.floor((Date.now()-recent)/quarter);for(const s of Object.values(db.files))if(s.fine)for(const k of Object.keys(s.fine))if(Number(k.slice(0,k.indexOf('|')))<old)delete s.fine[k]
+  // Which tools and skills sessions had in front of them, each list once, and steps without summaries. For that, what was done in the
+  // projects of the board in the last weeks is read again.
+  if(db.habits!==2){db.habits=2;db.lists??={};const from=day(Date.now()-recent),mine=Object.entries(db.roots??{}).flat(2);for(const s of Object.values(db.files))if(s.cwd&&mine.some(x=>under(fold(s.cwd),x))&&Object.keys(s.rows).some(k=>k.slice(0,10)>=from))Object.assign(s,{redo:true,bytes:-1})}
+  keep(db.lists??={})
   db.skipped=0
   const before=JSON.stringify([db.roots,db.prices]),changed=sessions(dir,db)+sessions(join(dirname(file),'machines'),db,true)
   claim(db,projects,worktrees);await prices(db,web)

@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.6.0 - 2026-12-29
+
+### New
+
+- **See whether your work gets cheaper.** **Costs → Efficiency** shows what a step of work costs over hours, days or weeks, what each finished objective cost, and how much of that was rework. How often reviews send work back is next to it, so that cheaper does not quietly mean worse.
+- **Find out what a change brought.** Add what you changed, for example a setting or a team, and the charts show it as a line. After two days with enough work, the page says whether steps got cheaper or whether it can be chance.
+- **Ideas for saving tokens.** Workstreams looks at how your sessions used their context: summaries that come too often, tools and skills nobody uses, and long waits. It estimates what a change would save and gives you the steps, also as a task for a chat. No model is asked, and it changes no setting by itself.
+
+After the update, the sessions of the last five weeks are read once more in the background. Until that is done, this page may not show everything.
+
 ## 0.5.31 - 2026-12-29
 
 ### Better

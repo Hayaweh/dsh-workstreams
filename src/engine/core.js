@@ -683,6 +683,15 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const {step,base}=a;check(Number.isInteger(step)&&step>=-1&&step<=50&&Number.isInteger(base?.at)&&Number.isInteger(base?.projects),'Unknown tour step')
       db.tour={step,base:{at:base.at,projects:base.projects}};return commit()
     }
+    // What the owner changed about the way of working. The page Costs compares the time before and after it.
+    if(a.op==='tweak'){
+      const words=text(a.text,200);check(Number.isInteger(a.at)&&a.at>0&&a.at<=Date.now()+60000,'Choose a time that is not in the future');check((db.tweaks?.length??0)<500,'There are 500 changes already. Delete one first.')
+      const hope=a.idea&&Array.isArray(a.hope)&&a.hope.length===2&&a.hope.every(x=>x>=0&&x<=1)?{idea:text(a.idea,20),hope:a.hope}:{}
+      ;(db.tweaks??=[]).push({id:uid(),at:a.at,text:words,...hope});return commit()
+    }
+    // An idea for saving that the owner does not want to see.
+    if(a.op==='pass'){check(['limit','tools','skills','waits'].includes(a.id),'There is no such idea');db.passed={...db.passed};if(a.on===false)delete db.passed[a.id];else db.passed[a.id]=Date.now();return commit()}
+    if(a.op==='untweak'){check(db.tweaks?.some(x=>x.id===a.id),'This change is not there any more');db.tweaks=db.tweaks.filter(x=>x.id!==a.id);return commit()}
     // Everything at once, so that the PC is free for something else. now: sessions stop at once, instead of after their step.
     if(a.op==='rest'){
       if(!a.on)return wake()
@@ -2114,5 +2123,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return where({op:'decide',then:'team',items:wish.steps.map(full)},wish.steps.map(x=>x.on))
   }
   function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
-  return {db,action,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  // Which version ran since when, for the charts on the page Costs.
+  const ran=version=>{if(db.versions?.at(-1)?.version===version)return;db.versions=[...(db.versions??[]),{at:Date.now(),version}].slice(-200);commit()}
+  return {db,action,ran,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }
