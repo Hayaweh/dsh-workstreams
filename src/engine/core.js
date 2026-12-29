@@ -686,8 +686,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // What the owner changed about the way of working. The page Costs compares the time before and after it.
     if(a.op==='tweak'){
       const words=text(a.text,200);check(Number.isInteger(a.at)&&a.at>0&&a.at<=Date.now()+60000,'Choose a time that is not in the future');check((db.tweaks?.length??0)<500,'There are 500 changes already. Delete one first.')
-      ;(db.tweaks??=[]).push({id:uid(),at:a.at,text:words});return commit()
+      const hope=a.idea&&Array.isArray(a.hope)&&a.hope.length===2&&a.hope.every(x=>x>=0&&x<=1)?{idea:text(a.idea,20),hope:a.hope}:{}
+      ;(db.tweaks??=[]).push({id:uid(),at:a.at,text:words,...hope});return commit()
     }
+    // An idea for saving that the owner does not want to see.
+    if(a.op==='pass'){check(['limit','tools','skills','waits'].includes(a.id),'There is no such idea');db.passed={...db.passed};if(a.on===false)delete db.passed[a.id];else db.passed[a.id]=Date.now();return commit()}
     if(a.op==='untweak'){check(db.tweaks?.some(x=>x.id===a.id),'This change is not there any more');db.tweaks=db.tweaks.filter(x=>x.id!==a.id);return commit()}
     // Everything at once, so that the PC is free for something else. now: sessions stop at once, instead of after their step.
     if(a.op==='rest'){

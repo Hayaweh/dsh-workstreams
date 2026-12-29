@@ -62,10 +62,10 @@ export function efficiency(usage,board,{by='day',project,model,now=Date.now()}={
     return list.length>4?{low:Math.min(...list),high:Math.max(...list),stretches:list.length}:undefined
   }
   // Up to a week on both sides, but not past the change before or after it. The quarter of an hour of the change itself counts for neither side.
-  const marks=[...(board.tweaks??[])].sort((a,b)=>a.at-b.at),tweaks=marks.map(({id,at,text},i)=>{
+  const marks=[...(board.tweaks??[])].sort((a,b)=>a.at-b.at),tweaks=marks.map(({id,at,text,hope},i)=>{
     const daily=at-quarter<fine,midnight=(t,next)=>new Date(t).setHours(next?24:0,0,0,0),low=daily?midnight(at):Math.floor(at/quarter)*quarter,high=daily?midnight(at,true):Math.ceil(at/quarter)*quarter
     const from=Math.max(at-7*DAY,marks[i-1]?.at??0,daily?0:fine),to=Math.min(at+7*DAY,marks[i+1]?.at??now,now),unit=daily?'day':'quarter',after=between(high,Math.max(high,to),unit),range=after.steps<enough.steps?undefined:usual(low,after.steps,unit)
-    return {id,at,text,before:between(from,low,unit),after,...(range?{usual:range}:{})}
+    return {id,at,text,...(hope?{hope}:{}),before:between(from,low,unit),after,...(range?{usual:range}:{})}
   })
   const cut=(list,used)=>{const i=list.findIndex(used);return i<0?[]:list.slice(Math.min(i,list.length-7))},shown=cut(points,x=>x.steps),costs=done.map(x=>x.first+x.rework)
   return {by,model:of,enough,points:shown,quality:cut(quality,x=>x.passed||x.returned||x.finished),recent:between(now-7*DAY,now+1,'day'),objectives:done.map((x,i)=>({...x,median:median(costs.slice(Math.max(0,i-8),i+1))})).slice(-60),finished:done.length,partial,tweaks,

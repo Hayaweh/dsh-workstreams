@@ -110,6 +110,19 @@ The page Costs shows under Efficiency whether a change to the way of working mad
 - Cheaper is not better when more work comes back. So the share of reviews that sent work back, and of the cost that came after the first of them, are always on the same page. In hours these two still go by days.
 - Sessions that helped in the worktree of an objective count for it. Objectives with missing logs are left out, and the page says how many.
 
+## Ideas for saving
+
+Above the changes, the page suggests what would make the work cheaper (`ideas.js`). No model is asked: fixed rules look at what the session logs say. `habits.mjs` keeps a few sums per session in the usage index: summaries, pauses, and which tools and skills a session had and used.
+
+- There are four checks: when sessions are summarised, groups of tools and skills that no session of the board used in two weeks, and waits for a command that outlast the cache of the provider.
+- What an idea saves is worked out from the sessions of the user himself. Each one is played once more with the same number of steps, but with fewer tools or another limit. The way of counting is first fitted to the real number of summaries.
+- A step by step replay of 355 real sessions was up to a quarter below this. So the page shows a range from three quarters of the result to all of it, and calls it an estimate. Below 3% there is no idea.
+- DSH summarises at 80% of what a model can hold. That can be too late, and an own setting too early. So the check tries several limits. Among those that save about the same it takes the smallest, because nobody outside knows how much a plan counts for reading.
+- After a change only sessions that started since then count, and there are no ideas before 300 steps. So nothing is suggested that was done already, and there is one change at a time.
+- Workstreams changes no setting of DSH. **Try it** says what to do and copies it as a task for a chat. **It is done** enters the change with the saving that was expected, and the charts show what it really did.
+- A tool is only named with its whole group, the tools of one plugin, because single tools can rarely be turned off.
+- After the update, the board's sessions of the last two weeks are read once more in the background.
+
 ## Unattended work
 
 Six switches per project, each by itself. Only auto-resolve conflicts is on at first. One more turns all of them on or off.

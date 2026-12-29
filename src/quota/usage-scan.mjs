@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url'
 import {zstdDecompressSync} from 'node:zlib'
 import os from 'node:os'
 import {note} from './test-time.mjs'
+import {heard,answered,keep} from './habits.mjs'
 
 const magic=Buffer.from([0x28,0xb5,0x2f,0xfd])
 export const day=at=>{const d=new Date(at),n=x=>String(x).padStart(2,'0');return `${d.getFullYear()}-${n(d.getMonth()+1)}-${n(d.getDate())}`}
@@ -39,7 +40,7 @@ export const sharing=names=>cwd=>names.length>0&&cwd.toLowerCase().split(/[\\/]/
 let shared=()=>false
 const moved=/"(?:workspace-root|working-directory)\/change"/ // DSH renamed this event
 function entry(line,s){
-  if(s.created!==undefined)note(line,s)
+  if(s.created!==undefined){note(line,s);heard(line,s)}
   if(line.includes('"type":"tool/call"')&&shared(s.cwd)){
     s.paths??={}
     for(const m of line.matchAll(/\b([a-z]):[\\/]+([^\\/"'\s:*?<>|]+)[\\/]+([^\\/"'\s:*?<>|]+)(?:[\\/]+([^\\/"'\s:*?<>|]+))?/gi)){
@@ -58,6 +59,7 @@ function entry(line,s){
     if(e.time<s.created||!s.model)return
     const n=[u.inputTokens,u.outputTokens,u.cacheReadTokens,u.cacheWriteTokens].map(x=>x>0?x:0)
     if(!n.some(Boolean))return
+    answered(e,n,s)
     const row=s.rows[[day(e.time),s.model,size(n[0]+n[2]+n[3]),s.cwd].join('|')]??=[0,0,0,0,0]
     n.forEach((x,k)=>{row[k]+=x});row[4]++
     if(e.time<Date.now()-recent)return
@@ -143,6 +145,9 @@ export async function scan(dir,file,projects,{web=true,shared:names=[]}={}){
   // Version 3 had only days. For a first report the last few days are read again.
   if(db.version<4){const from=day(Date.now()-3*86400000);for(const s of Object.values(db.files))if(Object.keys(s.rows).some(k=>k.slice(0,10)>=from))Object.assign(s,{redo:true,bytes:-1});db.version=4;db.fine=Date.now()-2*86400000}
   const old=Math.floor((Date.now()-recent)/quarter);for(const s of Object.values(db.files))if(s.fine)for(const k of Object.keys(s.fine))if(Number(k.slice(0,k.indexOf('|')))<old)delete s.fine[k]
+  // Which tools and skills sessions had in front of them, each list once. The sessions of the board of the last two weeks are read again for it.
+  if(!db.lists){db.lists={};const from=day(Date.now()-14*86400000),trees=Object.entries(db.roots??{}).flatMap(([home,list])=>list.filter(x=>x!==home));for(const s of Object.values(db.files))if(s.cwd&&trees.some(x=>under(fold(s.cwd),x))&&Object.keys(s.rows).some(k=>k.slice(0,10)>=from))Object.assign(s,{redo:true,bytes:-1})}
+  keep(db.lists)
   db.skipped=0
   const before=JSON.stringify([db.roots,db.prices]),changed=sessions(dir,db)+sessions(join(dirname(file),'machines'),db,true)
   claim(db,projects,worktrees);await prices(db,web)

@@ -3,6 +3,7 @@ import {engine,suiteBy} from './engine/core.js'
 import {refuse,stay} from './guards/guard.js'
 import {budget} from './quota/budget.js'
 import {efficiency} from './quota/efficiency.js'
+import {ideas} from './quota/ideas.js'
 import {notifier,needs} from './discord/notify.js'
 import {leads} from './engine/lead.js'
 import {shown} from './engine/proposals.js'
@@ -134,7 +135,7 @@ export function apply(ctx){
         if(a.op==='branches')return reply(await app.sources(a.project))
         if(a.op==='paces')return reply(await app.paces())
         if(a.op==='usage')return reply(spend.read())
-        if(a.op==='efficiency')return reply(spend.look(usage=>efficiency(usage,app.db,{by:a.by,project:a.project||undefined,model:a.model||undefined})))
+        if(a.op==='efficiency')return reply(spend.look(usage=>{const project=a.project||undefined,e=efficiency(usage,app.db,{by:a.by,project,model:a.model||undefined});return {...e,ideas:ideas(usage,app.db,{project,model:e.model})}}))
         if(a.op==='show'){
           const found=await seek(a.path,app.db.projects,{fetch:hosts.fetch,known:id=>hosts.find(id)?.name})
           if(a.copy!==true)await show(found);return reply(found)
