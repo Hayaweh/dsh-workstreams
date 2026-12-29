@@ -11,6 +11,7 @@ import {able,command} from './tools.js'
 import {scan} from './needs.js'
 import {readFileSync} from 'node:fs'
 import {git} from '../engine/isolation.js'
+import {atHome} from '../engine/asks.js'
 import {renamed} from '../open.js'
 import {ok,tip,pack,unpack,adopt,large,lacking,largeAt,keepLarge,setupOf,tidyIn,clearFile} from './copy.js'
 
@@ -116,6 +117,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       const card={...q,host:id,answer(v){at(id);if(!open.delete(q.id))return false;over(q.sid,q.id);reach(id,v).then(v=>call(id,'answer',{id:q.id,v},30000)).catch(e=>{
         // The answer did not get there, so the question is still open. A RangeError says that it was answered already.
         if(!(e instanceof RangeError)&&steps().some(({o})=>o.live?.sid===q.sid)&&!open.has(q.id))open.set(q.id,card)});return true}};dealt.add(card);open.set(q.id,card)
+      // Answered before anybody sees it. If that does not get there, it comes back as a question for the owner.
+      if(atHome(steps().find(({o})=>o.live?.sid===q.sid).o.live,q.permission))card.answer('allowed-once')
     }
     for(const [k,q] of open)if(q.host===id&&!x.some(y=>y.id===k)){open.delete(k);over(q.sid,k)}
   }

@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {dirname,join,relative,isAbsolute,basename} from 'node:path'
-import {realpathSync,lstatSync,existsSync,mkdirSync,readdirSync,readFileSync,statSync} from 'node:fs'
+import {realpathSync,lstatSync,existsSync,mkdirSync,readdirSync,readFileSync,statSync,writeFileSync,renameSync,rmSync} from 'node:fs'
 import {rm,rename,readdir,open,mkdtemp,readFile,writeFile} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
 import {tmpdir} from 'node:os'
@@ -118,13 +118,27 @@ export async function branches(cwd){
 const models3d=/\.(blend|glb|gltf|fbx|obj|dae|usd[acz]?|abc|stl|ply)$/i
 /** 3D files that one commit changed. */
 export const art=async(cwd,sha)=>(await git(cwd,'diff-tree','--no-commit-id','--name-only','-r','-z',sha)).split('\0').filter(f=>models3d.test(f))
+/** The folder for throwaway copies and builds of the current step, empty. It hides itself from Git, and the dot hides it from most
+ *  build tools. A project that has one of its own keeps it, and this one is then not there. */
+export async function scratch(cwd){
+  try{
+    const at=join(cwd,'.scratch');if(!existsSync(cwd)||lstatSync(at,{throwIfNoEntry:false})?.isSymbolicLink()||await git(cwd,'ls-files','-z','--','.scratch'))return false
+    mkdirSync(at,{recursive:true})
+    // Made anew, so that a link which a session left there is not written through.
+    const hide=join(at,'.gitignore');rmSync(hide,{recursive:true,force:true});writeFileSync(hide,'*\n',{flag:'wx'})
+    const old=readdirSync(at).filter(n=>n!=='.gitignore');if(!old.length)return true
+    // Big builds take a while to delete, so that goes on beside everything else. What a program still holds goes the next time.
+    const to=join(at,'.old-'+Date.now());mkdirSync(to);for(const n of old)try{renameSync(join(at,n),join(to,n))}catch{ /* Still in use. */ }
+    rm(to,{recursive:true,force:true,maxRetries:3,retryDelay:500}).catch(()=>{});return true
+  }catch{return false}
+}
 // Workers cannot write the shared .git directory, so the Host records their work.
 // Returns the new commit, or nothing when the assignment changed no files. Safe to repeat.
 export async function save(p,o,r){
   const cwd=await workspace(p,o),tree=o.tree,merge=o.items[r.index]?.merge
   // Name the verified Git directory: the worktree's own .git file is writable by the worker.
   const at=(...args)=>run(['-C',cwd,'--git-dir='+tree.admin,'--work-tree='+cwd,...args],'Could not commit the changes. Check Git identity, file locks and disk space.',120000)
-  await at('add','-A')
+  await scratch(cwd);await at('add','-A')
   const staged=await at('diff','--cached','--raw','--no-renames','--ignore-submodules=none')
   requireSafe(!/^:\d+ 160000 /m.test(staged),'A nested Git repository or submodule changed. Resolve it before committing.')
   const merging=existsSync(join(tree.admin,'MERGE_HEAD'))
@@ -148,7 +162,7 @@ export async function save(p,o,r){
 /** Commits what a step left here without a commit of its own, such as the notes of a QA that sent the work back. Returns the newest commit. */
 export async function gather(p,o){
   const cwd=await workspace(p,o),at=(...args)=>run(['-C',cwd,'--git-dir='+o.tree.admin,'--work-tree='+cwd,...args],'Could not commit what was left in the worktree. Check Git identity, file locks and disk space.',120000)
-  if(!existsSync(join(o.tree.admin,'MERGE_HEAD'))&&await changes(cwd)){
+  await scratch(cwd);if(!existsSync(join(o.tree.admin,'MERGE_HEAD'))&&await changes(cwd)){
     await at('add','-A');const staged=await at('diff','--cached','--raw','--no-renames','--ignore-submodules=none')
     requireSafe(!/^:\d+ 160000 /m.test(staged),'A nested Git repository or submodule changed. Resolve it before committing.')
     if(staged)await at('-c','commit.gpgSign=false','commit','-q','--no-verify','-m','What the last step left in the worktree','-m',`Workstreams-Objective: ${o.key?o.key+' ':''}${o.id}`)
@@ -173,7 +187,7 @@ async function idle(o,api){
     requireSafe(!s||!s.running&&!s.pendingInput.length&&!s.queue?.some(x=>x.placement!=='context'),'A session is still busy')
   }
 }
-const ignoredIn=async cwd=>(await git(cwd,'ls-files','--others','--ignored','--exclude-standard','--directory','-z')).split('\0').filter(Boolean)
+const ignoredIn=async cwd=>(await git(cwd,'ls-files','--others','--ignored','--exclude-standard','--directory','-z')).split('\0').filter(x=>x&&!x.startsWith('.scratch/'))
 const short=list=>list.length>100?[...list.slice(0,100),`… and ${list.length-100} more`]:list
 // Checks that a worktree holds nothing but committed and Git-ignored files. Returns the ignored ones.
 export async function removable(p,o,api,commit){
@@ -266,7 +280,7 @@ export async function permissions(api,sid,scope,cwd,cursor){
 }
 
 export async function preflight(ctx,sid,scope,cwd){
-  const api=ctx.sessionController
+  await scratch(cwd);const api=ctx.sessionController
   async function idle(){
     const state=await api.state({sessionId:sid},AbortSignal.timeout(5000))
     // A notice about the move to the worktree waits for the first prompt. It starts nothing by itself.

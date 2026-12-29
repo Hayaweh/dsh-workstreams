@@ -9,6 +9,10 @@ const most=20000,cut=s=>s.length>most?{text:s.slice(0,most),cut:true}:{text:s}
 // The page asks for the board often, so a long text comes separately, see text().
 const brief=x=>({...x,...(x.command?{command:cut(x.command)}:{}),...(x.details?{details:cut(x.details)}:{})})
 
+// A read-only role that builds or tests has to write, but only in its own worktree. Roles that edit may do that anyway, so the
+// owner is not asked for it. Anything wider, and any other kind of request, is his to decide.
+export const atHome=(step,x)=>step?.access?.sandbox==='read-only'&&x?.rights==='workspace-write'&&/^escalate sandbox to workspace-write: /.test(x.reason)
+
 // The action in full, so that the owner sees exactly what he allows.
 export function action(tool,args={}){
   const {command,description,justification,sandbox_permissions:rights,...rest}=args&&typeof args==='object'?args:{}
@@ -56,7 +60,10 @@ export function asks({live,hand=()=>[],over=()=>{},open=shared(),now=Date.now}){
     restore(sid,role,x,done){if(!open.has(x.id))open.set(x.id,{...x,sid,role,kept:true,answer(v){if(!open.delete(x.id))return false;done(v);return true}})},
     drop(id){if(open.get(id)?.kept)open.delete(id)},
     question:(request,next)=>hold(request,next,()=>({questions:request.questions,...(request.questions.some(q=>q.intent)?{guarded:true}:{})})),
-    permission:(request,next)=>hold(request,next,()=>{const c=calls.get(request.callId);return {guarded:true,permission:{reason:String(request.reason??'').slice(0,2000),...action(request.toolName,c?.name===request.toolName?c.args:undefined)}}}),
+    permission(request,next){
+      const c=calls.get(request.callId),x={reason:String(request.reason??'').slice(0,2000),...action(request.toolName,c?.name===request.toolName?c.args:undefined)}
+      return atHome(live(String(request.agent?.id??'')),x)?Promise.resolve('allowed-once'):hold(request,next,()=>({guarded:true,permission:x}))
+    },
     // For the page. answer stays here.
     list:()=>[...open.values()].map(({answer,...x})=>x.permission?{...x,permission:brief(x.permission)}:x),
     // The whole request, however long.

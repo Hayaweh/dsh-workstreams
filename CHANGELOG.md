@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.29 - 2026-12-29
+
+### Better
+
+- **Reviewers build and test without asking you.** A read-only role had to ask for every command that writes anything, even a build in its own copy of the project. That is now allowed by itself. You are still asked for everything outside that copy.
+- **Throwaway files stay with the work.** Every worktree has a folder `.scratch` for trial copies and builds, so they no longer fill the temp folder of your user account. Git ignores it, and it is emptied after each step.
+
 ## 0.5.28 - 2026-12-29
 
 ### Fixed

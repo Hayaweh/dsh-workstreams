@@ -50,6 +50,8 @@
   "call asks asks[].guarded: boolean",
   "call asks asks[].id: string",
   "call asks asks[].permission.command: string",
+  "call asks asks[].permission.reason: string",
+  "call asks asks[].permission.rights: string",
   "call asks asks[].permission.tool: string",
   "call asks asks[].questions: list",
   "call asks asks[].questions[].id: string",

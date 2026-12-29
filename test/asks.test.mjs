@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
 import {action,asks} from '../src/engine/asks.js'
+import {scratch} from '../src/engine/isolation.js'
+import {execFileSync} from 'node:child_process'
+import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
 
 const open=new Map(),a=asks({open,live:sid=>sid==='s1'?{role:'QA'}:undefined}),agent={id:'s1'},later=()=>new Promise(r=>setTimeout(r))
 // next stands for DSH's own card: it closes when its signal ends.
@@ -33,6 +38,22 @@ q=ask('permission',{toolName:'pwsh',callId:'c1',reason:'escalate'});let p=a.list
 assert.throws(()=>a.settle({prompt:q.id}),RangeError);assert.throws(()=>a.settle({prompt:q.id,allow:'yes'}),RangeError);a.settle({prompt:q.id,allow:true});assert.equal(await q.got,'allowed-once');assert.equal(q.card.signal.aborted,true)
 q=ask('permission',{toolName:'pwsh',callId:'c1'});a.settle({prompt:q.id,allow:false});assert.equal(await q.got,'rejected')
 q=ask('permission',{toolName:'pwsh',callId:'c2'});assert.ok(!a.list()[0].permission.command,'unknown, and the page says so');q.card.answer('rejected');await q.got
+{
+  const dir=mkdtempSync(join(tmpdir(),'workstreams-scratch-')),git=(...x)=>execFileSync('git',['-C',dir,...x],{encoding:'utf8'}).trim(),at=join(dir,'.scratch')
+  try{
+    git('init','-q');assert.equal(await scratch(join(dir,'gone')),false);assert.equal(await scratch(dir),true);assert.equal(git('status','--porcelain','--untracked-files=all'),'')
+    mkdirSync(join(at,'copy','target'),{recursive:true});writeFileSync(join(at,'copy','target','a.o'),'x');rmSync(join(at,'.gitignore'));assert.equal(await scratch(dir),true);assert.ok(!existsSync(join(at,'copy')));assert.equal(git('status','--porcelain','--untracked-files=all'),'','hidden again')
+    for(let i=0;i<100&&readdirSync(at).length>1;i++)await new Promise(r=>setTimeout(r,20));assert.deepEqual(readdirSync(at),['.gitignore'])
+    rmSync(join(at,'.gitignore'));writeFileSync(join(at,'mine.txt'),'x');git('add','-f','.scratch/mine.txt');assert.equal(await scratch(dir),false);assert.equal(readFileSync(join(at,'mine.txt'),'utf8'),'x');assert.ok(!existsSync(join(at,'.gitignore')))
+  }finally{rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100})}
+}
+// A read-only role may build and test in its own worktree without a question. Nothing else
+{
+  const open=new Map(),steps={r:{role:'Reviewer',access:{sandbox:'read-only'}},q:{role:'QA',access:{sandbox:'workspace-write'}},l:{role:'Lead'}},a=asks({open,live:s=>steps[s]});let n=0
+  const go=(s,rights,reason)=>{const agent={id:s},callId='h'+ ++n;a.saw({agent,callId,name:'pwsh',arguments:{command:'cargo test',justification:'To test',sandbox_permissions:rights}});const own=new AbortController();return a.permission({agent,toolName:'pwsh',callId,reason:reason??'escalate sandbox to '+rights+': To test',signal:own.signal},()=>new Promise(()=>{}))}
+  assert.equal(await go('r','workspace-write'),'allowed-once');assert.equal(open.size,0)
+  for(const x of [['r','danger-full-access'],['r','workspace-write','escalate sandbox to danger-full-access: To test'],['r','workspace-write','escalate sandbox to workspace-write on Server in /x: To test'],['r','workspace-write','Push it?'],['q','workspace-write'],['l','workspace-write']]){go(...x);assert.equal(open.size,1,x.join());open.clear()}
+}
 // A long one comes in two steps: the start with the board, and all of it when the page asks
 a.saw({agent,callId:'c3',name:'pwsh',arguments:{command:'x'.repeat(300000)}});q=ask('permission',{toolName:'pwsh',callId:'c3'});p=a.list()[0].permission;assert.equal(p.command.cut,true);assert.equal(p.command.text.length,20000);assert.equal(a.text(q.id).command.length,300000);a.settle({prompt:q.id,allow:false});await q.got;assert.throws(()=>a.text(q.id),/already answered/)
 assert.equal(action('Write',{file_path:'a',content:'b'}).details,'file_path: a\ncontent: b')
