@@ -765,11 +765,17 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       teams.forEach((t,i)=>{t.roles=made[i]});if(own.length)db.roles=alone
       return commit()
     }
-    // Models and efforts of several roles at once. from is what the page showed, so a role can keep different models in its teams.
-    if(a.op==='roleModels'){
+    // Models, rights and tool instructions of several roles at once. from is what the page showed, so a role can stay different in its
+    // teams. to holds only what changes.
+    if(a.op==='roleSet'){
       check(Array.isArray(a.changes)&&a.changes.length&&a.changes.length<=500,'Select roles first')
-      const list=a.changes.map(c=>({was:text(c?.was,80),from:c.from?named(c.from):null,to:c.to?named(c.to):null})),hit=new Set()
-      const change=x=>{const c=list.find(c=>sameRole(c.was,x.role)&&(c.from?!!x.selection&&alike(c.from,x.selection):!x.selection));if(!c)return x;hit.add(c);return roster([{...x,selection:c.to}])[0]}
+      const has=(x,k)=>x!=null&&Object.hasOwn(x,k),hit=new Set(),list=a.changes.map(({was,from,to}={})=>{
+        check(['selection','scope','tools'].some(k=>has(to,k)),'Choose what to change')
+        return {was:text(was,80),from:{selection:from?.selection?named(from.selection):null,scope:from?.scope||'inherit',tools:from?.tools||''},
+          to:{...(has(to,'selection')?{selection:to.selection?named(to.selection):null}:{}),...(has(to,'scope')?{scope:to.scope}:{}),...(has(to,'tools')?{tools:to.tools}:{})}}
+      })
+      const same=(f,x)=>(f.selection?!!x.selection&&alike(f.selection,x.selection):!x.selection)&&f.scope===(x.scope||'inherit')&&f.tools===(x.tools||'')
+      const change=x=>{const c=list.find(c=>sameRole(c.was,x.role)&&same(c.from,x));if(!c)return x;hit.add(c);return roster([{...x,...c.to}])[0]}
       const made=db.presets.map(t=>t.roles.map(change)),alone=(db.roles||[]).map(change),lost=list.find(c=>!hit.has(c))
       check(!lost,lost?.was+' was changed meanwhile, so nothing was saved. Check it and try again.')
       db.presets.forEach((t,i)=>{t.roles=made[i]});if(db.roles)db.roles=alone

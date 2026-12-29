@@ -70,9 +70,13 @@ try{
     {
       const m=(model,reasoningEffort)=>({provider:'p',model,...(reasoningEffort?{reasoningEffort}:{})}),shot=structuredClone([app.db.presets,app.db.roles]),sel=(t,r)=>of(t,r).selection
       await act('saveRole',{was:'Extra',role:{selection:m('one','high'),fallbacks:[m('two'),m('three')]}})
-      const was=sel('Default','Renamed')??null;await assert.rejects(act('roleModels',{changes:[{was:'extra',from:m('one','high'),to:m('two','low')},{was:'Extra',from:m('one','low'),to:m('two')}]}),/changed meanwhile/);assert.deepEqual(sel('Second','Extra'),m('one','high'),'nothing was saved')
-      await act('roleModels',{changes:[{was:'extra',from:m('one','high'),to:m('two','low')},{was:'Renamed',from:was,to:m('one')}]});assert.deepEqual(sel('Second','Extra'),m('two','low'));assert.deepEqual(of('Second','Extra').fallbacks,[m('three')]);assert.deepEqual(sel('Default','Renamed'),m('one'))
-      await act('roleModels',{changes:[{was:'Extra',from:m('two','low'),to:null}]});assert.ok(!sel('Second','Extra'));await assert.rejects(act('roleModels',{changes:[]}),/Select roles/)
+      const was=sel('Default','Renamed')??null;const had=(t,r,selection)=>({selection,scope:of(t,r).scope,tools:of(t,r).tools}),ex=s=>had('Second','Extra',s);await assert.rejects(act('roleSet',{changes:[{was:'extra',from:ex(m('one','high')),to:{selection:m('two','low')}},{was:'Extra',from:ex(m('one','low')),to:{selection:m('two')}}]}),/changed meanwhile/);assert.deepEqual(sel('Second','Extra'),m('one','high'),'nothing was saved')
+      await act('roleSet',{changes:[{was:'extra',from:ex(m('one','high')),to:{selection:m('two','low')}},{was:'Renamed',from:had('Default','Renamed',was),to:{selection:m('one')}}]});assert.deepEqual(sel('Second','Extra'),m('two','low'));assert.deepEqual(of('Second','Extra').fallbacks,[m('three')]);assert.deepEqual(sel('Default','Renamed'),m('one'))
+      // Rights and tool instructions alone leave the model, and a role that changed since then is not overwritten
+      const old=ex(m('two','low'));await act('roleSet',{changes:[{was:'Extra',from:old,to:{scope:'read only',tools:'Read and search only'}}]});assert.deepEqual(ex(sel('Second','Extra')),{selection:m('two','low'),scope:'read only',tools:'Read and search only'});assert.deepEqual(of('Second','Extra').fallbacks,[m('three')])
+      await assert.rejects(act('roleSet',{changes:[{was:'Extra',from:old,to:{selection:null}}]}),/changed meanwhile/)
+      for(const to of [{scope:'everything'},{tools:'x'.repeat(401)},{},{mandate:'x'}])await assert.rejects(act('roleSet',{changes:[{was:'Extra',from:ex(m('two','low')),to}]}),RangeError)
+      await act('roleSet',{changes:[{was:'Extra',from:ex(m('two','low')),to:{selection:null,tools:''}}]});assert.ok(!sel('Second','Extra'));assert.deepEqual([of('Second','Extra').scope,of('Second','Extra').tools],['read only','']);await assert.rejects(act('roleSet',{changes:[]}),/Select roles/)
       app.db.presets=shot[0];if(shot[1])app.db.roles=shot[1];else delete app.db.roles
     }
     await act('saveRole',{was:'Renamed',role:{role:name,scope:specialist.scope||'inherit'}});await act('saveRole',{role:{role:'Lonely',mandate:'Alone'}});await assert.rejects(act('saveRole',{role:{role:'lonely',mandate:'Again'}}),/already/);assert.deepEqual(app.db.roles.map(x=>x.role),['Lonely'])

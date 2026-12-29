@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.31 - 2026-12-29
+
+### Better
+
+- **Change scopes and tool instructions of several roles at once.** The bar for ticked roles under **Teams → Roles** now also sets what the roles may do, and replaces, adds or removes their tool instructions. You can combine this with a model and an effort. Full access asks you once more first.
+
 ## 0.5.30 - 2026-12-29
 
 ### New
