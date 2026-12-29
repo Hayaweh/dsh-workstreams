@@ -41,20 +41,32 @@ assert.equal(new Date(eff({by:'week'}).points.at(-1).at).getDay(),1,'weeks start
 usage.files={};o.objectives=[];for(const x of ['p1','p2','p3','p4'])spend(x,now-2*D,1,1);const planned=done('p',now-D,[run('p1',now-2*D),run('p2',now-2*D,{index:1,target:'x',returned:true}),run('p3',now-2*D,{index:2}),run('p4',now-2*D,{index:3,target:'x',passed:true})],{items:[{},{},{round:2},{}]});g.objectives=[planned]
 {const [x]=eff().objectives;near(x.first,3);near(x.rework,1)} spend('p1',now-2*D,1,1,{model:'local/free'});{const e=eff();assert.equal(e.finished,0);assert.equal(e.partial,1)}
 
+// Work that was added on advice is rework too
+for(const k of ['rows','fine'])usage.files['g/p1'][k]=Object.fromEntries(Object.entries(usage.files['g/p1'][k]).filter(([x])=>!x.includes('local/')));planned.items[2]={advice:true};near(eff().objectives[0].rework,1)
+
 // Before and after a change goes by when a session began. Ten objectives a day, one session of 60 steps each
-const at=now-3*D;let made=0;function week(from,days,each,more={}){for(let i=0;i<days*10;i++){const t=from+i*D/10,id='c'+made++;spend(id,t,60,each*(1+(i%5-2)/20));g.objectives.push(done(id,t+H,[run(id,t),run(id+'r',t+H/2,{index:1,target:'x',passed:i%4>0,returned:i%4===0})],{items:[{},{}],...more}));usage.files['g/'+id+'r']={rows:{},cwd,created:t+H/2}}}
+const at=now-3*D;let made=0;function week(from,days,each,more={}){for(let i=0;i<days*10;i++){const t=from+i*D/10,id='c'+made++;spend(id,t,60,each*(1+(i%5-2)/20));g.objectives.push(done(id,t+H,[run(id,t),run(id+'r',t+H/2,{index:1,role:'QA',target:'x',passed:i%4>0,returned:i%4===0})],{items:[{},{}],...more}));usage.files['g/'+id+'r']={rows:{},cwd,created:t+H/2}}}
 usage.files={};g.objectives=[];week(at-7*D,7,1);week(at,3,.7);board.tweaks=[{id:'t',at,text:'Shorter lists'}]
 {const [t]=eff().tweaks;assert.deepEqual([t.before.steps,t.after.steps,t.before.goals,t.after.hours],[4200,1800,70,72]);near(t.after.cost/t.after.steps,.7);assert.ok(t.chance>=.05&&t.chance<.15);assert.equal(t.after.reviews,30)}
 // Work from before it that ends, or comes back, after it says nothing about the change
 {const old='old';spend(old,at-H,500,5);spend(old,at+H,500,5);g.objectives.push(done(old,at+5*H,[run(old,at-H,{endedAt:at+2*H}),run('oldr',at+3*H,{index:1,target:'x',returned:true})],{items:[{},{}]}));usage.files['g/oldr']={rows:{},cwd,created:at+3*H}
   const [t]=eff().tweaks;assert.deepEqual([t.after.steps,t.after.reviews,t.after.objectives],[1800,30,30]);assert.deepEqual([t.before.steps,t.before.reviews,t.before.objectives],[5200,71,70]);g.objectives.pop();delete usage.files['g/old']}
+// Another mix of roles is no saving: helpers and testers cost half. Only what each role costs counts
+{const kept=usage.files,goals=g.objectives;usage.files={};g.objectives=[];const mix=(from,days,part,each)=>{for(let i=0;i<days*20;i++){const cheap=i%20<part*20,t=from+i*D/20,id='m'+made++;spend(id,t,40,(cheap?.5:1)*each*(1+(i%7-3)/30));g.objectives.push(done(id,t+H,[run(id,t,{role:cheap?'Tester':'Artist'})]))}}
+  mix(at-7*D,7,.25,1);mix(at,3,.75,1);let [t]=eff().tweaks;const raw=t.after.cost/t.after.steps/(t.before.cost/t.before.steps);assert.ok(raw<.75);assert.ok(Math.abs(t.after.cost/t.after.steps/t.same-1)<.02)
+  usage.files={};g.objectives=[];mix(at-7*D,7,.25,1);mix(at,3,.75,.7);[t]=eff().tweaks;assert.ok(1-t.after.cost/t.after.steps/t.same>t.chance);usage.files=kept;g.objectives=goals}
+// Chance: the same changes in the figures say less when objectives differ more, and many sessions of one objective are no proof
+{const kept=usage.files,goals=g.objectives,chance=(wild,per)=>{usage.files={};g.objectives=[];for(const [from,days] of [[at-7*D,7],[at,3]])for(let i=0;i<days*8;i++){const runs=[],t=from+i*D/8;for(let k=0;k<per;k++){const id='w'+made++;spend(id,t+k*60000,60/per,1+(i%5-2)*wild);runs.push(run(id,t+k*60000))}g.objectives.push(done('w'+made++,t+H,runs))}return eff().tweaks[0].chance}
+  const calm=chance(.02,1),wild=chance(.2,1),many=chance(.2,6);assert.equal(calm,.05);assert.ok(wild>.15&&wild<.35,String(wild));near(many,wild);usage.files=kept;g.objectives=goals}
 // Two changes close together are judged as one, and the first says that it was cut short. Far apart, each stands alone
 board.tweaks=[{id:'s',at:at-2*H,text:'First'},{id:'t',at,text:'Second'}];{const [s,t]=eff().tweaks;assert.equal(s.chance,undefined);assert.equal(s.next,2);assert.equal(t.first,1);assert.ok(t.before.steps>4000&&t.chance)}
 board.tweaks[0].at=at-3*D;{const [s,t]=eff().tweaks;assert.ok(s.chance&&t.chance);assert.equal(t.first,undefined);assert.equal(t.before.steps,1800,'nothing from before the other change')}
-// A change that is older than the quarters of an hour works the same, and a day is needed
-board.tweaks=[{id:'t',at,text:'Shorter lists'}];usage.fine=now;assert.equal(eff().tweaks[0].after.steps,1800);assert.equal(efficiency(usage,board,{now:at+20*H}).tweaks[0].chance,undefined)
+// Hours before it count from the first session there is
+{const all=g.objectives;g.objectives=all.filter(x=>x.runs[0].at>=at-5*H);const [t]=eff().tweaks;assert.ok(t.before.hours<6);assert.equal(t.chance,undefined);g.objectives=all}
+// A change that is older than the quarters of an hour works the same, and two days are needed
+board.tweaks=[{id:'t',at,text:'Shorter lists'}];usage.fine=now;assert.equal(eff().tweaks[0].after.steps,1800);assert.equal(efficiency(usage,board,{now:at+40*H}).tweaks[0].chance,undefined)
 // Seven whole days, at any time of the day
-for(const h of [1,11,13,23])assert.equal(efficiency(usage,board,{now:new Date(2026,11,24,h).setMinutes(30)}).recent.steps>=0,true)
+{const of=(h,m)=>efficiency(usage,board,{now:new Date(2026,11,24,h,m).getTime()}).recent;assert.equal(of(23,30).steps,of(23,59).steps);assert.ok(of(0,5).steps>0)}
 {const a=new Date(2026,11,24,11,59).getTime(),b=new Date(2026,11,24,12,1).getTime(),of=now=>{const e=efficiency(usage,board,{now});return e.recent.steps-e.points.at(-1).steps};assert.equal(of(a),of(b),'noon is no border')}
 // A clock change makes no column double or lost
 {const spring=new Date(2027,2,30,12).getTime(),starts=efficiency({files:{'g/z':{rows:{[[day(spring-6*D),'anthropic/m',0,cwd].join('|')]:[1,0,0,0,1]},cwd}},prices},board,{now:spring}).points.map(x=>day(x.at));assert.equal(new Set(starts).size,starts.length)}
@@ -80,8 +92,11 @@ function drawn(e){
 assert.match(drawn().out,/Reading your session history/);assert.match(drawn({points:[]}).out,/Reading your session history/,'an answer from an older version')
 const page=(after,more={})=>{const e=eff();e.tweaks[0].after={...e.tweaks[0].after,...after};return drawn({...e,...more})}
 {const {out,count}=page({});assert.match(out,/Shorter lists/);assert.match(out,/30% cheaper per step\. Chance alone makes up to/);assert.equal(count.good,1);assert.equal(count.flag,3);assert.equal(count.flagNo,1)}
-assert.match(page({cost:1750}).out,/3% cheaper per step\. Up to \d+% can be chance, so this is no clear difference/);assert.match(page({cost:4000}).out,/122% more expensive per step\. Chance alone/);{const {out}=page({steps:120,hours:3.7,goals:2,reviews:2,returned:2});assert.match(out,/Too early to say: 3 of 24 hours, 120 of 300 steps, 2 of 5 objectives/);assert.match(out,/2 of 2/);assert.doesNotMatch(out,/→ {1,3}100%/)}
+assert.match(page({cost:1750}).out,/3% cheaper per step\. Up to \d+% can be chance, so this is no clear difference/);assert.match(page({cost:4000}).out,/122% more expensive per step\. Chance alone/);{const {out}=page({steps:120,hours:3.7,goals:2,reviews:2,returned:2});assert.match(out,/Too early to say: 3 of 48 hours, 120 of 300 steps, 2 of 10 objectives/);assert.match(out,/2 of 2/);assert.doesNotMatch(out,/→ {1,3}100%/)}
 board.tweaks=[{id:'s',at:at-2*H,text:'First'},{id:'t',at,text:'Second'}];{const {out}=drawn(eff());assert.match(out,/Change 2 came too soon to judge this one alone/);assert.match(out,/Together with change 1: 30% cheaper/)}
+board.tweaks=[{id:'r',at:at-3*H,text:'Zero'},{id:'s',at:at-2*H,text:'First'},{id:'t',at,text:'Second'}];assert.match(drawn(eff()).out,/Together with change 1 and those between: 30% cheaper/);board.tweaks=[{id:'t',at,text:'Shorter lists'}]
+// A model that costs nothing
+{const e=eff();delete e.tweaks[0].chance;delete e.tweaks[0].same;assert.match(drawn(e).out,/This model has no price/)}
 // The model says for what it counts
 assert.doesNotMatch(drawn(eff()).out,/Only the cost per step is for the chosen model/);assert.match(drawn({...eff(),models:['a/b','c/d']}).out,/Only the cost per step is for the chosen model/);assert.match(drawn({...eff(),failed:true}).out,/could not be read/)
 {const {out,count}=page({},{points:[],quality:[],objectives:[],tweaks:[]});assert.match(out,/No work in this time/);assert.match(out,/No finished objectives yet/);assert.equal(count.flag,undefined)}

@@ -26,8 +26,12 @@ try{
   assert.deepEqual([h.steps,h.start,h.window],[5,50000,1000000]);assert.deepEqual([h.sent[0],h.sent[2],h.sent[3]],[100,300,1300]);assert.equal(h.grown,20000)
   assert.deepEqual(h.waits,[1,40000,1,45000],'a command and a question to the owner are kept apart');assert.deepEqual(h.sums,[1,70000,55000,0,9000,60000,10000,35000])
   assert.deepEqual([h.used,h.loaded],[{skill:1,pwsh:2},{one:1}]);assert.deepEqual(Object.keys(db.lists[h.tools]),['mcp__draw__a','mcp__draw__b','pwsh']);assert.deepEqual(Object.keys(db.lists[h.skills]),['one','two'])
+  // A summary costs, but is no step
+  {const rows=Object.values(db.files['g/a'].rows);assert.equal(rows.reduce((n,x)=>n+x[4],0),5);assert.equal(rows.reduce((n,x)=>n+x[1],0),9050)}
+  // Read on by a version without habits: read again as a whole
+  db.files['g/a'].habits.at--;db.files['g/a'].habits.steps=99;db.files['g/a'].bytes--;writeFileSync(file,JSON.stringify(db));await scan(dir,file,[{cwd,trees:[tree]}],{web:false});db=JSON.parse(readFileSync(file,'utf8'));assert.equal(db.files['g/a'].habits.steps,5)
   // An index from before is read again once, for the board only
-  delete db.lists;for(const s of Object.values(db.files))delete s.habits;db.roots={'w:\\fake\\game':[tree.toLowerCase()]};writeFileSync(file,JSON.stringify(db));assert.equal(await scan(dir,file,[{cwd,trees:[tree]}],{web:false}),1);assert.equal(await scan(dir,file,[{cwd,trees:[tree]}],{web:false}),0)
+  delete db.habits;for(const s of Object.values(db.files))delete s.habits;db.roots={'w:\\fake\\game':[tree.toLowerCase()]};writeFileSync(file,JSON.stringify(db));assert.equal(await scan(dir,file,[{cwd,trees:[tree]}],{web:false}),1);assert.equal(await scan(dir,file,[{cwd,trees:[tree]}],{web:false}),0)
   db=JSON.parse(readFileSync(file,'utf8'));assert.equal(db.files['g/a'].habits.steps,5)
 
   // Many sessions with the same habits
@@ -51,12 +55,20 @@ try{
   // Also when another project or a helper used it
   usage.files['h/x']={created:now-D,rows:{},habits:{steps:1,used:{mcp__draw__7:1},loaded:{s5:1}}};assert.equal(find().tools.unused,0);assert.ok(!find().skills.names.includes('s5'));delete usage.files['h/x']
   // No limit that DSH refuses
-  for(const s of Object.values(usage.files))s.habits.window=1200000;assert.ok(find().limit.to>=240000);for(const s of Object.values(usage.files))s.habits.window=1000000
+  for(const s of Object.values(usage.files))s.habits.window=2000000;assert.ok(find().limit.to>=400000);for(const s of Object.values(usage.files))s.habits.window=1000000
+  // Trimmed results make a session grow slower than its steps say. The real number of summaries counts
+  {const high=find().limit.high;for(const s of Object.values(usage.files))s.habits.grown*=2;assert.ok(Math.abs(find().limit.high/high-1)<.1);for(const s of Object.values(usage.files))s.habits.grown/=2}
+  // Nor one that is above what is left for the longest answer
+  for(const s of Object.values(usage.files))Object.assign(s.habits,{window:400000,cap:128000});assert.ok((find().limit.to??0)<=206464);for(const s of Object.values(usage.files)){s.habits.window=1000000;delete s.habits.cap}
+  // Models that hold different amounts
+  usage.files['g/s1'].habits.window=200000;assert.equal(find().limit.mixed,true);usage.files['g/s1'].habits.window=1000000;assert.equal(find().limit.mixed,undefined)
   // A price step just above the limit is not crossed
   prices[model].tiers=[[250000,8,40,.4,10]];assert.ok((find().limit.to??0)<=250000);prices[model].tiers=[]
   // After a change only what started since counts. Until it is enough, nothing is recommended
-  board.tweaks=[{id:'t',at:now-D,text:'Shorter lists'}];c=find();assert.ok(Object.values(c).every(x=>x.state==='early'));assert.equal(c.limit.steps,0)
+  board.tweaks=[{id:'t',at:now-2.5*D,text:'Shorter lists'}];for(const s of Object.values(usage.files))s.created-=D;for(const r of runs)r.at-=D;c=find();assert.ok(Object.values(c).every(x=>x.state==='early'));assert.equal(c.limit.steps,0)
   add(6,now-D/2,{tools:'few',skills:'one',limit:300000,wait:0});c=find();assert.notEqual(c.limit.state,'early');assert.deepEqual([c.tools.state,c.skills.state,c.waits.state],['fine','fine','fine'],'what was changed is no idea any more');assert.equal(c.tools.unused,0)
+  // Enough steps, but too soon
+  board.tweaks[0].at=now-D;c=find();assert.ok(c.limit.steps>=300&&c.limit.hours<48);assert.ok(Object.values(c).every(x=>x.state==='early'))
   // DSH as it comes summarises late. Then the advice goes the other way
   board.tweaks=[];usage.files={};runs.length=0;add(30,now-D,{limit:0,tools:'few',skills:'one',steps:80,wait:4});c=find();assert.equal(c.limit.state,'idea');assert.equal(c.limit.at,undefined);assert.ok(c.limit.to<=500000)
   // Something put away stays known, but as such
@@ -80,7 +92,7 @@ try{
   posted=[];buttons.get('It is done, measure from now')[0].onClick();assert.deepEqual([posted[0].op,posted[0].idea],['tweak',first.id]);assert.deepEqual(posted[0].hope,[first.low,first.high])
   show(e);posted=[];buttons.get('Not for me')[0].onClick();assert.deepEqual([posted[0].op,posted[0].id],['pass',first.id])
   board.passed={[first.id]:5};out=show(answer());assert.match(out,/Put away by you/);assert.ok(buttons.get('Show again'));delete board.passed
-  board.tweaks=[{id:'t',at:now-H,text:'Shorter lists',hope:[.17,.22]}];out=show(answer(),board.tweaks);assert.match(out,/Measuring since change 1: 1 of 24 hours, 0 of 300 steps/);assert.match(out,/Expected: 17 to 22% cheaper/);assert.equal(buttons.get('Try it'),undefined);assert.doesNotMatch(out,/Nothing to save/)
+  board.tweaks=[{id:'t',at:now-H,text:'Shorter lists',hope:[.17,.22]}];out=show(answer(),board.tweaks);assert.match(out,/Measuring since change 1: 1 of 48 hours, 0 of 300 steps/);assert.match(out,/Expected: 17 to 22% cheaper/);assert.equal(buttons.get('Try it'),undefined);assert.doesNotMatch(out,/Nothing to save/)
   // An answer from before the update has no ideas
   {const {ideas:_,...old}=e;assert.doesNotMatch(show(old),/Worked out from your own sessions/)}
 }finally{rmSync(temp,{recursive:true,force:true})}

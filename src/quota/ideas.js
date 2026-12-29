@@ -4,11 +4,11 @@ import {enough} from './efficiency.js'
 const DAY=86400000,sum=(list,f)=>list.reduce((n,x)=>n+f(x),0),middle=list=>[...list].sort((a,b)=>a-b)[list.length>>1]
 // Below this share of the cost an idea is not worth the trouble. So many sessions have to show that something is not used.
 const worth=.03,sessions=20
-// Checked against a step by step replay of 355 real sessions: the short way below promised up to a quarter too much for the
-// changes it suggests. Going down from a very high limit saves more than it says.
-const careful=.75
+// Checked against a step by step replay of 355 real sessions. The short way below promised up to a quarter too much, and up to a
+// third for another limit, because a summary also has to read what is not in the cache any more. So each idea is a range.
+const careful=[.75,1],summing=[.65,.9]
 // DSH keeps the last 16% of the window word for word, and refuses to start with a limit that is not above it.
-const lowest=.2
+const lowest=.2 // At the other end it leaves room for the longest answer and 65,536 tokens, whatever the limit says.
 const limits=[100,150,200,250,300,350,400,500,600,700,800].map(x=>x*1000)
 // Tools of one plugin share the start of their names. Only such groups can be turned off together.
 const family=name=>/^mcp__(.+?)__/.exec(name)?.[1]??(name.includes('_')?name.slice(0,name.indexOf('_')):name)
@@ -55,15 +55,15 @@ function work(usage,board,project,model,now){
   all.sort((a,b)=>a.at-b.at)
   // What sessions did before the last change says nothing about how they work now.
   const since=Math.max(0,...(board.tweaks??[]).map(x=>x.at).filter(x=>x<=now)),after=all.filter(x=>x.at>=Math.max(now-7*DAY,since)),steps=sum(after,x=>x.h.steps),ready=steps>=enough.steps&&now-since>=enough.hours*3600000,list=ready?after:all.filter(x=>x.at>=now-7*DAY)
-  const early={state:'early',steps},out=checks=>({since:since||undefined,sessions:list.length,checks:checks.map(x=>({...x,...(board.passed?.[x.id]?{passed:board.passed[x.id]}:{})}))})
+  const early={state:'early',steps,...(since?{hours:(now-since)/3600000}:{})},out=checks=>({since:since||undefined,sessions:list.length,checks:checks.map(x=>({...x,...(board.passed?.[x.id]?{passed:board.passed[x.id]}:{})}))})
   if(!list.length)return out(['limit','tools','skills','waits'].map(id=>({id,...early})))
   // How summaries went. Without any, with the usual sizes.
-  const cut=list.filter(x=>x.h.sums[0]),times=sum(cut,x=>x.h.sums[0]),window=Math.max(0,...list.map(x=>x.h.window??0)),limit=times>4?middle(cut.map(x=>x.h.sums[1]/x.h.sums[0])):Math.max(window*.8,...list.map(x=>x.h.start+x.h.grown))
+  const cut=list.filter(x=>x.h.sums[0]),times=sum(cut,x=>x.h.sums[0]),window=Math.max(0,...list.map(x=>x.h.window??0)),highest=Math.min(window*.8,...list.filter(x=>x.h.window===window).map(x=>window-(x.h.cap??0)-65536)),limit=times>4?middle(cut.map(x=>x.h.sums[1]/x.h.sums[0])):Math.max(highest,...list.map(x=>x.h.start+x.h.grown))
   const kept=times?sum(cut,x=>x.h.sums[2]-x.h.sums[0]*x.h.start)/times:60000,said=times?sum(cut,x=>x.h.sums[4])/times:9000,cold=times?Math.min(1,Math.max(0,sum(cut,x=>x.h.sums[6]||x.h.sums[3])/Math.max(1,sum(cut,x=>x.h.sums[1]-x.h.sums[0]*x.front)))):.4
   for(const x of list)Object.assign(x,{kept:x.h.sums[0]?Math.max(0,x.h.sums[2]/x.h.sums[0]-x.h.start):kept,said,cold,each:x.h.grown/Math.max(1,x.h.steps-1-x.h.sums[0])})
   // Trimmed results let a session grow slower than its steps say. The real number of summaries shows by how much.
-  let growth=1;if(times>=20){let a=.1,b=2;for(let i=0;i<20;i++){growth=(a+b)/2;if(play(list,{limit,growth}).often>times)b=growth;else a=growth}}
-  const today=play(list,{limit,growth}),whole=Math.max(today.cost,sum(list,x=>x.spent)),saves=change=>{const x=(today.cost-play(list,{limit,growth,usual:today.means,...change}).cost)/whole;return {low:Math.max(0,x*careful),high:Math.max(0,x)}}
+  let growth=1;if(times>=20){let a=.1,b=2;for(let i=0;i<20;i++){const x=(a+b)/2;if(play(list,{limit,growth:x}).often>times)b=x;else a=x}growth=a}
+  const today=play(list,{limit,growth}),whole=Math.max(today.cost,sum(list,x=>x.spent)),saves=(change,[a,b]=careful)=>{const x=(today.cost-play(list,{limit,growth,usual:today.means,...change}).cost)/whole;return {low:Math.max(0,x*a),high:Math.max(0,x*b)}}
   const judged=x=>({state:x.high>=worth?'idea':'fine',...x})
 
   // The list that new sessions get now, per project. One that was made shorter since then is no idea any more.
@@ -81,7 +81,7 @@ function work(usage,board,project,model,now){
 
   // When to summarise. Among limits that save about the same, the smallest: how much a plan counts for reading is not known.
   const parts=sum(list,x=>{const r=rate(x.price,limit);return (x.h.sums[3]*r[0]+x.h.sums[4]*r[1]+x.h.sums[5]*r[2]+(x.h.sums[6]+x.h.sums[7])*r[3])/1e6})/whole,room=Math.max(...list.map(x=>x.h.start))+kept+20000
-  const step=Math.min(...list.flatMap(x=>x.price.tiers.map(t=>t[0]).filter(t=>t>=limit*.95)),Infinity),tried=limits.filter(x=>x>=Math.min(room,limit)&&x>=window*lowest&&x<=window*.8&&(x<=step)).map(at=>({at,...saves({limit:at})})),best=Math.max(0,...tried.map(x=>x.high)),pick=tried.find(x=>x.high>=best-.03)
+  const step=Math.min(...list.flatMap(x=>x.price.tiers.map(t=>t[0]).filter(t=>t>=limit*.95)),Infinity),tried=limits.filter(x=>x>=Math.min(room,limit)&&x>=window*lowest&&x<=highest&&(x<=step)).map(at=>({at,...saves({limit:at},summing)})),best=Math.max(0,...tried.map(x=>x.high)),pick=tried.find(x=>x.high>=best-.03)
   const measured=ready?undefined:early
   return out([
     {id:'limit',...(measured??{at:times>4?Math.round(limit):undefined,often:times,part:parts,window,...(new Set(list.map(x=>x.h.window).filter(Boolean)).size>1?{mixed:true}:{}),...(pick&&Math.abs(pick.at/limit-1)>.15?{to:pick.at,...judged({low:pick.low,high:pick.high})}:{state:'fine'})})},

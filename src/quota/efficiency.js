@@ -4,8 +4,9 @@ import {quarter,under} from './usage-scan.mjs'
 
 const DAY=86400000
 // What it takes to say something: steps, objectives that were worked on and hours for a verdict on a change, finished objectives and reviews
-// for their figures. In real data without a change, less than a day often looked like one.
-export const enough={steps:300,goals:5,hours:24,objectives:5,reviews:10}
+// for their figures. In real data without a change, less than two days often looked like one. settled: hours until
+// objectives that were begun and finished since a change are more than the short ones.
+export const enough={steps:300,goals:10,hours:48,objectives:5,reviews:10,settled:72}
 // Sessions differ a lot. A difference has to be so many times as large as chance makes it, and at least this part.
 const sure=3,least=.05
 const median=list=>{if(!list.length)return;const a=[...list].sort((x,y)=>x-y),i=a.length>>1;return a.length%2?a[i]:(a[i-1]+a[i])/2}
@@ -31,19 +32,19 @@ export function efficiency(usage,board,{by='day',project,model,now=Date.now()}={
   for(const [key,s] of Object.entries(usage.files)){const sid=key.slice(key.indexOf('/')+1);if(known.has(sid))push(files,sid,s);else{const id=placed(s.cwd);if(id)push(helpers,id,s)}}
   const lately=new Map(),models=new Map(),steps=[],reviews=[],done=[];let partial=0
   for(const p of chosen)for(const o of p.objectives){
-    const back=o.runs.findIndex(r=>r.returned),since=back<0?Infinity:o.runs[back].endedAt??o.runs[back].at,x={id:o.id,project:p.id,at:o.acceptedAt,first:0,rework:0,steps:0,began:o.runs[0]?.at},sessions=(helpers.get(o.id)??[]).map(s=>[s,s.created>=since,s.created]);let whole=true
+    const back=o.runs.findIndex(r=>r.returned),since=back<0?Infinity:o.runs[back].endedAt??o.runs[back].at,x={id:o.id,project:p.id,at:o.acceptedAt,first:0,rework:0,steps:0,began:o.runs[0]?.at},sessions=(helpers.get(o.id)??[]).map(s=>[s,s.created>=since,s.created,'help']);let whole=true
     o.runs.forEach((r,i)=>{
       // Only a review of work. A plan review has no version in front of it.
       if(r.target&&r.endedAt&&(r.passed||r.returned)){reviews.push({at:r.endedAt,began:o.runs.slice(0,i).findLast(x=>!x.target)?.at??r.at,returned:!!r.returned});const c=judge(r.endedAt);if(c)c[r.returned?'returned':'passed']++}
       // A check that was planned from the start and comes after the first return is no rework.
-      const list=files.get(r.sid),item=o.items[r.index],again=back>=0&&i>back&&!(item&&!item.round&&!item.advice);if(!list)whole=false;else for(const s of list)sessions.push([s,again,s.created??r.at])
+      const list=files.get(r.sid),item=o.items[r.index],again=back>=0&&i>back&&!(item&&!item.round&&!item.advice);if(!list)whole=false;else for(const s of list)sessions.push([s,again,s.created??r.at,r.role])
     })
-    for(const [s,again,began] of sessions)for(const [unit,rows] of [['day',s.rows],['quarter',s.fine??{}]])for(const [key,n] of Object.entries(rows)){
-      const [at,name,size]=key.split('|'),price=usage.prices?.[name];if(!price){if(n[4])whole=false;continue}
+    for(const [s,again,began,role] of sessions)for(const [unit,rows] of [['day',s.rows],['quarter',s.fine??{}]])for(const [key,n] of Object.entries(rows)){
+      const [at,name,size]=key.split('|'),price=usage.prices?.[name];if(!price){whole=false;continue}
       // Noon stands for the day.
       const t=unit==='day'?Math.min(now,new Date(at+'T12:00').getTime()):Number(at)*quarter,money=cost(price,Number(size),n)
       if(unit==='day'){x[again?'rework':'first']+=money;x.steps+=n[4];models.set(name,(models.get(name)||0)+n[4]);if(t>=week)lately.set(name,(lately.get(name)||0)+n[4])}
-      steps.push({t,unit,name,session:s,goal:o.id,began,cost:money,n:n[4],row:n,part:(...n)=>cost(price,Number(size),n)})
+      steps.push({t,unit,name,goal:o.id,role,began,cost:money,n:n[4],row:n,part:(...n)=>cost(price,Number(size),n)})
     }
     if(o.state==='accepted'&&!o.milestone&&o.acceptedAt&&o.runs.length){
       if(!whole){partial++;continue}
@@ -61,17 +62,28 @@ export function efficiency(usage,board,{by='day',project,model,now=Date.now()}={
   }
   // A change counts from the next session on. So everything goes by when its session began: a review by the work it looked at, and an
   // objective only when all of it was done on one side of the change.
+  const first=Math.min(...daily.map(x=>x.began))
   function side(from,to){
-    const used=daily.filter(x=>x.began>=from&&x.began<to),by=new Map();for(const x of used){const s=by.get(x.goal)??[0,0];by.set(x.goal,[s[0]+x.cost,s[1]+x.n])}
-    const hours=(Math.min(to,now)-from)/3600000,all=about(used,done.filter(x=>x.began>=from&&x.at<to),reviews.filter(x=>x.began>=from&&x.began<to)),mean=all.cost/all.steps,k=by.size
-    // How far the mean of so few objectives lies from the true one by chance, squared. Sessions of one objective are too alike to count each.
-    return [{...all,goals:k,hours},k>1?[...by.values()].reduce((n,[c,s])=>n+(c-mean*s)**2,0)*k/(k-1)/all.steps**2:0]
+    const used=daily.filter(x=>x.began>=from&&x.began<to)
+    return {used,...about(used,done.filter(x=>x.began>=from&&x.at<to),reviews.filter(x=>x.began>=from&&x.began<to)),goals:new Set(used.map(x=>x.goal)).size,hours:Math.max(0,(Math.min(to,now)-Math.max(from,first))/3600000)}
+  }
+  // A step of one role can cost twice that of another. So the time after a change is compared with what the same steps of the same roles
+  // cost before it. A role that did little before counts with the mean of all.
+  function compare(before,after){
+    const all=new Map(),add=(m,k,x)=>{const s=m.get(k)??{cost:0,n:0,goals:new Set()};s.cost+=x.cost;s.n+=x.n;s.goals.add(x.goal);m.set(k,s)};for(const x of before.used)add(all,x.role,x)
+    const mean=before.cost/before.steps,known=r=>all.get(r)?.n>=100&&all.get(r).goals.size>2,rate=r=>known(r)?all.get(r).cost/all.get(r).n:mean,now=new Map();for(const x of after.used)now.set(known(x.role)?x.role:'',(now.get(known(x.role)?x.role:'')||0)+x.n)
+    const expected=sum(after.used.map(x=>({v:x.n*rate(x.role)})),'v'),ratio=after.cost/expected,left=new Map(),right=new Map(),more=(m,k,v)=>m.set(k,(m.get(k)||0)+v)
+    // How far both sides lie from the truth by chance, worked out from how much objectives differ. Sessions of one objective are too alike to count each.
+    for(const x of before.used)more(left,x.goal,(known(x.role)?(now.get(x.role)||0)/all.get(x.role).n*(x.cost-rate(x.role)*x.n):0)+(now.get('')||0)/before.steps*(x.cost-mean*x.n))
+    for(const x of after.used)more(right,x.goal,x.cost-ratio*rate(x.role)*x.n)
+    const spread=m=>[...m.values()].reduce((n,x)=>n+x*x,0)*m.size/(m.size-1)/expected**2
+    return expected>0?{same:expected/after.steps,chance:Math.max(least,sure*Math.sqrt(spread(right)+ratio**2*spread(left)))}:{}
   }
   // Up to a week on both sides, but not past the change before or after it. With too little between two changes, they are judged as one.
   const marks=[...(board.tweaks??[])].sort((a,b)=>a.at-b.at),ok=x=>['steps','goals','hours'].every(k=>x[k]>=enough[k]),tweaks=marks.map(({id,at,text,hope},i)=>{
-    const until=k=>side(Math.max(marks[k].at-7*DAY,marks[k-1]?.at??0),marks[k].at),next=marks[i+1],[after,q]=side(at,Math.min(at+7*DAY,next?.at??Infinity));let first=i,[before,p]=until(i)
-    while(first&&!ok(before))[before,p]=until(--first)
-    return {id,at,text,...(hope?{hope}:{}),before,after,...(first<i?{first:first+1}:{}),...(next?{next:i+2}:{}),...(ok(before)&&ok(after)?{chance:Math.max(least,sure*Math.sqrt(p+q)/(before.cost/before.steps))}:{})}
+    const until=k=>side(Math.max(marks[k].at-7*DAY,marks[k-1]?.at??0),marks[k].at),next=marks[i+1],after=side(at,Math.min(at+7*DAY,next?.at??Infinity));let start=i,before=until(i)
+    while(start&&!ok(before))before=until(--start)
+    const seen=({used,...x})=>x;return {id,at,text,...(hope?{hope}:{}),before:seen(before),after:seen(after),...(start<i?{first:start+1}:{}),...(next?{next:i+2}:{}),...(ok(before)&&ok(after)?compare(before,after):{})}
   })
   const cut=(list,used)=>{const i=list.findIndex(used);return i<0?[]:list.slice(Math.min(i,list.length-7))},shown=cut(points,x=>x.steps),costs=done.map(x=>x.first+x.rework)
   return {by,model:of,enough,points:shown,quality:cut(quality,x=>x.passed||x.returned||x.finished),recent:about(daily.filter(x=>x.t>=week),done.filter(x=>x.at>=week),reviews.filter(x=>x.at>=week)),objectives:done.map((x,i)=>({...x,median:median(costs.slice(Math.max(0,i-8),i+1))})).slice(-60),finished:done.length,partial,tweaks,

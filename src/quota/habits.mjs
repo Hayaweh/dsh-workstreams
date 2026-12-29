@@ -3,7 +3,7 @@
 // s.habits: steps, start (tokens of the first request), sent (characters in front of it: system, tools, skills, all), grown,
 // sums [how often, tokens before, tokens after, then the calls: input, output, read, written, and what was written again after],
 // waits [how often, tokens sent again] for commands that ran past the cache, then the same for every other pause, used and loaded: which tools and skills, how often,
-// tools and skills: which list it had, a key in lists of the index. last, open, long and held are for reading on.
+// window and cap: what the model can hold and answer. at: how far the log was read. tools and skills: which list it had, a key in lists of the index. last, open, long and held are for reading on.
 import {createHash} from 'node:crypto'
 const wanted=/^\{"type":"(system\/message|user\/message|request\/header|request\/context|tool\/call|tool\/result|turn\/start|approval\/asked)"/
 // A pause this long is worth a look, and only a loss of so many tokens is one.
@@ -29,7 +29,7 @@ export function heard(line,s){
     if(/^skill$/i.test(d.name))try{count(h.loaded,String(JSON.parse(d.arguments).name))}catch{ /* Cut off. */ }
   }else if(type==='request/context')h.window=d.contextWindow
   else if(type==='request/header'){
-    const tools=d.header?.tools;if(!tools)return
+    const tools=d.header?.tools;h.cap=d.header?.config?.maxTokens??h.cap;if(!tools)return
     const list=Object.fromEntries(tools.map(t=>[t.name,size(t)]));h.tools=named(list);if(first)h.sent[1]=size(tools)
   }else if(type==='system/message'){if(first)h.sent[0]=words(d.message?.content)}
   else{
