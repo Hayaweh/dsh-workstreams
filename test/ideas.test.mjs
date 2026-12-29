@@ -48,6 +48,10 @@ try{
   assert.deepEqual(Object.values(find({model:'anthropic/other'})).map(x=>x.state),Array(4).fill('early'));assert.equal(find({project:'none'}).limit.state,'early')
   // One that was used once is needed
   usage.files['g/s3'].habits.used.mcp__draw__7=1;assert.equal(find().tools.unused,0);delete usage.files['g/s3'].habits.used.mcp__draw__7
+  // Also when another project or a helper used it
+  usage.files['h/x']={created:now-D,rows:{},habits:{steps:1,used:{mcp__draw__7:1},loaded:{s5:1}}};assert.equal(find().tools.unused,0);assert.ok(!find().skills.names.includes('s5'));delete usage.files['h/x']
+  // No limit that DSH refuses
+  for(const s of Object.values(usage.files))s.habits.window=1200000;assert.ok(find().limit.to>=240000);for(const s of Object.values(usage.files))s.habits.window=1000000
   // A price step just above the limit is not crossed
   prices[model].tiers=[[250000,8,40,.4,10]];assert.ok((find().limit.to??0)<=250000);prices[model].tiers=[]
   // After a change only what started since counts. Until it is enough, nothing is recommended
@@ -76,7 +80,7 @@ try{
   posted=[];buttons.get('It is done, measure from now')[0].onClick();assert.deepEqual([posted[0].op,posted[0].idea],['tweak',first.id]);assert.deepEqual(posted[0].hope,[first.low,first.high])
   show(e);posted=[];buttons.get('Not for me')[0].onClick();assert.deepEqual([posted[0].op,posted[0].id],['pass',first.id])
   board.passed={[first.id]:5};out=show(answer());assert.match(out,/Put away by you/);assert.ok(buttons.get('Show again'));delete board.passed
-  board.tweaks=[{id:'t',at:now-H,text:'Shorter lists',hope:[.17,.22]}];out=show(answer(),board.tweaks);assert.match(out,/Measuring since change 1: 0 of 300 steps/);assert.match(out,/Expected: 17 to 22% cheaper/);assert.equal(buttons.get('Try it'),undefined);assert.doesNotMatch(out,/Nothing to save/)
+  board.tweaks=[{id:'t',at:now-H,text:'Shorter lists',hope:[.17,.22]}];out=show(answer(),board.tweaks);assert.match(out,/Measuring since change 1: 1 of 24 hours, 0 of 300 steps/);assert.match(out,/Expected: 17 to 22% cheaper/);assert.equal(buttons.get('Try it'),undefined);assert.doesNotMatch(out,/Nothing to save/)
   // An answer from before the update has no ideas
   {const {ideas:_,...old}=e;assert.doesNotMatch(show(old),/Worked out from your own sessions/)}
 }finally{rmSync(temp,{recursive:true,force:true})}

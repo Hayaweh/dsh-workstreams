@@ -7,6 +7,8 @@ const worth=.03,sessions=20
 // Checked against a step by step replay of 355 real sessions: the short way below promised up to a quarter too much for the
 // changes it suggests. Going down from a very high limit saves more than it says.
 const careful=.75
+// DSH keeps the last 16% of the window word for word, and refuses to start with a limit that is not above it.
+const lowest=.2
 const limits=[100,150,200,250,300,350,400,500,600,700,800].map(x=>x*1000)
 // Tools of one plugin share the start of their names. Only such groups can be turned off together.
 const family=name=>/^mcp__(.+?)__/.exec(name)?.[1]??(name.includes('_')?name.slice(0,name.indexOf('_')):name)
@@ -52,8 +54,8 @@ function work(usage,board,project,model,now){
   }
   all.sort((a,b)=>a.at-b.at)
   // What sessions did before the last change says nothing about how they work now.
-  const since=Math.max(0,...(board.tweaks??[]).map(x=>x.at).filter(x=>x<=now)),after=all.filter(x=>x.at>=Math.max(now-7*DAY,since)),steps=sum(after,x=>x.h.steps),ready=steps>=enough.steps,list=ready?after:all.filter(x=>x.at>=now-7*DAY)
-  const early={state:'early',steps,need:enough.steps},out=checks=>({since:since||undefined,sessions:list.length,checks:checks.map(x=>({...x,...(board.passed?.[x.id]?{passed:board.passed[x.id]}:{})}))})
+  const since=Math.max(0,...(board.tweaks??[]).map(x=>x.at).filter(x=>x<=now)),after=all.filter(x=>x.at>=Math.max(now-7*DAY,since)),steps=sum(after,x=>x.h.steps),ready=steps>=enough.steps&&now-since>=enough.hours*3600000,list=ready?after:all.filter(x=>x.at>=now-7*DAY)
+  const early={state:'early',steps},out=checks=>({since:since||undefined,sessions:list.length,checks:checks.map(x=>({...x,...(board.passed?.[x.id]?{passed:board.passed[x.id]}:{})}))})
   if(!list.length)return out(['limit','tools','skills','waits'].map(id=>({id,...early})))
   // How summaries went. Without any, with the usual sizes.
   const cut=list.filter(x=>x.h.sums[0]),times=sum(cut,x=>x.h.sums[0]),window=Math.max(0,...list.map(x=>x.h.window??0)),limit=times>4?middle(cut.map(x=>x.h.sums[1]/x.h.sums[0])):Math.max(window*.8,...list.map(x=>x.h.start+x.h.grown))
@@ -65,7 +67,8 @@ function work(usage,board,project,model,now){
   const judged=x=>({state:x.high>=worth?'idea':'fine',...x})
 
   // The list that new sessions get now, per project. One that was made shorter since then is no idea any more.
-  const used={tools:new Set(all.flatMap(x=>Object.keys(x.h.used))),skills:new Set(all.flatMap(x=>Object.keys(x.h.loaded)))},fresh=all.filter(x=>x.at>=since)
+  // What any project, model or helper used is needed, whatever is chosen on the page.
+  const every=Object.values(usage.files).filter(s=>s.habits&&s.created>=now-14*DAY).map(s=>s.habits),used={tools:new Set(every.flatMap(h=>Object.keys(h.used))),skills:new Set(every.flatMap(h=>Object.keys(h.loaded)))},fresh=all.filter(x=>x.at>=since)
   function unused(kind,idle){
     const newest=fresh.filter(x=>x.h[kind]);if(!newest.length)return {id:kind,state:'early'};if(all.length<sessions)return {id:kind,state:'early',sessions:all.length,least:sessions}
     const last=newest.at(-1),has=x=>newest.findLast(y=>y.p===x.p)??last,spare=idle(Object.keys(last[kind])),tokens=(x,names)=>sum(names.filter(n=>n in x[kind]),n=>x[kind][n])*x.token
@@ -78,10 +81,10 @@ function work(usage,board,project,model,now){
 
   // When to summarise. Among limits that save about the same, the smallest: how much a plan counts for reading is not known.
   const parts=sum(list,x=>{const r=rate(x.price,limit);return (x.h.sums[3]*r[0]+x.h.sums[4]*r[1]+x.h.sums[5]*r[2]+(x.h.sums[6]+x.h.sums[7])*r[3])/1e6})/whole,room=Math.max(...list.map(x=>x.h.start))+kept+20000
-  const step=Math.min(...list.flatMap(x=>x.price.tiers.map(t=>t[0]).filter(t=>t>=limit*.95)),Infinity),tried=limits.filter(x=>x>=Math.min(room,limit)&&x<=window*.8&&(x<=step)).map(at=>({at,...saves({limit:at})})),best=Math.max(0,...tried.map(x=>x.high)),pick=tried.find(x=>x.high>=best-.03)
+  const step=Math.min(...list.flatMap(x=>x.price.tiers.map(t=>t[0]).filter(t=>t>=limit*.95)),Infinity),tried=limits.filter(x=>x>=Math.min(room,limit)&&x>=window*lowest&&x<=window*.8&&(x<=step)).map(at=>({at,...saves({limit:at})})),best=Math.max(0,...tried.map(x=>x.high)),pick=tried.find(x=>x.high>=best-.03)
   const measured=ready?undefined:early
   return out([
-    {id:'limit',...(measured??{at:times>4?Math.round(limit):undefined,often:times,part:parts,window,...(pick&&Math.abs(pick.at/limit-1)>.15?{to:pick.at,...judged({low:pick.low,high:pick.high})}:{state:'fine'})})},
+    {id:'limit',...(measured??{at:times>4?Math.round(limit):undefined,often:times,part:parts,window,...(new Set(list.map(x=>x.h.window).filter(Boolean)).size>1?{mixed:true}:{}),...(pick&&Math.abs(pick.at/limit-1)>.15?{to:pick.at,...judged({low:pick.low,high:pick.high})}:{state:'fine'})})},
     tools,skills,
     {id:'waits',...(measured??{often:sum(list,x=>x.h.waits[0]),...judged(saves({waits:false}))})}
   ])

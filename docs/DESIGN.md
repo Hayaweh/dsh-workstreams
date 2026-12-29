@@ -105,8 +105,11 @@ The page Costs shows under Efficiency whether a change to the way of working mad
 - Today's prices count for all times. Otherwise a new price would look like better or worse work.
 - One model at a time, at first the one that did most in the last week. A mix would move the line whenever another model gets more work.
 - The owner enters what he changed (`tweaks` in the board, actions `tweak` and `untweak`). Versions of Workstreams are noted by themselves (`versions`) and are a dashed line only.
-- Before and after reach up to a week, but never past the next change, so that each one is judged alone. The quarter of an hour of the change counts for neither.
-- Short times swing more than long ones. So the time after a change is compared with stretches of as many steps before it, and only what is outside all of them counts as a difference. Below 300 steps there is no verdict.
+- Before and after reach up to a week, but never past the next change, so that each one is judged alone. When there is too little between two changes for that, the later one is judged together with the earlier.
+- A change counts from the next session on. So a session goes by its start, a review by the start of the work it looked at, and an objective only counts when all of it was done on one side. Otherwise old work that comes back would look like the fault of the change.
+- Sessions differ a lot, and those of one objective are alike. So the page works out from the objectives on both sides how far apart two such times are by chance, and only three times that counts as a difference. Changes invented in real data showed what is needed: at least 300 steps, 5 objectives and 24 hours. With two days or more, none of 50 got a wrong verdict. Within one day, 2 of 43 did.
+- Figures from fewer than 10 reviews are shown as a count, and those from fewer than 5 finished objectives not at all.
+- Checks that were planned from the start are no rework, even when they come after the first return.
 - Cheaper is not better when more work comes back. So the share of reviews that sent work back, and of the cost that came after the first of them, are always on the same page. In hours these two still go by days.
 - Sessions that helped in the worktree of an objective count for it. Objectives with missing logs are left out, and the page says how many.
 
@@ -118,7 +121,9 @@ Above the changes, the page suggests what would make the work cheaper (`ideas.js
 - What an idea saves is worked out from the sessions of the user himself. Each one is played once more with the same number of steps, but with fewer tools or another limit. The way of counting is first fitted to the real number of summaries.
 - A step by step replay of 355 real sessions was up to a quarter below this. So the page shows a range from three quarters of the result to all of it, and calls it an estimate. Below 3% there is no idea.
 - DSH summarises at 80% of what a model can hold. That can be too late, and an own setting too early. So the check tries several limits. Among those that save about the same it takes the smallest, because nobody outside knows how much a plan counts for reading.
-- After a change only sessions that started since then count, and there are no ideas before 300 steps. So nothing is suggested that was done already, and there is one change at a time.
+- After a change only sessions that started since then count, and there are no ideas before 300 steps and 24 hours. So nothing is suggested that was done already, and there is one change at a time.
+- A tool or skill counts as used when any session in the projects of the board used it, whatever is chosen on the page.
+- DSH refuses a limit at or below the part it keeps word for word, 16% of the window. So none below 20% is suggested.
 - Workstreams changes no setting of DSH. **Try it** says what to do and copies it as a task for a chat. **It is done** enters the change with the saving that was expected, and the charts show what it really did.
 - A tool is only named with its whole group, the tools of one plugin, because single tools can rarely be turned off.
 - After the update, the board's sessions of the last two weeks are read once more in the background.

@@ -115,10 +115,8 @@ export function budget(dir,file,projects,shared=[]){
   function look(f){
     scan()
     const state={scanning:!!child,failed}
-    try{
-      const at=statSync(file).mtimeMs;if(at!==stamp){cache=JSON.parse(readFileSync(file,'utf8'));stamp=at}
-      return {...state,...f(cache)}
-    }catch{return state}
+    try{const at=statSync(file).mtimeMs;if(at!==stamp){cache=JSON.parse(readFileSync(file,'utf8'));stamp=at}}catch{return state}
+    try{return {...state,...f(cache)}}catch{return {...state,failed:true}}
   }
   // Spend of a period for the daily report. Nothing until the logs were read after its end, unless late.
   function spent(from,to,objectives,late){

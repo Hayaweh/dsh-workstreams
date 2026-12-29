@@ -37,13 +37,25 @@ assert.equal(new Date(eff({by:'week'}).points.at(-1).at).getDay(),1,'weeks start
 // Parts of the cost add up
 {const e=efficiency({files:{'g/a1':{rows:{[[day(now),'anthropic/m',0,cwd].join('|')]:[1e6,1e6,1e6,1e6,2]},cwd}},prices},board,{now}),x=e.points.at(-1);near(x.written,5);near(x.output,2);near(x.carried,3);assert.equal(x.context,3e6)}
 
-// Before and after a change: up to the next change, without the quarter of an hour of the change itself
-usage.files={};g.objectives=[done('z',now-D,[run('z',now-12*D)])];o.objectives=[];const at=now-2*D+5*60000
-for(let i=0;i<12;i++)spend('z',now-9*D+i*12*H,400,i%2?1:1.2);spend('z',at,50,9);spend('z',at+H,400,.8);board.tweaks=[{id:'t',at,text:'Shorter lists'}]
-{const [t]=eff().tweaks;assert.equal(t.after.steps,400);near(t.after.cost,320);assert.ok(t.before.steps>enough.steps);assert.ok(t.usual.low>=.99&&t.usual.high<=1.21,'only equally long stretches before it');assert.ok(t.usual.stretches>4)}
-board.tweaks.push({id:'u',at:at+30*60000,text:'Another'});{const [t,u]=eff().tweaks;assert.equal(t.after.steps,0,'the next change ends it');assert.equal(t.usual,undefined);assert.equal(u.after.steps,400);assert.equal(u.before.steps,0,'nothing from before the other change')}
-// Older than the quarters are kept: whole days, without the day of the change
-usage.fine=now;board.tweaks=[{id:'t',at,text:'Shorter lists'}];{const [t]=eff().tweaks;assert.equal(t.after.steps,0);assert.ok(t.before.steps>=enough.steps)}
+// A check that was planned from the start is no rework, one that was added for the next round is. A model without a price leaves the objective out
+usage.files={};o.objectives=[];for(const x of ['p1','p2','p3','p4'])spend(x,now-2*D,1,1);const planned=done('p',now-D,[run('p1',now-2*D),run('p2',now-2*D,{index:1,target:'x',returned:true}),run('p3',now-2*D,{index:2}),run('p4',now-2*D,{index:3,target:'x',passed:true})],{items:[{},{},{round:2},{}]});g.objectives=[planned]
+{const [x]=eff().objectives;near(x.first,3);near(x.rework,1)} spend('p1',now-2*D,1,1,{model:'local/free'});{const e=eff();assert.equal(e.finished,0);assert.equal(e.partial,1)}
+
+// Before and after a change goes by when a session began. Ten objectives a day, one session of 60 steps each
+const at=now-3*D;let made=0;function week(from,days,each,more={}){for(let i=0;i<days*10;i++){const t=from+i*D/10,id='c'+made++;spend(id,t,60,each*(1+(i%5-2)/20));g.objectives.push(done(id,t+H,[run(id,t),run(id+'r',t+H/2,{index:1,target:'x',passed:i%4>0,returned:i%4===0})],{items:[{},{}],...more}));usage.files['g/'+id+'r']={rows:{},cwd,created:t+H/2}}}
+usage.files={};g.objectives=[];week(at-7*D,7,1);week(at,3,.7);board.tweaks=[{id:'t',at,text:'Shorter lists'}]
+{const [t]=eff().tweaks;assert.deepEqual([t.before.steps,t.after.steps,t.before.goals,t.after.hours],[4200,1800,70,72]);near(t.after.cost/t.after.steps,.7);assert.ok(t.chance>=.05&&t.chance<.15);assert.equal(t.after.reviews,30)}
+// Work from before it that ends, or comes back, after it says nothing about the change
+{const old='old';spend(old,at-H,500,5);spend(old,at+H,500,5);g.objectives.push(done(old,at+5*H,[run(old,at-H,{endedAt:at+2*H}),run('oldr',at+3*H,{index:1,target:'x',returned:true})],{items:[{},{}]}));usage.files['g/oldr']={rows:{},cwd,created:at+3*H}
+  const [t]=eff().tweaks;assert.deepEqual([t.after.steps,t.after.reviews,t.after.objectives],[1800,30,30]);assert.deepEqual([t.before.steps,t.before.reviews,t.before.objectives],[5200,71,70]);g.objectives.pop();delete usage.files['g/old']}
+// Two changes close together are judged as one, and the first says that it was cut short. Far apart, each stands alone
+board.tweaks=[{id:'s',at:at-2*H,text:'First'},{id:'t',at,text:'Second'}];{const [s,t]=eff().tweaks;assert.equal(s.chance,undefined);assert.equal(s.next,2);assert.equal(t.first,1);assert.ok(t.before.steps>4000&&t.chance)}
+board.tweaks[0].at=at-3*D;{const [s,t]=eff().tweaks;assert.ok(s.chance&&t.chance);assert.equal(t.first,undefined);assert.equal(t.before.steps,1800,'nothing from before the other change')}
+// A change that is older than the quarters of an hour works the same, and a day is needed
+board.tweaks=[{id:'t',at,text:'Shorter lists'}];usage.fine=now;assert.equal(eff().tweaks[0].after.steps,1800);assert.equal(efficiency(usage,board,{now:at+20*H}).tweaks[0].chance,undefined)
+// Seven whole days, at any time of the day
+for(const h of [1,11,13,23])assert.equal(efficiency(usage,board,{now:new Date(2026,11,24,h).setMinutes(30)}).recent.steps>=0,true)
+{const a=new Date(2026,11,24,11,59).getTime(),b=new Date(2026,11,24,12,1).getTime(),of=now=>{const e=efficiency(usage,board,{now});return e.recent.steps-e.points.at(-1).steps};assert.equal(of(a),of(b),'noon is no border')}
 // A clock change makes no column double or lost
 {const spring=new Date(2027,2,30,12).getTime(),starts=efficiency({files:{'g/z':{rows:{[[day(spring-6*D),'anthropic/m',0,cwd].join('|')]:[1,0,0,0,1]},cwd}},prices},board,{now:spring}).points.map(x=>day(x.at));assert.equal(new Set(starts).size,starts.length)}
 
@@ -67,7 +79,10 @@ function drawn(e){
 }
 assert.match(drawn().out,/Reading your session history/);assert.match(drawn({points:[]}).out,/Reading your session history/,'an answer from an older version')
 const page=(after,more={})=>{const e=eff();e.tweaks[0].after={...e.tweaks[0].after,...after};return drawn({...e,...more})}
-{const {out,count}=page({});assert.match(out,/Shorter lists/);assert.match(out,/cheaper per step, and lower than ever before/);assert.equal(count.good,1);assert.equal(count.flag,2,'none where every objective was finished after it');assert.equal(count.flagNo,1)}
-assert.match(page({cost:440}).out,/inside the usual ups and downs/);assert.match(page({cost:900}).out,/more expensive per step, and higher than ever before/);assert.match(page({steps:120}).out,/Too early to say: 120 of 300 steps/)
+{const {out,count}=page({});assert.match(out,/Shorter lists/);assert.match(out,/30% cheaper per step\. Chance alone makes up to/);assert.equal(count.good,1);assert.equal(count.flag,3);assert.equal(count.flagNo,1)}
+assert.match(page({cost:1750}).out,/3% cheaper per step\. Up to \d+% can be chance, so this is no clear difference/);assert.match(page({cost:4000}).out,/122% more expensive per step\. Chance alone/);{const {out}=page({steps:120,hours:3.7,goals:2,reviews:2,returned:2});assert.match(out,/Too early to say: 3 of 24 hours, 120 of 300 steps, 2 of 5 objectives/);assert.match(out,/2 of 2/);assert.doesNotMatch(out,/→ {1,3}100%/)}
+board.tweaks=[{id:'s',at:at-2*H,text:'First'},{id:'t',at,text:'Second'}];{const {out}=drawn(eff());assert.match(out,/Change 2 came too soon to judge this one alone/);assert.match(out,/Together with change 1: 30% cheaper/)}
+// The model says for what it counts
+assert.doesNotMatch(drawn(eff()).out,/Only the cost per step is for the chosen model/);assert.match(drawn({...eff(),models:['a/b','c/d']}).out,/Only the cost per step is for the chosen model/);assert.match(drawn({...eff(),failed:true}).out,/could not be read/)
 {const {out,count}=page({},{points:[],quality:[],objectives:[],tweaks:[]});assert.match(out,/No work in this time/);assert.match(out,/No finished objectives yet/);assert.equal(count.flag,undefined)}
 console.log('PASS efficiency: first try and rework, helpers, models, hours to weeks, before and after a change, checks and the page')
