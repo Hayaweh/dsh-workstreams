@@ -1,10 +1,9 @@
 // The fix round. Small faults that the reviews let pass are fixed before the work is finished, by the roles that did the work.
 // What needs a role that this team does not have stays on the list of known gaps, for an objective of its own.
-import {artist} from './milestone.js'
+import {areas,inArea,endings} from './jobs.js'
 
 const low=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 const checker=/\b(?:review|reviewer|qa|quality assurance|tester|checker|adviser|integrator)\b/
-const art=/\.(?:glb|gltf|blend|fbx|obj|usd[acz]?)\b/i
 const usual=x=>!x.merge&&!x.plan&&!x.advice&&!x.sift&&!x.mend&&x.selection&&!['regrouped','dropped'].includes(x.result)
 const byRole=items=>[...new Map(items.map(x=>[low(x.role),x])).values()]
 const family=(p,o)=>[...p.objectives.filter(x=>x.parent===o.id),o]
@@ -13,23 +12,23 @@ const family=(p,o)=>[...p.objectives.filter(x=>x.parent===o.id),o]
 export const makers=(p,o,judging)=>byRole(family(p,o).flatMap(x=>x.items).filter(x=>usual(x)&&!judging(x)))
 
 /** Who can fix each gap: a Map from its key to {by:role} or {needs:role}. The review named the role, or the check of the gaps did. */
-export function hands(p,o,list,judging){
+export function hands(p,o,list,judging,jobs){
   const team=makers(p,o,judging),out=new Map()
   for(const g of list){
-    const said=o.sifted?.needs?.[g.key]??g.fixer,name=low(said),own=g.from.items.findLast(x=>usual(x)&&!judging(x)),artists=team.find(artist)
+    const said=o.sifted?.needs?.[g.key]??g.fixer,name=low(said),own=g.from.items.findLast(x=>usual(x)&&!judging(x)),area=areas(jobs).find(j=>j.files&&endings(j).test(g.where))
     const named=name&&(team.find(x=>low(x.role)===name)??team.find(x=>(' '+name+' ').includes(' '+low(x.role)+' ')))
     if(!team.length)continue
     if(name&&!named&&!checker.test(name))out.set(g.key,{needs:said})
-    // Only the 3D Artist changes 3D files, whatever the review says.
-    else if(art.test(g.where)&&!artist(named||own||team.at(-1)))out.set(g.key,artists?{by:artists.role}:{needs:'3D Artist'})
+    // Files that belong to one job, such as 3D models, are changed by nobody else, whatever the review says.
+    else if(area&&!inArea(named||own||team.at(-1),area)){const its=team.find(x=>inArea(x,area));out.set(g.key,its?{by:its.role}:{needs:area.name})}
     else out.set(g.key,{by:(named||own||team.at(-1)).role})
   }
   return out
 }
 
 /** The steps of a fix round for these gaps, or none. again: brings the reviews of finished work back. */
-export function mendSteps(p,o,list,judging,again){
-  const who=hands(p,o,list,judging),todo=list.filter(g=>who.get(g.key)?.by),team=makers(p,o,judging).filter(x=>todo.some(g=>who.get(g.key).by===x.role))
+export function mendSteps(p,o,list,judging,again,jobs){
+  const who=hands(p,o,list,judging,jobs),todo=list.filter(g=>who.get(g.key)?.by),team=makers(p,o,judging).filter(x=>todo.some(g=>who.get(g.key).by===x.role))
   if(!todo.length)return []
   // The reviews of the parts that these gaps are from. What came before the first change looked into something, it did not check the work.
   const from=new Set(todo.map(g=>g.from)),checks=byRole(family(p,o).filter(x=>from.has(x)).flatMap(x=>{const at=x.items.findIndex(y=>usual(y)&&!judging(y));return at<0?[]:again(x.items.slice(at+1),1,true)}))

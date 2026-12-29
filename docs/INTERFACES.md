@@ -169,7 +169,7 @@ From another plugin, use DSH's `tools/pre-execute` event in the same way.
 
 Workstreams registers the tool `test_slot`, so that full test suites do not slow each other down. Every DSH session can use it.
 
-In a team, only **QA** runs the full suite, once, on the finished work. Without QA, the last role does, if the change can break something elsewhere. Everybody else runs only the tests for what they change. If one of them asks for the slot, the tool turns it away, unless it says in `why` that repairing or changing the suite itself is its assignment. Sessions outside a team are never turned away. A role counts as QA if it is read only and has "QA", "Quality Assurance" or "Tester" in its name.
+In a team, only **QA** runs the full suite, once, on the finished work. Without QA, the last role does, if the change can break something elsewhere. Everybody else runs only the tests for what they change. If one of them asks for the slot, the tool turns it away, unless it says in `why` that repairing or changing the suite itself is its assignment. Sessions outside a team are never turned away. A role counts as QA if its job is of the kind "tests".
 
 - `run` with `command`, and optionally `description` and `workdir`: the command waits in line and starts by itself, as a background job of DSH's own shell tool, in the session's sandbox. The slot is free again as soon as the process has ended, with any result. DSH then tells the session, also when it has ended its turn. Each command is one place in line.
 - `take` and `done`: for a run that cannot be one command. The slot also goes back when the turn ends, when the time is up, or when others wait and no command of the session has run for five minutes.
@@ -317,7 +317,8 @@ A session that ends with `BLOCKED` because a role is missing puts this block bef
 ````
 
 - `steps` lists every session still to come, in order. The role that asks leaves itself out if its part is finished.
-- A role is looked up in the objective first, then in the team library. Without `task` it keeps the one it has. `model` (and `effort`) asks for another model, for example `"model":"gpt-6.3-astra"` for a step that has to hear something. The step then has no fallback models, and waits if that model has no quota. A role found in neither needs `mandate`, and may have `scope`.
+- A role is looked up in the objective first, then in the team library. Without `task` it keeps the one it has. `model` (and `effort`) asks for another model, for example `"model":"gpt-6.3-astra"` for a step that has to hear something. The step then has no fallback models, and waits if that model has no quota. A role found in neither needs `mandate`, and may have `scope` and `job`.
+- `job` of a new role is one from the owner's list. If none fits, `jobKind` (`makes`, `checks`, `tests` or `researches`) and `jobFor` (when to use it, one sentence) describe a new one, which joins the list when he approves. Without `job`, it follows from the name and the scope. A known role keeps the job it has.
 - `"on":"Laptop"` binds a step to one computer, for work that can only be done there. A step keeps the computer it was bound to. If the name is unknown or the owner's exceptions speak against it, the step stays unbound and the reason is shown (`adrift`).
 - A role without a model gets the one that kind of role used last. If there is none, the owner chooses it.
 - Agents do not always keep to this form. Also read: simple YAML, a bare list of sessions, raw line breaks and Windows paths in texts, extra commas, and a `json` or `yaml` block that holds such a team. A role found in neither place, without `mandate`, gets its `task` as its responsibilities.

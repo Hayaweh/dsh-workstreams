@@ -53,7 +53,7 @@ ${others?`\nWork that is planned or under way in this project:\n${others}\n`:''}
 Your worktree has the finished work of ${o.key}. ${tip?`The project itself may have moved on since: its latest version is commit ${tip.slice(0,12)}, read it with git show ${tip.slice(0,12)}:<path> or git diff HEAD ${tip.slice(0,12)} -- <path>. A gap that is fixed there counts as fixed too. `:''}
 Look at the code, the documents or the assets for every number. Leave a gap on the list if you are not sure. Put your result just before the last line, as one block in exactly this form (valid JSON, empty lists are fine). Name only gaps that come off the list, and those that need somebody else:
 \`\`\`gaps
-{"fixed":[{"gap":3,"why":"what fixed it and where you saw it, one line"}],"same":[{"gap":7,"as":2}],"planned":[{"gap":9,"in":"${p.key}-12"}],"needs":[{"gap":4,"role":"3D Artist"}]}
+{"fixed":[{"gap":3,"why":"what fixed it and where you saw it, one line"}],"same":[{"gap":7,"as":2}],"planned":[{"gap":9,"in":"${p.key}-12"}],"needs":[{"gap":4,"role":"role title"}]}
 \`\`\`
 fixed: it is not there any more. same: it is the same fault as another number, also in other words or with another place; two faults in one file are not the same. planned: an objective from the list above already covers all of it. needs: it stays on the list, but nobody in the team that did this work can fix it. Name the role that is missing, or Owner if only he can do or decide it.${team.length?` The roles of the team that make changes: ${team.join(', ')}.`:''}`
 }

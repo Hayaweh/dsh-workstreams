@@ -21,6 +21,7 @@ Build a team once and use it for every job it fits. Each role has its own respon
 - **Or use one model at several efforts.** High effort to think out the approach, medium to build it, low for a quick fix. You spend your quota where it matters.
 - **Name fallback models.** If a role's model is out of quota, the next one on its list takes over, so work does not stand still.
 - **Decide who may change files.** For each role, you choose whether it can write to the workspace or only read it.
+- **Say what each role does.** Every role has a job that makes, checks, tests or researches. Add jobs of your own, such as a translator or a legal reviewer, and planners use them.
 - **Start from a template,** such as a feature team, 3D art or an investigation, and make it your own. A project can have its own version of a team.
 - **The planner picks from your teams.** If none fits, it proposes a new one, which is saved for next time. It never chooses the model of a new team: you do, before anything starts.
 - **A team can say who is missing.** If an engineer finds that the job needs a 3D artist, it suggests the new line-up and you approve it with one click.

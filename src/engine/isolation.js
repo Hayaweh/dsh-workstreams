@@ -115,9 +115,8 @@ export async function branches(cwd){
   const all=out.split('\n').filter(Boolean).map(l=>l.split(' ')).filter(x=>!x[3]&&!x[0].startsWith('refs/heads/workstreams/')).map(([ref,sha,date])=>({ref,sha,date,name:short1(ref)}))
   return all.filter(x=>x.ref.startsWith('refs/heads/')||!all.some(y=>y.ref.startsWith('refs/heads/')&&y.sha===x.sha)).slice(0,300).map(({ref,name,date})=>({ref,name,date}))
 }
-const models3d=/\.(blend|glb|gltf|fbx|obj|dae|usd[acz]?|abc|stl|ply)$/i
-/** 3D files that one commit changed. */
-export const art=async(cwd,sha)=>(await git(cwd,'diff-tree','--no-commit-id','--name-only','-r','-z',sha)).split('\0').filter(f=>models3d.test(f))
+/** Files with certain endings that one commit changed. */
+export const touched=async(cwd,sha,like)=>(await git(cwd,'diff-tree','--no-commit-id','--name-only','-r','-z',sha)).split('\0').filter(f=>like.test(f))
 /** The folder for throwaway copies and builds of the current step, empty. It hides itself from Git, and the dot hides it from most
  *  build tools. A project that has one of its own keeps it, and this one is then not there. */
 export async function scratch(cwd){

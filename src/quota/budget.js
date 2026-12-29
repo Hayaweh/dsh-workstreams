@@ -2,6 +2,7 @@ import {execFile} from 'node:child_process'
 import {readFileSync,statSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {resolve} from 'node:path'
+import {kindOf as work} from '../engine/jobs.js'
 import {day,under,sharing,quarter} from './usage-scan.mjs'
 import {tested} from './test-time.mjs'
 import {account} from './quota.js'
@@ -14,7 +15,7 @@ export function cost(price,step,n){
   return (n[0]*r[0]+n[1]*r[1]+n[2]*r[2]+n[3]*r[3])/1e6
 }
 // What a session was for, as on the Timeline.
-export const kindOf=(o,r)=>r.vets?'review':r.index<0||o.items[r.index]?.plan&&r.role===o.items[r.index].role?'plan':r.access?.sandbox==='read-only'?'review':'edit'
+export const kindOf=(o,r)=>r.vets?'review':r.index<0||o.items[r.index]?.plan&&r.role===o.items[r.index].role?'plan':work(o.items[r.index]??{role:r.role,scope:r.access?.sandbox==='read-only'?'read only':''})!=='make'?'review':'edit'
 // Which project a folder belongs to, and which one a session in a shared folder most likely worked on.
 function owners(db,projects){
   const roots=projects.flatMap(p=>{const home=resolve(p.cwd).toLowerCase();return [home,...(db.roots?.[home]??[])].map(top=>[top,p.id])}).sort((a,b)=>b[0].length-a[0].length)

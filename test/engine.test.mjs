@@ -53,7 +53,7 @@ try{
   ctx.permissionPresets={resolve:()=>({sandbox:'read-only',approval:'ask'}),current:()=>sandbox,set:(session,mode)=>{assert.equal(session.id,'session-0');assert.equal(mode,'read-only');sandbox=mode}}
   await act('recheck');await app.tick();assert.match(prompts[0],/Important decisions/);assert.equal(sandbox,'read-only')
   const items=['Engineer','Review'].map(role=>({role,task:role,mandate:'Focused work',selection}))
-  message=JSON.stringify(items.map((x,i)=>({...x,scope:['full access','read only'][i]})));await app.tick();await app.tick();assert.equal(obj().state,'staffing');assert.deepEqual(obj().items.map(x=>x.scope),[undefined,'read only']);assert.match(prompts[0],/reviewers and QA are "read only"/);assert.equal(prompts.length,1);assert.equal(obj().items[0].selection,undefined)
+  message=JSON.stringify(items.map((x,i)=>({...x,scope:['full access','read only'][i]})));await app.tick();await app.tick();assert.equal(obj().state,'staffing');assert.deepEqual(obj().items.map(x=>x.scope),[undefined,'read only']);assert.match(prompts[0],/roles that check, test or research are "read only"/);assert.equal(prompts.length,1);assert.equal(obj().items[0].selection,undefined)
   await act('approve',{items,preset:'Default'});assert.equal(app.db.presets.length,1)
   const specialist={role:'QA',mandate:'Check results',scope:'read only',tools:'read only',count:2}
   await act('savePreset',{name:'Default',roles:[specialist]});assert.equal(app.db.presets.length,2)

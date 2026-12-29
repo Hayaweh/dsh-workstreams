@@ -2,6 +2,23 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.7.0 - 2026-12-29
+
+### New
+
+- **Every role has a job.** The job says what a role does: it makes something, checks it, tests it or researches. Its name, scope, model and tools no longer change how Workstreams treats it. Your roles and running plans got jobs from their names and scopes: check them under **Teams → Roles**, where you can also change the job of several roles at once.
+- **A list of jobs that you can extend.** Under **Teams → Jobs** you add jobs of your own, such as a translator or a legal reviewer. Choose what kind of work it is, and it works like the built-in ones.
+- **Work that belongs to one job.** A job can have work that no other role may do, with the file types that go with it, and instructions for every role with that job. The rule that 3D art goes to the 3D Artist is now such a setting. Change it, remove it, or make your own.
+
+### Better
+
+- **Planners choose by job.** They first decide which jobs the work needs, then take roles that have them. They can suggest a new job for a new role, which always waits for you.
+- **Planners may use roles with full access like any other.** Plans with such roles still wait for you.
+
+### Fixed
+
+- **Reviewers with full access review again.** A reviewer was only recognised by its read-only scope. With more rights it could not send work back, and later findings went to the reviewer instead of the role that made the work.
+
 ## 0.6.1 - 2026-12-29
 
 ### Better

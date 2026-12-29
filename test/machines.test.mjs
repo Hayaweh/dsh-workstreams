@@ -152,7 +152,7 @@ try{
   console.log('PASS a step that is bound to a computer runs there and nowhere else')
 
   // QA here writes notes, sends the work back and commits nothing. The next step over there gets them, and what changes on both sides is joined
-  {const step=(role,scope,on)=>({...b.items[0],role,scope,task:role+' does it',on}),there1=()=>there.started.some(x=>x[0]===w.live?.sid);await act('plan',null,{goal:'Joint',selection:claude,preset:''});const w=by('Joint');await till(()=>w.live,'planner w');say(w.live.host?there:here,w.live.sid,plan('Do','Look'));await till(()=>w.state==='staffing','plan w')
+  {const step=(role,scope,on)=>({...b.items[0],role,job:role,scope,task:role+' does it',on}),there1=()=>there.started.some(x=>x[0]===w.live?.sid);await act('plan',null,{goal:'Joint',selection:claude,preset:''});const w=by('Joint');await till(()=>w.live,'planner w');say(w.live.host?there:here,w.live.sid,plan('Do','Look'));await till(()=>w.state==='staffing','plan w')
     await act('approve',w.id,{items:[step('Engineer','workspace edits',m.id),step('QA','workspace edits','')],preset:''});await till(there1,'engineer w');writeFileSync(join(w.live.cwd,'log.md'),'# Log\n\n- Built\n');writeFileSync(join(w.live.cwd,'code.js'),'1\n');say(there,w.live.sid,'Done\nWORK_DONE')
     await till(()=>w.live?.role==='QA'&&here.started.some(x=>x[0]===w.live.sid),'qa w');assert.equal(w.live.host,undefined);writeFileSync(join(w.tree.cwd,'qa.md'),'It leaks\n');say(here,w.live.sid,'It leaks\nCHANGES_NEEDED')
     await till(there1,'engineer w2');assert.equal(readFileSync(join(w.live.cwd,'qa.md'),'utf8'),'It leaks\n','the notes went along');assert.equal(git(w.tree.cwd,'status','--porcelain'),'')

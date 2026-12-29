@@ -290,26 +290,36 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   let drained=[],askedAt=0
   const everyModel=models=>[...models,...drained.filter(m=>!offered(models,m))],left=m=>!m?' · not available now':m.empty?' · no quota now':m.left===null?'':' · '+m.left+'%'
   // What a role works with, apart from what it is for: its model, then its rights.
-  const using=x=>h('div',{className:'using'},h('b',{className:x.selection?'':'open'},x.selection?x.selection.model:'Model chosen at staffing'),x.selection?.reasoningEffort&&h('span',null,x.selection.reasoningEffort),x.fallbacks?.length>0&&h('span',null,'then '+x.fallbacks.map(s=>s.model).join(', ')),h('span',null,x.scope==='read only'?'Read only':x.scope==='full access'?'Full access':'May edit files'),x.tools&&h('small',null,x.tools))
+  const using=x=>h('div',{className:'using'},jobTag(x),h('b',{className:x.selection?'':'open'},x.selection?x.selection.model:'Model chosen at staffing'),x.selection?.reasoningEffort&&h('span',null,x.selection.reasoningEffort),x.fallbacks?.length>0&&h('span',null,'then '+x.fallbacks.map(s=>s.model).join(', ')),h('span',null,x.scope==='read only'?'Read only':x.scope==='full access'?'Full access':'May edit files'),x.tools&&h('small',null,x.tools))
   // The role library: every role once, whichever teams have it. Roles without a team are in db.roles.
-  let single1=[]
+  let single1=[],jobs1=[]
+  // What a step does. The job of its role says it, not the name or the rights. Steps that Workstreams adds itself have a fixed kind.
+  const workOf=x=>!x||x.merge?'make':x.plan||x.advice||x.sift?'research':x.kind??(x.scope==='read only'?'check':'make')
+  const trades={make:['Makes','#24ae8b','Changes the work. Findings come back to it.'],check:['Checks','#528ff2','Passes the work or sends it back.'],test:['Tests','#9a7ce8','Like Checks, and runs the full test suite once at the end.'],research:['Researches','#e59641','Delivers a report and changes nothing.']}
+  const jobNamed=name=>jobs1.find(j=>j.name.toLowerCase()===String(name??'').trim().toLowerCase())
+  const jobTag=x=>x.job||x.kind?h('span',{className:'jobTag',style:{'--tone':trades[workOf(x)][1]},title:trades[workOf(x)][0]+': '+trades[workOf(x)][2]},x.job||trades[workOf(x)][0]):null
+  const jobPick=(x,set)=>{
+    const own=jobNamed(x.job),kind=own?.kind??x.kind
+    return h('div',{className:'jobPick'},select('Choose a job',[...(x.job&&!own?[[x.job,x.job+' · '+(trades[x.kind]?.[0]??'')+(x.jobFor?' · new':' · not in the list')]]:[]),...jobs1.map(j=>[j.name,j.name+' · '+trades[j.kind][0]])],own?.name??x.job??'',name=>{const j=jobNamed(name);set(j?{job:j.name,kind:j.kind,jobFor:undefined}:name?{job:name}:{job:undefined,kind:undefined,jobFor:undefined})},'Job'),
+      kind&&h('small',{className:kind==='make'&&x.scope==='read only'?'warn':''},kind==='make'&&x.scope==='read only'?'This job changes the work, but the role may only read.':trades[kind][2]))
+  }
   const roleBook=(presets,single,projects=[])=>{
     const book=new Map(),low=s=>s.trim().toLowerCase(),entry=r=>{const k=low(r.role);if(!book.has(k))book.set(k,{role:r,copies:[],teams:[],steps:0});return book.get(k)}
     for(const t of presets)for(const r of t.roles){const e=entry(r);e.copies.push(r);if(!e.teams.includes(t))e.teams.push(t);if(!e.role.selection&&r.selection)e.role=r}
     for(const r of single)entry(r).copies.push(r)
     for(const p of projects)for(const o of p.objectives)for(const x of o.items)if(!x.merge&&!x.plan&&!x.sift){const e=book.get(low(x.role));if(e)e.steps++}
-    const parts={responsibilities:r=>r.mandate.trim(),model:r=>withEffort(r.selection)+chained(r),rights:r=>r.scope==='inherit'?'workspace edits':r.scope||'workspace edits','tool instructions':r=>r.tools||''}
+    const parts={responsibilities:r=>r.mandate.trim(),model:r=>withEffort(r.selection)+chained(r),job:r=>r.job||'',rights:r=>r.scope==='inherit'?'workspace edits':r.scope||'workspace edits','tool instructions':r=>r.tools||''}
     return [...book.values()].map(e=>({...e,differs:Object.keys(parts).filter(k=>new Set(e.copies.map(parts[k])).size>1)})).sort((a,b)=>b.teams.length-a.teams.length||b.steps-a.steps||a.role.role.localeCompare(b.role.role))
   }
   // What a change for several roles at once does to each. model: '' keeps it, 'none' leaves it to staffing, else provider and name.
   // effort: '' keeps it if the new model has it, 'default' takes the model's own. unfit: roles whose model does not have this effort.
   // scope: '' keeps the rights. tools: '' keeps the instructions, 'none' removes them, 'set' and 'add' use text. long: roles it does not fit.
-  const idle={model:'',effort:'',scope:'',tools:'',text:''},rightsOf={inherit:'DSH default','read only':'Read only','workspace edits':'Workspace edits',[wide]:'Full access'}
+  const idle={model:'',effort:'',scope:'',tools:'',text:'',job:''},rightsOf={inherit:'DSH default','read only':'Read only','workspace edits':'Workspace edits',[wide]:'Full access'}
   const nameOf=s=>s.provider+'\n'+s.model
-  const remix=(entries,{model,effort,scope,tools,text},pool)=>{
+  const remix=(entries,{model,effort,scope,tools,text,job},pool)=>{
     const changes=[],unfit=[],long=[],line=(text||'').trim()
     for(const e of entries){const seen=new Set(),was=e.role.role;for(const x of e.copies){
-      const from={selection:x.selection||null,scope:x.scope||'inherit',tools:x.tools||''},k=JSON.stringify(from);if(seen.has(k))continue;seen.add(k)
+      const from={selection:x.selection||null,scope:x.scope||'inherit',tools:x.tools||'',job:x.job||''},k=JSON.stringify(from);if(seen.has(k))continue;seen.add(k)
       const to={},s=from.selection,aim=model==='none'?null:model?pool.find(m=>nameOf(m)===model):s
       if(model==='none'){if(s)to.selection=null}
       else if(aim&&(model||effort)){
@@ -321,6 +331,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
           if(!s||!sameOne(s,next)||(own||'')!==(level||''))to.selection=next
         }
       }
+      if(job&&job!==from.job)to.job=job
       if(scope&&scope!==from.scope)to.scope=scope
       const now=from.tools,said=tools==='none'?'':!line||!tools?now:tools==='set'||!now?line:now.includes(line)?now:now+(/[.;!?]$/.test(now)?' ':'. ')+line
       if(said.length>400)long.push(was);else if(said!==now)to.tools=said
@@ -365,10 +376,11 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     return [...local,...db.presets.filter(x=>!x.project&&!local.some(y=>y.name===x.name))]
   }
   const blank=()=>({role:'',mandate:'',task:'',count:1})
+  const lineList1=s=>s.split(/[\s,;]+/).map(x=>x.replace(/^\*?\./,'').toLowerCase()).filter(Boolean)
   const teamCSS=`
   .wsb.wsb input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;position:relative;box-sizing:border-box;width:36px;min-width:36px;height:20px;min-height:0;margin:0;padding:0;border:0;border-radius:20px;background:color-mix(in srgb,var(--quiet) 38%,transparent);cursor:pointer;transition:background .15s}.wsb.wsb input[type=checkbox]:before{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}.wsb.wsb input[type=checkbox]:checked{background:#2f9e6d}.wsb.wsb input[type=checkbox]:checked:before{left:19px}.wsb.wsb input[type=checkbox]:disabled{opacity:.5;cursor:default}@media(prefers-reduced-motion:reduce){.wsb.wsb input[type=checkbox],.wsb.wsb input[type=checkbox]:before{transition:none}}
   .wsb .using{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:12px}.wsb .using b{padding:3px 10px;border-radius:99px;font-weight:650;color:color-mix(in srgb,var(--tone,#528ff2) 60%,CanvasText);background:color-mix(in srgb,var(--tone,#528ff2) 17%,transparent)}.wsb .using b.open{font-weight:500;color:var(--quiet);background:none;border:1px dashed var(--edge)}.wsb .using span{padding:3px 9px;border-radius:99px;border:1px solid var(--edge);color:var(--quiet)}.wsb .using small{flex:1 1 100%;margin:0}
-  .wsb .segments{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--edge);border-radius:12px;background:var(--surface)}.wsb .segments button{display:flex;align-items:center;gap:8px;margin:0;border-color:transparent;background:none;border-radius:9px;padding:7px 14px}.wsb .segments .on{background:color-mix(in srgb,#528ff2 18%,transparent);font-weight:600}.wsb .role1 .in{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}.wsb .role1 .line{border-bottom:0}.wsb .teams label.tick{display:flex;grid-template-columns:none;align-items:center;gap:10px;margin:0;min-width:0;cursor:pointer}.wsb.wsb.wsb .tick input[type=checkbox]{appearance:auto;-webkit-appearance:auto;width:18px;min-width:18px;height:18px;border-radius:4px;background:none;accent-color:#528ff2}.wsb.wsb.wsb .tick input[type=checkbox]:before{content:none}.wsb .tick h2{overflow-wrap:anywhere}.wsb .role1.ticked{border-color:#528ff2;box-shadow:0 0 0 1px #528ff2}.wsb .mixer{position:sticky;bottom:12px;z-index:4;display:grid;gap:10px;margin:18px 0 0;padding:14px 18px;border:1px solid color-mix(in srgb,#528ff2 60%,var(--edge));border-radius:14px;background-color:Canvas;background-image:linear-gradient(color-mix(in srgb,#528ff2 9%,var(--surface)),color-mix(in srgb,#528ff2 9%,var(--surface)));box-shadow:0 8px 30px #0005}.wsb .mixTop,.wsb .mixSet{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.wsb .mixTop .primary{margin-left:auto}.wsb .mixes div{overflow-wrap:anywhere}.wsb .mixer .risk{margin:0}.wsb .mixer button,.wsb .mixer select{margin:0}.wsb .teams .mixSet select{width:auto;max-width:100%}.wsb .mixes{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:4px 24px;margin:0;padding:0;max-height:min(190px,28vh);overflow:auto;list-style:none;font-size:13px}.wsb .mixes strong{margin-right:8px}.wsb .mixes span{color:var(--quiet)}.wsb .mixer .warn{color:#e0a03c}.wsb .role1 .warn{margin-top:10px;color:#e0a03c}.wsb .builder.solo{grid-template-columns:minmax(0,1fr)}.wsb .teams label.flip{display:flex;grid-template-columns:none;align-items:center;gap:10px;font-weight:400}.wsb .part1{display:grid;gap:8px;margin:6px 0;padding:14px;border:1px solid var(--edge);border-radius:12px;background:color-mix(in srgb,var(--quiet) 5%,transparent)}.wsb .part1>.row{margin:0}
+  .wsb .segments{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--edge);border-radius:12px;background:var(--surface)}.wsb .segments button{display:flex;align-items:center;gap:8px;margin:0;border-color:transparent;background:none;border-radius:9px;padding:7px 14px}.wsb .segments .on{background:color-mix(in srgb,#528ff2 18%,transparent);font-weight:600}.wsb .role1 .in{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}.wsb .role1 .line{border-bottom:0}.wsb .teams label.tick{display:flex;grid-template-columns:none;align-items:center;gap:10px;margin:0;min-width:0;cursor:pointer}.wsb.wsb.wsb .tick input[type=checkbox]{appearance:auto;-webkit-appearance:auto;width:18px;min-width:18px;height:18px;border-radius:4px;background:none;accent-color:#528ff2}.wsb.wsb.wsb .tick input[type=checkbox]:before{content:none}.wsb .tick h2{overflow-wrap:anywhere}.wsb .using .jobTag,.wsb .jobTag{padding:3px 10px;border-radius:99px;border:1px solid color-mix(in srgb,var(--tone) 55%,transparent);color:color-mix(in srgb,var(--tone) 60%,CanvasText);font-size:12px;font-weight:600}.wsb .jobKind{margin:26px 0}.wsb .jobHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0 0 12px;padding-left:12px;border-left:4px solid var(--tone)}.wsb .jobHead h2{margin:0;font-size:17px}.wsb .jobKind .grid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}.wsb .jobKind .chips.in{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}.wsb .jobArea{display:block;margin-top:8px}.wsb .jobKinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:8px 0}.wsb .jobKinds button{display:grid;gap:4px;margin:0;padding:12px 14px;text-align:left;align-content:start;white-space:normal;border-left:4px solid var(--tone)}.wsb .jobKinds .on{background:color-mix(in srgb,var(--tone) 18%,transparent);border-color:var(--tone)}.wsb .jobPick{display:grid;gap:4px}.wsb .jobPick .warn{color:#e0a03c}.wsb .role1.ticked{border-color:#528ff2;box-shadow:0 0 0 1px #528ff2}.wsb .mixer{position:sticky;bottom:12px;z-index:4;display:grid;gap:10px;margin:18px 0 0;padding:14px 18px;border:1px solid color-mix(in srgb,#528ff2 60%,var(--edge));border-radius:14px;background-color:Canvas;background-image:linear-gradient(color-mix(in srgb,#528ff2 9%,var(--surface)),color-mix(in srgb,#528ff2 9%,var(--surface)));box-shadow:0 8px 30px #0005}.wsb .mixTop,.wsb .mixSet{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.wsb .mixTop .primary{margin-left:auto}.wsb .mixes div{overflow-wrap:anywhere}.wsb .mixer .risk{margin:0}.wsb .mixer button,.wsb .mixer select{margin:0}.wsb .teams .mixSet select{width:auto;max-width:100%}.wsb .mixes{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:4px 24px;margin:0;padding:0;max-height:min(190px,28vh);overflow:auto;list-style:none;font-size:13px}.wsb .mixes strong{margin-right:8px}.wsb .mixes span{color:var(--quiet)}.wsb .mixer .warn{color:#e0a03c}.wsb .role1 .warn{margin-top:10px;color:#e0a03c}.wsb .builder.solo{grid-template-columns:minmax(0,1fr)}.wsb .teams label.flip{display:flex;grid-template-columns:none;align-items:center;gap:10px;font-weight:400}.wsb .part1{display:grid;gap:8px;margin:6px 0;padding:14px;border:1px solid var(--edge);border-radius:12px;background:color-mix(in srgb,var(--quiet) 5%,transparent)}.wsb .part1>.row{margin:0}
   .wsb .choice.model{align-items:start}.wsb .choice.model>div{display:flex;flex-wrap:wrap;gap:8px;min-width:0}.wsb .choice.model .row{flex:1 1 100%;margin:0;gap:8px}.wsb .choice.model select{margin:0;flex:1 1 150px;min-width:0}.wsb .spares{display:grid;gap:6px;justify-items:start;margin:2px 0 6px;min-width:0}.wsb .spares ol{list-style:none;counter-reset:n;margin:0;padding:0;width:100%;max-width:560px}.wsb .spares li{counter-increment:n;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--edge)}.wsb .spares li:before{content:counter(n);color:var(--quiet);font-size:12px;width:12px}.wsb .spares li>span{flex:1 1 140px;min-width:0;display:grid;overflow-wrap:anywhere}.wsb .spares li button{min-width:30px;min-height:30px;padding:0 8px;margin:0}.wsb.wsb .spares select{width:auto;flex:none;max-width:100%;margin:0;font-size:12px;padding:5px 24px 5px 9px}.wsb .hues{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}.wsb .hues small{margin:0 4px 0 0;font-weight:600}.wsb .hues button{width:26px;height:26px;min-width:0;min-height:0;padding:0;margin:0;border-radius:50%;border:2px solid transparent;background:var(--tone);background-clip:padding-box}.wsb .hues button.on{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--tone)}.wsb .teams .hues label{display:flex;align-items:center;gap:7px;margin-left:6px;padding:3px 10px;border:1px solid transparent;border-radius:20px}.wsb .teams .hues label.on{border-color:var(--edge)}.wsb .teams .hues input{width:30px;height:24px;min-height:0;padding:0;border:0;background:none;cursor:pointer}
   .wsb .teams{container-type:inline-size}.wsb .teamBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0}.wsb .teamBar h2{margin:0;font-size:19px;letter-spacing:-.5px}.wsb .teams .teamBar input{width:min(300px,100%)}
   .wsb .starter{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:14px}.wsb .starter button{display:grid;text-align:left;overflow:hidden;padding:0;border-radius:16px}.wsb .starter .cover{min-height:105px;gap:8px}.wsb .starter .cover strong{font-size:18px}.wsb .starter .foot{font-size:12px}.wsb .starter button:hover,.wsb .roster button:hover{border-color:var(--tone)}
@@ -405,36 +417,36 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     const filter=chosen==='global'||db.projects.some(p=>p.id===chosen)?chosen:''
     const scope=x=>db.projects.find(p=>p.id===x.project)?.name||'Global'
     const [part,turn]=K('team part','teams'),[one,shape]=K('role draft',null),book=roleBook(db.presets,db.roles||[],db.projects)
-    const [ticked,tick1]=K('roles ticked',[]),[mix,mixTo]=K('roles mix',idle)
+    const [ticked,tick1]=K('roles ticked',[]),[mix,mixTo]=K('roles mix',idle),[made,craft]=K('job draft',null)
     const start=(x,replace=false)=>{ask(false);focus(0);edit({...x,replace})}
-    const parts1=h('div',{className:'segments',role:'group','aria-label':'Library'},...[['teams','Teams',db.presets.length],['roles','Roles',book.length],['models','Role statistics']].map(([k,label,n])=>h('button',{key:k,'aria-pressed':part===k,className:part===k?'on':'',onClick:()=>{ask(false);turn(k)}},label,n!==undefined&&h('span',{className:'count'},n))))
+    const parts1=h('div',{className:'segments',role:'group','aria-label':'Library'},...[['teams','Teams',db.presets.length],['roles','Roles',book.length],['jobs','Jobs',jobs1.length],['models','Role statistics']].map(([k,label,n])=>h('button',{key:k,'aria-pressed':part===k,className:part===k?'on':'',onClick:()=>{ask(false);turn(k)}},label,n!==undefined&&h('span',{className:'count'},n))))
     const projects=db.projects.map(p=>[p.id,p.name])
     const visible=db.presets.filter(x=>(!filter||filter===(x.project||'global'))&&[x.name,...x.roles.map(r=>r.role)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
     function library(){
-      const suggestions=h('div',{className:'starter','data-tour':'starter'},...starters.map(([name,...list],i)=>h('button',{key:name,style:{'--tone':Object.values(palette)[i]},onClick:()=>start({name,color:spare(db.presets),about:name==='3D Art'?'All 3D art content: models, UVs, materials, textures, rigs and 3D animation':'',roles:list.map(([role,mandate,scope])=>({...blank(),role,mandate,scope}))})},
+      const suggestions=h('div',{className:'starter','data-tour':'starter'},...starters.map(([name,...list],i)=>h('button',{key:name,style:{'--tone':Object.values(palette)[i]},onClick:()=>start({name,color:spare(db.presets),about:name==='3D Art'?'All 3D art content: models, UVs, materials, textures, rigs and 3D animation':'',roles:list.map(([role,mandate,scope])=>({...blank(),role,mandate,scope,...(jobNamed(role)?{job:jobNamed(role).name,kind:jobNamed(role).kind}:{})}))})},
         h('span',{className:'cover'},scene({kind:i?3:2,seed:37}),h('strong',null,name),h('small',null,list.length+' roles')),
         h('span',{className:'foot'},list.map(r=>r[0]).join(' → '),h('b',null,'Customize →')))))
       return h('div',null,parts1,bar(h('h2',null,'Team library'),btn('+ New preset',()=>start({name:'',color:spare(db.presets),roles:[blank()]}),'primary')),
-        h('aside',null,'Save one specialist or a sequence of roles. Creating a preset never starts a session. All 3D art goes to the team with a 3D Artist, so choose the model you want for it there.'),
+        h('aside',null,'Save one specialist or a sequence of roles. Creating a preset never starts a session. Work that belongs to one job alone, such as 3D art, goes to a team with that job, so choose the model you want for it there.'),
         db.presets.length>0&&bar(input('Search teams or roles',query,search),select('All scopes',[['global','Global'],...projects],filter,filterBy)),
         h('div',{className:'grid'},...visible.map(x=>h('section',{className:'preset',style:{'--tone':x.color||identity(x.name).tone},key:JSON.stringify([x.project,x.name])},bar(h('h2',null,x.name),h('span',{className:'pill'},scope(x))),x.about&&h('div',{className:'line'},h('small',null,x.about)),
           ...x.roles.map((r,i)=>h('div',{key:i,className:'line'},h('div',null,h('strong',null,`${r.count||1} × ${r.role}`),h('small',null,r.mandate),using(r)))),
           row(btn('Edit',()=>start(x,true)),btn('Copy / override',()=>start({...x,project:'',name:x.name}))))),db.presets.length>0&&!visible.length&&empty('No matching presets.')),
         h('h2',{className:'heading'},'Start from a template'),suggestions)
     }
-    const rolesWith=words=>book.filter(x=>[x.role.role,x.role.mandate,...x.teams.map(t=>t.name),...x.copies.map(r=>r.selection?.model||'')].join(' ').toLowerCase().includes(words.trim().toLowerCase()))
+    const rolesWith=words=>book.filter(x=>[x.role.role,x.role.job||'',x.role.mandate,...x.teams.map(t=>t.name),...x.copies.map(r=>r.selection?.model||'')].join(' ').toLowerCase().includes(words.trim().toLowerCase()))
     // Changes all ticked roles together. It stays in view, says what becomes of each role, and saves all or nothing.
     function mixer(on,shown){
       const pool=everyModel(models),now={...idle,...mix},set=patch=>mixTo({...now,...patch}),{changes,unfit,long}=remix(on,now,pool),aim=pool.find(m=>nameOf(m)===now.model),asking=warned===-2
       const levels=[...new Set((aim?[aim]:now.model?[]:on.flatMap(x=>x.copies).map(r=>offered(pool,r.selection)).filter(Boolean)).flatMap(m=>m.efforts))],n=new Set(changes.map(c=>c.was)).size,rest=shown.filter(x=>!on.includes(x))
-      const told={selection:s=>s?withEffort(s):'chosen at staffing',scope:s=>rightsOf[s],tools:s=>s||'no tool instructions'},done=()=>{warn(-1);tick1([]);mixTo(idle)},writes=now.tools==='set'||now.tools==='add'
-      const touched=new Set([...changes.map(c=>c.was),...unfit.map(x=>x.replace(/ \([^(]*\)$/,'')),...long]),chosen=now.model||now.effort||now.scope||now.tools==='none'||writes&&now.text.trim()
+      const told={selection:s=>s?withEffort(s):'chosen at staffing',scope:s=>rightsOf[s],tools:s=>s||'no tool instructions',job:s=>s||'no job'},done=()=>{warn(-1);tick1([]);mixTo(idle)},writes=now.tools==='set'||now.tools==='add'
+      const touched=new Set([...changes.map(c=>c.was),...unfit.map(x=>x.replace(/ \([^(]*\)$/,'')),...long]),chosen=now.model||now.effort||now.scope||now.job||now.tools==='none'||writes&&now.text.trim()
       // Copies of a role in different teams that would read the same are one entry.
       const shows=[...new Set(changes.map(c=>JSON.stringify([c.was,...Object.keys(c.to).map(k=>[told[k](c.from[k]),told[k](c.to[k])])])))].map(x=>JSON.parse(x))
       return h('section',{className:'mixer','aria-label':'Change several roles'},
         h('div',{className:'mixTop'},h('strong',{role:'status'},many(on.length,'role')+' selected'),rest.length>0&&btn('Select all '+shown.length+(query.trim()?' found':''),()=>tick1([...on,...rest].map(x=>x.role.role))),btn('Clear selection',done),
           h('button',{className:'primary',disabled:!changes.length||asking,onClick:async()=>{if(await run('roleSet',{changes}))done()}},n?'Change '+many(n,'role'):'Change roles')),
-        h('div',{className:'mixSet'},select('Keep each model',[...pool.map(m=>[nameOf(m),m.model+' · '+m.provider+left(m)]),['none','Choose at staffing']],now.model,model=>{const m=pool.find(m=>nameOf(m)===model);set({model,effort:model==='none'||m&&now.effort!=='default'&&!m.efforts.includes(now.effort)?'':now.effort})},'Model for the selected roles'),
+        h('div',{className:'mixSet'},select('Keep each job',jobs1.map(j=>[j.name,j.name+' · '+trades[j.kind][0]]),now.job,job=>set({job}),'Job for the selected roles'),select('Keep each model',[...pool.map(m=>[nameOf(m),m.model+' · '+m.provider+left(m)]),['none','Choose at staffing']],now.model,model=>{const m=pool.find(m=>nameOf(m)===model);set({model,effort:model==='none'||m&&now.effort!=='default'&&!m.efforts.includes(now.effort)?'':now.effort})},'Model for the selected roles'),
           levels.length>0&&select('Keep each effort',[['default','Default effort'],...levels.map(e=>[e,e])],now.effort,effort=>set({effort}),'Effort for the selected roles'),
           select('Keep each scope',[['inherit','DSH default · may edit files'],['read only','Read only'],['workspace edits','Workspace edits'],[wide,'Full access · risky']],asking?wide:now.scope,scope=>{if(scope===wide&&now.scope!==wide){set({scope:''});return warn(-2)}warn(-1);set({scope})},'Scope for the selected roles'),
           select('Keep tool instructions',[['set','Replace tool instructions'],['add','Add to tool instructions'],['none','Remove tool instructions']],now.tools,tools=>set({tools}),'Tool instructions for the selected roles')),
@@ -448,8 +460,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     function roleList(){
       const shown=rolesWith(query),on=book.filter(x=>ticked.some(t=>t.toLowerCase()===x.role.role.toLowerCase())),flip1=x=>tick1((on.includes(x)?on.filter(y=>y!==x):[...on,x]).map(y=>y.role.role)),open=x=>{warn(-1);ask(false);shape({was:x.role.role,base:x.role,role:{...x.role},all:false})}
       return h('div',null,parts1,bar(h('h2',null,'Role library'),btn('+ New role',()=>{warn(-1);shape({was:'',role:blank()})},'primary')),
-        h('aside',null,'Every role of your teams, once. Change a role here and it changes in each team that has it. New roles you approve in a plan are kept here too, and planners choose from this list before they suggest another one. Tick several roles to change their models, efforts, scopes or tool instructions together.'),
-        book.length>0&&bar(input('Search roles, teams or models',query,search),shown.length>1&&!on.length&&btn('Select all '+shown.length+(query.trim()?' found':''),()=>tick1(shown.map(x=>x.role.role)))),
+        h('aside',null,'Every role of your teams, once. Change a role here and it changes in each team that has it. New roles you approve in a plan are kept here too, and planners choose from this list before they suggest another one. Tick several roles to change their jobs, models, efforts, scopes or tool instructions together.'),
+        book.length>0&&bar(input('Search roles, jobs, teams or models',query,search),shown.length>1&&!on.length&&btn('Select all '+shown.length+(query.trim()?' found':''),()=>tick1(shown.map(x=>x.role.role)))),
         h('div',{className:'grid'},...shown.map(x=>h('section',{key:x.role.role,className:'preset role1'+(on.includes(x)?' ticked':''),style:{'--tone':x.teams[0]?.color||(x.teams[0]?identity(x.teams[0].name).tone:'#8b93a1')}},bar(h('label',{className:'tick'},h('input',{type:'checkbox','aria-label':'Select '+x.role.role,checked:on.includes(x),onChange:()=>flip1(x)}),h('h2',null,x.role.role)),x.steps>0&&h('small',null,many(x.steps,'step')+' so far')),
           h('div',{className:'line'},h('div',null,h('small',null,x.role.mandate),using(x.role),h('div',{className:'chips in'},...(x.teams.length?[h('small',null,x.teams.length>1?'In the teams':'In the team')]:[]),...(x.teams.length?x.teams.map(t=>chip(t.name+(t.project?' · '+scope(t):''),t.color||identity(t.name).tone)):[h('small',null,'Not in a team yet')])),
             x.differs.length>0&&h('small',{className:'warn'},'Not the same in every team: '+x.differs.join(', ')))),
@@ -459,8 +471,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     function roleEditor(){
       const r=one.role,mine=book.find(x=>one.was&&x.role.role===one.was),update=patch=>{ask(false);shape({...one,role:{...r,...patch}})},teams=mine?.teams||[],low=s=>s.trim().toLowerCase()
       const taken=book.some(x=>low(x.role.role)===low(r.role)&&low(r.role)!==low(one.was)),long=!r.role.trim()||!r.mandate.trim()||r.role.trim().length>80||r.mandate.trim().length>1000||(r.tools||'').trim().length>400
-      const issue=taken?'There is already a role with this name.':long?'Give it a name (1–80 characters) and responsibilities (1–1000).':''
-      const full={role:r.role.trim(),mandate:r.mandate.trim(),scope:r.scope||'inherit',tools:(r.tools||'').trim(),selection:r.selection||null,fallbacks:r.fallbacks||[]},before=one.base&&{role:one.base.role,mandate:one.base.mandate,scope:one.base.scope||'inherit',tools:one.base.tools||'',selection:one.base.selection||null,fallbacks:one.base.fallbacks||[]}
+      const issue=taken?'There is already a role with this name.':long?'Give it a name (1–80 characters) and responsibilities (1–1000).':!jobNamed(r.job)?'Choose a job for it.':''
+      const full={role:r.role.trim(),mandate:r.mandate.trim(),job:r.job||'',scope:r.scope||'inherit',tools:(r.tools||'').trim(),selection:r.selection||null,fallbacks:r.fallbacks||[]},before=one.base&&{role:one.base.role,mandate:one.base.mandate,job:one.base.job||'',scope:one.base.scope||'inherit',tools:one.base.tools||'',selection:one.base.selection||null,fallbacks:one.base.fallbacks||[]}
       const patch=before&&!one.all?Object.fromEntries(Object.entries(full).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(before[k]))):full
       return h('div',null,bar(h('h2',null,one.was||'New role'),btn('Cancel',()=>shape(null))),
         h('aside',null,!one.was?'Teams can use this role as soon as it is saved. Planners know it too.':teams.length?'Changes go to '+teams.map(t=>t.name).join(', ')+'. Work that is already planned keeps the role as it was.':'No team has this role yet. Planners can use it for new teams.'),
@@ -470,20 +482,45 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     }
     // The fields of a role below its name, for a team and for the library.
     const common=(r,update,at)=>[
+            h('div',{className:'part1'},h('strong',null,'Job'),h('small',null,'What Workstreams does with its steps. Planners look for it.'),jobPick(r,update)),
             field('Responsibilities',input('Responsibilities',r.mandate,mandate=>update({mandate}),true)),
             h('div',{className:'part1'},h('strong',null,'Model'),h('small',null,'Optional until staffing'),picker(models,r.selection,selection=>update({selection}),true),h(Spares,{models,own:r.selection,list:r.fallbacks,set:fallbacks=>update({fallbacks})}),
             r.selection&&!models.some(m=>m.provider===r.selection.provider&&m.model===r.selection.model)&&row('Unavailable: '+r.selection.model,btn('Clear model',()=>update({selection:null})))),
             pair(field('Scope',h(RoleRights,{value:r.scope,set:scope=>update({scope}),asking:warned===at,ask:on=>warn(on?at:-1)})),field('Tool instructions',input('e.g. Read and search only',r.tools||'',tools=>update({tools})))),roleRisk({value:r.scope,set:scope=>update({scope}),asking:warned===at,ask:on=>warn(on?at:-1)}),
             h('small',null,(r.scope===wide?'':'DSH\'s sandbox enforces the scope. ')+'Tool instructions are guidance only.')]
+    // The list of jobs, by the kind of work, and what a new or changed one needs.
+    function jobList(){
+      const users=j=>book.filter(x=>x.copies.some(r=>r.job===j.name))
+      return h('div',null,parts1,bar(h('h2',null,'Jobs'),btn('+ New job',()=>{ask(false);craft({was:'',name:'',kind:'make',about:'',area:'',files:'',how:''})},'primary')),
+        h('aside',null,'Every role has a job. The job decides what Workstreams does with its steps, whatever the role is called and may do. Planners first choose the jobs a piece of work needs, then the roles for them. Add any job your work has, it does not have to be about software.'),
+        ...Object.entries(trades).map(([kind,[name,tone,does]])=>{const list=jobs1.filter(j=>j.kind===kind);return h('section',{key:kind,className:'jobKind',style:{'--tone':tone}},h('div',{className:'jobHead'},h('h2',null,name),h('small',null,does)),
+          list.length?h('div',{className:'grid'},...list.map(j=>{const used=users(j);return h('section',{key:j.name,className:'preset'},bar(h('h2',null,j.name)),h('div',{className:'line'},h('div',null,h('small',null,j.about),j.area&&h('small',{className:'jobArea'},h('b',null,'Only this job: '),j.area+(j.files?.length?' ('+j.files.map(f=>'.'+f).join(', ')+')':'')),j.how&&h('small',{className:'jobArea'},h('b',null,'Told to its roles: '),j.how),
+            h('div',{className:'chips in'},h('small',null,used.length?'Roles':'No role has this job yet'),...used.map(x=>chip(x.role.role,tone))))),
+            row(btn('Edit',()=>{ask(false);craft({was:j.name,name:j.name,kind:j.kind,about:j.about,area:j.area||'',files:(j.files||[]).join(', '),how:j.how||''})}),!used.length&&btn(confirm==='job '+j.name?'Confirm removal':'Remove',async()=>{if(confirm!=='job '+j.name)return ask('job '+j.name);await run('removeJob',{was:j.name});ask(false)})))})):h('small',null,'No job of this kind yet.'))}))
+    }
+    function jobEditor(){
+      const j=made,set=patch=>craft({...j,...patch}),files=lineList1(j.files),clash=jobNamed(j.name)&&j.name.trim().toLowerCase()!==j.was.toLowerCase(),moved=j.was&&jobNamed(j.was)?.kind!==j.kind
+      const issue=clash?'There is already a job with this name.':!j.name.trim()||j.name.trim().length>60?'Give it a name (1–60 characters).':!j.about.trim()||j.about.trim().length>300?'Say when to use it (1–300 characters).':files.some(f=>!/^[a-z0-9]{1,12}$/.test(f))||files.length>40?'Write file endings like glb, fbx.':files.length&&!j.area.trim()?'Say what work belongs only to this job, or leave out the file endings.':j.area.trim().length>300||j.how.trim().length>600?'Keep the work under 300 and the instructions under 600 characters.':''
+      return h('div',null,bar(h('h2',null,j.was||'New job'),btn('Cancel',()=>craft(null))),
+        h('div',{className:'builder solo'},h('section',null,field('Name',input('For example Translator',j.name,name=>set({name}))),
+          h('div',{className:'part1'},h('strong',null,'Kind of work'),h('div',{className:'jobKinds',role:'group','aria-label':'Kind of work'},...Object.entries(trades).map(([k,[name,tone,does]])=>h('button',{key:k,'aria-pressed':j.kind===k,className:j.kind===k?'on':'',style:{'--tone':tone},onClick:()=>set({kind:k})},h('strong',null,name),h('small',null,does)))),
+            moved&&h('small',null,'Counts for new plans. Work that is planned already goes on as you approved it.')),
+          field('When to use it (planners read this)',input('For example: Translates texts and checks them with a native speaker’s eye.',j.about,about=>set({about}),true)),
+          h('details',{open:!!(j.area||j.files||j.how)||undefined},h('summary',null,'Work of its own and instructions (optional)'),
+            field('Work that only this job may do',input('For example: All translated texts',j.area,area=>set({area}))),
+            field('Its files, by ending',input('For example: po, xliff',j.files,files=>set({files}))),h('small',null,'If another role changes such a file, you see a warning. Small faults in them go to this job.'),
+            field('What every role with this job is told',input('For example: Keep names and numbers as they are.',j.how,how=>set({how}),true))))),
+        h('div',{className:'teamBar actions'},h('small',{role:'status'},issue),h('button',{className:'primary',disabled:!!issue||busy,onClick:async()=>{if(await run('saveJob',{was:j.was||undefined,job:{name:j.name,kind:j.kind,about:j.about,area:j.area,files,how:j.how}}))craft(null)}},'Save job')))
+    }
     function editor(){
       const list=draft.roles,r=list[active],total=list.reduce((n,x)=>n+(x.count||1),0)
       const change=patch=>{ask(false);edit({...draft,...patch})}
       const update=patch=>change({roles:list.map((x,i)=>i===active?{...x,...patch}:x)})
       const insert=x=>{change({roles:[...list,x]});focus(list.length)}
       function move(to){const roles=list.slice();roles.splice(to,0,...roles.splice(active,1));change({roles});focus(to)}
-      const invalid=list.findIndex(x=>!x.role.trim()||!x.mandate.trim()||x.role.trim().length>80||x.mandate.trim().length>1000||(x.tools||'').trim().length>400)
+      const invalid=list.findIndex(x=>!x.role.trim()||!x.mandate.trim()||x.role.trim().length>80||x.mandate.trim().length>1000||(x.tools||'').trim().length>400||!x.job)
       const clash=!draft.replace&&db.presets.some(x=>x.name===draft.name.trim()&&(x.project||'')===(draft.project||''))
-      const issue=clash?'Name already used here. Rename or choose a different project.':!draft.name.trim()||draft.name.trim().length>60?'Use a preset name of 1–60 characters.':total>12?'Reduce instances to 12 or fewer.':invalid>=0?`Check role ${invalid+1}: name (1–80), responsibilities (1–1000), tools (up to 400).`:''
+      const issue=clash?'Name already used here. Rename or choose a different project.':!draft.name.trim()||draft.name.trim().length>60?'Use a preset name of 1–60 characters.':total>12?'Reduce instances to 12 or fewer.':invalid>=0?`Check role ${invalid+1}: name (1–80), job, responsibilities (1–1000), tools (up to 400).`:''
       const saved=book.map(x=>[[x.role.role,x.role.selection?.model].filter(Boolean).join(' · '),x.role]),plain=x=>({...blank(),selection:null,fallbacks:undefined,tools:'',scope:'inherit',...x,count:1})
       return h('div',null,bar(h('h2',null,draft.replace?draft.name+' · '+scope(draft):'New preset'),row(h('span',{className:total>12?'warn':'pill'},`${total} / 12 serial sessions`),btn('Cancel',()=>edit(null)))),
         !draft.replace&&pair(field('Preset name',input('Preset name',draft.name,name=>change({name}))),field('Available in',select('Global',projects,draft.project||'',project=>change({project})))),
@@ -499,7 +536,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
         h('div',{className:'teamBar actions'},draft.replace&&btn(confirm===true?'Confirm removal, its roles stay in the library':'Remove preset',async()=>{if(confirm!==true)return ask(true);if(await run('removePreset',{project:draft.project,name:draft.name,replace:true}))edit(null)},'danger'),h('small',{role:'status'},issue),
           h('button',{className:'primary',disabled:!!issue,onClick:async()=>{if(await run('savePreset',draft)){edit(null);search('');filterBy('')}}},'Save preset')))
     }
-    return h('fieldset',{disabled:busy,className:'projects teams',style:{border:0,minWidth:0,padding:0}},draft?editor():one?roleEditor():part==='roles'?roleList():part==='models'?h(RoleStats,{db,tabs:parts1}):library())
+    return h('fieldset',{disabled:busy,className:'projects teams',style:{border:0,minWidth:0,padding:0}},draft?editor():one?roleEditor():made?jobEditor():part==='jobs'?jobList():part==='roles'?roleList():part==='models'?h(RoleStats,{db,tabs:parts1}):library())
   }
   // Steps that have not started, of an objective or of a milestone's parts.
   const ahead=x=>x.index<0||['accepted','staffing','backlog'].includes(x.state)?[]:x.items.map((item,index)=>({x,item,index})).slice(x.index+(x.live?1:0))
@@ -551,7 +588,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
     return card(`${total} / ${limit} serial sessions`,h('aside',null,'Each instance runs in order in a fresh session. Read only is enforced. Tool instructions are guidance only. '+(submit?'Models are optional until approval.':swap?'Check each assignment before saving.':'Check each assignment before approving.')),
       !submit&&presets.length>0&&select('Replace team · retain tasks by position',presets.map((x,i)=>[i,x.name+' · '+x.roles.length+' roles']),'',v=>{if(v!==''){chose(presets[v].name);set(presets[v].roles.map((r,i)=>({...r,task:items[i]?.task||'',...(items[i]?.files?{files:items[i].files}:{}),...(typeof items[i]?.on==='string'?{on:items[i].on}:{})})))}}),
       ...items.map((x,i)=>h('section',{key:i},row(h('strong',null,`0${i+1}`.slice(-2)),x.novel&&h('span',{className:'pill fresh',title:x.why},'New role'),roles.length>0&&select('Reuse role',roles.map((r,j)=>[j,r.label]),'',v=>{if(v!=='')update(i,roles[v])}),btn('Remove',()=>set(items.filter((_,j)=>j!==i))),i>0&&btn('Move up',()=>{const a=items.slice();a.splice(i-1,0,...a.splice(i,1));set(a)})),
-         input('Role',x.role,v=>update(i,{role:v})),input('Responsibilities',x.mandate,v=>update(i,{mandate:v})),
+         input('Role',x.role,v=>update(i,{role:v})),jobPick(x,patch=>update(i,patch)),input('Responsibilities',x.mandate,v=>update(i,{mandate:v})),
          row(h(RoleRights,{value:x.scope,set:scope=>update(i,{scope}),asking:warned===i,ask:on=>warn(on?i:-1)}),select('Instances',Array.from({length:12},(_,j)=>[j+1,`${j+1} × serial`]),x.count||1,v=>update(i,{count:Number(v)||1}))),
          roleRisk({value:x.scope,set:scope=>update(i,{scope}),asking:warned===i,ask:on=>warn(on?i:-1)}),input('Tool instructions, e.g. read and grep only',x.tools||'',v=>update(i,{tools:v})),!submit&&input('Assignment & acceptance criteria',x.task||'',v=>update(i,{task:v}),true),!submit&&sorts.length>0&&h(PassOn,{list:sorts,on:x.files,set:files=>update(i,{files})}),picker(models,x.selection,v=>update(i,{selection:v}),true),h(Spares,{models,own:x.selection,list:x.fallbacks,set:fallbacks=>update(i,{fallbacks})}),!submit&&seatPick(x.on,on=>update(i,{on})),
          x.selection&&!offered(models,spareOf(models,x))&&h('small',null,x.selection.model+' cannot start now. This step waits until it has quota again.'))),
@@ -934,7 +971,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // Which models did the work, and what kind of work.
   function Starts({db}){
-    const groups=new Map(),kindOf=(o,r)=>planned(o,r)?'plan':r.vets||o.items[r.index]?.scope==='read only'?'review':'edit',list=['plan','edit','review']
+    const groups=new Map(),kindOf=(o,r)=>planned(o,r)?'plan':r.vets||workOf(o.items[r.index])!=='make'?'review':'edit',list=['plan','edit','review']
     for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs){const s=r.actual||r.selection,x=groups.get(s.model)??{n:0,plan:0,edit:0,review:0};x.n++;x[kindOf(o,r)]++;groups.set(s.model,x)}
     const rows=[...groups].sort((a,b)=>b[1].n-a[1].n),most=rows[0]?.[1].n,sum=rows.reduce((n,x)=>n+x[1].n,0)
     return h('section',{className:'starts'},h('div',{className:'top'},h('h2',null,'Sessions by model'),rows.length>0&&keysOf(list.map(k=>kinds[k]))),
@@ -1206,18 +1243,18 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const byDay=(list,at)=>{const m=new Map();for(const x of list){const d=dayOf(at(x));m.has(d)?m.get(d).push(x):m.set(d,[x])}return [...m].sort((a,b)=>b[0]-a[0])}
   const choices=(list,value,set)=>h('div',{className:'choices',role:'group','aria-label':'Show'},...list.map(([k,name,n])=>h('button',{key:k,className:k===value?'on':'','aria-pressed':k===value,onClick:()=>set(k)},name,n!==undefined&&h('span',{className:'count'},n))))
   // What came of a session. Work counts as sent back when a review after it asked for changes.
-  const builds=r=>r.index>=0&&r.access?.sandbox!=='read-only'&&!/\bqa\b|quality assurance|\btester\b/i.test(r.role)
+  const builds=(o,r)=>r.index>=0&&workOf(o.items[r.index]??{scope:r.access?.sandbox==='read-only'?'read only':''})==='make'
   const outcome=(o,r)=>{
-    const e=result(o,r)[1];if(!builds(r)||e!=='good')return e
+    const e=result(o,r)[1];if(!builds(o,r)||e!=='good')return e
     let seen=false
-    for(const x of o.runs.slice(o.runs.indexOf(r)+1)){if(x.vets)continue;if(builds(x))return 'good';const v=result(o,x)[1];if(x.index>=0&&!x.vets&&!x.regrouped&&v==='back')return 'back';if(v==='good')seen=true}
+    for(const x of o.runs.slice(o.runs.indexOf(r)+1)){if(x.vets)continue;if(builds(o,x))return 'good';const v=result(o,x)[1];if(x.index>=0&&!x.vets&&!x.regrouped&&v==='back')return 'back';if(v==='good')seen=true}
     return seen||o.state==='accepted'?'good':'none'
   }
   // One bar per role and model. Building and reviewing apart, because sending work back is a reviewer's job.
   function Roles({runs}){
     const groups=[['Building',true,{good:'No changes asked',back:'Sent back by a review',bad:'Did not finish',none:'Not reviewed yet'}],['Reviewing and research',false,{good:'Passed',back:'Asked for changes',bad:'Did not finish'}]]
     const draw=([name,build,words])=>{
-      const roles=new Map();for(const {o,r} of runs)if(!planned(o,r)&&!r.regrouped&&builds(r)===build){
+      const roles=new Map();for(const {o,r} of runs)if(!planned(o,r)&&!r.regrouped&&builds(o,r)===build){
         const models=roles.get(r.role)||new Map(),k=withEffort(r.selection),x=models.get(k)||{n:0,good:0,back:0,bad:0,none:0,times:[]};roles.set(r.role,models.set(k,x))
         x.n++;x[outcome(o,r)]++;if(result(o,r)[1]==='good'&&r.endedAt)x.times.push(took(o,r))
       }
@@ -1426,7 +1463,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       empty>0&&row(h('small',null,`${empty} role${empty>1?'s':''} without a model. Fill all with`),picker(models,null,s=>s&&set({...plan,teams:teams.map(t=>({...t,roles:t.roles.map(r=>r.selection?r:{...r,selection:s})}))}))),
       h('div',{className:'planGrid'},...used.map(t=>h('section',{key:teams.indexOf(t),className:'planItem'},h('div',{className:'teamBar',style:{margin:0}},t.fresh?input('Name of the new team',t.name,name=>team(t,{name})):h('h2',null,t.name),h('span',{className:'pill'},t.fresh?'New team':'From your library')),
         t.about&&h('small',null,t.about),
-        ...t.roles.map((r,j)=>h('div',{key:j,className:'role'},h('div',null,h('strong',null,(r.count>1?r.count+' × ':'')+r.role),r.novel&&h('span',{className:'pill fresh'},'New role'),armed(r)||h('small',null,r.scope)),h('div',null,h('small',null,r.mandate),r.novel&&h('small',{className:'why'},(r.selection?'Suggested model. ':'No model suggested. ')+(r.why||'')),picker(models,r.selection,s=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,selection:s}:y)}),true),h(Spares,{models,own:r.selection,list:r.fallbacks,set:fallbacks=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,fallbacks}:y)})}))))))),
+        ...t.roles.map((r,j)=>h('div',{key:j,className:'role'},h('div',null,h('strong',null,(r.count>1?r.count+' × ':'')+r.role),r.novel&&h('span',{className:'pill fresh'},'New role'),r.jobFor&&!jobNamed(r.job)&&h('span',{className:'pill fresh',title:r.jobFor},'New job'),jobTag(r),armed(r)||h('small',null,r.scope)),h('div',null,h('small',null,r.mandate),r.novel&&h('small',{className:'why'},(r.selection?'Suggested model. ':'No model suggested. ')+(r.why||'')),picker(models,r.selection,s=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,selection:s}:y)}),true),h(Spares,{models,own:r.selection,list:r.fallbacks,set:fallbacks=>team(t,{roles:t.roles.map((y,k)=>k===j?{...y,fallbacks}:y)})}))))))),
       list.length>1&&!o.items[o.index]?.plan&&h(Width,{value:own,most,set:setOwn,direct:true}),
       h('div',{className:'teamBar actions'},h('small',{role:'status'},issue),h('button',{className:'primary',disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own})},'Approve plan & start'),!o.items[o.index]?.plan&&h('button',{disabled:!!issue,onClick:()=>act('approveMilestone',{objectives:list,teams:used,limit:own,later:true})},'Approve, start later')))
   }
@@ -1455,7 +1492,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   function Steps({o,asks,rounds,act,models}){
     const done=Math.max(0,o.index),newest=o.runs.at(-1),plans=o.runs.filter(r=>r.index<0),extra=o.runs.filter(r=>r.index>=o.items.length)
     const report=r=>h('div',{key:r.sid,className:'report'},h('div',{className:'by'},h('small',null,(o.live?.sid===r.sid?'Working since ':'Report · ')+timing(r,o.live?.sid===r.sid)+' · '+uses(r)),o.live?.sid!==r.sid&&sessionButton(r)),
-      r.art&&h('p',{role:'alert'},'This role changed 3D files, which only the 3D Artist should do: '+r.art.join(', ')),
+      r.art&&h('p',{role:'alert'},'This role changed files that only the job '+(r.artOf||'3D Artist')+' should change: '+r.art.join(', ')),
       r.reply?h('div',{className:'prose'},...(planned(o,r)?[h('pre',{key:0},r.reply)]:[proof(r),r.target&&!r.review&&h('small',{key:'plain'},'Plain report: this reviewer did not use the fixed form.'),...prose(r.reply,r.team)])):o.live?.sid===r.sid?r.heard&&h('div',{className:'prose'},h('small',{key:'by'},'Its latest message, not its final report:'),...prose(r.heard)):h('small',null,'No report. Open the session to see what happened.'),h(Mailbox,{key:'mail',o,r,act}))
     // Only the newest attempt is about now.
     const attempts=(runs,all)=>runs.slice().reverse().map((r,i)=>i||all?h('details',{key:'was'+r.sid,className:'task1'},h('summary',null,'Earlier attempt · '+new Date(r.at).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+uses(r)),report(r)):report(r))
@@ -1471,7 +1508,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const checks1=i=>o.runs.filter(r=>r.vets&&r.index===i),steps=o.items.map((x,i)=>[line(i,`${i+1}. ${x.role}${x.scope==='full access'?' · Full access':''}${x.plan?' · Plan for your changes':''}${x.mend?' · Small faults':''}${x.round>1?' · Round '+x.round:''}${typeof x.on==='string'?' · on '+seatName(x.on):''}`,o.runs.filter(r=>r.index===i&&!r.vets),{task:x.task,seat:ahead(o).some(y=>y.item===x)&&!x.merge&&!x.plan&&seatPick(x.on,on=>act('place',{index:i,role:x.role,on:on??null})),selection:x.selection,again:again(i),off:i>done,
       tone:i===done?shade(o):colors[i<done?ends[x.result]?2:3:0],label:i<done?ends[x.result]||'✓ Done':i===done?again(i)&&o.state==='queued'&&dry1(x)?'Waiting for quota':status(o,true):'Not started'}),...checks1(i).map((r,n)=>vetLine(r,'v'+i+'-'+n,n))])
     const fold=Math.min(done,steps.length)-2,past=fold>2?steps.splice(0,fold):[]
-    const limit=!o.milestone&&!['accepted','staffing'].includes(o.state)&&o.items.some(x=>x.scope==='read only')
+    const limit=!o.milestone&&!['accepted','staffing'].includes(o.state)&&o.items.some(x=>['check','test'].includes(workOf(x)))
     return h('div',{className:'steps'},...plans.map((r,i)=>r.vets?vetLine(r,'p'+i,plans.findIndex(x=>x.vets)<i):line('p'+i,'Planning'+(i?' · Again':''),[r],{tone:colors[o.live?.sid===r.sid?1:3],label:o.live?.sid===r.sid?status(o,true):'✓ Done'})),
       past.length>0&&h('details',{key:'past',className:'past'},h('summary',null,'Earlier steps',h('span',{className:'count'},past.length)),...past),...steps,
       ...extra.map((r,i)=>line('x'+i,r.role+' · Extra session',[r],{tone:colors[r.passed?3:1],label:o.live?.sid===r.sid?status(o,true):r.passed?'✓ Done':'Ended'})),
@@ -1901,7 +1938,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // What each model delivers as a reviewer, so that they can be compared. Research before any work exists is not a review.
   function Reviews({db}){
-    const list=new Map(),reviewed=(o,r)=>!planned(o,r)&&r.endedAt&&!r.void&&r.reply&&(r.target||o.items[r.index]?.scope==='read only'&&o.items[r.index].role===r.role&&(o.branch||o.items.slice(0,r.index).some(x=>x.scope!=='read only')))
+    const list=new Map(),reviewed=(o,r)=>!planned(o,r)&&r.endedAt&&!r.void&&r.reply&&(r.target||['check','test'].includes(workOf(o.items[r.index]))&&o.items[r.index].role===r.role&&(o.branch||o.items.slice(0,r.index).some(x=>workOf(x)==='make')))
     for(const p of db.projects)for(const o of p.objectives)for(const r of o.runs)if(reviewed(o,r)){
       const key=withEffort(r.selection),x=list.get(key)??{n:0,form:0,back:0,must:0,other:0,tests:0,over:0,time:0,quota:0,read:0}
       const must=r.review?.findings.filter(f=>f.severity==='must').length||0
@@ -2548,7 +2585,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     // drawn again, and not at all before the first visit.
     const [drawn]=S(()=>({})),behind=(key,on,draw)=>on?drawn[key]=draw():drawn[key]??null
     // An update turns this page off and on again. It is opened again by itself, see apply.
-    single1=db.roles||[]
+    single1=db.roles||[];jobs1=db.jobs||[]
     const found=db.update,[read,setRead]=S(''),fresh=found?.changes?.length>0&&read!==found.version?found.changes:null,seen=()=>{setRead(found.version);post('updateSeen').then(()=>post('state')).then(update).catch(e=>fail(e.message))}
     const [installing,setInstalling]=S(false),upgrade=async()=>{setInstalling(true);fail('');kept.set('reopen',Date.now());try{await post('updateInstall')}catch(e){kept.delete('reopen');setInstalling(false);fail(e.message)}}
     E(()=>{if(installing&&found?.last&&found.last.state!=='installing'){setInstalling(false);kept.delete('reopen')}},[found?.last?.at,found?.last?.state])

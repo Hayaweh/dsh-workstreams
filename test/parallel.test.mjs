@@ -216,7 +216,7 @@ try{
   await assert.rejects(act('decide',f,{then:'next',text:'x'.repeat(50001)}),/1–50000/);await act('decide',f,{then:'next'});assert.equal(get(f).state,'verification');await act('accept',f)
   f=await crew('Alone');get(f).items.length=1;await turn(f,'Stuck\nBLOCKED');assert.equal(get(f).asks.next,undefined);await assert.rejects(act('decide',f,{then:'next',text:'go on'}),/no next role/);assert.equal(get(f).decisions,undefined);await act('decide',f,{then:'retry',text:'Try X'});await turn(f,'v\nWORK_DONE',true);await act('accept',f)
   // Research: agreeing goes on to the next role, which gets the whole report. Only sending it back repeats it.
-  const study=async goal=>{const id=await crew(goal),o=get(id);o.items[0].role='Researcher';o.items[0].scope='read only';o.items[1].role='Artist';o.items[1].scope='workspace edits';return id},long='Plants: cedar, beech\n'+'x'.repeat(9000)
+  const study=async goal=>{const id=await crew(goal),o=get(id);Object.assign(o.items[0],{role:'Researcher',scope:'read only',job:'Researcher',kind:'research'});Object.assign(o.items[1],{role:'Artist',scope:'workspace edits',job:'Designer',kind:'make'});return id},long='Plants: cedar, beech\n'+'x'.repeat(9000)
   f=await study('Study');[who,text]=await turn(f,long+'\nLicence is open\nBLOCKED');assert.equal(who,'Researcher');assert.match(text,/no reason for BLOCKED/)
   assert.deepEqual([get(f).state,get(f).asks.research,get(f).asks.next,get(f).review],['blocked',true,'Artist',undefined]);assert.match(get(f).note,/needs your decision/)
   await act('decide',f,{then:'retry',text:'Check the fern too.'});[who,text]=await turn(f,long+'\nFern added\nBLOCKED');assert.equal(who,'Researcher');assert.match(text,/Plants: cedar/);assert.match(text,/Build on it/);assert.match(text,/- Check the fern too\./)
@@ -225,7 +225,7 @@ try{
   await turn(f,'Which one?\nBLOCKED');assert.deepEqual([get(f).asks.research,get(f).review.fixer],[undefined,'Artist']);await act('decide',f,{then:'next',text:'The first.'});assert.equal(get(f).state,'verification');await act('accept',f)
   // On its own it ends the objective. A check of existing work is still a review.
   f=await study('Only study');get(f).items.length=1;await turn(f,'Answer\nBLOCKED');assert.equal(get(f).asks.next,undefined);await act('decide',f,{then:'next'});assert.equal(get(f).state,'verification');await act('accept',f)
-  f=await study('Check');await app.tick();get(f).branch='main';await turn(f,'Broken\nBLOCKED');assert.deepEqual([get(f).asks.research,get(f).review.fixer],[undefined,null]);await act('delete',f,{keep:false}).catch(()=>{})
+  f=await study('Check');Object.assign(get(f).items[0],{role:'Reviewer',job:'Reviewer',kind:'check'});await app.tick();get(f).branch='main';await turn(f,'Broken\nBLOCKED');assert.deepEqual([get(f).asks.research,get(f).review.fixer],[undefined,null]);await act('delete',f,{keep:false}).catch(()=>{})
   console.log('PASS research goes on with the owner\'s answer and hands over the whole report')
   console.log('PASS owner decisions, blocked reports, skipping an editor and refused choices')
   console.log('PASS review rounds, limits, owner choices, idle rounds, stuck reviewers, pause and restart')

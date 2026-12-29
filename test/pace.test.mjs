@@ -39,7 +39,7 @@ function world({left=80,h=50}={}){
   w.run=(p,o)=>{o.state='running';o.live={sid:'live'+o.key,selection:sel,index:o.index,at:w.now};o.runs.push({sid:o.live.sid,role:o.items[o.index].role,at:w.now,index:o.index,selection:sel});w.live.push({p,o})}
   w.end=(o,cost)=>{const p=w.live.find(x=>x.o===o).p;w.live=w.live.filter(x=>x.o!==o);o.live=null;o.runs.at(-1).endedAt=w.now;w.sessions.set(o.runs.at(-1).sid,cost);w.pay(p.id,cost);o.state='accepted'}
   w.rows=()=>[{provider:'anthropic',model:'m',account:'anthropic',plan:'Claude',left:Math.floor(w.left),week:{left:Math.floor(w.left),resetsAt:new Date(w.reset).toISOString()}}]
-  w.pace=pacer({db:w.db,commit:()=>w.saved++,running:()=>w.live,reads:x=>/review|qa/i.test(x.role),tests:x=>/qa/i.test(x.role),money:()=>({sums:w.sums,totals:w.totals,sessions:w.sessions,through:w.now}),clock:()=>w.now})
+  w.pace=pacer({db:w.db,commit:()=>w.saved++,running:()=>w.live,reads:x=>/review|qa/i.test(x.role),money:()=>({sums:w.sums,totals:w.totals,sessions:w.sessions,through:w.now}),clock:()=>w.now})
   // One round of the scheduler: starts at most one, in the order of the pacer
   w.round=(max=99)=>{w.pace.gauge(w.rows());w.pace.note(true);const why={};let got;for(const x of w.pace.order(w.db.projects.flatMap(p=>p.objectives.filter(o=>o.state==='queued').map(o=>({p,o}))).sort((x,y)=>x.o.queuedAt-y.o.queuedAt))){const s=w.pace.short(x.p,sel,x.o.items[0],w.rows()[0],x.o);if(s)why[x.o.key]=s;else if(w.live.length<max){w.run(x.p,x.o);got=x.o.key;break}}w.pace.note(false);return {got,why}}
   w.all=()=>{const list=[];for(;;){const r=w.round();if(!r.got)return {list,why:r.why};list.push(r.got)}}

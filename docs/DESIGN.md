@@ -32,7 +32,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - A question for the owner stops the objective until it is answered.
 - What a review lets pass is a known gap: findings marked `should` or `idea`, and a `must` if the owner went on despite it. A newer review by the same role replaces its older one. The milestone lists the gaps of all its parts, and a separate objective lists its own.
 - Before the owner gets that list, a Gap checker compares it with the finished work (setting `sift`, on at first): a read-only step marked `sift` with the keys of the gaps, on the model of the reviewer. It runs when a milestone is finished, or when several reports of one objective left gaps, and again only after the work itself changed. It takes gaps off the list, never adds any, and every one keeps its reason in `sifted.drop`. A gap comes back when that reason no longer holds, for example when the objective that covered it is deleted. A report that cannot be read takes nothing off.
-- When only small faults (`should`) are left, a fix round can fix them before the work is finished (`mend.js`; `auto.fix`, off at first, or action `mend` for the gaps he ticked). The rule is the team, not the number: a role that did this work fixes them, and what needs a role that is missing stays on the list. The review names the role (`fixer`), the Gap checker can correct it (`sifted.needs`), and 3D files always need the 3D Artist. The steps carry `mend:{at,keys}`: first the roles that change things, then the reviews of the parts the gaps are from, which look at the fixes only and say what is fixed. By itself this happens once per plan, because reviews nearly always find something new. If nothing was changed, there is no review. Ideas are never fixed by themselves.
+- When only small faults (`should`) are left, a fix round can fix them before the work is finished (`mend.js`; `auto.fix`, off at first, or action `mend` for the gaps he ticked). The rule is the team, not the number: a role that did this work fixes them, and what needs a role that is missing stays on the list. The review names the role (`fixer`), the Gap checker can correct it (`sifted.needs`), and files that belong to one job always need a role with it. The steps carry `mend:{at,keys}`: first the roles that change things, then the reviews of the parts the gaps are from, which look at the fixes only and say what is fixed. By itself this happens once per plan, because reviews nearly always find something new. If nothing was changed, there is no review. Ideas are never fixed by themselves.
 - When the owner accepts the work, he ticks the gaps to fix. They become one objective in the backlog that comes after this work. Faults are ticked at first, ideas are not. Reviewers are told that this makes nothing less strict.
 - Research before any work exists is not a review. The owner's answer goes on to the next role, together with the whole report. Sending it back is a separate choice.
 
@@ -53,6 +53,15 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - He can take the request back until the new steps are approved. The result is then as it was.
 - Each such plan may have up to 12 sessions of its own.
 
+## Jobs
+
+- Every role has a job (`src/engine/jobs.js`). The owner keeps the list (`db.jobs`) and can add his own. Each job belongs to one of four fixed kinds of work, and only the kind decides how a step is treated: `make` changes the work, `check` passes it or sends it back, `test` is like `check` and also runs the full test suite once, `research` delivers a report.
+- Name, scope, model and tools decide nothing of that. A scope is only a right: a reviewer with full access is still a reviewer. Before 0.7.0 reviewers were known by "read only" and QA by its name, and both broke when the owner changed them.
+- A step keeps its job and kind (`job`, `kind`), so changing the list never changes a plan that is under way. Steps that Workstreams adds itself (planning, merging, advice, gap checks) have a fixed kind.
+- Rules for special fields belong to a job, not to the code: `area` is work that no other role does, `files` the endings that go with it, `how` a text for every role with that job. 3D art is the one that a new board starts with.
+- Planners read the list, first decide which jobs are needed and then take roles that have them. A new role gets one from the list, or a new job with its kind (`jobFor` says what for). A plan with a new role always waits for the owner, and what he approves goes into the list.
+- Roles from before 0.7.0 get their job once, from their names and otherwise from their scope (`dress`). For a role that has full access, the scope it had in plans before counts.
+
 ## A missing role
 
 - An agent that finds that the rest of the objective needs a role its team does not have stops and [suggests the team from there on](INTERFACES.md#suggested-team).
@@ -62,7 +71,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - A model approved this way stays. When reviews run again, after changes or a merge, the step that asked does not come back on the old model (`inForce` in `core.js`). Full reviews do come back when a new team only had a fix looked at. A team approved during the check after a merge counts for that merge only, but its models stay.
 - Pausing all work leaves two records: each session that stops keeps the time in `r.waits` (`why:'rest'`), and the board keeps every pause in `db.rests`. The page takes both out of work and waiting.
 - A session with a message in its queue that does nothing for three minutes counts as cut off (`jammed`). DSH leaves such a message alone when it arrives while the session is being opened. The lost time is kept as `why:'still'`.
-- QA judges like a review even when it may write files: it ends with CHANGES_NEEDED, and the last role that made changes fixes the work (`judging`, `checks`, `author` in core.js). Its own files never make it the author, unless no other role edits.
+- A role that checks or tests ends with CHANGES_NEEDED, and the last role that makes something fixes the work (`judging`, `checks`, `author` in core.js). That follows from its [job](#jobs), so files it writes for its tests never make it the author.
 - A role that already exists keeps its rights and model, whatever the agent wrote. A new role is read only unless the suggestion says otherwise, and the card shows which roles may edit files and which are dropped.
 
 ## Conflicts

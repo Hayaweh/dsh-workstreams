@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {starters} from '../src/engine/jobs.js'
 // The page groups by day, so the test always runs in the afternoon.
 {
   const real=Date,skip=new real().setHours(15,0,0,0)-real.now()
@@ -12,7 +13,7 @@ const project={id:'a',name:'Alpha',brief:'',cwd:'X',objectives:['running','backl
   id:String(i),goal:'Task '+i,state,index:i===4?-1:0,items:[{role:'Engineer',task:'Review',mandate:'Check',selection}],history:[{state,at:i}],
   runs:i===0?[{role:'Engineer',selection,sid:'one',at:10}]:[],live:i===0?{role:'Engineer',selection,sid:'one'}:null,input:i===0,after:i===1?'0':null
 }))}
-const db={projects:[project,{...project,id:'b',name:'Beta',objectives:[]}],presets:[]}
+const db={projects:[project,{...project,id:'b',name:'Beta',objectives:[]}],presets:[],jobs:starters}
 const state=[db,[{...selection,left:60,efforts:[]}]]
 const react={createElement:(type,props,...children)=>{alike(type,props,children);return {type,props,children}},useEffect(){},useState(v){const i=offset++;if(!(i in state))state[i]=typeof v==='function'?v():v;return [state[i],x=>state[i]=typeof x==='function'?x(state[i]):x]}}
 global.window={__ModuleLoader__:{load:m=>m.factory(()=>react).apply({locale:{bind:()=>k=>k},effect(){},slots:{inject:(k,f)=>f(),register:(o,c)=>{if(o.name==='main')Page=c}},uiWorkspace:{openSession:s=>opened=s}})}}
@@ -116,19 +117,30 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
     // Only the effort: a model that lacks it stays as it is, and the page says so
     set('Effort for the selected roles','max');assert.match(bar(),/Reviewer big · high → big · max/);assert.match(bar(),/does not have this effort: Reviewer \(small\), Engineer \(small\)/)
     // Another model keeps the effort where it has it, and an effort that it lacks is dropped from the choice
-    set('Model for the selected roles','p\nsmall');assert.equal(box('Effort for the selected roles').props.value,'');assert.match(bar(),/Reviewer big · high → small Listener chosen at staffing → small/);assert.doesNotMatch(bar(),/Engineer/);tick('Listener');set('Effort for the selected roles','low')
-    const go=render().find(x=>x.type==='button'&&words(x)==='Change 1 role');asked.length=0;await go.props.onClick();const own={scope:r.scope||'inherit',tools:r.tools||''};assert.deepEqual(asked.find(x=>x.op==='roleSet').changes,[{was:'Reviewer',from:{selection:one('big','high'),...own},to:{selection:one('small','low')}},{was:'Reviewer',from:{selection:one('small'),...own},to:{selection:one('small','low')}}]);assert.ok(!box('Model for the selected roles'),'done, so nothing is ticked')
+    set('Model for the selected roles','p\nsmall');assert.equal(box('Effort for the selected roles').props.value,'');assert.match(bar(),/Reviewer big · high → small Listener chosen at staffing → small/);assert.doesNotMatch(bar(),/Engineer (small|big)/);tick('Listener');set('Effort for the selected roles','low')
+    const go=render().find(x=>x.type==='button'&&words(x)==='Change 1 role');asked.length=0;await go.props.onClick();const own={scope:r.scope||'inherit',tools:r.tools||'',job:r.job||''};assert.deepEqual(asked.find(x=>x.op==='roleSet').changes,[{was:'Reviewer',from:{selection:one('big','high'),...own},to:{selection:one('small','low')}},{was:'Reviewer',from:{selection:one('small'),...own},to:{selection:one('small','low')}}]);assert.ok(!box('Model for the selected roles'),'done, so nothing is ticked')
     // Scope and tool instructions, with or without a model. Full access needs its own click first
     const press=()=>render().find(x=>x.type==='button'&&x.props.className==='primary'&&/^Change/.test(words(x))),click1=l=>render().find(x=>x.type==='button'&&words(x)===l).props.onClick(),last=()=>asked.filter(x=>x.op==='roleSet').at(-1).changes
     const base=db.presets;db.presets=[{name:'A',color:'#528ff2',roles:[{role:'Engineer',mandate:'Build',selection:one('small','low'),tools:'No web'},{role:'Artist',mandate:'Draw',scope:'read only'}]}];state[0]=db;fresh();click('teams');if(!box('Select Engineer'))tapped('Roles');tick('Engineer');tick('Artist')
     set('Scope for the selected roles','read only');assert.match(bar(),/Engineer DSH default → Read only The other selected roles stay/);set('Tool instructions for the selected roles','add');box('Tool instructions to add').props.onChange({target:{value:' Read only the docs '}})
-    assert.match(bar(),/Engineer DSH default → Read only No web → No web\. Read only the docs Artist no tool instructions → Read only the docs/);await press().props.onClick();assert.deepEqual(last(),[{was:'Engineer',from:{selection:one('small','low'),scope:'inherit',tools:'No web'},to:{scope:'read only',tools:'No web. Read only the docs'}},{was:'Artist',from:{selection:null,scope:'read only',tools:''},to:{tools:'Read only the docs'}}])
+    assert.match(bar(),/Engineer DSH default → Read only No web → No web\. Read only the docs Artist no tool instructions → Read only the docs/);await press().props.onClick();assert.deepEqual(last(),[{was:'Engineer',from:{selection:one('small','low'),scope:'inherit',tools:'No web',job:''},to:{scope:'read only',tools:'No web. Read only the docs'}},{was:'Artist',from:{selection:null,scope:'read only',tools:'',job:''},to:{tools:'Read only the docs'}}])
     tick('Engineer');tick('Artist');assert.ok(press().props.disabled,'the choice is empty again');set('Tool instructions for the selected roles','none');assert.match(bar(),/No web → no tool instructions/);set('Scope for the selected roles','full access');assert.match(bar(),/Give the selected roles full access/);assert.ok(press().props.disabled);assert.doesNotMatch(bar(),/→ Full access/)
     click1('Keep the current rights');assert.ok(!press().props.disabled);assert.equal(box('Scope for the selected roles').props.value,'');set('Scope for the selected roles','full access');click1('Give full access');assert.match(bar(),/DSH default → Full access/);assert.match(bar(),/Can change anything/);await press().props.onClick();assert.deepEqual(last().map(c=>c.to),[{scope:'full access',tools:''},{scope:'full access'}])
     // Too long together: that part stays, the rest changes
     db.presets[0].roles[0].tools='x'.repeat(395);state[0]={...db};fresh();click('teams');if(!box('Select Engineer'))tapped('Roles');tick('Engineer');set('Tool instructions for the selected roles','add');box('Tool instructions to add').props.onChange({target:{value:'Read only'}});assert.match(bar(),/longer than 400 characters: Engineer/);assert.ok(press().props.disabled);click1('Clear selection');db.presets=base;state[0]=db;fresh();click('teams');if(!box('Select Engineer'))tapped('Roles')
     // Found by its model
-    const find=render().find(x=>x.props?.['aria-label']==='Search roles, teams or models');find.props.onChange({target:{value:'big'}});assert.equal(seen().length,1);render().find(x=>x.props?.['aria-label']==='Search roles, teams or models').props.onChange({target:{value:''}});db.presets=teams;state[1]=kept1
+    const find=render().find(x=>x.props?.['aria-label']==='Search roles, jobs, teams or models');find.props.onChange({target:{value:'big'}});assert.equal(seen().length,1);render().find(x=>x.props?.['aria-label']==='Search roles, jobs, teams or models').props.onChange({target:{value:''}});db.presets=teams;state[1]=kept1
+  }
+  // Jobs: the list by kind of work, a new one, a change and a removal, and a role that gets one
+  {
+    const base=db.presets,label=l=>render().find(x=>x.props?.['aria-label']===l),type=(l,value)=>label(l).props.onChange({target:{value}}),btn=l=>render().find(x=>x.type==='button'&&words(x).trim()===l),page=()=>words(render()).replace(/\s+/g,' '),last=op=>asked.filter(x=>x.op===op).at(-1)
+    db.presets=[{name:'A',color:'#528ff2',roles:[{role:'Ann',mandate:'Look',scope:'full access',job:'Reviewer',kind:'check'}]}];state[0]={...db};fresh();click('teams');tapped('Jobs')
+    assert.match(page(),/Makes Changes the work\..*Engineer.*Checks Passes the work.*Reviewer.*Roles Ann.*Tests.*QA.*Researches.*Analyst/);assert.match(page(),/Only this job: 3D art content/)
+    assert.equal(render().filter(x=>x.type==='button'&&words(x)==='Remove').length,starters.length-1,'not while a role has it')
+    btn('+ New job').props.onClick();assert.ok(btn('Save job').props.disabled);type('For example Translator','qa');assert.match(page(),/already a job with this name/);type('For example Translator','Translator');type('For example: Translates texts and checks them with a native speaker’s eye.','Texts');render().find(x=>x.type==='button'&&/^Checks/.test(words(x))).props.onClick();type('For example: po, xliff','.po, XLIFF');assert.match(page(),/Say what work belongs only to this job/);type('For example: All translated texts','Texts');assert.ok(!btn('Save job').props.disabled);await btn('Save job').props.onClick()
+    assert.deepEqual(last('saveJob').job,{name:'Translator',kind:'check',about:'Texts',area:'Texts',files:['po','xliff'],how:''});assert.ok(btn('+ New job'),'back to the list')
+    tapped('Roles');assert.match(seen()[0],/Ann +Look +Reviewer/);tapped('Edit');type('Job','Engineer');assert.match(page(),/Changes the work\. Findings come back to it/);const save1=()=>render().find(x=>x.type==='button'&&words(x)==='Save role');await save1().props.onClick();assert.deepEqual(last('saveRole').role,{job:'Engineer'})
+    db.presets=base;state[0]=db;fresh();click('teams')
   }
   global.fetch=was;db.presets=kept;delete db.roles;state[0]=db;fresh()
 }
@@ -200,9 +212,9 @@ control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert
 // Agents and History: what counts first, and only as much as one can read
 {
   const flat=x=>x==null||x===false||x===true?'':Array.isArray(x)?x.map(flat).join(' '):typeof x==='object'?flat(x.children):String(x),M=60000,noon=new Date().setHours(12,0,0,0)-864e5
-  const run=(sid,role,from,more={})=>({sid,role,index:0,access:{sandbox:role==='QA'?'read-only':'workspace-write'},selection,at:from,endedAt:from+10*M,reply:'x',...more})
-  const o={id:'big',key:'AG-1',goal:'Big job',state:'accepted',index:1,items:project.objectives[0].items,live:null,history:[{at:noon,state:'queued',note:'Planning approved'},{at:noon+M,state:'running',note:'Engineer'},{at:noon+20*M,state:'blocked',note:'QA is blocked. Read its report.'},{at:noon+30*M,state:'queued',note:'Owner approved round 2'},{at:noon+90*M,state:'accepted',note:'Merged into main. Sessions archived'}],
-    runs:[run('p','Engineer',noon+M,{passed:true,access:{sandbox:'workspace-write'}}),run('q','QA',noon+12*M,{reply:'Fix it\nCHANGES_NEEDED'}),run('r','QA',noon+14*M,{review:{},returned:true}),run('s','QA',noon+16*M,{reply:'No\nBLOCKED'}),...Array.from({length:60},(_,i)=>run('e'+i,'Engineer',noon-(i+1)*864e5,{passed:true}))]}
+  const run=(sid,role,from,more={})=>({sid,role,index:role==='QA'?1:0,access:{sandbox:role==='QA'?'read-only':'workspace-write'},selection,at:from,endedAt:from+10*M,reply:'x',...more})
+  const o={id:'big',key:'AG-1',goal:'Big job',state:'accepted',index:1,items:[project.objectives[0].items[0],{role:'QA',mandate:'m',task:'t',scope:'read only',job:'QA',kind:'test',selection}],live:null,history:[{at:noon,state:'queued',note:'Planning approved'},{at:noon+M,state:'running',note:'Engineer'},{at:noon+20*M,state:'blocked',note:'QA is blocked. Read its report.'},{at:noon+30*M,state:'queued',note:'Owner approved round 2'},{at:noon+90*M,state:'accepted',note:'Merged into main. Sessions archived'}],
+    runs:[run('p','Engineer',noon+M,{passed:true,access:{sandbox:'workspace-write'}}),run('q','QA',noon+12*M,{reply:'Fix it\nCHANGES_NEEDED'}),run('r','QA',noon+14*M,{review:{commit:'a',tests:[],findings:[]},returned:true}),run('s','QA',noon+16*M,{reply:'No\nBLOCKED'}),...Array.from({length:60},(_,i)=>run('e'+i,'Engineer',noon-(i+1)*864e5,{passed:true}))]}
   const slow={id:'slow',key:'AG-2',goal:'Slow job',state:'running',index:0,items:o.items,history:[{at:Date.now()-60*M,state:'running',note:'Engineer'}],runs:[run('live','Engineer',Date.now()-60*M,{endedAt:undefined,reply:undefined})]};slow.live=slow.runs[0]
   const queue={id:'queue',key:'AG-3',goal:'Next job',state:'queued',index:0,items:o.items,runs:[],live:null,note:'Waiting for quota',history:[{at:noon,state:'queued',note:''}]}
   db.projects.push({id:'ag',name:'Agency',key:'AG',cwd:'X',brief:'',objectives:[o,slow,queue],memory:{}});fresh();click('agents')

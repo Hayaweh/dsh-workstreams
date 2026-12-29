@@ -57,8 +57,8 @@ export function settle(total,shares,owed,spent){
   return {over,owed:next,cap}
 }
 
-/** running: sessions at work as {p,o}. reads: whether an assignment only reads. tests: whether it is QA. money: what budget.js knows, see ledger() there. */
-export function pacer({db,commit,running,reads,tests,money,clock=Date.now}){
+/** running: sessions at work as {p,o}. reads: whether a step judges or looks instead of changing the work. money: what budget.js knows, see ledger() there. */
+export function pacer({db,commit,running,reads,money,clock=Date.now}){
   const line=new Map(),cuts=new Map();let noting=false,known
   const cfg=id=>({...plain,...db.pacing?.[id]}),rowOf=(rows,id)=>rows.find(r=>r.account===id&&r.week)??rows.find(r=>r.account===id)
   const projects=()=>db.projects,step=nextUp,choice=o=>step(o)?.selection??o.planner,on=()=>Object.values(db.pacing??{}).some(x=>x.mode&&x.mode!=='off')
@@ -73,8 +73,8 @@ export function pacer({db,commit,running,reads,tests,money,clock=Date.now}){
     for(const {p,o,r} of runs){
       const id=account(r.selection.provider)
       const x=led?.sessions.get(r.sid);if(!r.endedAt||r.void||!x)continue
-      const role=String(r.role).toLowerCase();add([id,p.id,role].join('|'),x);add([id,'',role].join('|'),x);add([id,'',r.access?.sandbox==='read-only'].join('|'),x)
-      if(r.at>since&&!/fable/i.test(r.selection.model)){const k=[id,r.selection.model,r.selection.reasoningEffort??'',role].join('|'),s=steps.get(k)??{id,model:r.selection.model,effort:r.selection.reasoningEffort,list:[]};s.role=r.role;s.kind=kindOf(o,r);if(s.kind==='edit'&&tests?.(r))s.kind='review';s.list.push(x);steps.set(k,s)}
+      const role=String(r.role).toLowerCase();add([id,p.id,role].join('|'),x);add([id,'',role].join('|'),x);{const item=o.items[r.index];add([id,'',!item||reads(item)].join('|'),x)}
+      if(r.at>since&&!/fable/i.test(r.selection.model)){const k=[id,r.selection.model,r.selection.reasoningEffort??'',role].join('|'),s=steps.get(k)??{id,model:r.selection.model,effort:r.selection.reasoningEffort,list:[]};s.role=r.role;s.kind=kindOf(o,r);s.list.push(x);steps.set(k,s)}
     }
     return known={led,marks,costs,steps:[...steps.values()],size:size(),price:{}}
   }

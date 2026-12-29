@@ -57,9 +57,9 @@ try{
   assert.equal(get(k).tree.base,newest);assert.match(prompt(get(k)),/continues earlier work from the branch ABC-1\./);assert.match(prompt(get(k)),/All 3D art content/)
   assert.equal(git(cwd,'diff','--name-only',get(k).tree.base,get(k).tree.branch),'kit.txt')
   await turn(k,'[{"role":"Engineer","mandate":"M","task":"T"}]');assert.equal(get(k).state,'staffing')
-  await act('approve',k,{items:work});await ticks();assert.match(prompt(get(k)),/git log --oneline/);assert.match(prompt(get(k)),/only the 3D Artist does that/)
-  await turn(k,'Done\nWORK_DONE',at=>put(at,'wheel.glb','x'));assert.deepEqual(get(k).runs.at(-2).art,['wheel.glb']);assert.ok(get(k).history.some(e=>/only the 3D Artist should do: wheel\.glb/.test(e.note)))
-  assert.doesNotMatch(prompt(get(k)),/only the 3D Artist does that/) // a reviewer edits nothing
+  await act('approve',k,{items:work});await ticks();assert.match(prompt(get(k)),/git log --oneline/);assert.match(prompt(get(k)),/only the job "3D Artist" does that/)
+  await turn(k,'Done\nWORK_DONE',at=>put(at,'wheel.glb','x'));assert.deepEqual(get(k).runs.at(-2).art,['wheel.glb']);assert.ok(get(k).history.some(e=>/only the job 3D Artist should change: wheel\.glb/.test(e.note)))
+  assert.doesNotMatch(prompt(get(k)),/only the job "3D Artist" does that/) // a reviewer edits nothing
   await turn(k,'Good\nWORK_DONE');await act('accept',k,{merge:true});assert.equal(read(cwd,'kit.txt'),'kit\n');assert.equal(git(cwd,'rev-parse','ABC-1'),kits)
 
   // A branch that conflicts with the project: planning still works, then the owner decides before anyone edits
@@ -77,13 +77,13 @@ try{
   const art={name:'3D Art',useFor:'3D',roles:[{role:'3D Artist',mandate:'Model',scope:'workspace edits'},{role:'Look reviewer',mandate:'Look',scope:'read only'}]}
   const objectives=[{id:'A',goal:'Wheels',branch:'ABC-3',team:'3D Art',tasks:['Model it','Look']},{id:'B',goal:'Paint',branch:'nowhere',team:'3D Art',tasks:[]}]
   await act('plan',null,{goal:'New wheels',selection:claude,milestone:true});const m=by('New wheels').id;await ticks()
-  assert.match(prompt(get(m)),/Make 3D art a separate objective/);assert.match(prompt(get(m)),/new team called "3D Art"/)
+  assert.match(prompt(get(m)),/Work that belongs to the job "3D Artist" alone is a separate objective/);assert.match(prompt(get(m)),/belongs to the job "3D Artist"\. Give it to a team/)
   await turn(m,JSON.stringify({objectives,newTeams:[art]}));assert.deepEqual(get(m).proposal.objectives.map(x=>x.branch),['refs/heads/ABC-3',undefined]);assert.equal(get(m).proposal.teams[0].roles[0].selection,undefined)
   const plan=()=>{const x=JSON.parse(JSON.stringify(get(m).proposal));x.teams[0].roles[0].selection=sculptor;x.teams[0].roles[1].selection=claude;return x}
   {const x=plan();x.objectives[1].branch=x.objectives[0].branch;await assert.rejects(act('approveMilestone',m,x),/same branch/)}
   await act('approveMilestone',m,plan());const a=by('Wheels').id;assert.equal(app.db.presets[0].name,'3D Art');assert.deepEqual(app.db.presets[0].roles[0].selection,sculptor)
   await ticks();assert.ok(existsSync(join(get(a).tree.cwd,'fit.txt'))&&existsSync(join(get(a).tree.cwd,'kit.txt')))
-  assert.deepEqual(sessions.get(get(a).live.sid).model,sculptor);assert.match(prompt(get(a)),/You make the 3D art/);assert.doesNotMatch(prompt(get(a)),/only the 3D Artist does that/)
+  assert.deepEqual(sessions.get(get(a).live.sid).model,sculptor);assert.match(prompt(get(a)),/nobody else does: 3D art content.*Judge your work from renders/s);assert.doesNotMatch(prompt(get(a)),/only the job "3D Artist" does that/)
   await turn(a,'Done\nWORK_DONE',at=>put(at,'rim.glb','x'));assert.equal(get(a).runs.at(-2).art,undefined)
   await turn(a,'Good\nWORK_DONE');assert.equal(get(a).state,'accepted',get(a).note);assert.equal(read(get(m).tree.cwd,'fit.txt'),'fit\n');assert.equal(git(cwd,'rev-parse','ABC-3'),fit)
   const lib=app.db.presets,mixed=staffing(JSON.stringify({newTeam:{name:'Mixed',roles:[{role:'Engineer',mandate:'E',scope:'workspace edits'},art.roles[0]]},tasks:[]}),lib)
