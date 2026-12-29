@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.8.1 - 2026-12-30
+
+### New
+
+- **Choose how many objectives a plan may have.** With **Split for speed** on, a number under the switch sets the most objectives in one plan, from 2 to 100. It starts at 25. If a plan has more, the planner joins small ones once. If the work needs more, it tells you where to cut it into two milestones.
+
+### Better
+
+- **You can add up to 100 objectives to a plan yourself.** Before it was 25.
+
 ## 0.8.0 - 2026-12-30
 
 ### New

@@ -24,13 +24,16 @@ ${rules(teams,models,jobs)}${fast?`\nThe owner wants short ways in this project.
 ${asksPoints('the whole objective')}
 Reply ONLY with JSON: {"team":"library team name",${fast?'"checkpoint":false,':''}"done":["a result that can be checked"],"tasks":["specific assignment and acceptance criteria, one per role in the team's order"],${named}}. For a new team (1–12 roles): {"newTeam":${fresh},"done":["..."],"tasks":["..."],"models":[]}.`
 
+/** The most objectives in one plan for speed. The owner sets it for each project, and fast is that number. */
+export const usualMost=25
+const atMost=fast=>typeof fast==='number'?fast:usualMost
 // Split for speed: what counts is the longest chain of objectives that wait for each other, not how many there are.
 const speedy=`- The owner wants this milestone finished as early as possible. What decides that is the longest chain of objectives that wait for each other, so keep it as short as you can, and let as many objectives as possible run side by side.
 - A plan that does this has at most one short objective first, which settles what the others share: interfaces, data formats, names, stubs, and the files that several of them would have to change. Then come all the others side by side, and the checkpoints at the end. Leave the first one out if nothing is shared.
 - Split along files, folders and features. A good size is what one session builds in about 30–60 minutes. Join what would take less than 15 minutes to something else.
 - Objectives that run at the same time never change the same files. Write into each goal which files or folders are its own, and which shared interface it uses without changing it.
 - An objective waits only for something it cannot work without. An interface that is settled, or a stub, is enough to start.
-- Do not force it. What is one piece of work stays together, for example tuning one thing until it is right. If most of the plan has to be a chain, say why in "chain", in under 60 words. Otherwise leave "chain" empty.
+- Do not force it, and do not fill the plan up to the most objectives you may use. What is one piece of work stays together, for example tuning one thing until it is right. If most of the plan has to be a chain, say why in "chain", in under 60 words. Otherwise leave "chain" empty.
 - Every objective that changes something has a role that reviews it. "checkpoint" says whether the role of the team that tests, usually QA, works on it too. With false it is left out: the review decides, with the tests for what changed. With true it tries out what is there and runs the full test suite, which takes long, and only one runs at a time. So use true only for the big checkpoints: where large parts come together, where much rests on one part, and at the end. What no other objective waits for is always a checkpoint. Write an assignment for every role of the team in both cases.
 - If the finished whole has separate areas that can be checked apart, plan one checkpoint for each area, side by side, with a role that repairs what is found there. Then findings are fixed at the same time instead of one after another, and the last objective stays short.
 `
@@ -41,15 +44,17 @@ export function flow(list){
   const chain=Object.keys(rows).length;return {parts:list.length,chain,wide:Math.max(0,...Object.values(rows).map(l=>l.length))}
 }
 /** What a plan for speed still has to change, as the planner reads it. */
-export function slow(reply,teams){
+export function slow(reply,teams,fast=true){
   const v=parse(reply),plan=proposal(reply,teams,undefined,[],undefined,undefined,true),f=flow(plan.objectives)
   const alone1=plan.objectives.filter(x=>{const roles=plan.teams.find(t=>t.name===x.team)?.roles??[];return roles.some(r=>kindOf(r)==='make')&&!roles.some(r=>kindOf(r)==='check')}).map(x=>x.id)
   if(alone1.length)return `Every objective that changes something needs a role that reviews it, also where QA works on it. These have none: ${alone1.join(', ')}.`
+  if(f.parts>atMost(fast))return `This plan has ${f.parts} objectives. The owner allows ${atMost(fast)} in this project. Join small ones that belong together, without losing a requirement.`
   if(f.chain>2&&f.parts/f.chain<1.6&&!(typeof v.chain==='string'&&v.chain.trim()))return `This plan has ${f.parts} objectives, and its longest chain is ${f.chain} of them, one after another. So hardly anything runs side by side. Look at every "after" again: is a settled interface or a stub enough to start, and can a large objective be split along its files? If the chain has to be this long, say why in "chain".`
 }
-export const milestonePrompt=(teams,models=[],spots='',jobs,fast)=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Split this milestone into 1–${fast?most:10} objectives for separate teams.
+export const milestonePrompt=(teams,models=[],spots='',jobs,fast)=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Split this milestone into 1–${fast?atMost(fast):10} objectives for separate teams.
 Each objective gets its own worktree. Objectives that do not wait for each other run at the same time. Once an objective passes review, it is merged, and the ones waiting for it start from the merged result.
-${fast?speedy:`- Let an objective wait only if it needs another one's result or would change the same files. Everything else should run in parallel.
+${fast?speedy+`- If the work needs more than ${atMost(fast)} objectives, make them larger, and say in "chain" where it could be cut into two milestones.
+`:`- Let an objective wait only if it needs another one's result or would change the same files. Everything else should run in parallel.
 - Keep work together when one team can finish it in a few sessions. Do not split only to have more parts.
 `}- Each objective must be checkable by itself. State the result, its limits and the acceptance criteria.
 - If work for an objective already exists on a Git branch that this worktree does not contain, name it in "branch". That objective then continues the branch instead of starting again. Use it once per branch.
@@ -163,7 +168,7 @@ export function order(list){
   return out
 }
 const shape=(x,i)=>({id:text(String(x.id??i+1),40),goal:text(x.goal),...(points(x.done).length?{done:points(x.done)}:{}),after:[...new Set((Array.isArray(x.after)?x.after:[]).map(String))],...(typeof x.branch==='string'&&x.branch.trim()?{branch:text(x.branch,250)}:{}),...(x.light===true?{light:true}:{}),...(fileIds(x.files).length?{files:fileIds(x.files)}:{}),...(Array.isArray(x.places)&&x.places.some(isPlace)?{places:x.places.slice(0,12).map(y=>isPlace(y)?y:null)}:{})})
-const most=25,few=list=>{check(Array.isArray(list)&&list.length&&list.length<=most,`Use 1–${most} objectives`);return list}
+const most=100,few=list=>{check(Array.isArray(list)&&list.length&&list.length<=most,`Use 1–${most} objectives`);return list}
 /** Whether a team can do without the role that tests: then its review decides. */
 export const unchecked=roles=>roles.some(r=>kindOf(r)==='test')&&roles.some(r=>kindOf(r)==='check')
 // light: QA is left out here, because a later checkpoint has it. What nobody waits for is always a checkpoint.

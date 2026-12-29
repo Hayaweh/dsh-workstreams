@@ -24,7 +24,7 @@ const x=(id,after=[],more={})=>({id,goal:'Goal '+id,after,team:'Full',tasks:['bu
   const line=[x('1'),x('2',['1']),x('3',['2']),x('4',['3'])];assert.match(slow(plan(...line),lib),/4 objectives, and its longest chain is 4/);assert.equal(slow(JSON.stringify({chain:'One thing is tuned',objectives:line}),lib),undefined)
   assert.equal(slow(plan(x('1'),x('2',['1']),x('3',['1']),x('4',['1']),x('5',['2','3','4'])),lib),undefined);assert.equal(slow(plan(x('1'),x('2',['1'])),lib),undefined,'two are no chain worth a question')
   assert.match(slow(plan(x('1',[],{team:'Bare'}),x('2')),lib),/needs a role that reviews it.*: 1\./);assert.equal(slow(plan(x('1',[],{team:'Study',tasks:['look']})),lib),undefined)
-  const many=n=>plan(...Array.from({length:n},(_,i)=>x(String(i))));assert.equal(read(many(25)).objectives.length,25);assert.throws(()=>read(many(26)),/1–25/)
+  const many=n=>plan(...Array.from({length:n},(_,i)=>x(String(i))));assert.equal(read(many(100)).objectives.length,100);assert.throws(()=>read(many(101)),/1–100/);assert.equal(slow(many(25),lib),undefined);assert.match(slow(many(26),lib),/26 objectives\. The owner allows 25/);assert.equal(slow(many(26),lib,40),undefined);assert.match(milestonePrompt(lib,[],'',undefined,40),/1–40 objectives/)
   // One objective alone
   const one=(checkpoint,fast=true,team='Full')=>staffing(JSON.stringify({team,checkpoint,tasks:['a','b','c']}),lib,undefined,[],undefined,undefined,fast).items.map(y=>y.role).join();assert.equal(one(false),'Engineer,Reviewer');assert.equal(one(true),'Engineer,Reviewer,QA');assert.equal(one(false,false),'Engineer,Reviewer,QA');assert.equal(one(false,true,'Bare'),'Engineer,QA')
   assert.equal(suiteBy({items:[E,R],light:true},R),false);assert.equal(suiteBy({items:[E,R]},R),true)
@@ -67,8 +67,9 @@ try{
   const last=()=>started.at(-1)[1],put=(o,f)=>writeFileSync(join(get(o).tree.cwd,f),f+'\n')
   await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:10});app.db.presets.unshift(...structuredClone(lib).map(t=>({...t,project:null})))
   await assert.rejects(act('fast',null,{on:'yes'}),/how plans are split/);await act('fast',null,{on:true});assert.equal(P().fast,true)
+  for(const most of [1,101,2.5,'9'])await assert.rejects(act('fast',null,{on:true,most}),/2–100/);await act('fast',null,{on:true,most:40})
   // A chain comes back to the planner once, the better plan counts
-  await act('plan',null,{goal:'Big',selection:claude,milestone:true});const m=by('Big').id;await ticks();assert.match(last(),/finished as early as possible/)
+  await act('plan',null,{goal:'Big',selection:claude,milestone:true});const m=by('Big').id;await ticks();assert.match(last(),/finished as early as possible/);assert.match(last(),/1–40 objectives/)
   await turn(m,plan(x('1'),x('2',['1']),x('3',['2']),x('4',['3'])));assert.ok(get(m).live,'asked again');assert.match(last(),/longest chain is 4/);assert.match(get(m).note,/more work side by side/)
   await turn(m,plan(x('A',[],{checkpoint:false}),x('B',[],{checkpoint:false}),x('Z',['A','B'],{checkpoint:true})));assert.equal(get(m).state,'staffing');assert.deepEqual(get(m).proposal.objectives.map(y=>!!y.light),[true,true,false])
   await act('approveMilestone',m,get(m).proposal);await ticks();const a=by('Goal A').id,b=by('Goal B').id,z=by('Goal Z').id
@@ -79,7 +80,7 @@ try{
   // The planner may keep a chain, and is not asked twice
   await act('plan',null,{goal:'Chain',selection:claude,milestone:true});const c=by('Chain').id,line=plan(x('1'),x('2',['1']),x('3',['2']));await ticks();await turn(c,line);assert.ok(get(c).live);await turn(c,line);assert.equal(get(c).state,'staffing')
   // Off again: planned as before
-  await act('fast',null,{on:false});assert.equal(P().fast,undefined);await act('plan',null,{goal:'Usual',selection:claude,milestone:true});const u=by('Usual').id;await ticks();assert.match(last(),/1–10 objectives/);await turn(u,line);assert.equal(get(u).state,'staffing','a chain is fine here')
+  await act('fast',null,{on:false});assert.equal(P().fast,undefined);assert.equal(P().most,40,'kept for the next time');await act('plan',null,{goal:'Usual',selection:claude,milestone:true});const u=by('Usual').id;await ticks();assert.match(last(),/1–10 objectives/);await turn(u,line);assert.equal(get(u).state,'staffing','a chain is fine here')
   app.close();console.log('PASS a milestone for speed: asked for a better plan, QA only at the checkpoint')
 }finally{Date.now=now;rmSync(temp,{recursive:true,force:true,maxRetries:5})}
 process.exit(0)

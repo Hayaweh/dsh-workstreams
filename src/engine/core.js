@@ -4,7 +4,7 @@ import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
 import {scan,context,sameNotes} from './memory.js'
 import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,touched,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
-import {library,teamPrompt,milestonePrompt,staffing,proposal,overlong,slow,approved,regroup,regroupPrompt} from './milestone.js'
+import {library,teamPrompt,milestonePrompt,staffing,proposal,overlong,slow,usualMost,approved,regroup,regroupPrompt} from './milestone.js'
 import {kindOf,dress,starters,jobOf,isKind,areas,inArea,special,endings,job as newJob} from './jobs.js'
 import {account,catalog,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
@@ -841,7 +841,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       delete p.pilot;handled.clear();pilotAt=0;return commit()
     }
     // How the plans of this project are split: for the shortest chain, with QA only at checkpoints.
-    if(a.op==='fast'){check(typeof a.on==='boolean','Choose how plans are split');if(a.on)p.fast=true;else delete p.fast;return commit()}
+    if(a.op==='fast'){
+      check(typeof a.on==='boolean','Choose how plans are split');check(a.most===undefined||Number.isInteger(a.most)&&a.most>=2&&a.most<=100,'Allow 2–100 objectives in a plan')
+      if(a.on)p.fast=true;else delete p.fast
+      if(a.most!==undefined)p.most=a.most
+      return commit()
+    }
     if(a.op==='autosync'){
       if(a.on===false){p.autosync=false;delete p.push;for(const o of p.objectives)if(o.merged?.push==='pending')delete o.merged.push;await look(p,{problem:undefined,offline:undefined})}
       else delete p.autosync
@@ -1751,7 +1756,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   }
   // Why a plan cannot be used, in words for its planner. Nothing if it can.
   // Changes to finished work are as few objectives as possible, so they are planned as usual.
-  const speeds=(p,o)=>!!p.fast&&!planning(o)
+  const speeds=(p,o)=>p.fast&&!planning(o)?p.most??usualMost:false
   function planFault(p,o,reply){
     try{(o.milestone?proposal:staffing)(reply,library(db.presets,p.id,db.roles),undefined,goods(o));return overlong(reply)}
     catch(e){return e instanceof RangeError?e.message:e instanceof SyntaxError?'it is not valid JSON, or it breaks off before its end ('+e.message+')':'it does not have the form that was asked for'}
@@ -1893,7 +1898,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(whole&&!r.vets&&kind==='completed'&&(o.index<0||planning(o))&&!r.nudges?.some(x=>x.why==='plan')){
         const what=planFault(p,o,reply);if(what&&await nudge(o,r,'',state.cursor,'plan',what))return
         // Once for each plan. The planner may keep it and say why.
-        const long=!what&&o.milestone&&speeds(p,o)&&o.vet?.phase!=='fix'&&slow(reply,library(db.presets,p.id,db.roles));if(long&&await nudge(o,r,'',state.cursor,'plan',long,true))return
+        const long=!what&&o.milestone&&speeds(p,o)&&o.vet?.phase!=='fix'&&slow(reply,library(db.presets,p.id,db.roles),speeds(p,o));if(long&&await nudge(o,r,'',state.cursor,'plan',long,true))return
       }
       if(step&&kind==='completed'){
         const why=!ended?'line':/BLOCKED\W*$/.test(reply)&&!question(reply)&&!suggestion(reply)?'question':''
