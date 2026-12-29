@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.25 - 2026-12-29
+
+### Better
+
+- **Agents run commands themselves.** They no longer hand you installs, builds or packaging as steps to type. If the sandbox stops such a command, they ask, and you allow it with one click. You only get steps for what a command cannot do: administrator rights, a test with your own hands or hardware, or somebody else's PC.
+
 ## 0.5.24 - 2026-12-29
 
 ### Fixed
