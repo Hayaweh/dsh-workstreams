@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.5.24 - 2026-12-29
+
+### Fixed
+
+- **Finished work of another computer is no longer stuck there.** If a QA here had written notes and sent the work back, the next step on another computer did not get those notes, and its result could not come home: "Nobody waits for this". The notes now go along, and changes from both sides are joined.
+- **"Retry commit" works for steps of other computers.** It always failed with the same message. Work that was stuck is fetched by itself after this update.
+
 ## 0.5.23 - 2026-12-29
 
 ### New

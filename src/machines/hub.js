@@ -94,7 +94,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   function unique(s,own){let n=1,t=s;while(list().some(m=>m!==own&&m.name.toLowerCase()===t.toLowerCase())||t.toLowerCase()===os.hostname().toLowerCase())t=s+' '+ ++n;return t}
   async function arrived(id,path,{op,project:p,refs,x,sid,name:n,id:picture,mediaType,ticket}){
     if(op==='picture')return void await lines.get(id).loan.picture(picture,{data:readFileSync(path),mediaType,name:n})
-    if(op==='bundle'){const [[ref,head]]=Object.entries(refs);ok(steps().some(({p:q,o})=>q.id===p&&o.live?.host===id&&'refs/heads/'+o.tree?.branch===ref),'Nobody waits for this');return void await unpack(project(p).cwd,path,{[ref]:head})}
+    if(op==='bundle'){const [[ref,head]]=Object.entries(refs);// Also after the step has ended: then its work is fetched once more.
+      ok(steps().some(({p:q,o})=>{const r=o.live??o.runs.at(-1);return q.id===p&&r?.host===id&&!r.home&&!r.left&&'refs/heads/'+o.tree?.branch===ref}),'Nobody waits for this');return void await unpack(project(p).cwd,path,{[ref]:head})}
     if(op==='large')return void await keepLarge(project(p).cwd,x,path)
     if(op==='shown'){ok(showing.has(ticket)&&typeof n==='string'&&n===basename(n)&&!/[\\/:]/.test(n)&&!/^\.+$/.test(n),'Nobody waits for this');const to=join(showing.get(ticket),n);mkdirSync(showing.get(ticket),{recursive:true,mode:0o700});copyFileSync(path,to);return void showing.set(ticket+'/',to)}
     if(op==='mark'){

@@ -178,6 +178,7 @@
   "call want asks.setup.user.email",
   "call want asks.setup.user.name",
   "call want gets.have: list",
+  "call want gets.have[]: string",
   "call want gets.lacking: list",
   "call want gets.whole: boolean",
   "file bundle asks.op: string",

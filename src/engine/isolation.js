@@ -145,6 +145,26 @@ export async function save(p,o,r){
   if(joined)tree.base=joined
   return tree.head=head
 }
+/** Commits what a step left here without a commit of its own, such as the notes of a QA that sent the work back. Returns the newest commit. */
+export async function gather(p,o){
+  const cwd=await workspace(p,o),at=(...args)=>run(['-C',cwd,'--git-dir='+o.tree.admin,'--work-tree='+cwd,...args],'Could not commit what was left in the worktree. Check Git identity, file locks and disk space.',120000)
+  if(!existsSync(join(o.tree.admin,'MERGE_HEAD'))&&await changes(cwd)){
+    await at('add','-A');const staged=await at('diff','--cached','--raw','--no-renames','--ignore-submodules=none')
+    requireSafe(!/^:\d+ 160000 /m.test(staged),'A nested Git repository or submodule changed. Resolve it before committing.')
+    if(staged)await at('-c','commit.gpgSign=false','commit','-q','--no-verify','-m','What the last step left in the worktree','-m',`Workstreams-Objective: ${o.key?o.key+' ':''}${o.id}`)
+  }
+  return at('rev-parse','HEAD')
+}
+/** Joins the finished work of another computer with what changed here meanwhile. All or nothing: files that contradict each other are named. */
+export async function join2(p,o,to){
+  const cwd=await workspace(p,o),was=o.tree.head
+  await call(['-C',cwd,'-c','merge.conflictStyle=zdiff3','merge','--no-commit','--no-ff',to],'Git could not start the merge.',600000,[0,1])
+  requireSafe(existsSync(join(o.tree.admin,'MERGE_HEAD')),'Git could not start the merge. Check for files in use in '+cwd)
+  const {left}=await ease(p,o,'the other computer')
+  if(left.length){await cancelMerge(p,o);throw new RangeError(`These files changed here too while another computer worked on them, and both do not fit together: ${left.slice(0,5).join(', ')}${left.length>5?' and '+(left.length-5)+' more':''}. Merge commit ${to.slice(0,12)} in ${cwd}, then try again.`)}
+  // Its step gets this commit as its own, so what counts as the last one stays.
+  await endMerge(p,o,true,'Join the work of another computer',()=>{});o.tree.head=was
+}
 async function idle(o,api){
   for(const {sid,host} of o.runs){
     if(host)continue // It worked in a copy on another computer, not in this folder.

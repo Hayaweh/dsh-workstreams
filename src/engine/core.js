@@ -3,7 +3,7 @@ import {talk,enclosed,queued} from './talk.js'
 import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
 import {scan,context,sameNotes} from './memory.js'
-import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
+import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,art as art3dFiles,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
 import {library,teamPrompt,milestonePrompt,staffing,proposal,approved,regroup,regroupPrompt,artist,art3d} from './milestone.js'
 import {account,catalog,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
@@ -1370,6 +1370,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     // The code goes to the other computer beside everything else, and this is called again until it is there.
     let kit;if(host){
       if(moved)o.moved=moved
+      // Only commits go there, so nothing may lie here without one.
+      const had=await tip(cwd,'HEAD'),newest=await gather(p,o);if(newest!==had){o.tree.head=newest;commit()}
       kit=hosts.prepare(host,p,o,m);if(kit.state==='failed'&&!kit.lost)return refused(o,host,kit.why)
       if(kit.state!=='ready'||kit.head!==await tip(cwd,'HEAD')){wait(o,kit.why??kit.note,false);later.set(o.id,{at:Date.now()+(kit.lost?20000:2500)});return 'later'}
     }
@@ -1621,6 +1623,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   }
   // Whether a step that has not started yet could still use an answer to this objective's question.
   const later1=(p,o)=>!!parent(p,o)&&parts(p,parent(p,o)).some(x=>x!==o&&x.state!=='accepted'&&x.items.length>x.index+(x.live?1:0)&&!(x.state==='blocked'&&x.items.length===x.index+1))
+  // Work that could not be fetched from another computer. After a restart it is tried once more by itself: the reason may be gone.
+  const refetched=new Set()
   async function finish(p,o,r){
     try{
       if(r.host&&!r.home){
@@ -1629,7 +1633,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       }
       const head=await save(p,o,r);if(head)r.commit=head
     }catch(e){
-      o.unsaved=true
+      o.unsaved=true;refetched.add(r.sid)
       return mark(o,'blocked',(e instanceof RangeError||e?.code==='machine/away'?e.message:'Could not commit the changes.')+(r.host&&!r.home?` The work is kept on ${hosts.name(r.host)}.`:' The work is kept in the worktree.'))
     }
     // The last step is done, but a question is open and nobody comes after it who could use the answer. So it is not finished yet.
@@ -1990,6 +1994,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       fileAt=Date.now()+60000
       for(const [sid,{at}] of dormant)if(Date.now()-at>600000)dormant.delete(sid)
       for(const {o} of all())if(o.state==='blocked'&&!o.live)await catchUp(o).catch(e=>{if(closed)throw e})
+      if(!db.rest)for(const {p,o} of all()){const r=o.runs.at(-1);if(o.unsaved&&o.state==='blocked'&&!o.live&&r?.host&&!r.home&&!refetched.has(r.sid)&&hosts.has(r.host)){await finish(p,o,r);if(closed)return}}
       for(const {o} of all())if(o.unfiled&&o.state==='accepted'){await tidy(o,o.unfiled);commit()}
       for(const p of db.projects)if(p.unfiled){await tidy(p,p.unfiled);commit()}
       await refile();if(closed)return

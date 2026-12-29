@@ -2,7 +2,7 @@ import {existsSync,mkdirSync,copyFileSync,rmSync} from 'node:fs'
 import {join,dirname} from 'node:path'
 import {createHash} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
-import {git,plain} from '../engine/isolation.js'
+import {git,plain,gather,join2} from '../engine/isolation.js'
 
 // Project code travels between the main computer and a worker as Git bundles, and only what the other side does not have.
 // Everything a bundle brings lands in refs/workstreams/in/ first, so nothing that is open changes by itself.
@@ -88,12 +88,11 @@ export async function bringTo(cwd,to,name){
   await setAside(cwd,name,!await within(cwd,await tip(cwd,'HEAD'),to))
   await plain(['-C',cwd,'reset','-q','--hard',to],'Git could not bring the worktree up to date. A program may still use a file in it.',600000)
 }
-/** Takes finished work from a worker into the objective's own worktree here. Only forward: nothing is merged or overwritten. */
+/** Takes finished work from a worker into the objective's own worktree here. What changed here meanwhile is kept and joined with it. */
 export async function adopt(p,o,to){
-  const cwd=o.tree.cwd,now=await tip(cwd,'HEAD');if(now===to)return
+  const cwd=o.tree.cwd;if(await tip(cwd,'HEAD')===to)return
   ok(await has(p.cwd,to),'The work of the other computer has not arrived')
-  ok(!await git(cwd,'status','--porcelain','--untracked-files=all','--ignore-submodules=none'),'Changes that are not committed in '+cwd+'. Commit or discard them, then try again.')
-  ok(await within(cwd,now,to),'The branch of this objective changed here while another computer worked on it.')
+  const now=await gather(p,o);if(await within(cwd,to,now))return;if(!await within(cwd,now,to))return join2(p,o,to)
   await plain(['-C',cwd,'merge','-q','--ff-only',to],'Git could not take over the work of the other computer.',600000)
 }
 /** Forgets what arrived, once a branch holds it. */
