@@ -31,7 +31,7 @@ try{
   assert.equal(s.bot,'My bot');assert.match(s.invite,/client_id=777&scope=bot&permissions=117760/);assert.deepEqual(s.channels.map(c=>c.name),['#attention · Home','#progress · Home'])
   assert.ok(!JSON.stringify(s).includes(token),'the token never goes back')
   await assert.rejects(n.action({op:'discordTest'}),/Choose a channel/);await assert.rejects(n.action({op:'discordChannels',attention:'../x'}),/from the list/)
-  assert.equal((await n.action({op:'discordChannels',attention:'11111'})).hush,true,'private from the start');assert.equal((await n.action({op:'discordChannels',hush:false})).hush,false);await n.action({op:'discordChannels',project:'p',channel:'22222'})
+  assert.equal((await n.action({op:'discordChannels',attention:'11111'})).hush,'details','private from the start');await assert.rejects(n.action({op:'discordChannels',hush:true}),/Choose what/);assert.equal((await n.action({op:'discordChannels',hush:'off'})).hush,'off');await n.action({op:'discordChannels',project:'p',channel:'22222'})
   await assert.rejects(n.action({op:'discordChannels',project:'nope',channel:'22222'}),/no longer/)
   // Open requests are posted after the hold; older results are not news
   await n.tick();assert.equal(sent.length,0);time+=20;await n.tick();assert.equal(sent.length,1)
@@ -64,7 +64,7 @@ try{
   await n.action({op:'discordTest'});assert.equal(sent.filter(x=>/Test/.test(x.embeds[0].title)).length,2)
   assert.ok(!readFileSync(file,'utf8').includes(token));s=await n.action({op:'discordRemove'});assert.deepEqual([s.token,vault],[false,{}]);calls=0;await n.tick();assert.equal(calls,0)
   // Sync problems: once per problem, tagged as attention, a lost connection only when it lasts, and none when switched off
-  await n.action({op:'discordToken',token});await n.action({op:'discordChannels',attention:'11111',hush:false});await n.action({op:'discordPerson',id:'55555',name:'Me'});await n.tick();time+=20;await n.tick()
+  await n.action({op:'discordToken',token});await n.action({op:'discordChannels',attention:'11111',hush:'off'});await n.action({op:'discordPerson',id:'55555',name:'Me'});await n.tick();time+=20;await n.tick()
   let at=sent.length;const until=async ms=>{await n.tick();time+=ms;await n.tick();return sent.length-at}
   p.sync={remote:'origin',problem:'Edits are in the way.'};assert.equal(await until(10),0);assert.equal(await until(10),1)
   assert.deepEqual([sent.at(-1).c,sent.at(-1).content,sent.at(-1).embeds[0].title,sent.at(-1).embeds[0].footer.text],['11111','<@55555>','Not in sync with origin','Workstreams · Sand']);assert.match(sent.at(-1).embeds[0].description,/Edits are in the way/)

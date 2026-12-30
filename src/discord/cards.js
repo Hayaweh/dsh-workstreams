@@ -20,24 +20,31 @@ export function pages({name,text},size=3800,most=10){
   return list.map(x=>code?`${fence}${/ps1/.test(name)?'powershell':''}\n${x}\n${fence}`:x)
 }
 
+// The same message without what may be private: commands, code, what a plan holds, and files. calm: the text of a card for that, if its
+// usual one holds such things. covered: something is left out, so the message offers to show it.
+export function covered(e){
+  const from=e.calm??e.text??'',text=from.replace(/```[^]*?(```|$)/g,'-# (Code is not shown here.)').replace(inFile,'')
+  return e.calm===undefined&&!e.file&&text===from?e:{...e,text,file:undefined,needed:false,covered:/^(command|request)/.test(e.file?.name)||e.q&&e.head==='Asks for permission'?'the command':/^plan/.test(e.file?.name)?'the plan':/^report/.test(e.file?.name)?'the report':'all of it'}
+}
+
 export function permissionCard({role,permission:x}){
   const shell=/^(pwsh|powershell)$/i.test(x.tool)?'powershell':/^(bash|sh)$/i.test(x.tool)?'bash':'',whole=[x.command,x.details].filter(Boolean).join('\n\n')
   const top=`**${role}** wants to use \`${x.tool}\`${wider[x.rights]??''}.${x.why||x.reason?`\n\n**Why**\n${cut(x.why||x.reason,900)}`:''}${x.about?`\n\n**What it does, in its own words**\n${cut(x.about,300)}`:''}`
   if(!whole)return {text:top+'\n\nWhat exactly it wants to do is not known here. Open the session in DSH to see it.',blind:true}
   // A code block ends at the first fence, so a command that has one goes into the file.
   const short=whole.length<=2400&&!whole.includes(fence)
-  return {text:`${top}\n\n**${x.command?'Command':'Details'}**\n`+(short?`${fence}${shell}\n${whole}\n${fence}`:`${fence}${shell}\n${whole.slice(0,600).replaceAll(fence,"'''")}\n${fence}\n⚠️ This is only the start.${inFile}`),...(short?{}:{file:{name:shell==='powershell'?'command.ps1.txt':'request.txt',text:whole},needed:true})}
+  return {calm:top,text:`${top}\n\n**${x.command?'Command':'Details'}**\n`+(short?`${fence}${shell}\n${whole}\n${fence}`:`${fence}${shell}\n${whole.slice(0,600).replaceAll(fence,"'''")}\n${fence}\n⚠️ This is only the start.${inFile}`),...(short?{}:{file:{name:shell==='powershell'?'command.ps1.txt':'request.txt',text:whole},needed:true})}
 }
 
 export function questionCard(role,list,done=[],hint=''){
-  const many=list.length>1,part=(x,i,n)=>{
+  const many=list.length>1,part=(x,i,n,open=true)=>{
     const a=done[i],head=many||x.header?`**${[many&&`${i+1} of ${list.length}`,x.header&&line(x.header,60)].filter(Boolean).join(' · ')}**\n`:''
     if(a)return `${head}${cut(x.question,300)}\n✅ ${a.selected.length?a.selected.map(s=>cut(s,150)).join(', '):a.custom?cut(a.custom,200):'Skipped'}${a.files?.length?`\n📎 ${a.files.map(f=>cut(f.name,60)).join(', ')}`:''}`
-    return `${head}${cut(x.question,n)}${x.detail?'\n\n'+cut(x.detail,n):''}${(x.options||[]).map((o,j)=>`\n\`${j+1}\` **${cut(o.label,150)}**${o.description?' · '+cut(o.description,n>500?400:120):''}`).join('')}`
+    return `${head}${cut(x.question,n)}${x.detail&&open?'\n\n'+cut(x.detail,n):''}${(x.options||[]).map((o,j)=>`\n\`${j+1}\` **${cut(o.label,150)}**${o.description?' · '+cut(o.description,n>500?400:120):''}`).join('')}`
   }
-  const write=n=>`**${role}** ${many?`has ${list.length} questions`:'asks'}:\n\n`+list.map((x,i)=>part(x,i,n)).join('\n\n')
+  const write=(n,open)=>`**${role}** ${many?`has ${list.length} questions`:'asks'}:\n\n`+list.map((x,i)=>part(x,i,n,open)).join('\n\n')
   const full=write(1e6),text=full.length<=3300?full:cut(write(Math.max(200,Math.floor(2400/list.length))),3300)
-  return {text:text+(hint?'\n\n'+hint:''),...(text===full?{}:{file:{name:'question.md',text:full},needed:list.some(x=>x.intent)})}
+  return {...(list.some(x=>x.detail)?{calm:cut(write(Math.max(200,Math.floor(2400/list.length)),false),3300)}:{}),text:text+(hint?'\n\n'+hint:''),...(text===full?{}:{file:{name:'question.md',text:full},needed:list.some(x=>x.intent)})}
 }
 
 // a: what approving would do, as the engine offers it.
@@ -47,11 +54,11 @@ export function planCard(o,a){
     const team=t=>`**${t.name}**${t.fresh?' (new)':''}: ${t.roles.map(r=>`${r.count>1?r.count+' × ':''}${r.role} (${model(r.selection,r.fallbacks)}${r.scope==='full access'?', '+rights(r):''})`).join(', ')}`
     const used=a.teams.filter(t=>t.fresh||a.objectives.some(x=>x.team===t.name)),short=`${o.note||'The plan is ready.'}\n\n`+a.objectives.map((x,i)=>`**${i+1}.** ${line(x.goal,140)}\n-# ${x.team}${after(x)}${there(x)}`).join('\n')+'\n\n**Teams**\n'+used.map(team).join('\n')
     const text='# Plan\n\n'+a.objectives.map((x,i)=>`## ${i+1}. ${line(x.goal,200)}\nTeam: ${x.team}${after(x)}${there(x)}\n\n${x.goal.trim()}`).join('\n\n')+'\n\n# Teams\n\n'+used.map(t=>`## ${t.name}${t.fresh?' (new)':''}\n${t.about?t.about+'\n':''}`+t.roles.map(r=>`\n- ${r.role}${r.count>1?' × '+r.count:''} · ${model(r.selection,r.fallbacks)} · ${rights(r)}\n  ${String(r.mandate??'').replace(/\n/g,'\n  ')}`).join('')).join('\n\n')
-    return {text:cut(short,3500),file:{name:'plan.md',text},needed:short.length>3500||used.some(t=>t.fresh||t.roles.some(r=>r.scope==='full access'))}
+    return {calm:cut(`${o.note||'The plan is ready.'}\n\n`+a.objectives.map((x,i)=>`**${i+1}.** ${line(x.goal,140)}`).join('\n'),3500),text:cut(short,3500),file:{name:'plan.md',text},needed:short.length>3500||used.some(t=>t.fresh||t.roles.some(r=>r.scope==='full access'))}
   }
   const only=x=>x.on!==undefined&&a.where?.[x.on]?' · only on '+a.where[x.on]:'',steps=a.items,short=`${a.team||o.note||'The team is ready.'}\n\n`+steps.map((x,i)=>`**${i+1}. ${x.role}** · ${model(x.selection,x.fallbacks)} · ${rights(x)}${only(x)}\n${cut(x.task,200)}`).join('\n\n')
   const text=steps.map((x,i)=>`# ${i+1}. ${x.role}\n${model(x.selection,x.fallbacks)} · ${rights(x)}${only(x)}\n\nResponsibilities: ${x.mandate??''}\n\n${x.task??''}`).join('\n\n')
-  return {text:cut(short,3500),file:{name:'plan.md',text},needed:short.length>3500||steps.some(x=>x.scope==='full access')}
+  return {calm:cut(`${a.team||o.note||'The team is ready.'}\n\n`+steps.map((x,i)=>`**${i+1}. ${x.role}** · ${rights(x)}`).join('\n'),3500),text:cut(short,3500),file:{name:'plan.md',text},needed:short.length>3500||steps.some(x=>x.scope==='full access')}
 }
 
 const endless=s=>s.trimEnd().replace(/(^|\n)[^\w\n]*(WORK_DONE|CHANGES_NEEDED|BLOCKED)\W*$/,'').trim()

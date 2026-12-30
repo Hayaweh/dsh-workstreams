@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import {put} from '../store.js'
 import {randomUUID as uid,createHash} from 'node:crypto'
 import {reply,hint,questionHint,answers,buttons,form,decisive,mayNot} from './replies.js'
-import {permissionCard,questionCard,planCard,reportCard,resultCard,gapLine,pages,inFile} from './cards.js'
+import {covered,permissionCard,questionCard,planCard,reportCard,resultCard,gapLine,pages,inFile} from './cards.js'
 import {choices,pending,picked} from '../engine/choices.js'
 import {stepsText} from '../engine/steps.js'
 import {gateway} from './gateway.js'
@@ -34,7 +34,7 @@ export function needs(o,q,a,p,may){
   if(o.state==='verification')return {key:`${o.id}:ready:${at}`,head:'Ready to accept',text:(o.note||'All assignments are finished.')+(g=>g?`\n\n**${g===1?'1 known gap':g+' known gaps'}** from the reviews.`:'')(o.gaps?.filter(x=>!x.in).length||0),color:orange}
   if(o.state==='blocked'&&may&&o.asks){
     const x=o.asks,r=o.runs.findLast(r=>r.sid===x.sid),team=a?planCard(o,{...a,team:'**Suggested team**'}):null,said=x.question?`${first(o,x)}**${x.role} asks**\n${x.question}`:reportCard(r).text||o.note
-    return {key:`${o.id}:blocked:${at}${a?mark(a):''}`,head:x.changes?'Changes asked for':team?'Another team suggested':'Needs your decision',color:orange,...(team??(r?.reply?{file:{name:'report.md',text:r.reply}}:{})),text:short([x.changes&&o.note,said,x.misfit&&`It also suggests a different team, but ${x.misfit}. Choose the team in Workstreams.`,team?.text].filter(Boolean).join('\n\n'),3600)}
+    return {key:`${o.id}:blocked:${at}${a?mark(a):''}`,head:x.changes?'Changes asked for':team?'Another team suggested':'Needs your decision',color:orange,...(team??(r?.reply?{file:{name:'report.md',text:r.reply}}:{})),...Object.fromEntries((team?['calm','text']:['text']).map(k=>[k,short([x.changes&&o.note,said,x.misfit&&`It also suggests a different team, but ${x.misfit}. Choose the team in Workstreams.`,team?.[k]].filter(Boolean).join('\n\n'),3600)]))}
   }
   if(o.state==='blocked'&&o.asks?.question)return {key:`${o.id}:blocked:${at}`,head:'Needs your decision',text:`${first(o,o.asks)}${o.asks.role} asks:\n${o.asks.question}${o.asks.team?`\nSuggested team: ${o.asks.team.join(', ')}`:o.asks.misfit?`\nIt also suggests a different team, but ${o.asks.misfit}. Choose the team in Workstreams.`:''}`,color:orange}
   if(o.state==='blocked'&&!/^Stopped\./.test(o.note||''))return {key:`${o.id}:blocked:${at}`,head:'Blocked',text:o.note||'Open it in Workstreams.',color:red}
@@ -58,11 +58,11 @@ function finished(p,o){
 // run and action change the board; replies older than stale are not carried out.
 // off, spent, tests and quotas are for the daily report: when DSH was off, what a period cost (nothing while that is still being read), when sessions tested, and what is left.
 export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,board,credentials,run=fn=>fn(),action:change,off=()=>[],spent=()=>undefined,tests=()=>({}),quotas=async()=>[],fetch=globalThis.fetch,connect=gateway,hold=20000,step=1000,patience=900000,stale=600000,now=Date.now}){
-  // Private until the owner decides otherwise, also for settings saved before there was a choice.
-  const blank=()=>({hush:true,projects:{},seen:[],people:[],posts:{},cursors:{}})
+  // What the channel shows: 'details' leaves out commands, plans and files, 'all' leaves only the ID and the kind, 'off' shows everything.
+  const levels=['details','all','off'],blank=()=>({hush:'details',projects:{},seen:[],people:[],posts:{},cursors:{}})
   let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',reportProblem='',reportAt=0,reportFails=0,line,lineAt=0,lineProblem=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
-  cfg={...blank(),...cfg}
+  cfg={...blank(),...cfg};if(!levels.includes(cfg.hush))cfg.hush=cfg.hush===false?'off':'details'
   const first=new Map(),told=new Set(),started=now(),laid=new Map() // laid: per message, how many pages of its file are posted
   const may=()=>cfg.people.some(x=>x.reply&&x.decide),answered=new Map() // answered: per request, the answers given so far
   const open=o=>o.live&&cfg.people.some(x=>x.reply)&&[...asked.values()].find(q=>q.sid===o.live.sid&&(!q.guarded||may()))
@@ -89,9 +89,10 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
   }
   // The message itself. Its buttons are there only while presses can arrive. above: how many messages before it hold its file.
   function compose(p,o,e,tag,whole=true,above=0,mine=may()){
+    if(e.covered)whole=false
     const q=e.q&&asked.get(e.q),done=answered.get(e.q??e.key)||[],a=mine&&o?offer(o):undefined,reads=tag&&o&&cfg.people.some(x=>x.reply)
-    const keys=reads&&line?.ready?buttons(o,e,q,{done,may:mine,a,whole}):[],text=q&&done.length?questionCard(q.role,q.questions,done).text:keys.some(x=>x.components.some(y=>/^ws:say/.test(y.custom_id)))?turn(o,e.text,done):whole&&!above?e.text:e.text.replace(inFile,'')
-    const seen=above?`⬆️ All of it is in the ${above>1?above+' messages':'message'} above.\n-# To get it as one file, give the bot the right Attach Files in this channel.`:'',hints=!whole?'⚠️ Discord cannot show all of it here, so decide it in Workstreams.':!reads||keys.length?keys.length&&o.state==='staffing'&&!a&&(o.milestone||o.items[o.index]?.plan)?'_Approve it in Workstreams._':'':q?.permission?'_Reply `allow` to allow this once, or `refuse`._':q?questionHint(q.questions):e.input?'':hint(o,mine,a),tip=[seen,hints].filter(Boolean).join('\n\n')
+    const keys=reads&&line?.ready?withShow(buttons(o,e,q,{done,may:mine,a,whole}),e):[],text=q&&done.length?questionCard(q.role,e.covered?q.questions.map(({detail,...x})=>x):q.questions,done).text:keys.some(x=>x.components.some(y=>/^ws:say/.test(y.custom_id)))?turn(o,e.text,done):whole&&!above?e.text:e.text.replace(inFile,'')
+    const seen=above?`⬆️ All of it is in the ${above>1?above+' messages':'message'} above.\n-# To get it as one file, give the bot the right Attach Files in this channel.`:'',hints=e.covered?`🔒 ${e.covered[0].toUpperCase()+e.covered.slice(1)} is private. ${keys.length?'Press the button, and only you will see it.':'Open it in Workstreams.'}`:!whole?'⚠️ Discord cannot show all of it here, so decide it in Workstreams.':!reads||keys.length?keys.length&&o.state==='staffing'&&!a&&(o.milestone||o.items[o.index]?.plan)?'_Approve it in Workstreams._':'':q?.permission?'_Reply `allow` to allow this once, or `refuse`._':q?questionHint(q.questions):e.input?'':hint(o,mine,a),tip=[seen,hints].filter(Boolean).join('\n\n')
     return {keys,embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:short([o&&`**${title(o)}**`,text].filter(Boolean).join('\n\n'),3900-tip.length)+(tip?'\n\n'+tip:''),color:e.color,footer:{text:p?.name?`Workstreams · ${p.name}`:'Workstreams'}}]}
   }
   // Several questions in one report are answered one after another, so the message says which one the buttons are for.
@@ -99,7 +100,13 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     const list=choices(pending(o)),k=done.length;if(list.length<2)return said
     return `${said}\n\n${done.map((v,i)=>`✅ ${i+1}. ${short(v,200)}\n`).join('')}**Question ${k+1} of ${list.length}:** ${short(list[k].question,500)}`
   }
-  // Kept private (cfg.hush): the channel where the owner is needed only gets the ID and what it is about. Whoever may reply sees the rest
+  // The button for what is left out comes first.
+  function withShow(rows,e){
+    if(!e.covered)return rows
+    const show={type:2,style:1,label:e.covered==='all of it'?'Show all of it':'Show '+e.covered,custom_id:'ws:show'},at=rows.find(x=>x.components.length<5&&x.components.every(y=>y.type===2))
+    if(at)at.components.unshift(show);else rows.unshift({type:1,components:[show]});return rows
+  }
+  // Kept private (cfg.hush 'all'): the channel where the owner is needed only gets the ID and what it is about. Whoever may reply sees the rest
   // after a press, in an answer that Discord shows to nobody else. Such a message has no `whole`, so nothing can be approved unseen.
   const veil=(o,e)=>{const keys=o&&line?.ready&&cfg.people.some(x=>x.reply)&&need(o)?.key===e.key?[{type:1,components:[{type:2,style:1,label:'Show it to me',custom_id:'ws:show'}]}]:[]
     return {keys,embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:keys.length?'Only you will see it.':'Open it in Workstreams.',color:e.color,footer:{text:'Workstreams'}}]}}
@@ -107,11 +114,12 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
   const nonce=s=>createHash('sha256').update(s).digest('hex').slice(0,24)
   // Discord drops a repeated nonce, so a retry after a lost answer does not post twice. Only an attention message tags anyone.
   async function send(channel,p,o,e,tag){
-    const hidden=cfg.hush&&channel===cfg.attention&&!e.open,users=tag?cfg.people.filter(x=>x.tag).map(x=>x.id):[],put=(whole,file,plain,above)=>{
+    if(cfg.hush==='details'&&channel===cfg.attention&&!e.open)e=covered(e)
+    const hidden=cfg.hush==='all'&&channel===cfg.attention&&!e.open,users=tag?cfg.people.filter(x=>x.tag).map(x=>x.id):[],put=(whole,file,plain,above)=>{
       const {keys,embeds}=hidden?veil(o,e):plain?{keys:[],embeds:[{title:short(`${o?.key?o.key+' · ':''}${e.head}`,250),description:'Open it in Workstreams.',color:e.color}]}:compose(p,o,e,tag,whole,above)
       return call(`/channels/${channel}/messages`,{file,body:{...(keys.length?{components:keys}:{}),...(users.length?{content:users.map(id=>`<@${id}>`).join(' ')}:{}),
       embeds,
-        allowed_mentions:{parse:[],users},nonce:nonce(channel+e.key+(hidden?':veil':plain?':plain':above?':pages':whole?'':':cut')),enforce_nonce:true}}).then(m=>({m,keys}))
+        allowed_mentions:{parse:[],users},nonce:nonce(channel+e.key+(hidden?':veil':e.covered?':calm':plain?':plain':above?':pages':whole?'':':cut')),enforce_nonce:true}}).then(m=>({m,keys}))
     }
     // Without the right to attach files, what a decision needs goes out as messages of its own before the one with the buttons, so
     // these never come without it. After a pause it goes on where it was. Far too long, and the message does not offer to approve.
@@ -123,7 +131,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
       }
       return list.length
     }
-    let whole=!hidden,out
+    let whole=!hidden&&!e.covered,out
     try{out=await put(true,hidden?undefined:e.file)}catch(x){
       // One message that Discord does not take must not hold up all others.
       if(x.status===400&&o){whole=false;out=await put(false,undefined,true)}
@@ -134,7 +142,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
       }
     }
     const {m,keys}=out
-    if(o)remember(m.id,{key:e.key,o:o.id,...(whole&&!e.blind?{whole}:{}),...(keys.length?{at:channel}:{}),...(e.input?{input:true,q:e.q}:{})})
+    if(o)remember(m.id,{key:e.key,o:o.id,...(whole&&!e.blind?{whole}:{}),...(e.covered?{calm:true}:{}),...(keys.length?{at:channel}:{}),...(e.input?{input:true,q:e.q}:{})})
   }
   // The answer to that press: everything the message in the channel would hold, with its file and its buttons.
   async function unveil(d,o,post,user){
@@ -160,7 +168,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     for(const id of answered.keys())if(!asked.has(id)&&!current.has(id))answered.delete(id)
   }
   async function status(){
-    const base={token:!!await secret(),hush:!!cfg.hush,attention:cfg.attention||'',progress:cfg.progress||'',projects:cfg.projects,people:cfg.people,problem:sendProblem||readProblem||reportProblem||lineProblem,channels:[],report:cfg.report?{channel:cfg.report.channel,time:cfg.report.time,zone:cfg.report.zone,next:cfg.report.channel?slots(cfg.report.time,cfg.report.zone,now()).next:undefined}:{}}
+    const base={token:!!await secret(),hush:cfg.hush,attention:cfg.attention||'',progress:cfg.progress||'',projects:cfg.projects,people:cfg.people,problem:sendProblem||readProblem||reportProblem||lineProblem,channels:[],report:cfg.report?{channel:cfg.report.channel,time:cfg.report.time,zone:cfg.report.zone,next:cfg.report.channel?slots(cfg.report.time,cfg.report.zone,now()).next:undefined}:{}}
     if(!base.token)return base
     try{
       const app=await call('/applications/@me');base.bot=app.name
@@ -188,7 +196,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
         cfg.attention=v
       }
       if(a.progress!==undefined)cfg.progress=channel(a.progress)
-      if(typeof a.hush==='boolean')cfg.hush=a.hush
+      if(a.hush!==undefined){if(!levels.includes(a.hush))throw new RangeError('Choose what the channel shows');cfg.hush=a.hush}
       if(a.project!==undefined){
         if(!board().projects.some(p=>p.id===a.project))throw new RangeError('Project no longer available')
         const v=channel(a.channel);if(v)cfg.projects[a.project]=v;else delete cfg.projects[a.project]
@@ -329,7 +337,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     const text=String(m.content??'').replace(new RegExp(`<@!?${cfg.me}>`,'g'),'').trim()
     const files=m.attachments||[]
     if(!text&&!(files.length&&cfg.posts[to]?.q))return say(files.length?'Write `answer` or `feedback` and a few words with your files, so that it is clear what they are for. Nothing was done.':'I got no text. When you reply, keep the ping (@ ON) turned on, or mention me. Discord hides the text from bots otherwise.')
-    if(cfg.hush&&c===cfg.attention&&/^status$/i.test(text))return say('What is said here stays private, so the list is only in Workstreams.')
+    if(cfg.hush==='all'&&c===cfg.attention&&/^status$/i.test(text))return say('What is said here stays private, so the list is only in Workstreams.')
     let out
     try{out=await reply({text,post:to&&cfg.posts[to],board,asked,needs:need,run,action:change,offer,may:decides(m.author.id),files,bring,...(give?{give}:{})})}
     catch(e){out=e instanceof RangeError?e.message:'That did not work. Check it in Workstreams.'}
@@ -349,7 +357,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
     if(word==='show')return unveil(d,o,post,user.id)
     if((decisive(word)||q?.guarded)&&!decides(user.id))return whisper(mayNot)
     // A private copy keeps what its reader may do, and whether all of it was there to read.
-    const anew=()=>{const e=need(o),{embeds,keys}=compose(board().projects.find(p=>p.objectives.includes(o)),o,e,true,!post.from||!!post.whole||!!e.blind,0,post.from?decides(user.id):undefined);return {embeds,components:keys}}
+    const anew=()=>{const e=post.calm?covered(need(o)):need(o),{embeds,keys}=compose(board().projects.find(p=>p.objectives.includes(o)),o,e,true,!post.from||!!post.whole||!!e.blind,0,post.from?decides(user.id):undefined);return {embeds,components:keys}}
     const done=answered.get(post.q??post.key)||[],list=q?.questions,k=Number(step),x=list?.[k]
     // A second press on a question that was just answered must not answer the next one.
     if(list&&(!x||k!==done.length))return whisper('This question was just answered.')

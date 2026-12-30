@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.10.3 - 2026-12-30
+
+### Better
+
+- **You choose how much a Discord channel shows.** From the start it shows what is asked and why, and leaves out commands, code, what a plan holds and files. A button such as **Show the command** opens those only for you. If nothing is left out, there is no such button and you answer as before. Under Settings → Discord you can also show only the ID, or everything.
+
 ## 0.10.2 - 2026-12-30
 
 ### Better

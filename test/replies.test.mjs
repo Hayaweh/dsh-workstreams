@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {engine} from '../src/engine/core.js'
 import {notifier,ref,needs} from '../src/discord/notify.js'
 import {gateway} from '../src/discord/gateway.js'
-import {permissionCard,questionCard,planCard,reportCard} from '../src/discord/cards.js'
+import {covered,permissionCard,questionCard,planCard,reportCard} from '../src/discord/cards.js'
 import {answers,nextStep,hint,buttons,reply,mayNot} from '../src/discord/replies.js'
 import {asks} from '../src/engine/asks.js'
 
@@ -44,7 +44,7 @@ let buttonsOn=null,pauseAt=0,noFiles=false,refuseAll=false,n
 n=make();const last=()=>sent.at(-1).content,says=async(re,...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k+1,'one answer to '+a[0]);assert.match(last(),re)},quiet=async(...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k,'no answer to '+a[0])}
 const about=n=>sent.findLast(m=>m.embeds?.[0].title.startsWith(`SX-${n} `))
 try{
-  await n.action({op:'discordToken',token});await n.action({op:'discordChannels',attention:'11111',progress:'22222',hush:false})
+  await n.action({op:'discordToken',token});await n.action({op:'discordChannels',attention:'11111',progress:'22222',hush:'off'})
   // People: tagging and replying are separate choices
   let st=await n.action({op:'discordFind',query:'li'});assert.deepEqual(st.found,[{id:'100002',name:'lisa',user:'lisa'}]);assert.deepEqual(st.owner,{id:'100001',name:'Robin'})
   await assert.rejects(n.action({op:'discordFind',query:'zz'}),/Nobody/);await assert.rejects(n.action({op:'discordPerson',id:'<@1>'}),/from the list/)
@@ -185,7 +185,7 @@ try{
   // Kept private: the channel gets the ID, and the rest only shows to whoever asks for it
   {
     const team=()=>[item('Engineer',{task:'Hidden task'}),item('Reviewer',{scope:'read only'})],plan=at=>{reset(1,{state:'staffing',index:0,items:team(),asks:undefined,review:undefined,tree:undefined,open:undefined,ready:undefined,note:'Secret note',history:[{at:1},{at}]});get(1).live=null;return n.tick()},copy=()=>({id:String(id)}),desc=x=>x.embeds[0].description
-    assert.equal((await n.action({op:'discordChannels',hush:true})).hush,true);let from=sent.length;await plan(40);post=about(1);assert.equal(sent.length,from+1);assert.deepEqual(labels(post),['Show it to me']);assert.equal(post.file,undefined);assert.match(post.content,/<@100001>/);assert.doesNotMatch(JSON.stringify(sent.slice(from)),/Secret|Goal 1|Hidden|Sand/)
+    assert.equal((await n.action({op:'discordChannels',hush:'all'})).hush,'all');let from=sent.length;await plan(40);post=about(1);assert.equal(sent.length,from+1);assert.deepEqual(labels(post),['Show it to me']);assert.equal(post.file,undefined);assert.match(post.content,/<@100001>/);assert.doesNotMatch(JSON.stringify(sent.slice(from)),/Secret|Goal 1|Hidden|Sand/)
     await says(/not shown here in full/,'approve',{to:post.id});assert.equal(get(1).state,'staffing','nothing is approved unseen');await says(/only in Workstreams/,'status',{mention:true})
     assert.match((await press(post,'ws:show',{user:'7'}))[0][2].data.content,/Only people allowed/)
     out=await press(post,'ws:show');assert.deepEqual([out[0][2].type,out[0][2].data.flags],[5,64]);assert.match(desc(out[1][2]),/Goal 1[^]*Hidden task/);assert.match(out[1][2].file,/# 1\. Engineer/);assert.ok(labels(out[1][2]).includes('Approve and start'));const seen=copy()
@@ -199,7 +199,13 @@ try{
     // Without the right to attach files it comes in pages, the buttons last
     noFiles=true;await plan(41);get(1).items[0].scope='full access';await n.tick();post=about(1);out=await press(post,'ws:show');assert.ok(out.length>=3);assert.deepEqual([out.at(-1)[0],out.at(-1)[2].flags],['POST',64]);assert.ok(labels(out.at(-1)[2]).includes('Approve and start'));assert.ok(out.slice(1,-1).every(x=>!x[2].components));noFiles=false
     // Off again: as before
-    await n.action({op:'discordChannels',hush:false});await plan(42);assert.match(desc(about(1)),/Hidden task/);console.log('PASS private content: a button in the channel, everything else only for the reader')
+    // The usual level: the reason stays, what a plan holds, commands and files need a press
+    await n.action({op:'discordChannels',hush:'details'});from=sent.length;await plan(43);post=about(1);assert.match(desc(post),/Goal 1[^]*Secret note[^]*Engineer[^]*🔒 The plan is private/);assert.doesNotMatch(JSON.stringify(sent.slice(from)),/Hidden task/);assert.equal(post.file,undefined);assert.ok(labels(post)[0]==='Show the plan'&&!labels(post).includes('Approve and start'))
+    await says(/not shown here in full/,'approve',{to:post.id});out=await press(post,'ws:show');assert.match(desc(out[1][2]),/Hidden task/);assert.match(out[1][2].file,/# 1\. Engineer/);await press(copy(),'ws:approve');assert.equal(get(1).state,'queued')
+    {const e=permissionCard({role:'Engineer',permission:{tool:'pwsh',rights:'danger-full-access',why:'It needs the installer',command:'secret.exe /x'}}),x=covered({...e,q:'1',head:'Asks for permission'});assert.match(x.text,/It needs the installer/);assert.doesNotMatch(x.text,/secret/);assert.equal(x.covered,'the command');const plainly={text:'Red or blue?'};assert.equal(covered(plainly),plainly);assert.match(covered({text:'Run\n```\nsecret\n```\nnow?'}).text,/^Run\n-# \(Code is not shown here\.\)\nnow\?$/)}
+    // A plain question hides nothing, so it is answered in the channel as before
+    reset(1,{state:'running',live:{sid:'sess',role:'Engineer'},runs:[{sid:'sess',index:0,role:'Engineer'}]});got=ask([q[0]]);await n.tick();post=about(1);assert.match(desc(post),/Red/);assert.ok(labels(post).includes('Red')&&!labels(post).some(x=>/^Show/.test(x)));await press(post,'ws:pick:0:1');await got
+    await n.action({op:'discordChannels',hush:'off'});await plan(42);assert.match(desc(about(1)),/Hidden task/);console.log('PASS private content: a button in the channel, everything else only for the reader')
   }
   // Files, in the form of a button and with a reply
   {
