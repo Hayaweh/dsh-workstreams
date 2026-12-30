@@ -659,7 +659,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // Which review round the work is in, for work that goes back and forth.
   const roundOf=o=>o.milestone||['accepted','backlog','verification','merging'].includes(o.state)?0:o.items.slice(0,o.index+1).findLast(x=>x.round)?.round||0
   const rounds1=o=>roundOf(o)>1&&h('span',{className:'count round'+(roundOf(o)>5?' warn':''),title:`The work was sent back ${roundOf(o)-1} ${roundOf(o)===2?'time':'times'}`},'Round '+roundOf(o))
-  const mood=(p,o)=>allDry(p,o)?'Waiting for quota':joining(p,o)?'Waits for '+(joining(p,o).key||'its milestone'):ownWork(o)||status(o)
+  // A paused project whose sessions have stopped stays out of everything that is about all projects.
+  const quiet=p=>!!p.rest&&!p.objectives.some(o=>o.live&&!o.live.rested&&!o.dry&&!(p.rest.now&&o.input))
+  const parked=(p,o)=>!p.rest||o.input||!['queued','running'].includes(o.state)?'':o.live&&!o.live.rested&&!o.dry?p.rest.now?'Stopping for the pause':'Pauses after this step':'Project paused'
+  const mood=(p,o)=>parked(p,o)?parked(p,o):allDry(p,o)?'Waiting for quota':joining(p,o)?'Waits for '+(joining(p,o).key||'its milestone'):ownWork(o)||status(o)
   const cardTone=(p,o)=>allDry(p,o)?kinds.quota[1]:shade(o)
   // A goal written as one long paragraph has no title line, so its start stands in and the whole text follows.
   const goalHead=o=>o.goal.trim().split('\n')[0],title=o=>goalHead(o).length>160?goalHead(o).slice(0,150).replace(/\s+\S*$/,'')+'…':goalHead(o),goalRest=o=>goalHead(o).length>160?o.goal.trim():o.goal.trim().split('\n').slice(1).join('\n').trim(),textLimit=50000
@@ -682,7 +685,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const orphan=(p,o)=>!o.parent||!bookOf(p).ids.has(o.parent)
   // Where a card belongs: a milestone needs the owner as soon as one of its objectives does.
   // What waits for a free session, next one first, in the same order as the engine takes it.
-  const inLine=projects=>projects.flatMap(p=>p.objectives.map(o=>({p,o}))).filter(({o})=>o.state==='queued'&&!o.live).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
+  const inLine=projects=>projects.filter(p=>!p.rest).flatMap(p=>p.objectives.map(o=>({p,o}))).filter(({o})=>o.state==='queued'&&!o.live).sort((a,b)=>(a.o.queuedAt||0)-(b.o.queuedAt||0))
   // Running objectives with an earlier place: their next steps come before this one.
   const overtake=(projects,o)=>projects.flatMap(p=>p.objectives).filter(x=>x.live&&(x.queuedAt||0)<(o.queuedAt||0)).length
   // Why something in the queue could not start now, also with a free session.
@@ -1381,8 +1384,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Dashboard({db,models,visit,tab,change,run,busy,create}){
     const [chosen,setFilter]=K('board filter',''),[query,search]=K('board query',''),[sorting,sortBy]=K('board order',''),filter=db.projects.some(p=>p.id===chosen)?chosen:''
-    const projects=db.projects.filter(p=>!filter||p.id===filter)
-    const all=noted(db,'all',()=>projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at),filter),words=lagging(query).trim().toLowerCase()
+    const past=tab==='history',away=filter||past?[]:db.projects.filter(quiet),projects=db.projects.filter(p=>filter?p.id===filter:!away.includes(p))
+    const all=noted(db,past?'all ever':'all',()=>projects.flatMap(p=>p.objectives.map(o=>({p,o}))).sort((a,b)=>b.o.history.at(-1).at-a.o.history.at(-1).at),filter),words=lagging(query).trim().toLowerCase()
     const rows=words?all.filter(({p,o})=>wordsOf(p,o).includes(words)):all
     const portfolio=tab==='board'&&h('div',{className:'grid portfolio'},...projects.map(p=>{
       const done=p.objectives.filter(x=>x.state==='accepted').length
@@ -1406,10 +1409,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const {hits,lanes}=lanesOf(),items=lanes[i]
       return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?(i||db.shelves===false?(list,card)=>[cardList(i||'backlog',list,card)]:shelve)(items,x=>group(x,o=>visit(x.p,o),hits||undefined),!!words):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
     }))
-    return h('div',null,!['quota','costs'].includes(tab)&&row(select('All projects',db.projects.map(p=>[p.id,p.name]),filter,setFilter),h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
+    return h('div',null,!['quota','costs'].includes(tab)&&row(select('All projects',db.projects.map(p=>[p.id,p.name+(p.rest?' · paused':'')]),filter,setFilter),h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
+      !['quota','costs'].includes(tab)&&away.length>0&&h('div',{key:'away',className:'away',role:'status'},...away.map(p=>h('div',{key:p.id,style:{'--tone':identity(p.name).tone}},h('span',{className:'dot'}),h('span',null,h('b',null,p.name),' is paused and not shown here.'),btn('Show',()=>setFilter(p.id)),h('button',{disabled:busy,onClick:()=>run('park',{project:p.id,on:false})},'Resume project')))),
       tab==='timeline'&&h(Timeline,{db,rows,visit,searching:!!query.trim()}),
       tab==='board'&&h(Counters,{projects,all,visit,db,run,busy}),
-      tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('div',{className:'heading sorted'},h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),h('div',{className:'tools'},filters,select('Next first',[['new','Newest first'],['old','Oldest first']],sorting,sortBy,'Order of the lists'))),board)),
+      tab==='board'&&h('div',{className:'overview'},h('div',null,h('h2',{className:'heading'},'Projects'),db.projects.length?portfolio:btn('+ Add project',()=>change('project'),'primary')),h('div',null,h('div',{className:'heading sorted'},h('h2',{className:'heading'},'Objectives',h('span',{className:'count'},rows.length)),h('div',{className:'tools'},filters,select('Next first',[['new','Newest first'],['old','Oldest first']],sorting,sortBy,'Order of the lists'))),board)),
       tab==='agents'&&h(Agents,{all,query,visit}),
       tab==='history'&&h(History,{rows,visit}),
       tab==='quota'&&h('div',{className:'usage'},h(Quota,{db,models,run,busy})),
@@ -1833,7 +1837,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Project({p,db,models,run,target,show,create}){
     const at=`project ${p.id} `,[goal,set]=K('new goal',''),[planner,choose]=remembered(models,firstPlanner(p,db.projects),at+'planner'),[wait,depend]=K(at+'after',''),[files,give]=K('new files',[]),[typed,type]=S(''),[key,rename]=K(at+'key',p.key||''),[milestone,setKind]=K('new kind',false),forWhole=K(at+'checker milestone'),forOne=K(at+'checker objective'),[vetted,pickVetter]=milestone?forWhole:forOne,vetter=vetted!==undefined?vetted:db.checker??(milestone&&p.checker||null)
-    const after=needs(p,{after:wait}).map(x=>x.id),branches=useBranches(p),[from,startFrom]=K('from '+p.id,'')
+    const after=needs(p,{after:wait}).map(x=>x.id),branches=useBranches(p),[from,startFrom]=K('from '+p.id,''),[toPark,askPark]=S(false)
     const o=p.objectives.find(x=>x.id===target)
     const act=(op,data)=>run(op,{project:p.id,id:o?.id,...data})
     const {tone}=identity(p.name),library=available(db,p)
@@ -1875,12 +1879,26 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'kinds'},...[[false,'Objective','One job for one team, in one worktree.'],[true,'Milestone','A bigger goal. It is split into objectives that run in parallel.']].map(([k,name,help])=>h('button',{key:name,className:k===milestone?'on':'','aria-pressed':k===milestone,onClick:()=>setKind(k)},h('strong',null,name),h('small',null,help)))),
       h(Files,{list:files,set:give,box:input(milestone?'What should the milestone deliver? List its requirements.':'What should change? Describe the result you want.',goal,set,true)}),goal.length>8000&&h('small',{className:'length'+(goal.length>textLimit?' over':'')},goal.length>textLimit?`${goal.length.toLocaleString('en')} characters. The limit is 50,000.`:`${goal.length.toLocaleString('en')} characters. The planner gets all of it as a text file, and tells each ${milestone?'objective':'step'} what it needs from it.`),
       p.objectives.length>0&&h(Waits,{p,ids:after,set:depend}),
+      p.rest&&h('aside',{key:'rest'},'This project is paused. What you ask for here starts when you resume it.'),
       p.fast&&h('aside',{key:'fast'},milestone?'This project splits for speed: many small objectives side by side, with QA only at checkpoints. ':'This project splits for speed: the planner leaves QA out if the change is small. A reviewer always checks it. ',btn('Change',()=>show('settings'))),
       branchPicker('Start from the latest project version',branches,from,startFrom),from&&h('aside',null,'Gets its own copy of this branch, so the branch itself stays as it is. The latest project version is merged in before work starts. If that conflicts, you are asked first.'),
       h('div',{className:'ways'},
         !after.length&&h('div',null,h('h3',null,'Plan it now'),h('aside',null,pending(p)?'The project memory waits for you first. It is what the planner reads about your project.':'A model reads your project and proposes a plan. '+(freely?'It is approved by itself, as set under Unattended work, unless it adds a new role or uses one with full access.':'You approve it before any work starts.')+' The plan is based on your latest commit, without uncommitted edits.'),
           pending(p)?btn('Open project memory',()=>show('memory')):h('div',null,planWith(models,planner,choose,vetter,pickVetter),row(btn('Request plan',async()=>{const v=await act('plan',{goal,files,selection:planner,checker:vetter,milestone,branch:from});if(v){set('');give([]);startFrom('');choose(undefined);if(milestone||db.checker)pickVetter(undefined);made(v)}},'primary')))),
         h('div',null,h('h3',null,'Keep it for later'),h('aside',null,after.length?'It waits in the backlog until its prerequisites are done.':flows?'Goes to the backlog and starts by itself when it is its turn, as set under Unattended work.':'Goes to the backlog. No model is used.'),btn('Save to backlog',async()=>{if(await act('backlog',{goal,files,after,milestone,branch:from})){set('');give([]);depend('');startFrom('');show('')}})))))
+    // Pausing one project. Its button is in the head of the page, and what it does is said below that.
+    const park=(on,now)=>{askPark(false);act('park',{on,now})}
+    const halt1=()=>{
+      const on=p.rest,mine=p.objectives.filter(x=>x.live&&!x.dry),still=quiet(p)?[]:mine.filter(x=>!x.live.rested)
+      if(on)return h('div',{key:'park',className:'line attention halt rest',role:'status'},h('div',null,h('strong',null,'⏸ '+(!still.length?'This project is paused':on.now?'Stopping this project…':'This project pauses after the current steps')),
+        h('small',null,!still.length?'Nothing in it starts. The board, the timeline and Discord leave it out until you resume it. Then everything goes on where it was. Objectives and milestones that you had paused one by one stay paused.':`${plural(still.length,'session')} ${still.length===1?'is':'are'} still working. Nothing new starts.`)),
+        row(!on.now&&still.length>0&&btn('Stop now',()=>park(true,true)),btn('Resume project',()=>park(false),'primary')))
+      if(!toPark)return null
+      return h('section',{key:'park',className:'restAsk'},h('div',{className:'heading sorted'},h('h2',null,'Pause '+p.name),btn('Close',()=>askPark(false))),
+        h('div',{className:'restWays'},h('div',null,h('button',{className:'primary',onClick:()=>park(true,true)},'Stop now'),h('small',null,'Sessions, tests and other commands of this project stop within seconds. Each session goes on later where it was; a test that was running starts again.')),
+          h('div',null,h('button',{onClick:()=>park(true,false)},'After the current steps'),h('small',null,'Nothing is interrupted. Sessions finish their step, and nothing new starts.'))),
+        h('small',null,'Its places and its share of the quota go to your other projects. The board, the timeline and Discord leave it out until you resume it.'))
+    }
     // What needs the owner comes first, accepted work is folded. Every list is in the order of the board.
     const top=p.objectives.filter(x=>orphan(p,x)),names=['Backlog','In progress','Needs attention','Accepted']
     const lots=[2,1,0,3].map(i=>[i,top.filter(x=>place(p,x)===i).map(o=>({p,o})).sort(inTurn(i)).map(x=>x.o)]).filter(([,list])=>list.length)
@@ -1888,7 +1906,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     // The backlog in the same parts as on the board. One part alone needs no name.
     const parted1=list=>{const lots=onShelves(list.map(o=>({p,o})));return db.shelves===false||lots.filter(x=>x.length).length<2?[lines(p.id+0,list)]:lots.flatMap((l,i)=>l.length?[h('details',{key:shelves[i][0],className:'shelf'+(i?'':' mend'),open:true},h('summary',null,shelves[i][0],h('span',{className:'count'},l.length)),lines(p.id+'0 '+i,l.map(x=>x.o)))]:[])}
     return page('project',h('div',{className:'hero'},h('div',{className:'cover'},scene(identity(p.name)),h('h2',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd)),
-        h('div',{className:'foot'},...[[top.filter(x=>x.milestone).length,'Milestones'],[p.objectives.filter(x=>!x.milestone).length,'Objectives'],[p.objectives.filter(getsOn).length,'Live sessions']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)),creator(()=>create()))),
+        h('div',{className:'foot'},...[[top.filter(x=>x.milestone).length,'Milestones'],[p.objectives.filter(x=>!x.milestone).length,'Objectives'],[p.objectives.filter(getsOn).length,'Live sessions']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)),h('span',{className:'doing'},!p.rest&&btn('⏸ Pause project',()=>askPark(!toPark)),creator(()=>create())))),
+      halt1(),
       h('div',{className:'views',role:'tablist'},...[['','Work'],['memory','Project memory'],['settings','Project settings']].map(([k,name])=>h('button',{key:k,role:'tab','aria-selected':k===inside,className:k===inside?'on':'',onClick:()=>show(k)},name,k==='memory'&&pending(p)&&h('span',{className:'count warn'},'1')))),
       inside==='memory'?h('div',{key:'memory',className:'panel'},h(Memory,{p,act,show})):inside?h('div',{key:'settings',className:'panel'},settings):h('div',{key:'work',className:'panel'},
         pending(p)&&h('div',{className:'line attention'},h('div',null,p.memoryError?'The project folder cannot be read':p.reviewed===undefined?'Check what the planner may read':'The project memory has a new version',h('small',null,p.memoryError?'Nothing can be planned until it can.':[p.reviewed!==undefined&&changesOf(memo(p))+'.','Planning waits until you have decided.'].filter(Boolean).join(' '))),btn('Open project memory',()=>show('memory'))),
@@ -2067,7 +2086,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const begin=()=>{const list=busy1.length?busy1:db.projects;share(list.map(p=>[p.id,Math.max(1,Math.round(100/list.length))]))},turn=p=>{const rest=on.filter(x=>x!==p).map(x=>[x.id,mine(x)]);if(!mine(p))share([...rest,[p.id,Math.max(1,Math.round(total/(on.length||1)))]]);else if(rest.length)share(rest)}
     return h('div',null,h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},h('div',{className:'paces'},...(names.size?[...names].map(card1):[empty(models.length?'No subscription with quota data.':'No eligible models right now.')]),
       db.projects.length>1&&h('section',{key:'shares',className:'pace1 wide'},h('div',{className:'autos'},flip('shares','Share between projects','Choose which projects may use paced subscriptions, and how much of them.',on.length>0,()=>on.length?share(null):begin()),
-          on.length>0&&h('div',{className:'sharers'},...db.projects.map(p=>h('div',{key:p.id,className:'sharer'},flip(p.id,p.name,!mine(p)?'Starts nothing on paced subscriptions':on.length>1?'Takes part':'Gets everything. At least one project stays on.',mine(p)>0,()=>turn(p)),
+          on.length>0&&h('div',{className:'sharers'},...db.projects.map(p=>h('div',{key:p.id,className:'sharer'},flip(p.id,p.name,!mine(p)?'Starts nothing on paced subscriptions':p.rest&&on.some(x=>!x.rest)?'Paused, so its share goes to the others':on.length>1?'Takes part':'Gets everything. At least one project stays on.',mine(p)>0,()=>turn(p)),
             mine(p)>0&&h(NumberField,{key:p.id+mine(p),label:'Share of '+p.name,value:mine(p),min:1,max:1000,unit:'= '+Math.round(mine(p)/total*100)+'%',save:n=>share(on.map(x=>[x.id,x===p?n:mine(x)]))}))))),
         on.length>0&&h('small',null,'What a project does not need goes to the others that are on, bit by bit. If a step costs more than its project had left, that project pays it back from its next budgets. With Continuous, the project furthest behind its share goes first. New projects are off until you turn them on.'))),
       h(Fits,{key:'fits',db,paces,plan:names,all,show}),
@@ -2380,7 +2399,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   @container(max-width:760px){.wsb .efficiency .bills{grid-template-columns:repeat(2,minmax(0,1fr))}.wsb .efficiency .bills .all{grid-column:auto}.wsb .efficiency .bills .all strong{font-size:19px}}
   `
   const newCSS=`
-  .wsb .restAsk{margin:0 0 18px;padding:16px 20px;border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:14px}.wsb .restAsk .heading,.wsb .restAsk .heading h2{margin:0}.wsb .restAsk .heading button{margin:0 0 0 auto}.wsb .restWays{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px 24px;margin:14px 0}.wsb .restWays>div{display:grid;gap:8px;align-content:start}.wsb .restWays button{margin:0;justify-self:start}.wsb .restWhen{display:flex;align-items:center;gap:10px;margin:0 0 10px}.wsb .restWhen select{width:auto;margin:0}.wsb .count.round{white-space:nowrap}.wsb .count.round.warn{color:color-mix(in srgb,#d89433 78%,CanvasText);background:color-mix(in srgb,#d89433 18%,transparent)}.wsb .halted{position:absolute;top:14px;right:16px;display:grid;place-items:center;width:30px;height:30px;border-radius:10px;font-size:16px;color:#ffc65c;background:rgba(24,20,10,.72);box-shadow:0 0 0 1px rgba(255,198,92,.45)}.wsb .halt{border-bottom:0;margin:0 0 16px;padding:10px 14px;border-radius:0 12px 12px 0;background:color-mix(in srgb,#d89433 9%,transparent)}.wsb .choices{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.wsb .choices button{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px;border-radius:99px;font-size:13px}.wsb .choices .count{font-size:11px}
+  .wsb .away{display:grid;gap:8px;margin:12px 0 16px}.wsb .hero+.halt,.wsb .hero+.restAsk{margin-top:16px}.wsb .away>div{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;padding:7px 8px 7px 14px;border:1px dashed var(--edge);border-radius:12px;color:var(--quiet)}.wsb .away b{color:var(--dsw-alias-label-primary)}.wsb .away>div>span:nth-child(2){flex:1 1 200px}.wsb .away button{margin:0}.wsb .hero .doing{display:flex;flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}.wsb .hero .doing button{margin:0}.wsb .restAsk{margin:0 0 18px;padding:16px 20px;border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:14px}.wsb .restAsk .heading,.wsb .restAsk .heading h2{margin:0}.wsb .restAsk .heading button{margin:0 0 0 auto}.wsb .restWays{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px 24px;margin:14px 0}.wsb .restWays>div{display:grid;gap:8px;align-content:start}.wsb .restWays button{margin:0;justify-self:start}.wsb .restWhen{display:flex;align-items:center;gap:10px;margin:0 0 10px}.wsb .restWhen select{width:auto;margin:0}.wsb .count.round{white-space:nowrap}.wsb .count.round.warn{color:color-mix(in srgb,#d89433 78%,CanvasText);background:color-mix(in srgb,#d89433 18%,transparent)}.wsb .halted{position:absolute;top:14px;right:16px;display:grid;place-items:center;width:30px;height:30px;border-radius:10px;font-size:16px;color:#ffc65c;background:rgba(24,20,10,.72);box-shadow:0 0 0 1px rgba(255,198,92,.45)}.wsb .halt{border-bottom:0;margin:0 0 16px;padding:10px 14px;border-radius:0 12px 12px 0;background:color-mix(in srgb,#d89433 9%,transparent)}.wsb .choices{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.wsb .choices button{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px;border-radius:99px;font-size:13px}.wsb .choices .count{font-size:11px}
   .wsb .journal{margin-top:14px}.wsb .journal>section{margin:0 0 18px;padding:20px 22px}.wsb .journal h2{display:flex;align-items:center;gap:9px;margin:0 0 12px}.wsb .journal .day{margin:0 0 22px}.wsb .journal .day h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0;padding:8px 0;font-size:14px;font-weight:600}.wsb .journal .day h3 small{font-weight:400}.wsb .journal .later{display:block;margin:6px auto 0}
   .wsb .journal .entry{display:grid;grid-template-columns:9px 58px minmax(0,1fr) 170px 190px 118px auto;gap:14px;align-items:center;box-sizing:border-box;width:100%;margin:0;padding:7px 10px;border:0;border-top:1px solid var(--edge);border-radius:0;background:none;text-align:left;font-size:13.5px}.wsb .journal .entry:hover{background:var(--soft)}.wsb .journal .entry .dot{margin:0}.wsb .journal .entry .key{justify-self:start}.wsb .journal .entry>button:last-child{margin:0;padding:5px 10px;font-size:12.5px}
   .wsb .journal .live{padding:11px 10px}.wsb .journal .mark{color:color-mix(in srgb,var(--tone) 72%,var(--dsw-alias-label-primary))}.wsb .journal .time{text-align:right;font-variant-numeric:tabular-nums}.wsb .journal .time small{display:block}.wsb .journal .time .warn{color:#db982f}.wsb .journal .model{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2426,7 +2445,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const sheet=()=>css+dashboardCSS+polish+machineCSS+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS+teamCSS
   // What the lead of a project asks him in its chat.
   const asksOf=p=>prompted.filter(x=>p.lead&&x.sid===p.lead.sid)
-  const toDecide=db=>db.projects.reduce((n,p)=>n+(p.cards||[]).filter(x=>x.state==='open'&&!(x.wish&&!x.wish.back)).length+asksOf(p).length,0)
+  const toDecide=db=>db.projects.filter(p=>!quiet(p)).reduce((n,p)=>n+(p.cards||[]).filter(x=>x.state==='open'&&!(x.wish&&!x.wish.back)).length+asksOf(p).length,0)
   // Two texts as one list of lines: [mark, line], mark is + for new, - for gone.
   function compared(a,b){
     a=a?a.split('\n'):[];b=b?b.split('\n'):[];let i=0,end=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++
@@ -2597,7 +2616,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const visit=(project,o)=>calmly(()=>{focus(project.id);point(o?.id||'');add(false);change('project')})
     // One line that leads to the list on the board. The board has that list already, and an open page shows its own question.
     hostNames=Object.fromEntries((db.machines||[]).map(m=>[m.id,m.name]))
-    const waiting=tab==='board'?[]:noted(db,'asks',()=>db.projects.flatMap(p=>p.objectives.filter(asksYou))).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0),[toRest,askRest]=S(false)
+    const waiting=tab==='board'?[]:noted(db,'asks',()=>db.projects.filter(p=>!quiet(p)).flatMap(p=>p.objectives.filter(asksYou))).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0),[toRest,askRest]=S(false)
     resting=db.rest;ownerPicks=db.picks;openLimits=()=>change('quota')
     const showAsks=()=>{kept.delete('board filter');kept.delete('board query');kept.set('counter open',{v:'Need attention',base:'""'});again(turn+1);change('board')}
     // Teams and Project stay in place while another tab is open, with what was typed there. Nobody sees them then, so they are not
@@ -2644,7 +2663,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         safely('settings',h(Settings,{db,models,run,pick,found,upgrade,installing,force:steps[touring?.step]?.part}))),
       h('div',{hidden:tab!=='teams'},behind('teams',tab==='teams',()=>safely('teams',h(Teams,{db,models,run,busy})))),
       h('div',{hidden:tab!=='project','data-keep':p?.id},behind('project',tab==='project',()=>h('fieldset',{disabled:busy,className:'projects',style:{border:0,minWidth:0,padding:0}},
-      (!deep||adding)&&h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name)),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),
+      (!deep||adding)&&h('div',{className:'switcher'},...db.projects.map(x=>h('button',{key:x.id,'aria-pressed':x===p,className:x===p?'on':'',onClick:()=>visit(x)},h('span',{className:'dot',style:{'--tone':identity(x.name).tone}}),x.name,x.rest&&' ⏸')),p&&btn(adding?'Cancel':'+ Add project',()=>add(!adding),'add')),
       (adding||!p)&&h('section',{className:'addForm','data-tour':'add'},h('h2',null,'Add project'),h('div',{className:'grid'},input('Project name',name,setName),input('Acronym, e.g. WEB (optional)',acro,v=>setAcro(v.toUpperCase())),input('Absolute folder path',cwd,path)),row(btn(t('browse'),browse),btn('Add project',async()=>{if(await run('project',{name,cwd,key:acro})){focus('');point('');setName('');setAcro('');path('');add(false)}},'primary'))),
       p?safely('project',h(Project,{key:p.id,target,show:point,create,p,db,models,run}),p.id+target):card('Start with a project',h('p',null,'Add the folder of a project that uses Git. Nothing runs until you ask for a plan.'),!touring&&btn('Take the tour',()=>go(0))))))))
   }

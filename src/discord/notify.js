@@ -6,7 +6,7 @@ import {permissionCard,questionCard,planCard,reportCard,resultCard,gapLine,pages
 import {choices,pending,picked} from '../engine/choices.js'
 import {stepsText} from '../engine/steps.js'
 import {gateway} from './gateway.js'
-import {compose as daily,gather,slots,valid} from './report.js'
+import {compose as daily,gather,quiet,slots,valid} from './report.js'
 
 // The owner's own Discord bot. It posts, and it reads only replies to its messages and messages that mention it.
 export const ref='WORKSTREAMS_DISCORD_TOKEN'
@@ -231,7 +231,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
       const halt=board().stopped;if(halt)alert(null,null,{key:'stopped:'+halt.at,head:'Workstreams stopped',text:`The board could not be saved (${halt.code}). Sessions that run go on, but nothing new starts. Workstreams shows what to do.`,color:red})
       const denied=board().denied;if(denied)alert(null,null,{key:'folder:'+createHash('sha256').update(denied.path).digest('hex').slice(0,16),head:'No session can start',text:`DSH does not have full control of the worktree folder ${denied.path}. Workstreams shows how to fix it.`,color:red})
       for(const p of board().projects)for(const o of p.objectives){
-        alert(p,o,need(o))
+        if(!quiet(p))alert(p,o,need(o))
         // It tried again a moment ago. If that is refused too, it is still the same wait and not posted twice.
         const cut=o.live&&!o.dry&&o.live.cuts?.at(-1);if(cut?.why==='quota'&&now()-cut.at<1800000)current.add(`${o.id}:quota:${cut.since}`)
         if(o.state==='accepted'&&o.acceptedAt>=cfg.since){

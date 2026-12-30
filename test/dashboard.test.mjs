@@ -93,6 +93,17 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
     delete two.runs[0].rested;db.rest={at:1,now:false,until:Date.now()+3600000};assert.match(words(card('W-3')),/Pauses after this step/);assert.match(says(),/1 session is still working\. Nothing new starts\. It goes on by itself .*at/s);await press('Resume all work');state[0]=db;assert.equal(sent.findLast(x=>x.op==='rest').on,false)
     up.live=own;delete db.rest;delete two.live;Object.assign(two,before);global.fetch=was;fresh();click('board')
   }
+  // One project paused: left out wherever all projects are shown, until it is chosen
+  {
+    const was=global.fetch,sent=[],says=()=>words(render()),find1=l=>render().find(x=>x.type==='button'&&words(x).trim()===l),press=l=>find1(l).props.onClick();global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>({})}}
+    const p=db.projects.find(x=>x.objectives.includes(two));fresh();click('project');const tab1=render().find(x=>x.type==='button'&&x.props?.['aria-pressed']!==undefined&&words(x).trim()===p.name);tab1?.props.onClick();await press('⏸ Pause project');assert.match(says(),/go to your other projects/);await press('Stop now');state[0]=db;{const x=sent.findLast(x=>x.op==='park');assert.deepEqual([x.on,x.now,x.project],[true,true,p.id])}
+    const before={...two},live={sid:'l',role:'Reviewer',index:0,selection,at:1};Object.assign(two,{state:'running',note:'',live,runs:[{...live}]});const mine=up.live;delete up.live
+    p.rest={at:1,now:true};fresh();click('board');assert.ok(card('W-3'),'still there while it stops');assert.match(words(card('W-3')),/Stopping for the pause/);p.rest={at:1,now:false};assert.match(words(card('W-3')),/Pauses after this step/)
+    live.rested=true;assert.ok(!card('W-3'));assert.match(says(),/is paused and not shown here/);for(const t of ['timeline','agents']){fresh();click(t);assert.match(says(),/is paused and not shown here/);assert.doesNotMatch(says(),/W-3/)}
+    fresh();click('history');assert.doesNotMatch(says(),/not shown here/);fresh();click('board');await press('Show');assert.match(words(card('W-3')),/Project paused/);assert.doesNotMatch(says(),/not shown here/)
+    fresh();click('board');await press('Resume project');state[0]=db;assert.equal(sent.findLast(x=>x.op==='park').on,false)
+    delete p.rest;up.live=mine;delete two.live;Object.assign(two,before);global.fetch=was;fresh();click('board')
+  }
   // Work that goes back and forth shows its round, and a finished one how much the reviews let pass
   {
     const part=(role,more={})=>({role,mandate:'m',task:'t',selection,...more}),was=[two.items,two.index,two.state,two.note,two.parent];Object.assign(two,{items:[part('Engineer'),part('Reviewer',{scope:'read only'}),part('Engineer',{round:2}),part('Reviewer',{scope:'read only',round:2})],index:1,state:'running',note:'',parent:undefined})

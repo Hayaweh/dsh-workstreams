@@ -62,7 +62,8 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
   const line=new Map(),cuts=new Map();let noting=false,known
   const cfg=id=>({...plain,...db.pacing?.[id]}),rowOf=(rows,id)=>rows.find(r=>r.account===id&&r.week)??rows.find(r=>r.account===id)
   const projects=()=>db.projects,step=nextUp,choice=o=>step(o)?.selection??o.planner,on=()=>Object.values(db.pacing??{}).some(x=>x.mode&&x.mode!=='off')
-  const shares=()=>{const list=projects().filter(p=>db.shares?.[p.id]>0).map(p=>[p.id,db.shares[p.id]]);return list.length?Object.fromEntries(list):undefined}
+  // The part of a paused project goes to the others, as long as there are any.
+  const shares=()=>{const set=projects().filter(p=>db.shares?.[p.id]>0),going=set.filter(p=>!p.rest),list=(going.length?going:set).map(p=>[p.id,db.shares[p.id]]);return list.length?Object.fromEntries(list):undefined}
   // Readings of the week and costs of finished steps. Worked out again only when the logs were read again.
   // Not the readings a run notes (quota): those are the lowest of all limits, so often one of a few hours that refills all the time.
   function facts(){

@@ -26,7 +26,7 @@ function ended(r){
 export function overview(p,{db,ask=()=>{},now=Date.now()}){
   const list=p.objectives,live=list.filter(o=>o.live),all=db.projects.flatMap(x=>x.objectives).filter(o=>o.live).length,due=new Map(list.map(o=>[o,!o.dry&&ask(o)]).filter(x=>x[1]))
   const step=o=>o.index>=0&&o.items.length?` · step ${o.index+1} of ${o.items.length}`:'',of=o=>{const m=upOf(p,o);return m?' · part of '+m.key:''}
-  return [`${p.name} (${p.key}), ${stamp(now)}. Sessions now: ${live.length} here, ${all} of at most ${db.limit||2} in all projects.`,db.rest?'The owner paused all work.':'',p.direction?'':'The project has no direction yet.',p.cards?.length?'\nYour proposals:\n'+told(p):'',
+  return [`${p.name} (${p.key}), ${stamp(now)}. Sessions now: ${live.length} here, ${all} of at most ${db.limit||2} in all projects.`,db.rest?'The owner paused all work.':p.rest?'The owner paused this project. Nothing in it starts until he resumes it.':'',p.direction?'':'The project has no direction yet.',p.cards?.length?'\nYour proposals:\n'+told(p):'',
     ...section('Working now',live.map(o=>`${title(o)}${of(o)}${step(o)} · ${o.live.role}, ${uses(o.live.selection)}, for ${span(now-o.live.at)}${o.dry?' · waits for quota':''}`)),
     ...section('Waits for the owner',[...due].map(([o,x])=>`${title(o)}${of(o)} · ${x.head}: ${line(x.text,300)}`)),
     ...section('In the queue',list.filter(o=>o.state==='queued'&&!o.live).sort((a,b)=>(a.queuedAt||0)-(b.queuedAt||0)).map(o=>title(o)+of(o)+(o.note?' · '+line(o.note,200):''))),

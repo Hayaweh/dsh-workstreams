@@ -197,7 +197,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       needs[p.id]={list:needsOf(p).map(n=>({need:n,label:label(n)})),hints:hints(p).map(x=>({...x,label:label(x.need)}))}
       fit[p.id]=Object.fromEntries(all.map(m=>{const no=m.id&&!may(m,p)?'project':m.id&&p.needs?.modules?'modules':barred(p,'',m.id,m),short=shortOf(p,m);return [m.id,{...(no?{no}:{}),...(short.length?{missing:short.map(n=>lost(n,m))}:{}),...(m.id&&!m.facts?.tools?{unknown:true}:{})}]}))
       // Work that waits while a computer is idle only because it lacks a tool.
-      const stuck=p.objectives.filter(o=>!o.live&&/^Waiting for a (free session|computer)/.test(o.note??'')&&!o.items[o.index]?.merge);if(!stuck.length)continue
+      const stuck=p.rest?[]:p.objectives.filter(o=>!o.live&&/^Waiting for a (free session|computer)/.test(o.note??'')&&!o.items[o.index]?.merge);if(!stuck.length)continue
       const idle=list().filter(m=>{const h=lines.get(m.id)?.hello;return h&&!old(lines.get(m.id))&&!m.off&&!h.paused&&!h.updating&&steps().filter(({o})=>o.live?.host===m.id&&!o.dry&&!o.live.rested).length<m.limit&&!fit[p.id][m.id].no&&fit[p.id][m.id].missing&&stuck.some(o=>{const on=o.items[o.index]?.on;return on===undefined?!barred(p,o.items[o.index]?.role??'Orchestrator',m.id,m):on===m.id})})
       if(idle.length)waits.push({project:p.id,keys:stuck.map(o=>o.key).filter(Boolean),count:stuck.length,machines:idle.map(m=>m.id),missing:[...new Set(idle.flatMap(m=>fit[p.id][m.id].missing.map(x=>x.label)))]})
     }

@@ -329,7 +329,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const cleared=(p,o)=>{const open=needs(p,o).filter(x=>x.state!=='accepted');check(!open.length,'Accept the prerequisite first: '+open.map(x=>x.key||x.goal?.slice(0,60)).join(', '))}
   // Nothing new starts while its milestone is stopped. This also covers a restart: only the milestone is paused.
   // A milestone that is being merged with the project first is not a starting point yet either.
-  const held=(p,o)=>{const m=parent(p,o);return !!m&&(['paused','blocked'].includes(m.state)||!!m.items[m.index])}
+  // Nor in a project that is paused.
+  const held=(p,o)=>{if(p.rest)return true;const m=parent(p,o);return !!m&&(['paused','blocked'].includes(m.state)||!!m.items[m.index])}
   // m.limit: how many sessions a milestone runs at once, within the limit for everything. Returns the milestone that is at its limit.
   const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].filter(x=>x.live&&!x.dry&&!laid(p,x)).length>=m.limit?m:undefined}
   function complete(p,o,note){
@@ -361,8 +362,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(o.state==='paused')mark(o,'paused',note);else enqueue(o,note);return true
   }
   const live=()=>all().filter(({o})=>o.live)
-  // Paused at once by the owner (o.still): this objective or its milestone. Its session keeps its place in the work and goes on where it was.
-  const own=(p,o)=>!!(o.still||parent(p,o)?.still),homeOf=o=>db.projects.find(p=>p.objectives.includes(o)),laid=(p,o)=>!!o.live?.rested&&own(p,o)
+  // Paused at once by the owner (o.still, p.rest.now): this objective, its milestone or its project. Its session keeps its place in the work and goes on where it was.
+  const own=(p,o)=>!!(p.rest?.now||o.still||parent(p,o)?.still),homeOf=o=>db.projects.find(p=>p.objectives.includes(o)),laid=(p,o)=>!!o.live?.rested&&own(p,o)
   // Sessions that take a place. One that waits for quota (o.dry) or was paused by itself keeps its session, but gives its place to other work.
   const working=()=>live().filter(({p,o})=>!o.dry&&!laid(p,o))
   // One that may go on after such a pause counts again at once, so nothing new takes its place. It starts when fewer than the limit really work.
@@ -828,11 +829,18 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     const p=db.projects.find(x=>x.id===a.project);check(p,'Select a project')
     // Other sessions' progress must not reject the owner's click, so only the item being changed is compared.
-    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','lead','direction','card','needsAsk'].includes(a.op)
+    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','lead','direction','card','needsAsk','park'].includes(a.op)
     check(onProject?a.prev===(p.rev||0):target&&a.orev===(target.rev||0),'This changed while you were looking. Check it and try again.')
     if(onProject)p.rev=(p.rev||0)+1
     // Existing IDs stay, because folders and branches carry them.
     if(a.op==='key'){p.key=projectKey(a.key,p);return commit()}
+    // One project at once, like everything (rest). now: its sessions stop at once, instead of after their step.
+    if(a.op==='park'){
+      check(typeof a.on==='boolean'&&(a.now===undefined||typeof a.now==='boolean'),'Choose when to pause')
+      if(a.on)p.rest={at:p.rest?.at??Date.now(),now:!!a.now}
+      else if(p.rest){delete p.rest;if(!db.rest)goesOn(x=>x===p);retryAt=0;pilotAt=0;delete p.pilot}
+      return commit()
+    }
     if(a.op==='auto'){
       const {start,plans,teams,results,gaps=false,fix=false}=a;check(a.conflicts===undefined||typeof a.conflicts==='boolean','Choose who resolves conflicts');check([start,plans,teams,results,gaps,fix].every(x=>typeof x==='boolean'),'Choose what happens without you');check(Number.isInteger(a.at)&&a.at>=1&&a.at<=10,'Choose 1–10 at once')
       if(start||plans||teams||results||gaps||fix)p.auto={start,plans,teams,results,gaps,...(fix?{fix}:{}),at:a.at};else delete p.auto
@@ -1350,7 +1358,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // Finished work that waits for the owner: keep it mergeable when the project moves on.
   async function refreshDone(){
-    for(const {p,o} of all())if(p.autoresolve!==false&&!o.parent&&o.state==='verification'&&!o.live&&o.tree?.head&&!o.tree.removed){
+    for(const {p,o} of all())if(!p.rest&&p.autoresolve!==false&&!o.parent&&o.state==='verification'&&!o.live&&o.tree?.head&&!o.tree.removed){
       const at=await tipOf(p).catch(()=>undefined);if(!at||seen.get(o.id)===at)continue
       seen.set(o.id,at);await survey(p,o);commit();await settle(p,o)
     }
@@ -1531,15 +1539,16 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   // The owner paused everything (db.rest) or this (o.still). A session that stops keeps its place, and goes on where it was. A command that ends
   // can wake it again, so this is repeated as long as something of it runs.
   async function lull(o,r,running){
-    if(!r.rested){r.rested=true;(r.waits??=[]).push({at:Date.now(),why:'rest'});const m=parent(homeOf(o),o);o.note=r.role+(db.rest?.now?' is paused with all other work, and goes on where it was.':o.still?' is paused, and goes on where it was when you continue.':` is paused with ${m?.key||'its milestone'}, and goes on where it was.`);commit()}
+    if(!r.rested){r.rested=true;(r.waits??=[]).push({at:Date.now(),why:'rest'});const m=parent(homeOf(o),o);o.note=r.role+(db.rest?.now?' is paused with all other work, and goes on where it was.':homeOf(o).rest?.now?' is paused with its project, and goes on where it was.':o.still?' is paused, and goes on where it was when you continue.':` is paused with ${m?.key||'its milestone'}, and goes on where it was.`);commit()}
     (tests.quiet??tests.stop)(r.sid);if(running)await api.cancel({sessionId:r.sid})
     if(r.host)hosts.mark(homeOf(o),o,r)
   }
   const rested=r=>{const w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();delete r.rested}
+  // What nothing else holds may go on.
+  const goesOn=f=>{for(const {p,o} of live())if(f(p)&&!p.rest&&!own(p,o)){const r=o.runs.at(-1),w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();if(r.rested)later.delete(r.sid)}}
   function wake(){
     if(!db.rest)return
-    for(const {p,o} of live())if(!own(p,o)){const r=o.runs.at(-1),w=r.waits?.findLast(x=>x.why==='rest'&&!x.end);if(w)w.end=Date.now();if(r.rested)later.delete(r.sid)}
-    (db.rests??=[]).push({from:db.rest.at,to:Date.now()});db.rests=db.rests.slice(-300);delete db.rest;retryAt=0;pilotAt=0;commit()
+    goesOn(()=>true);(db.rests??=[]).push({from:db.rest.at,to:Date.now()});db.rests=db.rests.slice(-300);delete db.rest;retryAt=0;pilotAt=0;commit()
   }
   // DSH forgets what a session asked when it stops. So open requests are saved with the run (cards), and questions are offered again
   // after a restart (unanswered). The session goes on once they are answered (answers). Permission belongs to one action that is
@@ -1566,7 +1575,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     r.unanswered=r.unanswered.filter(y=>y!==x)
     if(!r.unanswered.length){
       letGo(r);o.input=false;later.delete(r.sid);const at=Date.now(),w=(r.waits??=[]).findLast(y=>!y.why&&!y.end);if(w)w.end=at
-      if(db.rest||own(homeOf(o),o)){if(!r.rested){r.rested=true;r.waits.push({at,why:'rest'})}o.note=r.role+' goes on with your answer when the pause ends.'}
+      if(db.rest||homeOf(o).rest||own(homeOf(o),o)){if(!r.rested){r.rested=true;r.waits.push({at,why:'rest'})}o.note=r.role+' goes on with your answer when the pause ends.'}
       else o.note=r.role+' goes on with your answer.'
     }
     commit()
@@ -1886,7 +1895,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     if(state.running&&r.ask&&Date.now()-Math.max(r.at,r.cuts?.at(-1)?.at||0)>60000){delete r.ask;commit()}
     // A session may end its turn while its test run waits or goes on. DSH wakes it with the result.
     const testing=tests.of(r.sid),shown=testing==='over'?undefined:testing
-    const idle=!input&&reason==='idle'&&!state.running&&(!jam||r.rested&&!db.rest&&!own(p,o)||Date.now()-jammed.get(r.sid)>=180000)
+    const idle=!input&&reason==='idle'&&!state.running&&(!jam||r.rested&&!db.rest&&!p.rest&&!own(p,o)||Date.now()-jammed.get(r.sid)>=180000)
     if(o.testing!==shown&&!(idle&&!shown&&o.testing==='command')){if(shown)o.testing=shown;else delete o.testing;delete o.job;commit()}
     if(!idle)return
     if(testing&&o.state!=='stopping'){
@@ -1902,7 +1911,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(unwatched(o))mark(o,'running',r.role)
       // It waited for a test run and nobody woke it: DSH was restarted.
       const ended=whole&&signed.test(reply),step=o.index>=0&&!planning(o),unsent=kind==='none'&&!whole&&!!r.ask
-      if(!ended&&(db.rest||own(p,o))&&(r.rested||unsent||cutOff(kind)||r.answers))return
+      if(!ended&&(db.rest||p.rest||own(p,o))&&(r.rested||unsent||cutOff(kind)||r.answers))return
       if(!ended&&r.answers)return revive(p,o,r,cutOff(kind)?kind:'interrupted')
       if(!ended&&r.rested)return revive(p,o,r,unsent?kind:'rest',unsent)
       if(step&&!ended&&kind!=='stopped'&&await waitsForJob(o,r,state.cursor,msg))return
@@ -2007,7 +2016,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       for(const x of list){if(x.dry){dry=true;continue}if(x.live||['running','stopping','merging'].includes(x.state))return false;if(x.state==='queued'){if(!await starved(p,x))return false;dry=true}}
       return dry
     }
-    for(const p of db.projects.filter(x=>x.auto)){
+    for(const p of db.projects.filter(x=>x.auto&&!x.rest)){
       const {start,plans,teams,results,at}=p.auto,top=p.objectives.filter(o=>!o.parent),say=note=>{if((p.pilot||'')!==note){if(note)p.pilot=note;else delete p.pilot;commit()}}
       // Each version of a plan or result is tried once. What does not work is left for the owner, with the reason.
       const once=async(o,version,fn)=>{

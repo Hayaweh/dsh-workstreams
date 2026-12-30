@@ -54,6 +54,8 @@ function between(sum,p,o,from,to,off){
   })
 }
 const add=(list,k)=>list.reduce((n,x)=>n+x.time[k],0)
+/** A paused project whose sessions have stopped. Nothing in it asks for the owner now. */
+export const quiet=p=>!!p.rest&&!p.objectives.some(o=>o.live&&!o.live.rested&&!o.dry&&!(p.rest.now&&o.input))
 /** Counts per project between from and to. need: what the owner has to do for an objective, or nothing. tests: per session, from budget.js. */
 export function gather({projects,off=[],rests=[],tests={},from,to,need=()=>undefined}){
   const inside=at=>at>from&&at<=to,away=[...off,...rests].map(x=>[x.from,x.to])
@@ -61,12 +63,12 @@ export function gather({projects,off=[],rests=[],tests={},from,to,need=()=>undef
     const done=p.objectives.filter(o=>o.state==='accepted'&&inside(o.acceptedAt)).sort((a,b)=>!!b.milestone-!!a.milestone||a.acceptedAt-b.acceptedAt)
     const runs=p.objectives.flatMap(o=>o.runs.map(r=>({o,r}))),ended=runs.filter(({o,r})=>o.live?.sid!==r.sid&&inside(r.endedAt)),time=zero(),longest=[]
     for(const {o,r} of runs)session(time,o,r,from,to,off.map(x=>[x.from,x.to]),tests[r.sid]??[],longest)
-    for(const o of p.objectives)between(time,p,o,from,to,away)
+    for(const o of p.objectives)between(time,p,o,from,Math.min(to,p.rest?.at??to),away)
     return {id:p.id,name:p.name,done,milestones:done.filter(o=>o.milestone).length,objectives:done.filter(o=>!o.milestone).length,
       steps:ended.filter(({r})=>r.passed&&r.index>=0).length,back:ended.filter(({r})=>/CHANGES_NEEDED\W*$/.test(r.reply||'')).length,
       time,longest,work:works.reduce((n,k)=>n+time[k],0),wait:waits.reduce((n,k)=>n+time[k],0),
-      live:p.objectives.filter(o=>o.live&&!o.dry).length,
-      needs:p.objectives.flatMap(o=>{const e=need(o);return e&&e.head!=='Waiting for quota'?[{o,head:e.head}]:[]})}
+      live:quiet(p)?0:p.objectives.filter(o=>o.live&&!o.dry).length,
+      needs:quiet(p)?[]:p.objectives.flatMap(o=>{const e=need(o);return e&&e.head!=='Waiting for quota'?[{o,head:e.head}]:[]})}
   })
 }
 // A field of an embed holds 1,024 characters.

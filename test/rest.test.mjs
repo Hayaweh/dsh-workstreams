@@ -5,6 +5,7 @@ import {suggestion,unteam} from '../src/engine/review.js'
 import {regroup,regroupPrompt} from '../src/engine/milestone.js'
 import {needs} from '../src/discord/notify.js'
 import {hint,reply} from '../src/discord/replies.js'
+import {gather,quiet} from '../src/discord/report.js'
 import {asks} from '../src/engine/asks.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -70,6 +71,24 @@ try{
   await rest({on:true,now:true});{const s=S(sb);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text:'Built\nWORK_DONE'}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false}put(b,'y.txt');await ticks(2);assert.equal(get(b).state,'queued');assert.ok(run(b).passed);await rest({on:false});await ticks(3);assert.equal(get(b).live?.role,'Reviewer')
   await assert.rejects(rest({on:true,hours:0}),/hours/);assert.equal(app.db.rest,undefined)
   console.log('PASS after the current steps, a set time, and often')
+  // The daily report asks nothing about a paused project, and it does not wait there
+  {const x={id:'o',key:'X-1',state:'staffing',history:[{state:'staffing',at:1}],runs:[],items:[]},of=p=>gather({projects:[{id:'p',name:'P',objectives:[x],...p}],from:1,to:36e5+1,need:()=>({head:'Plan ready'})})[0];assert.equal(of({}).needs.length,1);assert.equal(of({rest:{at:1,now:true}}).needs.length,0);assert.equal(of({rest:{at:1,now:true}}).wait,0);assert.ok(of({}).wait>0)}
+  // --- Only one project: it stops, keeps its places in the work, and the other project goes on
+  {
+    const other=join(temp,'other');mkdirSync(other);git(other,'init','-q','-b','main');for(const [k,x] of [['user.name','Test'],['user.email','test@example.invalid'],['commit.gpgSign','false']])git(other,'config',k,x);writeFileSync(join(other,'a.txt'),'a\n');git(other,'add','-A');git(other,'commit','-qm','a')
+    await app.action({op:'project',name:'Other',cwd:other});const O=()=>app.db.projects.find(p=>p.name==='Other'),R=()=>app.db.projects.find(p=>p.name==='Racer'),on=(p,op,data={},o)=>app.action({op,project:p.id,id:o?.id,prev:p.rev||0,orev:o?.rev||0,...data})
+    await on(O(),'plan',{goal:'Elsewhere',selection:claude});await ticks(3);const e=O().objectives[0],b1=R().objectives.find(x=>x.id===b);assert.ok(e.live&&S(e.live.sid).running&&b1.live&&S(b1.live.sid).running);const sid=b1.live.sid
+    await assert.rejects(on(R(),'park',{on:1}),/when to pause/);await on(R(),'park',{on:true,now:true});await ticks(2);assert.ok(!S(sid).running&&S(e.live.sid).running,'only this project');assert.match(R().objectives.find(x=>x.id===b).note,/paused with its project/);assert.ok(quiet(R())&&!quiet(O()))
+    await on(R(),'plan',{goal:'Later work',selection:claude});const count=started.length;app.close();open();await ticks(6);assert.equal(started.length,count,'nothing starts, also after a restart')
+    // A pause of everything in between does not wake it
+    await rest({on:true,now:true});await ticks(2);await rest({on:false});await ticks(4);assert.ok(!S(sid).running&&S(e.live.sid).running)
+    await on(R(),'park',{on:false});assert.equal(R().rest,undefined);await ticks(5);assert.ok(S(sid).running,'the same session goes on');assert.equal(R().objectives.find(x=>x.id===b).live.sid,sid);assert.ok(R().objectives.find(x=>x.goal==='Later work').live)
+    // After the current steps: it finishes its step, and the next one waits
+    await on(R(),'park',{on:true,now:false});await ticks(2);assert.ok(S(sid).running&&!quiet(R()));{const s=S(sid);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text:'Bad\nCHANGES_NEEDED'}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false}await ticks(4);assert.equal(R().objectives.find(x=>x.id===b).state,'queued');assert.ok(!R().objectives.find(x=>x.id===b).live)
+    await on(R(),'park',{on:false});await ticks(3);assert.ok(R().objectives.find(x=>x.id===b).live)
+    await on(O(),'cancel',{},O().objectives[0]);await ticks(2);await on(O(),'removeProject',{confirm:'Other'});assert.equal(app.db.projects.length,1)
+    console.log('PASS one project paused, the other goes on')
+  }
   // --- Only one objective, at once: its session stops and gives its place to other work, the others go on
   {
     for(const o of P().objectives)if(o.live)await act('cancel',o.id);await ticks(2);for(const o of P().objectives)if(o.state==='queued')await act('pause',o.id);await app.action({op:'settings',limit:1})

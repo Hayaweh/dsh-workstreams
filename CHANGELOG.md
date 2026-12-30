@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.9.0 - 2026-12-30
+
+### New
+
+- **Pause a whole project.** The page of a project has **⏸ Pause project**: at once, or after the current steps. Nothing in it starts until you resume it, and then the same sessions go on where they were. Its places and its share of the quota go to your other projects.
+- **A paused project is out of the way.** The board, the timeline, the agents, your notifications and the list of what needs you leave it out. One line says so, with **Show** and **Resume project**. The history and the costs keep everything.
+
 ## 0.8.3 - 2026-12-30
 
 ### Better
