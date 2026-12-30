@@ -26,4 +26,4 @@ Files that Git ignores, such as build output, are deleted with the worktree. One
 
 ## Syncing
 
-Is your branch on a remote such as GitHub? Then Workstreams pulls before new work starts, and pushes after a merge into your project. It never force-pushes, and `workstreams/` branches stay on your computer. Turn it off under **Project settings → Repository**.
+Is your branch on a remote such as GitHub? Then Workstreams pulls before new work starts, and pushes after a merge into your project. It never force-pushes, and `workstreams/` branches stay on your computer. Switch off **Sync by itself** under **Project settings → General** if you do not want that.

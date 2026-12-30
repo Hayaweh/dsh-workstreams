@@ -190,7 +190,7 @@ click('Move down');click('Duplicate');assert.equal(control('Role').props.value,'
 control('Instances').props.onChange({target:{value:'12'}});assert.ok(disabled())
 click('Remove');assert.equal(control('Role').props.value,'QA');assert.ok(!disabled())
 // A page opened by a click starts with its own state, as a keyed component does in React
-const settle=()=>{offset=0;Page();state.length=offset},item=name=>{render().find(x=>x.props?.className==='piece'&&JSON.stringify(x).includes(name)).props.onClick();settle()},press=label=>{click(label);settle()}
+const setup=part=>{click('Project settings');state.length=2;click(part);state.length=2;settle()},settle=()=>{offset=0;Page();state.length=offset},item=name=>{render().find(x=>x.props?.className==='piece'&&JSON.stringify(x).includes(name)).props.onClick();settle()},press=label=>{click(label);settle()}
 const compose=()=>{render().find(x=>x.props?.className==='create').props.onClick();settle()}
 // A session that waits while a pause is on: nothing to do, its newest words, and the pause can be taken back. Then a question in finished work.
 {
@@ -212,7 +212,7 @@ const compose=()=>{render().find(x=>x.props?.className==='create').props.onClick
   render().find(x=>x.type==='button'&&x.children[0]==='Show').props.onClick();state.length=2;assert.equal(banner().length,0);assert.ok(render().some(x=>/^metric on/.test(x.props?.className||'')&&x.children.includes('Need attention')));p.objectives.length=1
   fresh();click('board');assert.match(all(),/Question for you/);assert.match(all(),/Engineer asks: Red or blue\?/);p.objectives=list;assert.deepEqual(p.objectives,kept);fresh()
 }
-fresh();click('project');press('Project settings')
+fresh();click('project');setup('General')
 const removal=()=>render().find(x=>x.type==='button'&&x.children[0]==='Remove project')
 assert.ok(removal().props.disabled);control('Type Alpha to confirm').props.onChange({target:{value:'alpha'}});assert.ok(removal().props.disabled)
 control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert.ok(!removal().props.disabled)
@@ -492,7 +492,7 @@ fresh();click('project')
   delete p.reviewed;delete p.approved;assert.match(all(),/Check what planners may read/);assert.ok(!render().some(x=>/^Keep/.test(x.children?.[0])));p.memoryError=true;assert.match(all(),/folder cannot be read/);assert.ok(control('Architecture, decisions, constraints and useful paths'))
   global.fetch=was;for(const k of Object.keys(p))if(!(k in had))delete p[k];Object.assign(p,had)
 }
-fresh();click('project');press('Project settings')
+fresh();click('project');setup('General')
 const save=()=>render().find(x=>x.children[0]==='Save acronym').props.disabled
 assert.ok(save());control('2–6 letters or digits').props.onChange({target:{value:'ax'}});assert.ok(!save());control('2–6 letters or digits').props.onChange({target:{value:'a-'}});assert.ok(save())
 db.home='W:\\Trees';fresh();theme('Folders');offset=0;Page();state.length=offset // drop the board's own state
@@ -624,7 +624,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   fresh();click('project');compose();const box='What should change? Describe the result you want.'
   control(box).props.onChange({target:{value:'Half a thought'}});leave();assert.equal(on(),'project');assert.equal(control(box).props.value,'Half a thought')
   control(box).props.onChange({target:{value:''}});leave();assert.equal(control(box).props.value,'')
-  press('← Alpha');press('Project settings');control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});leave();assert.equal(control('Type Alpha to confirm').props.value,'')
+  press('← Alpha');setup('General');control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});leave();assert.equal(control('Type Alpha to confirm').props.value,'')
   fresh();assert.equal(on(),'board')
 }
 // The board: next one first in every list, or by age
@@ -684,22 +684,22 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   const sent=[],was=global.fetch,kept=project.sync,has=x=>JSON.stringify(render()).includes(x),button=label=>render().find(x=>x.type==='button'&&x.children[0]===label)
   global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
   const sync={remote:'origin',branch:'main',to:'main',url:'https://example.invalid/x.git',known:true,ahead:0,behind:0}
-  delete project.sync;fresh();click('project');press('Project settings');assert.ok(has('Local only'));assert.ok(!button('Sync now'))
+  delete project.sync;fresh();click('project');setup('General');assert.ok(has('Local only'));assert.ok(!button('Sync now'))
   project.sync={...sync,known:false};assert.ok(has('Not published'));assert.ok(!button('Sync now'))
   project.sync={...sync,ahead:2};assert.ok(has('2 to push'));await button('Sync now').props.onClick();assert.equal(sent.at(-1).op,'sync')
   {
     const flip=l=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']===l),own=()=>render().filter(x=>x.props?.role==='switch'&&x.props['aria-label']!=='Split for speed'),names=()=>own().map(x=>x.props['aria-label']),state=()=>own().map(x=>x.props['aria-checked']),last=()=>{const {start,plans,teams,results,gaps,at,op}=sent.at(-1);return [op,start,plans,teams,results,gaps,at]}
-    assert.equal(flip('Split for speed').props['aria-checked'],false);assert.ok(has('Balanced'));await flip('Split for speed').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['fast',true]);assert.ok(!control('Most objectives in a plan'));project.fast=true;assert.ok(has('For speed'));assert.equal(control('Most objectives in a plan').props.value,'25');await flip('Split for speed').props.onClick();assert.equal(sent.at(-1).on,false);delete project.fast
-    assert.deepEqual(names(),['All automations','Auto-start approved plans','Auto-approve plans','Auto-approve team revisions','Auto-accept results','Auto-resolve conflicts','Auto-fix small faults','Auto-create objectives for gaps']);assert.deepEqual(state(),['mixed',false,false,false,false,true,false,false],'conflicts are resolved unless that is switched off');assert.ok(has('1 of 7 on'));await flip('Auto-resolve conflicts').props.onClick();assert.equal(sent.at(-1).conflicts,false);project.autoresolve=false;assert.deepEqual(state(),Array(8).fill(false));assert.ok(has('Off'));await flip('Auto-resolve conflicts').props.onClick();assert.equal(sent.at(-1).conflicts,true);delete project.autoresolve
+    press('How work runs');assert.equal(flip('Split for speed').props['aria-checked'],false);await flip('Split for speed').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['fast',true]);assert.ok(!control('Most objectives in a plan'));project.fast=true;assert.equal(control('Most objectives in a plan').props.value,'25');await flip('Split for speed').props.onClick();assert.equal(sent.at(-1).on,false);delete project.fast;press('Unattended work')
+    assert.deepEqual(names(),['All automations','Auto-start approved plans','Auto-approve plans','Auto-approve team revisions','Auto-accept results','Auto-resolve conflicts','Auto-fix small faults','Auto-create objectives for gaps']);assert.deepEqual(state(),['mixed',false,false,false,false,true,false,false],'conflicts are resolved unless that is switched off');assert.ok(has('1 of 7'));await flip('Auto-resolve conflicts').props.onClick();assert.equal(sent.at(-1).conflicts,false);project.autoresolve=false;assert.deepEqual(state(),Array(8).fill(false));assert.ok(has('Off'));await flip('Auto-resolve conflicts').props.onClick();assert.equal(sent.at(-1).conflicts,true);delete project.autoresolve
     await flip('Auto-accept results').props.onClick();assert.deepEqual(last(),['auto',false,false,false,true,false,1],'results without plans');assert.ok(!has('Backlog items at once'))
-    project.auto={start:true,plans:false,teams:true,results:false,at:2};assert.deepEqual(state(),['mixed',true,false,true,false,true,false,false]);assert.ok(has('3 of 7 on'));assert.ok(has('Backlog items at once'))
+    project.auto={start:true,plans:false,teams:true,results:false,at:2};assert.deepEqual(state(),['mixed',true,false,true,false,true,false,false]);assert.ok(has('3 of 7'));assert.ok(has('Backlog items at once'))
     await flip('Auto-start approved plans').props.onClick();assert.deepEqual(last(),['auto',false,false,true,false,false,2]);await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',true,true,true,true,true,2])
-    project.auto={start:true,plans:true,teams:true,results:true,gaps:true,fix:true,at:3};assert.equal(state()[0],true);assert.ok(has('All on'));await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',false,false,false,false,false,3])
-    project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));assert.ok(has('No new work starts by itself'));fresh();click('board');{const sign=()=>render().find(x=>x.props?.className==='asks2'&&/no new work/.test(x.children.join('')));assert.equal(sign().props.title,project.pilot);const said=project.pilot;delete project.pilot;assert.ok(!sign());project.pilot=said}delete project.auto;delete project.pilot;fresh();click('project');press('Project settings')
+    project.auto={start:true,plans:true,teams:true,results:true,gaps:true,fix:true,at:3};assert.equal(state()[0],true);assert.ok(has('"All"'));await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',false,false,false,false,false,3])
+    project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));assert.ok(has('No new work starts by itself'));fresh();click('board');{const sign=()=>render().find(x=>x.props?.className==='asks2'&&/no new work/.test(x.children.join('')));assert.equal(sign().props.title,project.pilot);const said=project.pilot;delete project.pilot;assert.ok(!sign());project.pilot=said}delete project.auto;delete project.pilot;fresh();click('project');setup('General')
   }
-  await button('Turn syncing off').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['autosync',false])
+  const sync1=()=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']==='Sync by itself').props;assert.equal(sync1()['aria-checked'],true);await sync1().onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['autosync',false])
   project.sync={...sync,problem:'Edits are in the way.'};click('board');assert.ok(has('Not in sync with '));assert.ok(has('Edits are in the way.'));button('View project').props.onClick();assert.ok(button('Sync now'))
-  project.autosync=false;assert.ok(!has('Not in sync with '));assert.ok(!button('Sync now'));await button('Turn syncing on').props.onClick();assert.equal(sent.at(-1).on,true)
+  project.autosync=false;assert.ok(!has('Not in sync with '));assert.ok(!button('Sync now'));assert.equal(sync1()['aria-checked'],false);await sync1().onClick();assert.equal(sent.at(-1).on,true)
   delete project.autosync;project.sync=kept;if(!kept)delete project.sync;global.fetch=was
 }
 // The daily report in Discord: off until a channel is chosen, then its time and time zone

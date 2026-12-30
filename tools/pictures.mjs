@@ -34,7 +34,7 @@ const pictures={
   efficiency:[sample.board,async v=>{await tab(v,'Costs');await v.press('button','Efficiency');await wait(1200)},{height:1400}],
   machines:[sample.computers,v=>tab(v,'Machines'),{height:1060,width:1400}],
   projects:[sample.board,v=>tab(v,'Projects'),{height:900}],
-  automation:[sample.board,async v=>{await tab(v,'Projects');await v.press('button','Project settings');await v.press('summary','Unattended')},{alone:'.autos'}],
+  automation:[sample.board,async v=>{await tab(v,'Projects');await v.press('button','Project settings');await v.press('[role=tab]','Unattended work')},{alone:'.own .part .group'}],
   settings:[sample.board,v=>tab(v,'Settings'),{height:1000}],
   discord:[sample.board,async v=>{await tab(v,'Settings');await v.press('[role=tab]','Discord')},{height:1000}]
 }

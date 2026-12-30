@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.12.1 - 2026-12-31
+
+### Better
+
+- **The project settings are easier to read.** They have a menu on the left like the main settings: How work runs, Unattended work, Roles and General. Switches are visible at once, without opening a box first.
+- **The automations are in two groups:** planning and starting, and finishing.
+- **Links open the right part:** a problem with syncing leads to the repository, and a stop of automatic starts to Unattended work.
+
 ## 0.12.0 - 2026-12-31
 
 ### New

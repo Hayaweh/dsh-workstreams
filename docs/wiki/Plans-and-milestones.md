@@ -41,7 +41,7 @@ A milestone can have a limit of its own for sessions at once, so that it leaves 
 
 ## Split for speed
 
-Is something urgent? Turn on **Split for speed** under **Project settings → How plans are split**. Planners then cut milestones into many small objectives that run side by side. Each is still reviewed, but QA and the full test suite come only at checkpoints.
+Is something urgent? Turn on **Split for speed** under **Project settings → How work runs**. Planners then cut milestones into many small objectives that run side by side. Each is still reviewed, but QA and the full test suite come only at checkpoints.
 
 It finishes sooner, uses your quota faster, and finds some faults only at a checkpoint. More objectives than sessions at once do not help: they wait in line.
 

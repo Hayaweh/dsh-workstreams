@@ -28,7 +28,7 @@ Each computer has its own number of sessions at once. On that computer itself yo
 
 ## Test on several computers at the same time
 
-Does your work have to run on a strong PC and on a weak one? Turn on **Test at the same time** under **Project settings → Tests on several computers**. It is off at first and counts for one project.
+Does your work have to run on a strong PC and on a weak one? Turn on **Test at the same time** under **Project settings → How work runs**. It is off at first and counts for one project.
 
 ![The steps of an objective: QA has reported, the test on the laptop still runs](../images/together.webp)
 

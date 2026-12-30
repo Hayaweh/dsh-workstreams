@@ -22,7 +22,7 @@ Open the card first. It says why it waits and what you can do.
 ## Merging
 
 - **Conflict:** press **Resolve conflict**, or turn on **Auto-resolve conflicts**.
-- **Not in sync with the remote:** open **Project settings → Repository**, fix what it says, then press **Sync now**.
+- **Not in sync with the remote:** open **Project settings → General**, fix what it says, then press **Sync now**.
 
 ## The PC is slow
 

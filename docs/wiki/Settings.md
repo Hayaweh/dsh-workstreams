@@ -51,11 +51,15 @@ How [new versions](Install-and-update.md#update) are installed, the **Tour** and
 
 Open a project, then **Project settings**:
 
+- **How work runs**
+  - **Split for speed:** [many small objectives](Plans-and-milestones.md#split-for-speed) that run side by side, and the most objectives in a plan
+  - **Test at the same time:** tests on [several computers](Other-computers.md) start together
 - **Unattended work:** what happens [without a click](Automation.md)
-- **How plans are split:** [for speed](Plans-and-milestones.md#split-for-speed), and the most objectives in a plan
-- **Role library:** the roles planners can choose from
-- **Acronym:** the start of new IDs, such as WEB
-- **Repository:** [syncing](Git.md#syncing) with GitHub or another remote
-- **Remove project:** your folder and branches stay
+- **Roles:** the roles planners can choose from
+- **General**
+  - **Sync with the remote:** whether the project matches GitHub or another remote, and **Sync now**
+  - **Sync by itself:** [pulls and pushes](Git.md#syncing) without a click
+  - **Acronym:** the start of new IDs, such as WEB
+  - **Remove this project:** your folder and branches stay
 
 Next to it, **Project memory** holds the excerpts of your notes that planners get. You approve every new version.
