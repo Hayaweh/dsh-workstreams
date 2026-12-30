@@ -86,7 +86,7 @@ const state=[];let offset=0,Page;const react={createElement:(type,props,...child
 global.fetch=async()=>new Promise(()=>{});global.window={innerHeight:900,__ModuleLoader__:{load:x=>x.factory(()=>react).apply({locale:{bind:()=>k=>k,register(){}},effect(){},slots:{inject:(k,f)=>f(),register:(o,c)=>{if(o.name==='main')Page=c}},uiWorkspace:{}})}};await import('../src/client.js')
 const kept=window.dshWorkstreams;usage.fine=now-20*D
 function drawn(e){
-  state.length=0;offset=0;kept.clear();kept.set('board',{rev:1,limit:1,presets:[],roles:[],projects:[{id:'g',key:'G',name:'Game',cwd,memory:{sources:[]},objectives:[]}]});kept.set('tab',{v:'costs',base:'"board"'});kept.set('costs part',{v:'efficiency',base:'"spent"'});if(e)kept.set('efficiency',e)
+  state.length=0;offset=0;kept.clear();kept.set('board',{rev:1,limit:1,presets:[],roles:[],projects:[{id:'g',key:'G',name:'Game',cwd,memory:{sources:[]},objectives:[]}]});kept.set('tab',{v:'costs',base:'""'});kept.set('costs part',{v:'efficiency',base:'"spent"'});if(e)kept.set('efficiency',e)
   let out='';const count={};(function walk(x){if(Array.isArray(x))return x.forEach(walk);if(x==null||typeof x==='boolean')return;if(!x.type)return void(out+=x+' ');if(typeof x.type==='function')return walk(x.type(x.props));if(x.props?.hidden||x.type==='style')return;for(const c of (x.props?.className??'').split(' '))count[c]=(count[c]||0)+1;x.children.forEach(walk)})(Page());return {out,count}
 }
 assert.match(drawn().out,/Reading your session history/);assert.match(drawn({points:[]}).out,/Reading your session history/,'an answer from an older version')

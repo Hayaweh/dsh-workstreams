@@ -2,6 +2,18 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.10.0 - 2026-12-30
+
+### New
+
+- **A To do column on the board.** It holds plans that you approved to start later, and work that you paused or stopped. **Start** or **Continue** is on the card. Needs attention only has what needs a decision or a fix from you.
+- **Questions of a paused milestone wait with it.** Its card in To do says how many there are. They are back under Needs attention when you continue it.
+- **A click on the name at the top leads back to the board.** Another page can take its place under Settings → Work, and Workstreams then opens with it.
+
+### Better
+
+- **Paused work no longer holds up automatic starts.** Nothing new starts while three items wait for you, and what you paused yourself does not count for that any more.
+
 ## 0.9.5 - 2026-12-30
 
 ### New

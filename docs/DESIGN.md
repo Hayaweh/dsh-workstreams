@@ -165,7 +165,7 @@ Six switches per project, each by itself. Only auto-resolve conflicts is on at f
 
 Also:
 
-- Nothing new starts while three items wait for the owner. Otherwise a failing backlog would be burnt through while nobody looks.
+- Nothing new starts while three items wait for the owner. Otherwise a failing backlog would be burnt through while nobody looks. What he paused or stopped himself (`o.aside`) does not count.
 - A prerequisite must be merged before what waits for it starts.
 
 ## What the page loads

@@ -7,7 +7,7 @@ import {needs} from '../src/discord/notify.js'
 import {hint,reply} from '../src/discord/replies.js'
 import {gather,quiet} from '../src/discord/report.js'
 import {asks} from '../src/engine/asks.js'
-import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,realpathSync,rmSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -92,14 +92,14 @@ try{
   // --- Only one objective, at once: its session stops and gives its place to other work, the others go on
   {
     for(const o of P().objectives)if(o.live)await act('cancel',o.id);await ticks(2);for(const o of P().objectives)if(o.state==='queued')await act('pause',o.id);await app.action({op:'settings',limit:1})
-    const x=await begin('Five'),sx=run(x).sid;await act('plan',null,{goal:'Six',selection:claude});const y=by('Six').id;await ticks(3);assert.ok(!get(y).live,'no place');await act('pause',x);assert.ok(running(x));await act('pause',x,{now:true});assert.ok(get(x).still);await ticks(1);assert.ok(!running(x));assert.equal(get(x).state,'paused');assert.match(get(x).note,/is paused, and goes on where it was when you continue/)
-    await assert.rejects(act('pause',x,{now:true}),/still active/);await ticks(4);assert.ok(running(y),'its place is used');assert.equal(run(x).sid,sx);assert.ok(!running(x));await act('message',x,{sid:sx,text:'Use wood'});app.close();open();await ticks(4);assert.ok(!running(x),'also after a restart');assert.ok(get(x).live)
+    const x=await begin('Five'),sx=run(x).sid;await act('plan',null,{goal:'Six',selection:claude});const y=by('Six').id;await ticks(3);assert.ok(!get(y).live,'no place');await act('pause',x);assert.ok(running(x));await act('pause',x,{now:true});assert.ok(get(x).still);await ticks(1);assert.ok(!running(x));assert.equal(get(x).state,'paused');assert.equal(get(x).aside,true,'he put it aside himself');assert.match(get(x).note,/is paused, and goes on where it was when you continue/)
+    await assert.rejects(act('pause',x,{now:true}),/still active/);await ticks(4);assert.ok(running(y),'its place is used');assert.equal(run(x).sid,sx);assert.ok(!running(x));await act('message',x,{sid:sx,text:'Use wood'});app.close();{const b=JSON.parse(readFileSync(file,'utf8'));for(const o of b.projects.flatMap(p=>p.objectives))delete o.aside;writeFileSync(file,JSON.stringify(b))}open();assert.equal(get(x).aside,true,'known from the history of an older board');await ticks(4);assert.ok(!running(x),'also after a restart');assert.ok(get(x).live)
     // A pause of everything in between does not wake it
     await rest({on:true,now:true});await ticks(2);await rest({on:false});await ticks(4);assert.ok(running(y)&&!running(x));assert.ok(run(x).waits.some(w=>w.why==='rest'&&!w.end))
     // It may go on, but only when there is a place. Nothing new takes that place first.
     await act('plan',null,{goal:'Seven',selection:claude});await act('unpause',x);assert.equal(get(x).still,undefined);await ticks(4);assert.ok(!running(x));assert.match(get(x).note,/goes on when a place is free/);await turn(y,'{}');await ticks(3);assert.ok(running(x));assert.equal(run(x).sid,sx);assert.ok(!get(by('Seven').id).live);assert.ok(started.some(s=>s[0]===sx&&/Use wood/.test(s[1])));assert.ok(!run(x).rested&&run(x).waits.every(w=>w.why!=='rest'||w.end))
     // A report that was finished in that moment counts, and the next step waits
-    await act('pause',x,{now:true});{const s=S(sx);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text:'Built\nWORK_DONE'}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false}put(x,'z.txt');await ticks(3);assert.ok(!get(x).live);assert.equal(get(x).state,'paused');await act('resume',x,{selection:claude});assert.equal(get(x).still,undefined)
+    await act('pause',x,{now:true});{const s=S(sx);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text:'Built\nWORK_DONE'}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false}put(x,'z.txt');await ticks(3);assert.ok(!get(x).live);assert.equal(get(x).state,'paused');await act('resume',x,{selection:claude});assert.deepEqual([get(x).still,get(x).aside],[undefined,undefined])
     for(const o of P().objectives)if(o.live)await act('cancel',o.id);await ticks(2);for(const o of P().objectives)if(o.state==='queued')await act('pause',o.id);await app.action({op:'settings',limit:10})
     // A milestone: all its sessions stop, and all go on
     await act('plan',null,{goal:'Big',selection:claude,milestone:true});const m=by('Big').id;await ticks(2);await turn(m,JSON.stringify({objectives:[1,2].map(i=>({goal:'Part '+i,after:[],team:[{role:'Engineer',task:'Do it',model:'anthropic/opus'},{role:'Reviewer',task:'Check it',model:'anthropic/opus'}]}))}));assert.equal(get(m).state,'staffing',get(m).note)

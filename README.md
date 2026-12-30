@@ -9,7 +9,7 @@ Workstreams is a plugin for DeepSeek Harness (DSH), the desktop app in which AI 
 - **You stay in charge.** You approve the plan and accept the result. Your project changes only then, unless you switch on more freedom.
 - **It keeps going.** Through review rounds, empty quotas and restarts, also while you are away. Discord can tell you when you are needed.
 
-![The board, with the objectives of two projects in four columns: Backlog, In progress, Needs attention and Accepted](docs/images/board.png)
+![The board, with the objectives of two projects in five columns: Backlog, To do, In progress, Needs attention and Accepted](docs/images/board.png)
 
 *The pictures show made-up projects.*
 

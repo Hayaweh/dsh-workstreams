@@ -177,6 +177,15 @@ function stopNote(r){
   const q=(question(r.reply)??r.over?.[0]?.question)?.replace(/\s+/g,' ').replace(/[*`]/g,''),first=q?.match(/^.{20,150}?[.?!](?=\s|$)/)?.[0]??(q?.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q)
   return q?r.over?`The work is done, but ${question(r.reply)?r.role:r.over[0].role} has a question: ${first}`:`${r.role} needs your decision: ${first}`:signed.test(r.reply)?`${r.role} could not go on and did not say what it needs from you.`:`${r.role} stopped without a clear result.`
 }
+// The pages that Workstreams can open with.
+const fronts=['board','lead','timeline','agents','teams','quota','costs','history','project','machines','settings']
+// Boards from before 0.10 do not say who paused something. Its history does: the first note since it was paused.
+function setAside(o){
+  if(o.state==='blocked')return !o.live&&/^Stopped\. What it changed/.test(o.note||'')
+  if(o.state!=='paused')return false
+  const i=o.history.findLastIndex(x=>x.state!=='paused')
+  return /^(Pauses when|No new assignments|Paused before its next step|Nothing new starts\.|Its sessions stop now|The owner stopped)|stops now, and goes on/.test(o.history[i+1]?.note||o.note||'')
+}
 function review(o){
   const r=stuck(o),x=o.items[o.index]
   delete o.asks;delete o.review
@@ -303,6 +312,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   function mark(o,state,note=''){
     if(o.still&&state!=='paused'){delete o.still;for(const x of [o,...parts(homeOf(o),o)])if(x.live)later.delete(x.live.sid)}
+    // aside: the owner paused or stopped it himself. Then it is something to do later, and nothing he has to look at now.
+    if(!['paused','stopping'].includes(state)&&!(state==='blocked'&&/^Stopped/.test(note)))delete o.aside
     o.state=state;o.note=note;if(state!=='queued'){delete o.thirst;refusals.delete(o.id)}review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
   }
   // A change that leaves the state and its note as they are.
@@ -730,6 +741,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='settings'){
       check(a.limit===undefined||Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=100,'Choose 1–100 sessions')
       check(a.rounds===undefined||Number.isInteger(a.rounds)&&a.rounds>=0&&a.rounds<=100,'Choose 0–100 extra rounds')
+      check(a.front===undefined||fronts.includes(a.front),'Choose a page from the list')
       check(a.shelves===undefined||typeof a.shelves==='boolean','Choose whether the backlog has categories')
       check(a.sift===undefined||typeof a.sift==='boolean','Choose whether known gaps are checked first')
       check(a.planRounds===undefined||Number.isInteger(a.planRounds)&&a.planRounds>=0&&a.planRounds<=10,'Choose 0–10 extra rounds')
@@ -767,6 +779,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       for(const [k,s] of Object.entries(first))if(s)db[k]=s;else delete db[k]
       if(a.fresh!==undefined)db.fresh=a.fresh
       if(a.sift!==undefined)db.sift=a.sift
+      if(a.front!==undefined){if(a.front==='board')delete db.front;else db.front=a.front}
       if(a.shelves!==undefined)db.shelves=a.shelves
       if(a.pacing!==undefined){const {account:id,...x}=a.pacing;pace.change(id,Object.fromEntries(['mode','keep','last','every','at','amount'].filter(k=>x[k]!==undefined).map(k=>[k,x[k]])));retryAt=0}
       if(a.shares!==undefined){if(a.shares)db.shares=Object.fromEntries(Object.entries(a.shares).filter(([,n])=>n>0));else delete db.shares;retryAt=0}
@@ -1015,15 +1028,15 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='unpause'){check(o.live&&o.state==='paused','Action no longer available');return mark(o,'running',o.live.role)}
     // now: its sessions stop at once and go on later where they were. Also when it was going to pause after this step.
     if(a.op==='pause'&&a.now&&!o.still&&['queued','running','paused'].includes(o.state)&&[o,...parts(p,o)].some(x=>x.live)){
-      o.still=Date.now();return mark(o,'paused',o.live?o.live.role+' stops now, and goes on where it was when you continue.':'Its sessions stop now, and go on where they were when you continue.')
+      o.still=Date.now();o.aside=true;return mark(o,'paused',o.live?o.live.role+' stops now, and goes on where it was when you continue.':'Its sessions stop now, and go on where they were when you continue.')
     }
-    if(a.op==='pause'&&['queued','running'].includes(o.state))return mark(o,'paused',o.live?pausesLater:o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'Paused before its next step.')
+    if(a.op==='pause'&&['queued','running'].includes(o.state)){o.aside=true;return mark(o,'paused',o.live?pausesLater:o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'Paused before its next step.')}
     if(a.op==='cancel'&&o.live){
-      return halt(o)
+      o.aside=true;return halt(o)
     }
     if(a.op==='cancel'&&o.milestone){
-      if(o.state==='running')mark(o,'paused','The owner stopped all sessions')
-      for(const x of parts(p,o).filter(x=>x.live&&x.state!=='stopping'))await halt(x)
+      if(o.state==='running'){o.aside=true;mark(o,'paused','The owner stopped all sessions')}
+      for(const x of parts(p,o).filter(x=>x.live&&x.state!=='stopping')){x.aside=true;await halt(x)}
       return
     }
     if(a.op==='width'){
@@ -2013,6 +2026,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   for(const {p,o} of all()){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open}
   // Saving and loading makes two copies of the session that is running. They must be one again.
   for(const {o} of all())if(o.live)o.live=o.runs.find(r=>r.sid===o.live.sid)??o.live
+  for(const {o} of all())if(!o.aside&&setAside(o))o.aside=true
   // After a restart the board says what was going on, and observe() checks each session against its own log.
   // Work that is marked as running without a session, and is not a milestone waiting for its parts, is unclear.
   for(const {o} of all())if(o.state==='running'&&!o.live&&!(o.milestone&&o.index>=0&&!o.items[o.index]))mark(o,'paused','Recovered. Check progress before continuing.')
@@ -2064,7 +2078,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(closed)return
       if(!start){say('');continue}
       // Plans the owner asked for do not count as work, unless they start by themselves too.
-      const drafts=top.filter(o=>o.state==='backlog'&&!o.hold&&(plans||o.ready)),busy=top.filter(o=>['queued','running','stopping'].includes(o.state)&&(plans||o.index>=0)),waiting=top.filter(o=>['blocked','paused','verification',...(plans?['staffing']:[])].includes(o.state))
+      const drafts=top.filter(o=>o.state==='backlog'&&!o.hold&&(plans||o.ready)),busy=top.filter(o=>['queued','running','stopping'].includes(o.state)&&(plans||o.index>=0)),waiting=top.filter(o=>!o.aside&&['blocked','paused','verification',...(plans?['staffing']:[])].includes(o.state))
       const ready=o=>needs(p,o).every(x=>x.state==='accepted'&&(x.merged||!x.tree?.head))
       let active=0;for(const o of busy)if(!await stalled(p,o))active++
       if(active>=at){say('');continue}

@@ -216,7 +216,8 @@ try{
   // Doing something next, and stopping when three wait for the owner
   const five=await draft('Five'),six=await draft('Six');await act('auto',null,{...upTo(0),at:1});await act('first',five);await act('auto',null,{...upTo(2),at:4});await minutes(1);assert.ok(get(five).live)
   await answer(five,'no plan');await minutes(1);assert.equal(get(five).state,'blocked');await answer(six,'no plan');await answer(by('Two a').id,'Stuck\nBLOCKED');await act('pause',two);await draft('Seven');await minutes(1)
-  assert.equal(by('Seven').state,'backlog');assert.match(P().pilot,/4 are waiting for you/)
+  assert.ok(by('Seven').live,'what the owner paused does not hold up the rest');await answer(by('Seven').id,'no plan');await minutes(1);const eight=await draft('Eight');await minutes(1)
+  assert.equal(get(eight).state,'backlog');assert.match(P().pilot,/3 are waiting for you/)
   console.log('PASS backlog in order, plans and merges only as far as allowed')
 
   // A session that ended its turn for a test run is still working, also across a restart

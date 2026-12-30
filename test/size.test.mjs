@@ -14,7 +14,7 @@ function board(n){
   return {rev:1,limit:2,presets:[],roles:[],projects:[{id:'p',key:'AL',name:'Alpha',cwd:'W:/alpha',memory:{sources:[]},objectives}]}
 }
 function drawn(db,tab,more={}){
-  state.length=0;kept.clear();kept.set('board',db);kept.set('tab',{v:tab,base:'"board"'});for(const [k,v] of Object.entries(more))kept.set(k,{v,base:{'board query':'""',timeline:'{"span":0,"end":null}','history show':'"all"'}[k]})
+  state.length=0;kept.clear();kept.set('board',db);kept.set('tab',{v:tab,base:'""'});for(const [k,v] of Object.entries(more))kept.set(k,{v,base:{'board query':'""',timeline:'{"span":0,"end":null}','history show':'"all"'}[k]})
   offset=0;let n=0,rolls=0,size=0
   const walk=x=>{
     if(Array.isArray(x))return x.forEach(walk);if(x==null||typeof x==='boolean')return;if(!x.type)return void(size+=String(x).length)

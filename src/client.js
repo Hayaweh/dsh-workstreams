@@ -627,7 +627,14 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   let resting
   const pausing=o=>!!o.live&&o.state==='paused'&&/^(Pauses when|No new assignments)/.test(o.note||'')
   const asksYou=o=>!!(o.input||o.open?.length)
-  const attention=o=>o.input||o.open?.length>0||['blocked','paused','staffing','verification'].includes(o.state)&&!pausing(o)
+  const wants=x=>!!x&&!!(x.question||x.team||x.misfit||x.changes||x.research||x.done)
+  // Something for the owner: a question, a decision or a fault. What he paused himself (o.aside) is none by itself.
+  const calls=o=>o.input||o.open?.length>0||['blocked','paused','staffing','verification'].includes(o.state)&&!pausing(o)&&!(o.aside&&!wants(o.asks))
+  // The milestones he paused, by their objectives. What belongs to one is put aside with it, also its questions, until he continues it.
+  let under=new Map()
+  const atWork=o=>!!o.live&&!o.live.rested&&!o.dry&&!(o.input&&(o.still||under.get(o.id)?.still)),shelved=o=>!!(o.aside||under.has(o.id))&&o.state!=='accepted'&&!atWork(o)
+  const attention=o=>calls(o)&&!shelved(o)
+  const asked=(p,o)=>{const l=shelved(o)?[o,...parts(p,o)].filter(calls):[],q=l.filter(x=>asksYou(x)||x.asks?.question||x.asks?.research).length;return !l.length?'':q===l.length?plural(q,'question')+' waiting':l.length+' waiting for you'}
   // Standalone objectives wait for at most one other; parts of a milestone can wait for several.
   const bookOf=p=>noted(p.objectives,'book',()=>{const ids=new Map(),kids=new Map();for(const o of p.objectives){if(!ids.has(o.id))ids.set(o.id,o);if(o.parent)kids.has(o.parent)?kids.get(o.parent).push(o):kids.set(o.parent,[o])}return {ids,kids}})
   const needs=(p,o)=>o.after?.length?[].concat(o.after).map(id=>bookOf(p).ids.get(id)).filter(Boolean):[]
@@ -648,17 +655,18 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // The step list shows what the step does, also while a question is open.
   // Queued work whose subscription has too little left, or none to spare at the pace you set. The note says which, and why.
   const short1=o=>o.state==='queued'&&!o.live&&/^Waiting for (quota|pacing):/.test(o.note||'')
-  const status=(o,step)=>o.input?'Waiting for your answer':!step&&o.open?.length&&(o.live||!['staffing','verification','blocked'].includes(o.state))?'Question for you':resting?.now&&o.live&&!o.dry&&['running','paused'].includes(o.state)?o.runs.at(-1)?.rested?'Paused with all work':'Stopping for the pause':o.live&&!o.dry&&(o.still||o.live.rested)&&['running','paused'].includes(o.state)?o.live.rested?'Paused':'Stopping for the pause':resting&&o.milestone&&o.state==='running'&&!o.live?resting.now?'Paused with all work':'Pauses':short1(o)?'Waiting for quota':pausing(o)||resting&&!resting.now&&o.live&&!o.dry&&o.state==='running'?o.testing==='command'?'Waiting for its command, then pauses':o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='command'?'Waiting for its command':o.testing==='running'?'Testing':'Waiting to test':o.state==='blocked'&&o.asks?o.asks.team||o.asks.misfit?'Approve another team':o.asks.changes?'Changes asked for':o.asks.question||o.asks.research?'Needs your answer':'Blocked':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:o.vet?.phase==='check'?'Checking the plan':o.vet?.phase==='fix'?'Correcting the plan':'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
+  const status=(o,step)=>o.aside&&o.state==='blocked'?'Stopped':o.input?'Waiting for your answer':!step&&o.open?.length&&(o.live||!['staffing','verification','blocked'].includes(o.state))?'Question for you':resting?.now&&o.live&&!o.dry&&['running','paused'].includes(o.state)?o.runs.at(-1)?.rested?'Paused with all work':'Stopping for the pause':o.live&&!o.dry&&(o.still||o.live.rested)&&['running','paused'].includes(o.state)?o.live.rested?'Paused':'Stopping for the pause':resting&&o.milestone&&o.state==='running'&&!o.live?resting.now?'Paused with all work':'Pauses':short1(o)?'Waiting for quota':pausing(o)||resting&&!resting.now&&o.live&&!o.dry&&o.state==='running'?o.testing==='command'?'Waiting for its command, then pauses':o.testing==='running'?'Testing, then pauses':o.testing?'Waiting to test, then pauses':'Pauses after this step':o.live&&o.dry&&o.state==='running'?o.dry.ready?'Waiting for a free session':'Waiting for quota':o.live&&o.testing&&o.state==='running'?o.testing==='command'?'Waiting for its command':o.testing==='running'?'Testing':'Waiting to test':o.state==='blocked'&&o.asks?o.asks.team||o.asks.misfit?'Approve another team':o.asks.changes?'Changes asked for':o.asks.question||o.asks.research?'Needs your answer':'Blocked':o.parent&&o.state==='accepted'?'Merged':({waiting:'Waiting',merging:'Merging',staffing:o.items[o.index]?.plan?'Approve changes':o.milestone?'Approve plan':'Approve staffing',verification:'Accept outcome',blocked:'Blocked',paused:'Paused',backlog:'Backlog',accepted:'Accepted',running:o.vet?.phase==='check'?'Checking the plan':o.vet?.phase==='fix'?'Correcting the plan':'Running',queued:'Queued',stopping:'Stopping'})[o.state]||o.state
   // Why it is with the owner, in one line.
   let prompted=[]
   const asksNow=o=>{const x=prompted.find(x=>x.sid===o.live?.sid),q=x?.questions?.[0].question.replace(/\s+/g,' ').replace(/[*`]/g,'');return x?.permission?x.role+' asks for permission to use '+x.permission.tool:q?`${x.role} asks: ${q.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q}`:(o.live?.role||'A session')+' has a question'}
   const gist=o=>{const x=o.open?.[0],q=x?.question.replace(/\[([^\]]*)\]\((<[^>]*>|[^)]*)\)/g,'$1').replace(/\s+/g,' ').replace(/[*`]/g,'');return x&&!['staffing','verification','blocked'].includes(o.state)?`${x.role} asks: ${q.length>150?q.slice(0,150).replace(/\s+\S*$/,'')+'…':q}`:o.note}
-  const lane=o=>attention(o)?2:['backlog','waiting'].includes(o.state)?0:o.state==='accepted'?3:1
-  const colors=['#8796b7','#528ff2','#db982f','#24ae8b']
+  // The numbers of the lists. The fifth is To do, which stands second: approved plans that have not started, and what the owner paused.
+  const lane=o=>attention(o)?2:shelved(o)?4:['backlog','waiting'].includes(o.state)?o.ready?4:0:o.state==='accepted'?3:1
+  const colors=['#8796b7','#528ff2','#db982f','#24ae8b','#9a7ce8'],laneNames=['Backlog','In progress','Needs attention','Accepted','To do'],laneOrder=[0,4,1,2,3]
   // Out of quota has its own colour, the same as on the timeline. A milestone gets it when all its sessions are out.
   const thirsty=o=>o.live&&o.dry&&!o.dry.ready&&o.state==='running'&&!o.input
   const parched=o=>thirsty(o)||short1(o),allDry=(p,o)=>{const on=parts(p,o).filter(x=>x.live||x.state==='queued');return on.length>0&&!o.live&&o.state==='running'&&place(p,o)===1&&on.every(parched)}
-  const shade=(o,p)=>asleep(o)&&!o.dry?colors[2]:parched(o)||p&&allDry(p,o)?kinds.quota[1]:colors[p?place(p,o):lane(o)]
+  const shade=(o,p)=>asleep(o)&&!o.dry?colors[2]:parched(o)||p&&allDry(p,o)?kinds.quota[1]:!p&&calls(o)?colors[2]:colors[p?place(p,o):lane(o)]
   // The milestone this one waits for: it takes in the current project version, and its objectives start from the result.
   const joining=(p,o)=>{const m=o.parent&&o.state==='queued'&&!o.live&&bookOf(p).ids.get(o.parent);return m&&m.items[m.index]&&!['paused','blocked'].includes(m.state)?m:null}
   const takesIn=m=>`${m.key||title(m)} takes in the current project version first, and this one starts from the result. It cannot start before that, also when places are free.`
@@ -670,7 +678,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // A paused project whose sessions have stopped stays out of everything that is about all projects.
   const quiet=p=>!!p.rest&&!p.objectives.some(o=>o.live&&!o.live.rested&&!o.dry&&!(p.rest.now&&o.input))
   const parked=(p,o)=>!p.rest||o.input||!['queued','running'].includes(o.state)?'':o.live&&!o.live.rested&&!o.dry?p.rest.now?'Stopping for the pause':'Pauses after this step':'Project paused'
-  const mood=(p,o)=>parked(p,o)?parked(p,o):allDry(p,o)?'Waiting for quota':joining(p,o)?'Waits for '+(joining(p,o).key||'its milestone'):ownWork(o)||status(o)
+  const mood=(p,o)=>parked(p,o)?parked(p,o):o.state==='backlog'&&o.ready?'Plan approved':o.milestone&&o.state==='running'&&place(p,o)===4?'Waits for paused work':allDry(p,o)?'Waiting for quota':joining(p,o)?'Waits for '+(joining(p,o).key||'its milestone'):ownWork(o)||status(o)
   const cardTone=(p,o)=>allDry(p,o)?kinds.quota[1]:shade(o)
   // A goal written as one long paragraph has no title line, so its start stands in and the whole text follows.
   const goalHead=o=>o.goal.trim().split('\n')[0],title=o=>goalHead(o).length>160?goalHead(o).slice(0,150).replace(/\s+\S*$/,'')+'…':goalHead(o),goalRest=o=>goalHead(o).length>160?o.goal.trim():o.goal.trim().split('\n').slice(1).join('\n').trim(),textLimit=50000
@@ -687,8 +695,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       !nested&&atOdds(o)&&h('span',{className:'clashTag'},'⚠ '+against(o)),!nested&&(o.unsifted||o.state==='verification')&&o.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(o.gaps.filter(g=>!g.in).length,'known gap')),
       joining(p,o)?h('small',null,takesIn(joining(p,o)).split('. ')[0]):o.state==='queued'&&o.note?.startsWith('Waiting')&&h('small',null,o.note.split('. ')[0]),
       total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),
-      h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':o.ready?'Plan approved':'Not started':o.proposal?'Plan ready':'Planning'),
-      attention(o)&&gist(o)&&h('span',null,gist(o)))
+      h('small',null,total?`${done}/${total} ${unit}`:o.state==='backlog'?p.auto&&o.hold?'On hold':p.auto&&o.first?'Next':'Not started':o.proposal?'Plan ready':'Planning'),
+      calls(o)&&gist(o)&&h('span',null,gist(o)),!nested&&asked(p,o)&&h('span',{className:'askedTag'},'? '+asked(p,o)))
   }
   const orphan=(p,o)=>!o.parent||!bookOf(p).ids.has(o.parent)
   // Where a card belongs: a milestone needs the owner as soon as one of its objectives does.
@@ -698,7 +706,21 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const overtake=(projects,o)=>projects.flatMap(p=>p.objectives).filter(x=>x.live&&(x.queuedAt||0)<(o.queuedAt||0)).length
   // Why something in the queue could not start now, also with a free session.
   const snag=(p,o)=>{const m=o.parent&&bookOf(p).ids.get(o.parent),full=/^Waiting: (\S+) runs at most/.exec(o.note||'');return m&&(['paused','blocked'].includes(m.state)||m.items[m.index])?'Waits for '+(m.key||title(m)):/^Waiting for (quota|pacing):/.test(o.note||'')?'Waiting for quota':full?full[1]+' has enough sessions':/^(Waiting: |Could not start)/.test(o.note||'')?'Cannot start yet':''}
-  const place=(p,o)=>parts(p,o).some(attention)?2:lane(o)
+  // A paused milestone counts as in progress until its last step has ended. One that runs, but only has paused work left, is to do.
+  const place=(p,o)=>{
+    const k=parts(p,o),n=lane(o);if(k.some(attention))return 2
+    return n===4&&k.some(atWork)?1:n===1&&!atWork(o)&&k.some(x=>x.aside&&shelved(x))&&!k.some(x=>x.live&&!shelved(x)||['queued','running','merging'].includes(x.state))?4:n
+  }
+  // The one step that gets a card of To do going, the same as the main button on its page. Nothing if there is a choice to make there.
+  const goOn=(p,o)=>{
+    if(o.state==='backlog')return o.ready&&needs(p,o).every(x=>x.state==='accepted')?['Start','start']:null
+    if(!o.aside||wants(o.asks))return null
+    if(o.live)return o.state==='paused'?['Continue','unpause']:null
+    const item=o.items[o.index];if(o.milestone&&o.index>=0&&!item)return o.state==='paused'?['Continue','continue']:null
+    if(o.unlanded||o.preflight||o.unsaved||item?.merge)return null
+    const selection=o.vet?.phase==='check'?o.checker:o.index<0||o.vet?.phase==='fix'?o.planner:item?.selection
+    return selection?['Continue','resume',{selection}]:null
+  }
   // The order of a list, next one first. Backlog: as it starts by itself. In progress: what works, longest first, then the queue.
   // Needs attention: what waits longest. Accepted: the latest. lane: the number of the list.
   const born=o=>o.history[0]?.at||0,lately=o=>o.history.at(-1)?.at||0
@@ -707,35 +729,37 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const own=[o,...parts(p,o)],least=(list,f)=>Math.min(...list.map(f)),busy=own.filter(x=>x.live),line=own.filter(x=>x.state==='queued')
       return i===0?[o.hold?2:needs(p,o).some(x=>x.state!=='accepted')?1:0,-(o.first||0),born(o)]:
         i===1?busy.length?[0,least(own.filter(x=>x.runs.length),x=>x.runs[0].at)]:line.length?[1,least(line,x=>x.queuedAt||0)]:[2,lately(o)]:
-        i===2?[least(own.filter(attention),lately)]:[-(o.acceptedAt||lately(o))]
+        i===2?[least(own.filter(attention),lately)]:i===4?o.ready?[0,needs(p,o).some(x=>x.state!=='accepted')?1:0,-(o.first||0),born(o)]:[1,-lately(o),0,0]:[-(o.acceptedAt||lately(o))]
     }
     const keys=new Map(),keyOf=x=>{let k=keys.get(x);if(!k)keys.set(x,k=key(x));return k}
     return (a,b)=>{const x=keyOf(a),y=keyOf(b);for(let n=0;n<x.length;n++)if(x[n]!==y[n])return x[n]<y[n]?-1:1;return 0}
   }
   // The backlog in parts, so that new and ready work is not lost in a long list. Each keeps the order of the list.
-  const shelves=[['Fixes for known gaps',({o})=>o.fixes],['Ready to start',({p,o})=>!o.hold&&needs(p,o).every(x=>x.state==='accepted')],['Waits for other work',({o})=>!o.hold],['On hold',()=>true]]
+  const backlogs=[['Fixes for known gaps',({o})=>o.fixes],['Ready to start',({p,o})=>!o.hold&&needs(p,o).every(x=>x.state==='accepted')],['Waits for other work',({o})=>!o.hold],['On hold',()=>true]]
   const cardList=(id,items,card)=>h(Rolls,{key:'list',id:'board '+id,items:items.map(x=>({key:x.o.id,x})),draw:({x})=>card(x),size:140})
-  const onShelves=items=>{const lots=shelves.map(()=>[]);for(const x of items)lots[shelves.findIndex(([,fits])=>fits(x))].push(x);return lots}
-  function shelve(items,card,found){
-    const lots=noted(items,'shelves',()=>onShelves(items))
-    return lots.filter(x=>x.length).length<2?[cardList('backlog',items,card)]:lots.flatMap((list,i)=>list.length?[h('details',{key:shelves[i][0]+(found?' found':''),className:'shelf'+(i?'':' mend'),open:true},h('summary',null,shelves[i][0],h('span',{className:'count'},list.length)),cardList(shelves[i][0],list,card))]:[])
+  const todos=[['Ready to start',({p,o})=>o.ready&&!o.hold&&needs(p,o).every(x=>x.state==='accepted')],['Paused',({o})=>!o.ready],['Waits for other work',({o})=>!o.hold],['On hold',()=>true]]
+  const onShelves=(items,shelves)=>{const lots=shelves.map(()=>[]);for(const x of items)lots[shelves.findIndex(([,fits])=>fits(x))].push(x);return lots}
+  function shelve(items,card,found,name='backlog',shelves=backlogs){
+    const lots=noted(items,'shelves',()=>onShelves(items,shelves))
+    return lots.filter(x=>x.length).length<2?[cardList(name,items,card)]:lots.flatMap((list,i)=>list.length?[h('details',{key:shelves[i][0]+(found?' found':''),className:'shelf'+(i||shelves!==backlogs?'':' mend'),open:true},h('summary',null,shelves[i][0],h('span',{className:'count'},list.length)),cardList(name+' '+shelves[i][0],list,card))]:[])
   }
   // A milestone and its objectives as one card. Working ones and those that need the owner are shown in full,
   // the rest in a list that opens. found: objectives a search is looking for.
-  function group({p,o},open,found){
-    const list=parts(p,o);if(!list.length)return tile({p,o},()=>open(o))
-    const full=x=>found?.has(x)||attention(x)||lane(x)===1,rest=list.filter(x=>!full(x))
+  function group({p,o},open,found,begin){
+    const list=parts(p,o),step=begin&&goOn(p,o);if(!list.length&&!step)return tile({p,o},()=>open(o))
+    const full=x=>found?.has(x)||calls(x)||x.aside||lane(x)===1,rest=list.filter(x=>!full(x))
     return h('div',{key:o.id,className:'group','data-keep':'group '+o.id,style:{'--tone':shade(o,p)}},tile({p,o},()=>open(o)),
-      h('div',{className:'kids'},...list.filter(full).map(x=>tile({p,o:x},()=>open(x),true)),
+      step&&h('div',{className:'goOn'},h('button',{'aria-label':step[0]+' '+(o.key||title(o)),onClick:()=>begin(p,o,step)},step[0])),
+      list.length>0&&h('div',{className:'kids'},...list.filter(full).map(x=>tile({p,o:x},()=>open(x),true)),
         rest.length>0&&h('details',null,h('summary',null,'Other objectives',h('span',{className:'count'},rest.length)),...rest.map(x=>h('button',{key:x.id,className:'kid',onClick:()=>open(x)},tag(p,x.key),h('span',null,title(x)),h('small',null,(x.state==='accepted'?'✓ ':'')+status(x)))))))
   }
   // One milestone or objective as a line, on the page of its project or its milestone.
   function piece(p,x,show){
-    const [done,total,unit]=progress(p,x),open=needs(p,x).filter(y=>y.state!=='accepted'),busy=parts(p,x).filter(y=>y.live||attention(y)),said=x=>x.live?x.live.role+' · '+(x.dry?status(x).toLowerCase():withEffort(x.live.selection)):status(x)
-    const more=x.live?said(x):busy.length?busy.map(y=>(y.key||title(y))+' '+said(y)).join(', '):attention(x)?x.note:open.length?'Waits for '+open.map(y=>y.key||title(y)).join(', '):
-      joining(p,x)?takesIn(joining(p,x)).split('. ')[0]:x.state==='queued'?x.note:x.state!=='backlog'?'':[p.auto&&(x.hold?'On hold':x.first&&'Next'),x.ready&&'Plan approved'].filter(Boolean).join(' · ')
+    const [done,total,unit]=progress(p,x),open=needs(p,x).filter(y=>y.state!=='accepted'),busy=parts(p,x).filter(y=>y.live||calls(y)),said=x=>x.live?x.live.role+' · '+(x.dry?status(x).toLowerCase():withEffort(x.live.selection)):status(x)
+    const more=x.live?said(x):busy.length?busy.map(y=>(y.key||title(y))+' '+said(y)).join(', '):calls(x)?x.note:open.length?'Waits for '+open.map(y=>y.key||title(y)).join(', '):
+      joining(p,x)?takesIn(joining(p,x)).split('. ')[0]:x.state==='queued'?x.note:x.state!=='backlog'?'':[p.auto&&(x.hold?'On hold':x.first&&'Next')].filter(Boolean).join(' · ')
     return h('button',{key:x.id,className:'piece',style:{'--tone':shade(x,p)},onClick:()=>show(x.id)},h('span',{className:'dot'}),tag(p,x.key),
-      h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone'),rounds1(x)),more&&h('small',null,more),x.state==='verification'&&x.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(x.gaps.filter(g=>!g.in).length,'known gap'))),
+      h('span',{className:'what'},h('strong',null,title(x),x.milestone&&h('span',{className:'count'},'Milestone'),rounds1(x)),more&&h('small',null,more),asked(p,x)&&h('small',{className:'askedTag'},'? '+asked(p,x)),x.state==='verification'&&x.gaps?.some(g=>!g.in)&&h('small',{className:'gapTag'},plural(x.gaps.filter(g=>!g.in).length,'known gap'))),
       h('span',{className:'far'},total>0&&h('progress',{value:done,max:total,'aria-label':'Finished '+unit}),total>0&&h('small',null,`${done}/${total}`)),
       h('span',{className:'mark'},atOdds(x)&&h('span',{className:'clashTag',title:against(x)},'⚠ '),mood(p,x)))
   }
@@ -1377,7 +1401,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       ['Need attention',of(attention).sort((a,b)=>asksYou(b.o)-asksYou(a.o)||since(a.o)-since(b.o)),({p,o})=>({p,o,said:[o.input?asksNow(o):gist(o)],mark:status(o),tone:!asksYou(o)&&['blocked','paused'].includes(o.state)?'bad':'back',time:ago(since(o))})],
       ['Accepted',of(o=>o.state==='accepted').sort((a,b)=>doneAt(b.o)-doneAt(a.o)),({p,o})=>({p,o,said:[(o.note||'').match(/^Merged into [^.]+/)?.[0]],mark:dayName(dayOf(doneAt(o))),tone:'good',time:clock(doneAt(o))})]]
     const [,list,lineOf=x=>x]=lists.find(x=>x[0]===open&&x[1].length)||[]
-    return h('div',null,h('div',{className:'metrics'},...lists.map(([label,items],i)=>h('button',{className:'metric'+(list&&label===open?' on':''),key:label,disabled:!items.length,'aria-expanded':!!list&&label===open,onClick:()=>{more(10);setOpen(label===open?'':label)}},symbol(signs[i]),label,label==='Need attention'&&all.some(x=>asksYou(x.o))&&h('small',{className:'asks'},plural(all.filter(x=>asksYou(x.o)).length,'question')),h('b',null,items.length)))),
+    return h('div',null,h('div',{className:'metrics'},...lists.map(([label,items],i)=>h('button',{className:'metric'+(list&&label===open?' on':''),key:label,disabled:!items.length,'aria-expanded':!!list&&label===open,onClick:()=>{more(10);setOpen(label===open?'':label)}},symbol(signs[i]),label,label==='Need attention'&&all.some(x=>asksYou(x.o)&&attention(x.o))&&h('small',{className:'asks'},plural(all.filter(x=>asksYou(x.o)&&attention(x.o)).length,'question')),h('b',null,items.length)))),
       list&&h('div',{className:'journal counted'},h('section',{'aria-label':open},open==='Queued'&&h('aside',null,'The top one gets the next free session. Drag the rows to change the order.'+(before?` ${plural(before,'running objective')} ${before>1?'come':'comes'} first, for the steps still to do. “To the top” goes before ${before>1?'those':'that one'} too.`:'')),...list.slice(0,most).map(lineOf).map(({p,o,name,said,on,mark,tone,time,nth},i)=>{
         const up=o?.parent&&bookOf(p).ids.get(o.parent)
         const far=on!==undefined&&Object.keys(hostNames).length>0,entry=h('button',{className:'entry'+(far?' placed':''),onClick:()=>visit(p,o)},h('span',{className:'dot'}),tag(p,o?o.key:p.key),h('span',{className:'what'},h('strong',null,name||title(o),o?.milestone&&h('span',{className:'count'},'Milestone')),h('small',null,[...said,up&&!said.join().endsWith(' '+up.key)&&'part of '+(up.key||title(up))].filter(Boolean).join(' · '))),far&&h('span',{className:'onHost'+(on?' far':''),title:'The computer that does the current step'},on?hostName(on):'This PC'),h('span',{className:'mark'},mark),h('small',{className:'time'},time),h('i',{className:'turn','aria-hidden':true},'›')),style={'--tone':hue[tone]}
@@ -1398,7 +1422,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const rows=words?all.filter(({p,o})=>wordsOf(p,o).includes(words)):all
     // One card per milestone or separate objective. A search also finds a milestone by its parts.
     const lanesOf=()=>noted(db,'lanes',()=>{
-      const hits=words&&new Set(rows.map(x=>x.o)),lanes=[[],[],[],[]];for(const x of all)if(orphan(x.p,x.o)&&(!hits||hits.has(x.o)||parts(x.p,x.o).some(y=>hits.has(y))))lanes[place(x.p,x.o)].push(x)
+      const hits=words&&new Set(rows.map(x=>x.o)),lanes=laneNames.map(()=>[]);for(const x of all)if(orphan(x.p,x.o)&&(!hits||hits.has(x.o)||parts(x.p,x.o).some(y=>hits.has(y))))lanes[place(x.p,x.o)].push(x)
       return {hits,lanes:lanes.map((list,i)=>list.sort(sorting?(a,b)=>(age(a)-age(b))*(sorting==='new'?-1:1):inTurn(i)))}
     },[filter,sorting,words].join('\n'))
     const age=({o})=>o.acceptedAt||(o.state==='accepted'?lately(o):born(o))
@@ -1408,9 +1432,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'autos'},...views.map(([key,name,help])=>flip(key,name,help,db[key]!==false,()=>run('settings',{[key]:db[key]===false})))))
     // What a project itself needs. Its objectives are in the lists.
     const asking=projects.flatMap(p=>[p.pilot&&h('button',{key:'halt'+p.id,className:'asks2',title:p.pilot,onClick:()=>visit(p)},`⚠ ${p.name}: no new work starts by itself`),pending(p)&&h('button',{key:'read'+p.id,className:'asks2',onClick:()=>visit(p)},`${p.name}: review memory`)]).filter(Boolean)
-    const board=tab==='board'&&h('div',{className:'lanes','data-tour':'lanes'},...['Backlog','In progress','Needs attention','Accepted'].map((title,i)=>{
-      const {hits,lanes}=lanesOf(),items=lanes[i]
-      return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?(i||db.shelves===false?(list,card)=>[cardList(i||'backlog',list,card)]:shelve)(items,x=>group(x,o=>visit(x.p,o),hits||undefined),!!words):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work'][i])]))
+    const begin=(p,o,[,op,more])=>run(op,{project:p.id,id:o.id,...more})
+    const board=tab==='board'&&h('div',{className:'lanes','data-tour':'lanes'},...laneOrder.map(i=>{
+      const {hits,lanes}=lanesOf(),items=lanes[i],title=laneNames[i]
+      return h('div',{key:title,className:'lane',style:{'--tone':colors[i]}},h('h2',null,h('span',{className:'dot'}),title,h('span',{className:'count'},items.length)),...(items.length?(i%4||db.shelves===false?(list,card)=>[cardList(i||'backlog',list,card)]:shelve)(items,x=>group(x,o=>visit(x.p,o),hits||undefined,i===4&&!busy&&begin),!!words,...(i?['todo',todos]:[])):[h('div',{className:'empty'},symbol(i),['No saved objectives','No work running','Nothing to review','No accepted work','Nothing planned or paused'][i])]))
     }))
     return h('div',null,!['quota','costs'].includes(tab)&&row(select('All projects',open2.map(p=>[p.id,p.name+(p.rest?' · paused':'')]),filter,setFilter),h('div',{style:{flex:'1 1 180px'}},input(tab==='agents'?'Find objective, role or model':'Find objective or role',query,search)),projects.length===1&&btn('Open project',()=>visit(projects[0])),tab==='board'&&projects.length>0&&creator(()=>create(filter))),
       ['board','timeline','agents'].includes(tab)&&db.projects.length>0&&!open2.length&&h('div',{key:'hush',className:'hush',role:'status'},h('p',null,db.projects.length>1?'All your projects are paused.':'Your project is paused.'),btn('Open Projects',()=>visit(db.projects[0]))),
@@ -1905,11 +1930,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('small',null,'Its places and its share of the quota go to your other projects. It is only shown here, under Projects, until you resume it.'))
     }
     // What needs the owner comes first, accepted work is folded. Every list is in the order of the board.
-    const top=p.objectives.filter(x=>orphan(p,x)),names=['Backlog','In progress','Needs attention','Accepted']
-    const lots=[2,1,0,3].map(i=>[i,top.filter(x=>place(p,x)===i).map(o=>({p,o})).sort(inTurn(i)).map(x=>x.o)]).filter(([,list])=>list.length)
+    const top=p.objectives.filter(x=>orphan(p,x))
+    const lots=[2,1,4,0,3].map(i=>[i,top.filter(x=>place(p,x)===i).map(o=>({p,o})).sort(inTurn(i)).map(x=>x.o)]).filter(([,list])=>list.length)
     const inside=['memory','settings'].includes(target)?target:'',lines=(id,list)=>h(Rolls,{key:id,id,items:list.map(x=>({key:x.id,x})),draw:({x})=>piece(p,x,show),size:48})
     // The backlog in the same parts as on the board. One part alone needs no name.
-    const parted1=list=>{const lots=onShelves(list.map(o=>({p,o})));return db.shelves===false||lots.filter(x=>x.length).length<2?[lines(p.id+0,list)]:lots.flatMap((l,i)=>l.length?[h('details',{key:shelves[i][0],className:'shelf'+(i?'':' mend'),open:true},h('summary',null,shelves[i][0],h('span',{className:'count'},l.length)),lines(p.id+'0 '+i,l.map(x=>x.o)))]:[])}
+    const parted1=(list,lane,shelves)=>{const lots=onShelves(list.map(o=>({p,o})),shelves);return db.shelves===false||lots.filter(x=>x.length).length<2?[lines(p.id+lane,list)]:lots.flatMap((l,i)=>l.length?[h('details',{key:shelves[i][0],className:'shelf'+(i||lane?'':' mend'),open:true},h('summary',null,shelves[i][0],h('span',{className:'count'},l.length)),lines(p.id+lane+' '+i,l.map(x=>x.o)))]:[])}
     return page('project',h('div',{className:'hero'},h('div',{className:'cover'},scene(identity(p.name)),h('h2',null,p.name,tag(p,p.key)),h('small',{title:p.cwd},p.cwd)),
         h('div',{className:'foot'},...[[top.filter(x=>x.milestone).length,'Milestones'],[p.objectives.filter(x=>!x.milestone).length,'Objectives'],[p.objectives.filter(getsOn).length,'Live sessions']].map(([n,label])=>h('span',{key:label},h('b',null,n),label)),h('span',{className:'doing'},!p.rest&&btn('⏸ Pause project',()=>askPark(!toPark)),creator(()=>create())))),
       halt1(),
@@ -1917,7 +1942,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       inside==='memory'?h('div',{key:'memory',className:'panel'},h(Memory,{p,act,show})):inside?h('div',{key:'settings',className:'panel'},settings):h('div',{key:'work',className:'panel'},
         pending(p)&&h('div',{className:'line attention'},h('div',null,p.memoryError?'The project folder cannot be read':p.reviewed===undefined?'Check what the planner may read':'The project memory has a new version',h('small',null,p.memoryError?'Nothing can be planned until it can.':[p.reviewed!==undefined&&changesOf(memo(p))+'.','Planning waits until you have decided.'].filter(Boolean).join(' '))),btn('Open project memory',()=>show('memory'))),
         p.pilot&&h('div',{className:'line attention halt',role:'status'},h('div',null,h('strong',null,'⚠ No new work starts by itself'),h('small',null,p.pilot)),btn('Unattended work',()=>show('settings'))),
-        ...lots.map(([i,list])=>h('details',{key:i,className:'lot',open:i!==3||lots.length===1,style:{'--tone':colors[i]}},h('summary',null,h('span',{className:'dot'}),names[i],h('span',{className:'count'},list.length)),...(i===0?parted1(list):[lines(p.id+i,list)]))),
+        ...lots.map(([i,list])=>h('details',{key:i,className:'lot',open:i!==3||lots.length===1,style:{'--tone':colors[i]}},h('summary',null,h('span',{className:'dot'}),laneNames[i],h('span',{className:'count'},list.length)),...(i%4===0?parted1(list,i,i?todos:backlogs):[lines(p.id+i,list)]))),
         !top.length&&h('div',{className:'first'},h('h2',null,'Nothing here yet'),h('p',null,'Press New objective or milestone and describe what you want.'+(freely?'':' Nothing starts before you approve a plan.')))))
   }
   // Pausing everything, for when the PC is needed for something else.
@@ -2303,7 +2328,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('div',{className:'autos'},flip('sift','Check known gaps before you get the list','When a milestone is finished, or several reviews of one objective left gaps, one read-only session compares the list with the finished work. Gaps that are already fixed, named twice or planned in another objective come off the list.',db.sift!==false,()=>run('settings',{sift:db.sift===false})))),
         themed('Tests',
         setting(db.machines?.length?'Full test runs at once on this PC':'Full test runs at once',db.works?.suites?h('p',null,'Up to '+db.works.suites+'. '+db.works.main+' decides this, because this PC works for it.'):h(NumberField,{key:'suites'+(db.suites??1),label:'Full test runs at once',value:db.suites??1,min:1,max:8,save:suites=>run('settings',{suites})}),'1 to 8, across all projects. Press Enter to save. '+(db.machines?.length?'Your other computers have their own number, on the Machines page. ':'')+'More runs mean less waiting, but they share this computer: with more than one, tests that measure speed can fail although nothing is wrong. Lowering this never stops a run.'),
-        setting('Longest full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Longest full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'The next session starts as soon as a run has ended. A run that takes longer than this is stopped, but only when others wait.'))],
+        setting('Longest full test run',h(NumberField,{key:'slot'+(db.slot??60),label:'Longest full test run',value:db.slot??60,min:5,max:600,unit:'minutes',save:slot=>run('settings',{slot})}),'The next session starts as soon as a run has ended. A run that takes longer than this is stopped, but only when others wait.')),
+        themed('Start page',setting('Start page',select(t('board'),['lead','timeline','agents','teams','quota','costs','history','project','machines'].map(k=>[k,t(k)]),db.front||'',v=>run('settings',{front:v||'board'}),'Start page'),'The page that Workstreams opens with, and that a click on its name at the top brings you back to.'))],
         part==='models'&&[h(Defaults,{key:'planning',db,models,run}),h(Sources,{key:'sources',db,run})],
         part==='folders'&&themed('Worktrees',h(Home,{home:db.home||'',run,pick}),
         setting('Clean up worktrees',row((db.cleanup??24)>0&&h(NumberField,{key:'cleanup'+(db.cleanup??24),label:'Hours until a merged worktree is removed',value:db.cleanup??24,min:1,max:8760,unit:'hours after the merge',save:cleanup=>run('settings',{cleanup})}),btn((db.cleanup??24)>0?'Turn off':'Turn on',()=>run('settings',{cleanup:(db.cleanup??24)>0?0:24}))),
@@ -2329,7 +2355,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       body:()=>[h('p',{key:1},'Say what should be true at the end, not how to do it. For example:'),h('pre',{key:2},'Visitors can search the recipe pages.\n- Results appear while typing\n- Works on a phone\n- The search has tests'),h('p',{key:3},'Request plan uses the model. Save to backlog keeps the idea for later and uses nothing.')]},
     {title:'Approve the plan',tab:'project',spot:'now',task:'Wait for the plan, check it and press Approve plan & start.',done:(db,base)=>since(db,base).some(o=>o.ready||o.index>=0&&!['backlog','staffing'].includes(o.state)),
       body:()=>[h('p',{key:1},'The planner reads your project and proposes objectives, their order and a team for each. That takes a few minutes. You can close this page meanwhile.'),h('p',{key:2},'Change anything you like. Use Revise plan if the whole direction is wrong.')]},
-    {title:'Follow the work',tab:'board',spot:'lanes',body:()=>[h('ul',{key:1},word('Backlog','waits to start.'),word('In progress','is being planned, built or reviewed.'),word('Needs attention','waits for you.'),word('Accepted','is done.')),h('p',{key:2},'Look at Needs attention first. Timeline shows the same work over time.')]},
+    {title:'Follow the work',tab:'board',spot:'lanes',body:()=>[h('ul',{key:1},word('Backlog','is not planned yet.'),word('To do','has an approved plan, or was paused by you.'),word('In progress','is being planned, built or reviewed.'),word('Needs attention','waits for you.'),word('Accepted','is done.')),h('p',{key:2},'Look at Needs attention first. Timeline shows the same work over time.')]},
     {title:'Read a review',tab:'project',spot:'now',body:()=>[h('p',{key:1},'A reviewer reports which version it checked, which tests ran and what has to change. You find that under Steps, when you open the step of the reviewer.'),h('p',{key:2},'If something must change, the engineer fixes it and the review runs again by itself. After a few rounds, or when a decision is yours, the objective asks you and waits.')]},
     {title:'Accept the result',tab:'project',spot:'now',task:'When everything has passed, press Accept & merge into project.',done:(db,base)=>since(db,base).some(o=>o.state==='accepted'),
       body:()=>[h('p',{key:1},'Finished objectives are collected in the milestone. Only this last step changes your own project folder. Try the result first: its folder is shown under Details.')]},
@@ -2447,7 +2473,10 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   .wsb .tourTop{display:flex;align-items:center;justify-content:space-between;gap:8px}.wsb .tourTop button{margin:0 0 0 6px}.wsb .tour .todo{padding:9px 12px;border-radius:10px;font-weight:600;background:color-mix(in srgb,#528ff2 13%,transparent)}.wsb .tour .todo.ok{background:color-mix(in srgb,#24ae8b 17%,transparent)}
   .wsb>article>.line.attention,.wsb>article>aside{margin-bottom:16px}.wsb .ask{display:grid;gap:14px}.wsb .ask>*{margin:0}.wsb .asked{display:grid;gap:8px}.wsb .asked+.asked{padding-top:14px;border-top:1px solid var(--edge)}.wsb .ask .prose{font-size:15px}.wsb .ask .prose>*:first-child{margin-top:0}.wsb .ask .prose>*:last-child{margin-bottom:0}.wsb .ask textarea{min-height:0;height:58px;field-sizing:content;max-height:300px}.wsb .ask pre{white-space:pre-wrap;overflow:auto;max-height:340px;padding:12px;border:1px solid var(--edge);border-radius:10px;background:var(--soft);font:13px/1.5 ui-monospace,Consolas,monospace}.wsb .options{display:grid;gap:8px}.wsb button.option{display:grid;gap:2px;margin:0;padding:10px 14px;text-align:left}.wsb button.option strong{font-weight:600}.wsb button.option small{color:var(--quiet)}.wsb button.option.on{border-color:#528ff2;background:color-mix(in srgb,#528ff2 14%,transparent)}
   .wsb button.updateNow{display:inline-flex;align-items:center;gap:7px;border-color:transparent;background:repeating-linear-gradient(90deg,#2563eb 0%,#9333ea 25%,#2563eb 50%) border-box;background-size:200% 100%;color:#fff;font-weight:600;box-shadow:0 0 14px color-mix(in srgb,#8b5cf6 50%,transparent);animation:wsb-flow 3.5s linear infinite}.wsb button.updateNow:not(:disabled):hover{filter:brightness(1.12);box-shadow:0 0 20px color-mix(in srgb,#8b5cf6 75%,transparent)}@keyframes wsb-flow{to{background-position:200% 50%}}@media(prefers-reduced-motion:reduce){.wsb button.updateNow{animation:none}}.wsb .updates{display:grid;gap:10px;justify-items:start}.wsb .updates .row,.wsb .updates .path{margin:0}.wsb .updates .path{width:100%}.wsb .updates .byItself{gap:8px 12px}.wsb .updates .byItself label{display:flex;align-items:center;gap:8px;margin:0;font-weight:400}.wsb .updates .byItself input[type=checkbox]{width:auto;min-height:0;margin:0}.wsb .updates .found{display:grid;gap:8px;justify-items:start;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid color-mix(in srgb,#528ff2 45%,transparent);border-radius:12px;background:color-mix(in srgb,#528ff2 8%,transparent)}.wsb .news{display:grid;gap:3px;margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--quiet)}.wsb .updated.done{border-left-color:#24ae8b}.wsb .updated.failed{border-left-color:#e0544d}
-  .wsb .bar{align-items:stretch;flex-wrap:nowrap;gap:clamp(14px,1.8cqw,34px);margin:0 0 18px;border-bottom:1px solid var(--edge)}.wsb .bar h1{display:flex;align-items:center;gap:8px;flex:none;margin:0;font-size:16px;font-weight:650;letter-spacing:-.2px}.wsb .bar h1 svg{color:#6292ef}.wsb .bar .tabs{flex:1 1 auto;flex-wrap:nowrap;gap:clamp(10px,1.35cqw,24px);min-width:0;margin:0;padding:0;border:0}.wsb .bar .tabs button{padding:13px 2px 11px;margin:0 0 -1px;white-space:nowrap}.wsb .bar .barGo{flex:none;flex-wrap:nowrap;margin:0;padding:6px 0}.wsb .bar .barGo button{margin:0;white-space:nowrap}
+  .wsb .bar{align-items:stretch;flex-wrap:nowrap;gap:clamp(14px,1.8cqw,34px);margin:0 0 18px;border-bottom:1px solid var(--edge)}.wsb .bar h1{display:flex;align-items:center;flex:none;margin:0;line-height:1.3}.wsb.wsb .bar .home1 svg{width:19px;height:19px;flex:none}.wsb.wsb .bar .home1{display:flex;align-items:center;gap:8px;margin:0 0 0 -6px;padding:6px;border:0;background:none;box-shadow:none;border-radius:8px;font-size:16px;font-weight:650;letter-spacing:-.2px}.wsb.wsb .bar .home1:hover{background:var(--wash)}
+  .wsb .lanes{grid-template-columns:repeat(5,minmax(0,1fr))}.wsb .askedTag{color:#d99a35;font-weight:600}.wsb .goOn{position:relative;display:flex;justify-content:flex-end;margin-top:-37px;padding:0 11px 11px;pointer-events:none}.wsb .goOn button{pointer-events:auto}.wsb.wsb .goOn button{margin:0;padding:5px 13px;font-size:12.5px;font-weight:600;border-color:color-mix(in srgb,var(--tone) 55%,transparent);background:color-mix(in srgb,var(--tone) 18%,transparent)}.wsb.wsb .goOn button:hover{background:color-mix(in srgb,var(--tone) 32%,transparent)}
+  @container(max-width:1080px){.wsb .lanes{grid-template-columns:repeat(3,minmax(0,1fr))}}@container(max-width:760px){.wsb .lanes{grid-template-columns:repeat(2,minmax(0,1fr))}}@container(max-width:500px){.wsb .lanes{grid-template-columns:minmax(0,1fr)}}
+  .wsb .bar h1 svg{color:#6292ef}.wsb .bar .tabs{flex:1 1 auto;flex-wrap:nowrap;gap:clamp(10px,1.35cqw,24px);min-width:0;margin:0;padding:0;border:0}.wsb .bar .tabs button{padding:13px 2px 11px;margin:0 0 -1px;white-space:nowrap}.wsb .bar .barGo{flex:none;flex-wrap:nowrap;margin:0;padding:6px 0}.wsb .bar .barGo button{margin:0;white-space:nowrap}
   @container(max-width:1720px){.wsb .bar .tabs svg,.wsb .bar .barGo>small{display:none}}@container(max-width:1290px){.wsb .bar{flex-wrap:wrap;justify-content:space-between;gap:0 14px}.wsb .bar .tabs{order:3;flex:1 0 100%;flex-wrap:wrap;gap:0 18px}.wsb .bar .tabs button{padding:8px 2px 9px}}
   .wsb .tourPill{position:fixed;right:24px;bottom:24px;z-index:30;margin:0;border-radius:99px;box-shadow:0 8px 24px #0004}.wsb .denied pre{user-select:all;white-space:pre-wrap;margin:8px 0}`
   const sheet=()=>css+dashboardCSS+polish+machineCSS+projectCSS+finish+wideCSS+timeCSS+taskCSS+newCSS+usageCSS+teamCSS
@@ -2518,13 +2547,13 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     },[sid])
     return [sid&&v?.lines?v:null,hold]
   }
-  const calls=x=>x.name+(x.what?' · '+x.what:''),clockOf=at=>new Date(at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+  const callOf=x=>x.name+(x.what?' · '+x.what:''),clockOf=at=>new Date(at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
   // Always one line, so what is under it stays where it is.
   const TalkNow=({v})=>h('div',{className:'talkNow'+(v.asks?' asks':v.running?' busy':'')},h('i',{'aria-hidden':true}),h('div',null,h('strong',null,v.asks?'Has a question for you':v.running?{room:'Sums up the conversation to make room',tools:'Working',thinks:'Thinking or writing'}[v.now]:v.cut==='error'?'Stopped by an error':v.cut?'Was stopped':v.lines.length?'Waits for your next message':'Nothing was said yet'),
-    v.running&&!v.asks&&v.calls?.length>0&&h('small',{title:v.calls.map(calls).join('\n')},v.calls.map(calls).join(', ')+(v.more>0?' and '+v.more+' more':''))),v.at>0&&h('small',null,(v.running?'since ':'')+clockOf(v.at)))
+    v.running&&!v.asks&&v.calls?.length>0&&h('small',{title:v.calls.map(callOf).join('\n')},v.calls.map(callOf).join(', ')+(v.more>0?' and '+v.more+' more':''))),v.at>0&&h('small',null,(v.running?'since ':'')+clockOf(v.at)))
   const Said=(l,key,when)=>h('div',{key,className:'said '+(l.who||'you waits')},h('small',null,(l.who==='lead'?'Lead':'You')+' · '+when),l.text&&h('div',{className:'prose'},...prose(l.text)),l.files?.length>0&&h('div',{className:'given'},...l.files.map((x,i)=>h('span',{key:i,className:'file'},x.name,h('small',null,x.size)))))
   const TalkLines=({v,earlier,last=[]})=>h('div',{className:'talkLines',tabIndex:0,role:'log','aria-label':'Chat with the lead'},...last.slice().reverse(),...(v.queue||[]).map(l=>noted(l,'line',()=>Said(l,'q'+l.id,'not read yet'))).reverse(),...v.lines.map((l,i)=>noted(l,'line',()=>l.who==='tools'?
-    h('details',{key:'t'+(l.id??i),className:'talkTools'},h('summary',null,plural(l.n,'tool call')),...l.calls.map((x,k)=>h('small',{key:k},calls(x)))):
+    h('details',{key:'t'+(l.id??i),className:'talkTools'},h('summary',null,plural(l.n,'tool call')),...l.calls.map((x,k)=>h('small',{key:k},callOf(x)))):
     Said(l,'l'+(l.id??i),clockOf(l.at)))).reverse(),
     v.older&&(v.lines.length<200?h('button',{key:'more',className:'talkMore',onClick:earlier},'Show earlier messages'):h('small',{key:'more',className:'talkMore'},'Everything before this is in DSH.')))
   // Where he writes to the lead. What he wrote stays until it was sent.
@@ -2626,10 +2655,11 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [db,board]=S(()=>kept.get('board')?.projects?{...kept.get('board'),rev:-1,update:undefined}:{projects:[],presets:[]}),[models,offer]=S(()=>{const v=kept.get('models');return Array.isArray(v)?v:[]}),[error,fail]=S(''),[busy,lock]=S(false),[pid,focus]=K('project',''),[name,setName]=K('new name',''),[cwd,path]=K('new folder','')
     const store=v=>offer(old=>{const now=typeof v==='function'?v(old):v;kept.set('models',now);return now})
     const p=db.projects.find(x=>x.id===pid)??db.projects[0]
-    const [seat1,change]=K('tab','board'),tab=seat1==='usage'?'quota':seat1,[target,point]=K('objective','')
+    const [seat1,change]=K('tab',''),front=db.front||'board',tab=seat1==='usage'?'quota':seat1||front,[target,point]=K('objective','')
     const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[moved,setTour]=S(null)
     // Offered by itself on an empty board. step -1: ended, so only the button brings it back.
     firstOnes={planner:db.planner,checker:db.checker};downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[]]);timeKey=JSON.stringify([downs,naps.map(x=>x.to>Date.now()-1000?[x.from]:[x.from,x.to])]);prompted=db.prompts||[]
+    under=new Map();for(const x of db.projects)for(const m of x.objectives)if(m.milestone&&m.aside&&m.state==='paused')for(const o of parts(x,m))under.set(o.id,m)
     const loaded=db.rev>=0,tour=moved??db.tour,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
     const go=n=>{
       const step=n<steps.length?n:-1,base=touring&&step>0&&tour?.base||{at:Date.now(),projects:db.projects.length},v={step,base},x=steps[step];setTour(v);post('tour',v).then(update).catch(()=>{})
@@ -2644,7 +2674,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const visit=(project,o)=>calmly(()=>{if(project!==p)leave();focus(project.id);point(o?.id||'');add(false);change('project')})
     // One line that leads to the list on the board. The board has that list already, and an open page shows its own question.
     hostNames=Object.fromEntries((db.machines||[]).map(m=>[m.id,m.name]))
-    const waiting=tab==='board'?[]:noted(db,'asks',()=>db.projects.filter(p=>!quiet(p)).flatMap(p=>p.objectives.filter(asksYou))).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0),[toRest,askRest]=S(false)
+    const waiting=tab==='board'?[]:noted(db,'asks',()=>db.projects.filter(p=>!quiet(p)).flatMap(p=>p.objectives.filter(o=>asksYou(o)&&attention(o)))).filter(o=>!(tab==='project'&&o.id===target)).map(o=>({o})),[turn,again]=S(0),[toRest,askRest]=S(false)
     resting=db.rest;ownerPicks=db.picks;openLimits=()=>change('quota')
     const showAsks=()=>{kept.delete('board filter');kept.delete('board query');kept.set('counter open',{v:'Need attention',base:'""'});again(turn+1);change('board')}
     // Teams and Project stay in place while another tab is open, with what was typed there. Nobody sees them then, so they are not
@@ -2675,7 +2705,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       path(folder)
       if(!name.trim())setName(folder.split(/[\\/]/).pop()||'')
     }
-    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,sheet()),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',{className:'bar'},h('h1',{title:`Up to ${plural(db.limit||2,'session')} at once on this computer`},h(Icon,{size:19}),t('panel')),h('nav',{className:'tabs'},...['board','lead','timeline','agents','teams','quota','costs','history','project','machines','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>calmly(()=>{change(k);if(k==='project')point('')})},t(k),k==='lead'&&toDecide(db)>0&&h('span',{className:'count warn'},toDecide(db)),navIcon(k==='teams'?'agents':k)))),h('div',{className:'row barGo'},h('small',null,many(models.length,'eligible model')),db.projects.length>0&&!db.rest&&btn('⏸ Pause all work',()=>askRest(!toRest)),h('button',{onClick:refresh,title:'The page does this by itself, every 15 seconds on Quota. How often a provider is asked depends on your quota source.'},'Refresh quotas'),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
+    return h('div',{className:'wsb','data-keep':tab,ref:el=>{root=el}},h('style',null,sheet()),touring&&h(Tour,{key:'tour',db,at:touring,go}),fresh&&h(Changelog,{key:'changelog',list:fresh,close:seen}),h('article',null,h('header',{className:'bar'},h('h1',null,h('button',{className:'home1',title:`To ${t(front)}. You choose this page under Settings.`,onClick:()=>calmly(()=>{change(front);if(front==='project')point('');add(false)})},h(Icon,{size:19}),t('panel'))),h('nav',{className:'tabs'},...['board','lead','timeline','agents','teams','quota','costs','history','project','machines','settings'].map(k=>h('button',{key:k,className:k===tab?'on':'','aria-pressed':k===tab,onClick:()=>calmly(()=>{change(k);if(k==='project')point('')})},t(k),k==='lead'&&toDecide(db)>0&&h('span',{className:'count warn'},toDecide(db)),navIcon(k==='teams'?'agents':k)))),h('div',{className:'row barGo'},h('small',null,many(models.length,'eligible model')),db.projects.length>0&&!db.rest&&btn('⏸ Pause all work',()=>askRest(!toRest)),h('button',{onClick:refresh,title:'The page does this by itself, every 15 seconds on Quota. How often a provider is asked depends on your quota source.'},'Refresh quotas'),(installing||found?.busy||found?.next)&&h('button',{className:'updateNow',disabled:installing||found?.busy,title:found?.next?`Version ${found.next.version}: ${found.next.titles[0]||''}`:undefined,onClick:upgrade},arrowUp(),installing||found?.busy?'Updating…':'Update'))),
       found?.last&&found.last.state!=='installing'&&!(found.changes&&found.last.state==='done')&&h('div',{className:'line attention updated '+found.last.state,role:'status'},h('div',null,found.last.state==='done'?`Workstreams was updated to ${found.last.to}`:found.last.state==='restart'?`Restart DSH to finish the update to ${found.last.to}`:`The update to ${found.last.to} was not installed. Version ${found.version} still runs.`,found.last.state==='failed'?h('small',null,found.last.problem):found.last.titles?.length>0&&news(found.last.titles.slice(0,5),found.last.count)),btn('OK',seen)),
       ...db.projects.filter(x=>x.sync?.problem&&x.autosync!==false).map(x=>h('div',{key:'sync'+x.id,className:'line attention',role:'status'},h('div',null,x.name+' · Not in sync with '+x.sync.remote,h('small',null,x.sync.problem)),btn('View project',()=>{visit(x);point('settings')}))),
       waiting.length>0&&h('div',{key:'asks',className:'line attention',role:'status'},h('div',null,plural(waiting.length,'question')+' for you',h('small',null,waiting.slice(0,6).map(({o})=>o.key||title(o)).join(', ')+(waiting.length>6?` and ${waiting.length-6} more`:''))),btn('Show',showAsks)),
