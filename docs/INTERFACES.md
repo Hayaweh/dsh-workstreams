@@ -240,7 +240,24 @@ A name that is unknown, or a computer that the owner keeps away from this role o
 - A tool on the main computer plays sound to a model: its name contains audio, video, sound or listen, and its description says "audio".
 - The owner has not switched the model off (`db.deaf`).
 
-A step listens if its role, mandate or task says so. With a model that can hear it runs on the main computer, unless `on` names another one, because the line to other computers carries no files of a tool result. While the list was never read, nothing changes.
+A step listens if its role, mandate or task says so. With a model that can hear it runs on the main computer or on one from which sound reaches it (`hosts.sounds`), unless `on` names another one. While the list was never read, nothing changes.
+
+**Sessions on other computers** (`src/machines/clips.js`). DSH turns every file except pictures into a line of text before a model gets it, so only the plugin of a provider can hand sound to its model, and only on the computer that asks the model. A plugin offers this with `away` on its tool:
+
+```js
+away: {
+  files: ['mp4', 'webm'], // endings it opens
+  most: 134217728,        // bytes
+  // args: what the session asked for. data: the file. sessionId: the one its model requests carry.
+  async open(args, {data, name, sessionId, provider, model}) {
+    return [{type: 'text', text: '…'}, {type: 'image', data: '<base64>', mediaType: 'image/jpeg', name: 'frame.jpg'}]
+  },
+}
+```
+
+- Sessions of the board on other computers get a tool with the same name, description and parameters. Other chats there do not.
+- The blocks become the result of the tool there. The next model request brings them back with the same `sessionId`.
+- So the plugin keeps the sound, returns a code for it as text, and puts the sound back when it finds that code in a request of that session.
 
 ## Plan review
 

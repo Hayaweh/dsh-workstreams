@@ -1,6 +1,7 @@
 {
- "speaks": 8,
+ "speaks": 9,
  "talk": [
+  "call about asks.clips: boolean",
   "call about asks.facts.arch: string",
   "call about asks.facts.cpu: string",
   "call about asks.facts.disk: number",
@@ -89,6 +90,7 @@
   "call file asks.path: string",
   "call file asks.ticket: string",
   "call file gets.folder: boolean",
+  "call hello asks.clips: boolean",
   "call hello asks.facts.arch: string",
   "call hello asks.facts.cpu: string",
   "call hello asks.facts.disk: number",

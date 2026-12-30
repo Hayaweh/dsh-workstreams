@@ -1,6 +1,6 @@
 import {kept,putKept,fileOf} from './keep.js'
 import {put} from '../store.js'
-import {existsSync,mkdirSync,readFileSync,copyFileSync,readdirSync,rmSync,statSync,realpathSync} from 'node:fs'
+import {existsSync,mkdirSync,readFileSync,copyFileSync,readdirSync,rmSync,statSync,realpathSync,writeFileSync} from 'node:fs'
 import {join,basename,resolve,relative,isAbsolute} from 'node:path'
 import {randomUUID as uid} from 'node:crypto'
 import os from 'node:os'
@@ -9,6 +9,7 @@ import {dial,line,speaks,hears,Away} from './wire.js'
 import {facts,room} from './facts.js'
 import {surroundings} from './match.js'
 import {borrowed,via,named} from './models.js'
+import {player} from './clips.js'
 import {ok,tip,known,has,pack,unpack,large,lacking,largeAt,keepLarge,repository,bringTo,setAside,snapshot,tidyIn,clearFile} from './copy.js'
 
 // This computer working for another one: it calls the main computer, runs the sessions it is given in their own copy of the
@@ -35,9 +36,14 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   const contact=async signal=>{while(!(state==='on'&&link.open())){if(closed||!cfg.id)throw Error('This computer no longer works for the main one');await new Promise((go,no)=>{waiting.push(go);signal?.addEventListener('abort',()=>no(signal.reason),{once:true})})}return link}
   const loan=borrowed({known:()=>cfg.models,live:()=>Object.values(cfg.jobs).filter(j=>!j.over&&j.model).map(j=>j.model),link:contact,picture:ref=>ctx.get('attachments').imageHostPath(ref),file:ref=>ctx.llm.fileRequestText(ref)})
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
+  // A recording goes to the main computer, which opens it for the model.
+  const clips=player(ctx,{offer:()=>cfg.clips,mine:sid=>Object.hasOwn(cfg.jobs,sid)&&!cfg.jobs[sid].over,log,async send({sid,name,args,data},signal){
+    const l=await contact(signal),at=join(dir,'worker-'+uid()+'.clip');signal?.throwIfAborted();writeFileSync(at,data,{mode:0o600})
+    try{return await new Promise((go,no)=>{signal?.addEventListener('abort',()=>no(signal.reason),{once:true});l.file(at,{op:'clip',sid,name,args}).then(go,no)})}finally{clearFile(at)}
+  }})
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
   let renewing='',flaw=''
-  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,keeps:true,updates:!!update,suites:cfg.suites??tests.most?.()??1,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,keeps:true,clips:true,updates:!!update,suites:cfg.suites??tests.most?.()??1,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
   const tell=async()=>{if(state==='on'||state==='old')await about().then(me=>link.call('about',me)).catch(()=>{})}
   // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
   async function renew(sha){
@@ -62,7 +68,8 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
     delete cfg.trees[oid];save()
   }
   // What the main computer still wants. A session it gave up meanwhile stops here too.
-  async function keep({sids,trees,suites}){
+  async function keep({sids,trees,suites,clips:tool}){
+    if(JSON.stringify(tool)!==JSON.stringify(cfg.clips)){if(tool)cfg.clips=tool;else delete cfg.clips;save();clips.look()}
     if(Number.isInteger(suites)&&suites>=1&&suites<=8&&suites!==cfg.suites){cfg.suites=suites;save();tell()}
     for(const [sid,j] of Object.entries(cfg.jobs))if(!sids.includes(sid)&&!j.over&&Date.now()-j.at>120000){
       tests.quiet(sid);if(!await idle(sid))await api.cancel({sessionId:sid}).catch(()=>{});else{j.over=Date.now();save()}
@@ -109,6 +116,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       const at=await ctx.workspaceRegistry.create(repo(t.project),t.name),{sessionId:sid}=await api.create({workspaceId:at.id})
       cfg.jobs[sid]={oid,role:String(role).slice(0,80),cwd:t.tree.cwd,suite:!!suite,needs:(Array.isArray(needs)?needs:[]).filter(x=>typeof x==='string').slice(0,60),at:Date.now()};take(sid,selection,info)
       const agent=await open(sid);if(!agent)throw Error('DSH did not open the session')
+      clips.equip(agent)
       await ctx.workingDirectory.set(agent,t.tree.cwd);try{ctx.get('sessionTitle')?.rename(agent.session,String(title).slice(0,200))}catch{ /* DSH then picks a title. */ }
       await agent.model.select(via(selection));return {sid,cwd:t.tree.cwd,...await preflight(ctx,sid,scope,t.tree.cwd)}
     },
@@ -116,7 +124,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       ok(names.includes(name),'Unknown request');const sid=args?.sessionId??args?.address?.sessionId;job(sid)
       const v=await api[name](args,AbortSignal.timeout(Math.min(Number(ms)||5000,60000)));return {v:named(v),...(name==='state'||name==='wait'?{testing:tests.of(sid),job:tests.job(sid)}:{})}
     },
-    async ready({sid,cwd,access,selection,info}){job(sid);take(sid,selection,info);if(!await open(sid))return false;unchanged(ctx,{sid,cwd,access});await ctx.agents.get(sid).model.select(via(selection));return true},
+    async ready({sid,cwd,access,selection,info}){job(sid);take(sid,selection,info);const agent=await open(sid);if(!agent)return false;clips.equip(agent);unchanged(ctx,{sid,cwd,access});await ctx.agents.get(sid).model.select(via(selection));return true},
     async collect({sid,oid,since,task,access}){
       const t=tree(oid),j=job(sid),at=repo(t.project),o={id:oid,key:t.key,tree:t.tree,runs:[],items:[{task:String(task??'')}]}
       await commitWork({cwd:at},o,{index:0,sid,role:j.role,access});const head=await tip(t.tree.cwd,'HEAD');save()
@@ -217,6 +225,6 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       for(const k of ['paused','full'])if(x[k]!==undefined){ok(typeof x[k]==='boolean','Choose on or off');if(x[k])cfg[k]=true;else delete cfg[k]}
       save();tell()
     },
-    close(){closed=true;for(const go of waiting.splice(0))go();clearInterval(watch);clearInterval(fresh);clearInterval(gauge);link?.close()}
+    close(){closed=true;for(const go of waiting.splice(0))go();clearInterval(watch);clearInterval(fresh);clearInterval(gauge);clips.close();link?.close()}
   }
 }

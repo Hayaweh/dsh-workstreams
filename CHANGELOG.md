@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.11.5 - 2026-12-31
+
+### New
+
+- **Sessions on another computer can listen to recordings.** A session there opens a clip, the clip goes to your main computer, and the plugin there gives the sound and the pictures to the model. The other computer needs only Workstreams. Both computers need this version, and the plugin on the main computer has to support it.
+
+### Better
+
+- **Steps that listen can run on every computer again** from which sound reaches the model.
+
 ## 0.11.4 - 2026-12-30
 
 ### New

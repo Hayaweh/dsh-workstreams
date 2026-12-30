@@ -9,6 +9,7 @@ import {lender} from './models.js'
 import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
 import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said} from './match.js'
 import {able,command} from './tools.js'
+import {viewer,offered} from './clips.js'
 import {scan} from './needs.js'
 import {readFileSync} from 'node:fs'
 import {git} from '../engine/isolation.js'
@@ -61,7 +62,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     p.needs={...p.needs,...x,modules:x.modules,head};if(JSON.stringify(p.needs)!==was)save()
   }catch{ /* Its folder may be gone for now. */ }finally{read.add(p.id)}})().finally(()=>{reading=undefined})
   // What a computer still has to know: its live sessions, the objectives whose copy may be needed again, and how many full test runs may go at once.
-  const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted'&&!o.main).map(({o})=>o.id),...(find(id)?.suites?{suites:find(id).suites}:{})})
+  const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted'&&!o.main).map(({o})=>o.id),...(find(id)?.suites?{suites:find(id).suites}:{}),...(viewer(ctx)?{clips:offered(viewer(ctx))}:{})})
   const old=l=>!!l?.hello&&!fits(l.hello)
   function start(){
     if(server||closed||!keys||!list().length&&!pairs.size)return
@@ -95,8 +96,13 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     setTimeout(()=>l.close(),20000).unref?.()
   }
   function unique(s,own){let n=1,t=s;while(list().some(m=>m!==own&&m.name.toLowerCase()===t.toLowerCase())||t.toLowerCase()===os.hostname().toLowerCase())t=s+' '+ ++n;return t}
-  async function arrived(id,path,{op,project:p,refs,x,sid,name:n,id:picture,mediaType,ticket}){
+  async function arrived(id,path,{op,project:p,refs,x,sid,name:n,id:picture,mediaType,ticket,args}){
     if(op==='picture')return void await lines.get(id).loan.picture(picture,{data:readFileSync(path),mediaType,name:n})
+    // A recording for the model of a session there. The plugin of its provider opens it, and remembers the sound for that session.
+    if(op==='clip'){
+      const r=steps().find(({o})=>o.live?.sid===sid&&o.live.host===id)?.o.live,t=viewer(ctx);ok(r,'No session of the board asks for this');ok(t,'Nothing on the main computer opens recordings')
+      return t.away.open(args??{},{data:readFileSync(path),name:String(n),sessionId:sid,provider:r.selection.provider,model:r.selection.model})
+    }
     if(op==='bundle'){const [[ref,head]]=Object.entries(refs);// Also after the step has ended: then its work is fetched once more.
       ok(steps().some(({p:q,o})=>{const r=o.live??o.runs.at(-1);return q.id===p&&r?.host===id&&!r.home&&!r.left&&'refs/heads/'+o.tree?.branch===ref}),'Nobody waits for this');return void await unpack(project(p).cwd,path,{[ref]:head})}
     if(op==='large')return void await keepLarge(project(p).cwd,x,path)
@@ -247,6 +253,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     async claim(p,o,r){await adopt(p,o,r.kept.head);await forgetKept(p,o)},
     /** Whether files that a step keeps can go there. */
     keeps:id=>!id||!!lines.get(id)?.hello?.keeps,
+    /** Whether sound reaches a session there, if its model can hear. */
+    sounds:id=>!id||!!lines.get(id)?.hello?.clips&&!!viewer(ctx),
     view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),
     /** Why a computer cannot take this step, or nothing. Being full is not a reason here. */
     unfit(m,{p,role,scope,on}){
@@ -357,4 +365,4 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */
-export const alone={keeps:()=>false,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}
+export const alone={keeps:()=>false,sounds:id=>!id,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}
