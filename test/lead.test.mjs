@@ -111,6 +111,8 @@ try{
   await act('direction',null,{text:' Race mode first. '});assert.equal(P().direction.text,'Race mode first.');await assert.rejects(act('direction',null,{text:'x'.repeat(12001)}),/12,000/)
   const a=await start('Harbour',{checker:gpt});assert.match(last(),/Direction of the project, kept by the owner.*\nRace mode first\.\nObjective: Harbour/);await turn(a,plan('Build','Check'));assert.equal(live(a)[0],'Plan reviewer');assert.match(last(),/Race mode first/)
   await act('unvet',a).catch(()=>{});await turn(a,'Fine\n```review\n{"findings":[]}\n```');await act('approve',a,{items:get(a).items,preset:''});await ticks();assert.equal(live(a)[0],'Engineer');assert.doesNotMatch(last(),/Race mode first/)
+  // A role that is told to follow it gets the text, because it is no file it could find
+  const z=await start('Quay. Read the direction first.');await turn(z,plan('Build','Check'));await act('approve',z,{items:get(z).items,preset:''});await ticks();assert.equal(live(z)[0],'Engineer');assert.match(last(),/no file in the project.*\n<direction>\nRace mode first\.\n<\/direction>/);await act('cancel',z);await ticks()
   await act('direction',null,{text:' '});assert.equal(P().direction,undefined)
   console.log('PASS the direction reaches planners and plan reviewers')
   // The chat: read only, in the project folder, on the chosen model, and nothing is sent until the owner writes

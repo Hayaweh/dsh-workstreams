@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.10.1 - 2026-12-30
+
+### Fixed
+
+- **Roles can read the direction they are told to follow.** Only planners and plan reviewers got its text. A role whose assignment or objective said "read the direction" looked for a file that does not exist, and asked you for it. It now gets the text.
+
+### Better
+
+- **The direction fits the window.** The text scrolls by itself, to read and to edit, and the buttons stay in view.
+
 ## 0.10.0 - 2026-12-30
 
 ### New
