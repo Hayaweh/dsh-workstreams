@@ -2524,12 +2524,14 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // Where he writes to the lead. What he wrote stays until it was sent.
   function TalkBox({p,v,hold,gone,models,run}){
     const [text,write]=K('lead says '+p.id,''),[files,give]=K('lead files '+p.id,[]),[bad,tell]=S(''),[busy,lock]=S(false),[adding,wait]=S(false),[mine]=S({}),ready=!busy&&!adding&&(text.trim()||files.length>0)
+    // The list grows upwards from its end, so 0 is the newest line, and it stays there while lines are added.
+    const newest=()=>{const at=typeof document==='undefined'?null:document.querySelector?.('.wsb .talkLines');if(at)at.scrollTop=0}
     const send=async()=>{
       if(!ready)return
       // The same message keeps its name when it is sent again, so DSH takes it once.
       const what=JSON.stringify([text,files]);if(mine.what!==what){mine.what=what;mine.n='say-'+Date.now()+'-'+Math.random().toString(36).slice(2)}
       lock(true);tell('')
-      try{const x=await post('leadSay',{project:p.id,text,files,n:mine.n});if(x.gone)return gone();mine.what='';write('');give([]);await hold.look?.()}catch(e){tell(e.message)}finally{lock(false)}
+      try{const x=await post('leadSay',{project:p.id,text,files,n:mine.n});if(x.gone)return gone();mine.what='';write('');give([]);newest();await hold.look?.();newest()}catch(e){tell(e.message)}finally{lock(false)}
     }
     // What the chat really uses, also when it was changed in DSH. Another model keeps the effort, if it has it.
     const uses1=v?.model??p.lead.selection,turnTo=s=>{if(!s)return;const same=s.model===uses1.model&&s.provider===uses1.provider,effort=same?s.reasoningEffort:s.efforts?.includes(uses1.reasoningEffort)?uses1.reasoningEffort:'';run('leadModel',{project:p.id,selection:{provider:s.provider,model:s.model,...(effort?{reasoningEffort:effort}:{})}}).then(()=>hold.look?.())}
@@ -2636,7 +2638,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     E(()=>{let live=true,timer;const wait=()=>{if(live)timer=setTimeout(()=>reread().catch(()=>{}).then(wait),tab==='quota'?15000:60000)};if(!models.length||Date.now()-askedAt>5000)(models.length?reread().catch(()=>{}):refresh()).then(wait);else wait();return()=>{live=false;clearTimeout(timer)}},[tab])
     // Anything that is not a board would break the page, also the next time it is opened.
     const update=v=>{if(!v?.projects)throw Error('Unexpected answer. Nothing on this page was changed.');calmly(()=>board(old=>{const now=old.rev>v.rev?old:v;kept.set('board',now);return now}))}
-    E(()=>{let live=true;let quiet=0;const load=first=>post('state').then(v=>{if(!live)return;if(first&&v.same)board(kept.get('board'));else if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>{if(!(Date.now()-kept.get('reopen')<60000))fail(e.message)});load(true);const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer)}},[])
+    E(()=>{let live=true;let quiet=0;const load=first=>post('state').then(v=>{if(!live)return;if(first&&v.same)board(kept.get('board'));else if(!v.same){quiet=0;update(v)}else if(++quiet%6===0)board(old=>({...old}))}).catch(e=>{if(!(Date.now()-kept.get('reopen')<60000))fail(e.message)});load(true);const timer=setInterval(()=>load(),5000);return()=>{live=false;clearInterval(timer);kept.set('left',Date.now())}},[])
     // seen: the board that the click is about. One click with several steps gives the answer of the step before.
     async function run(op,data,seen=db){
       lock(true);fail('');const p=seen.projects.find(x=>x.id===data?.project),o=p?.objectives.find(x=>x.id===data.id)
@@ -2677,10 +2679,19 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     openSession=async sid=>{try{if((await post('open',{sid}))?.host)return}catch{ /* It opens anyway, to read. */ }ctx.uiWorkspace.openSession(sid)}
     ctx.effect(()=>ctx.locale.register(id,'en',{lead:'Lead',timeline:'Timeline',teams:'Teams',panel:'Workstreams',browse:'Browse…',board:'Board',agents:'Agents',quota:'Quota',costs:'Costs',history:'History',project:'Projects',machines:'Machines',settings:'Settings',open:'Open session'}));ctx.effect(()=>ctx.locale.register(id,'sv',{lead:'Projektledare',timeline:'Tidslinje',teams:'Team',panel:'Arbetsflöden',browse:'Bläddra…',board:'Tavla',agents:'Agenter',quota:'Kvot',costs:'Kostnader',history:'Historik',project:'Projekt',machines:'Datorer',settings:'Inställningar',open:'Öppna session'}));t=ctx.locale.bind(id)
     ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Guard?()=>safely('page',h(Page)):Page))
-    // Back to this page after an update, if that is where the owner pressed the button.
-    if(Date.now()-kept.get('reopen')<60000){
+    // Back to this page after an update, if the owner was on it.
+    kept.get('unwait')?.();if(Date.now()-kept.get('reopen')<60000){
       kept.delete('reopen');let n=0;ctx.effect(()=>{const timer=setInterval(()=>{try{ctx.get('layout').selectPanel(id);clearInterval(timer)}catch{if(++n>30)clearInterval(timer)}},100);return ()=>clearInterval(timer)})
     }
+    // However the plugin is taken down (an update, a reload, switched off and on again), an open page is opened again. DSH may have
+    // removed it a moment before this runs. Whoever clicks or types elsewhere meanwhile is not called back.
+    ctx.effect(()=>()=>{
+      if(typeof document==='undefined'||!document.addEventListener)return
+      const at=Date.now();if(!(document.querySelector('.wsb')?.getClientRects().length>0)&&!(at-kept.get('left')<1000))return
+      kept.set('reopen',at)
+      const moved=e=>{if(e.type==='pointerdown'&&Date.now()-at<1000)return;kept.delete('reopen');stop()},stop=()=>{clearTimeout(timer);kept.delete('unwait');for(const x of ['pointerdown','keydown'])document.removeEventListener(x,moved,true)}
+      const timer=setTimeout(stop,60000);timer.unref?.();for(const x of ['pointerdown','keydown'])document.addEventListener(x,moved,true);kept.set('unwait',stop)
+    })
     // Updates that install themselves while nobody uses this page. The page is asked, and not the plugin itself, because DSH does
     // not let a plugin's own timer reload it. Someone on another page of DSH stays there: only an open page is opened again.
     ctx.effect(()=>{

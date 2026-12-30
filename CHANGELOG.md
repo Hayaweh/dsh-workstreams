@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.9.3 - 2026-12-30
+
+### Fixed
+
+- **You are back where you were after every update.** Workstreams came back only after an update that was started on its own page or installed by itself. Now it also does when it is reloaded in any other way. If you were elsewhere in DSH, or go on there meanwhile, you stay there.
+- **The chat with a lead jumps to your message when you send one.** Before, it stayed where it was if you had scrolled up.
+
 ## 0.9.2 - 2026-12-30
 
 ### Fixed
