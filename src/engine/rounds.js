@@ -28,7 +28,8 @@ export function ledger(o,judging,now){
     if(x.merge||x.sift)continue
     if(x.advice){if(x.turn&&r.passed){turns++;for(const e of open.values())Object.assign(e,{old:true,same:0,better:false})}continue}
     if(!judging(x)){turn++;continue}
-    const own=e=>alike(e.role,r.role)
+    // Two tests of the same role on two computers do not speak for each other.
+    const own=e=>alike(e.role,r.role)&&!(r.apart&&e.pc!==undefined&&e.pc!==(r.host??''))
     // The owner decided that these do not count.
     if(r.overruled){for(const e of [...open.values()])if(own(e))open.delete(e.key);continue}
     if(!r.returned&&!r.passed&&!r.regrouped&&r!==now)continue
@@ -48,7 +49,7 @@ export function ledger(o,judging,now){
       if(e.better)e.same=0;else if(turn>e.turn)e.same++
       e.turn=turn
     }
-    const at={role:r.role,round:x.round||1,same:0,turn}
+    const at={role:r.role,...(r.apart?{pc:r.host??''}:{}),round:x.round||1,same:0,turn}
     for(const {f,i,known} of list)if(!known&&f.severity==='must')open.set(r.sid+'|'+i,{key:r.sid+'|'+i,title:f.title,where:f.where||'',why:f.why||'',detail:f.detail||'',...at})
     if((r.returned||r===now)&&!r.review?.findings.some(f=>f.severity==='must'))open.set(r.sid+'|t',{key:r.sid+'|t',title:'',where:'',why:'',detail:cut(unteam(prose(r.reply)).trim().slice(-1500),1500),...at})
     // Another team is another approach, so counting starts again.

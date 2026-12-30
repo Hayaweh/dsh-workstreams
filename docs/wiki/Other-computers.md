@@ -24,6 +24,22 @@ Each computer has its own number of sessions at once. On that computer itself yo
 - **Take new work:** turn it off when you need the computer yourself. What runs now goes on.
 - **Allow full access:** whether roles with [full access](Safety-and-data.md#full-access) may run there. Off at first.
 
+## Test on several computers at the same time
+
+Does your work have to run on a strong PC and on a weak one? Turn on **Test at the same time** under **Project settings → Tests on several computers**. It is off at first and counts for one project.
+
+![The steps of an objective: QA has reported, the test on the laptop still runs](../images/together.webp)
+
+- **They start together,** on the same version, each on its own computer.
+- **The next step waits for all of them,** also a fix. It gets every report, with the name of the computer.
+- **If one finds a fault,** the others still finish. After the fix, all of them test again.
+- **They only report.** What a test changes in the project is put aside and does not become part of the work.
+- **Is a computer off?** Its test waits. Press **Go on without it** in the step, and the next reports say what was not tested.
+
+New plans put such tests together by themselves. In a plan you have already, tick **At the same time as the test before it** on a step that has not started, and choose a computer for each test under **Runs on**.
+
+Everything else still runs one step after another: building, reviews, and a test that needs the result of another one.
+
 ## Take the laptop with you
 
 Pause it on the page **Machines**, or just close it. Its sessions wait and go on when the contact is back. Do you need the work before that? **Go on elsewhere** continues from the last saved state.

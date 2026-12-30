@@ -253,6 +253,16 @@ Its sessions are runs with `vets`, and `asked` is how many points were open afte
 
 The planner of a single objective may reply `{"milestone":true,"why":"…"}`. It then gets the rules for a milestone in the same session. The objective gets `milestone` and `grown` (the reason, empty if the owner asked). `replan` takes `milestone`, `true` or `false`, to plan it the other way before it starts, and `whole` marks one that the owner wants as one objective.
 
+## Tests at the same time
+
+A project with `together` (action `together{on}`) runs tests that follow each other at the same time, if it may use another computer. A step says so with `beside: true`: it starts together with the step before it. Both have the kind `test`. The action `beside{id,index,role,on}` changes it for a step that has not started.
+
+- A planner gives `"together": true` beside `places`, for one objective or in each entry of `objectives`. It then holds for all testing roles that follow each other. In a suggested team, a step has `"together": true`.
+- While they run, the objective does the first of them. Each other one is an entry in `twins: [{id, twin, index, state, note, live, runs, history}]`, with its own sessions only. `state` is `done` once it has reported.
+- Whoever counts or shows sessions reads an objective through `facing(o)` in `src/engine/together.js`: it puts the sessions of the twins into `runs`, and `live` is one that runs. `lives` holds all of them, if there are several.
+- Such a run has `apart: true`, `where` (the name of the computer), `half: true` until all have reported, then `joint`, the same number for all that ran together. `aside: {head, files}` is what it changed in the project, kept as `refs/workstreams/aside/<session>`.
+- The action `without{id,index,role}` leaves out one that has not reported.
+
 ## What counts as done
 
 An objective can have `checklist: {at, by, list}`: up to 15 points of up to 400 characters, written by the `planner`, the `lead` or the `owner`. A milestone has none; its objectives have their own.

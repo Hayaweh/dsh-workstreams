@@ -3,6 +3,7 @@
 import {account} from './quota.js'
 import {kindOf} from './budget.js'
 import {nextUp} from '../engine/vet.js'
+import {facing,squads} from '../engine/together.js'
 const hour=3600000,quarter=900000
 export const plain={mode:'off',keep:5,last:0,every:24,at:'08:00'}
 export const everies=[1,2,3,4,6,8,12,24]
@@ -70,7 +71,7 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     const led=money?.();if(known&&known.led?.sums===led?.sums&&known.size===size()){known.led=led;return known}
     const marks={},costs=new Map(),steps=new Map(),add=(k,x)=>{if(!costs.has(k))costs.set(k,[]);costs.get(k).push(x)}
     for(const [id,list] of Object.entries(db.marks??{}))marks[id]=[...list]
-    const runs=projects().flatMap(p=>p.objectives.flatMap(o=>o.runs.map(r=>({p,o,r})))).filter(({r})=>r.selection?.provider).sort((a,b)=>a.r.at-b.r.at),since=clock()-14*24*hour
+    const runs=projects().flatMap(p=>p.objectives.flatMap(o=>facing(o).runs.map(r=>({p,o,r})))).filter(({r})=>r.selection?.provider).sort((a,b)=>a.r.at-b.r.at),since=clock()-14*24*hour
     for(const {p,o,r} of runs){
       const id=account(r.selection.provider)
       const x=led?.sessions.get(r.sid);if(!r.endedAt||r.void||!x)continue
@@ -107,7 +108,7 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     return {line:line(now),after:week.left-busy,when:y=>at[0]+(at[1]-y)/Math.max(.001,at[1]-keep)*(end-at[0])}
   }
   // Whether a project may still get work on this subscription in its timeframe.
-  const busy=(p,id)=>p.objectives.some(o=>['queued','running','stopping','merging'].includes(o.state)&&(o.live?account(o.live.selection.provider)===id:false)||['queued','running','merging'].includes(o.state)&&o.items.slice(Math.max(0,o.index)).some(x=>x.selection&&account(x.selection.provider)===id))
+  const busy=(p,id)=>squads(p).some(o=>['queued','running','stopping','merging'].includes(o.state)&&(o.live?account(o.live.selection.provider)===id:false)||['queued','running','merging'].includes(o.state)&&o.items.slice(Math.max(0,o.index)).some(x=>x.selection&&account(x.selection.provider)===id))
   // How the budget stands. Use by anything else on this computer makes an automatic budget smaller, because it uses the same quota.
   function tally(id,now){
     const pool=db.pools?.[id];if(!pool?.from)return

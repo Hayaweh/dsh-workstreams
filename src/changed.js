@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 
+const alive=o=>!!o.live||!!o.twins?.some(t=>t.live)
 // A board grows to many MB, nearly all of it reports of finished work. The page has those already, so it gets the objectives that
 // changed since its last answer, and only the IDs of the others. client.js puts them together again (joinBoard).
 export function changes(){
@@ -10,8 +11,8 @@ export function changes(){
     // Everything the engine changes is saved, which raises rev. Only what a session does right now can change without that.
     const live=board.rev===rev,made=new Map(),ids=new Set();rev=board.rev
     for(const p of board.projects)for(const o of p.objectives){
-      ids.add(o.id);const old=seen.get(o.id);if(live&&old&&!o.live&&!old.live)continue
-      const text=JSON.stringify(o),mark=print(text);if(mark!==old?.mark)seen.set(o.id,{mark,at:++n,live:!!o.live});else old.live=!!o.live
+      ids.add(o.id);const old=seen.get(o.id);if(live&&old&&!alive(o)&&!old.live)continue
+      const text=JSON.stringify(o),mark=print(text);if(mark!==old?.mark)seen.set(o.id,{mark,at:++n,live:alive(o)});else old.live=alive(o)
       made.set(o.id,text)
     }
     for(const x of seen.keys())if(!ids.has(x))seen.delete(x)

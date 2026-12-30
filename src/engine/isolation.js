@@ -170,6 +170,14 @@ export async function save(p,o,r){
   if(joined)tree.base=joined
   return tree.head=head
 }
+/** Puts what a test changed here aside, because it is not part of the work: a commit of its own that no branch holds. Returns it with the names of some files. */
+export async function aside(p,o,r){
+  const cwd=await workspace(p,o),tree=o.tree,at=(...args)=>run(['-C',cwd,'--git-dir='+tree.admin,'--work-tree='+cwd,...args],'Could not put the changes of a test aside. Check file locks and disk space.',600000)
+  await scratch(cwd);const was=tree.head??tree.base;if(!await changes(cwd)&&await at('rev-parse','HEAD')===was)return
+  await at('add','-A');const files=(await at('diff','--cached','--name-only','--no-renames','-z',was)).split('\0').filter(Boolean),head=await at('-c','commit.gpgSign=false','commit-tree',await at('write-tree'),'-p',was,'-m',`Changed during a test of ${r.role}, not part of the work`,'-m',`Workstreams-Objective: ${o.key?o.key+' ':''}${o.id}\nWorkstreams-Session: ${r.sid}`)
+  await at('update-ref','refs/workstreams/aside/'+r.sid,head);await at('reset','-q','--hard',was)
+  return {head,files:files.slice(0,20)}
+}
 /** Commits what a step left here without a commit of its own, such as the notes of a QA that sent the work back. Returns the newest commit. */
 export async function gather(p,o){
   const cwd=await workspace(p,o),at=(...args)=>run(['-C',cwd,'--git-dir='+o.tree.admin,'--work-tree='+cwd,...args],'Could not commit what was left in the worktree. Check Git identity, file locks and disk space.',120000)

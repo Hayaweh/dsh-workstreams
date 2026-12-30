@@ -5,6 +5,7 @@ import {reply,hint,questionHint,answers,buttons,form,decisive,mayNot} from './re
 import {covered,permissionCard,questionCard,planCard,reportCard,resultCard,gapLine,pages,inFile} from './cards.js'
 import {choices,pending,picked} from '../engine/choices.js'
 import {stepsText} from '../engine/steps.js'
+import {facing} from '../engine/together.js'
 import {gateway} from './gateway.js'
 import {compose as daily,gather,quiet,slots,valid} from './report.js'
 
@@ -20,6 +21,7 @@ const first=(o,x)=>(s=>s?s+'\n\n':'')(stepsText(o,x))
 // q: the open request of its session, if any. a: what the owner can approve, and p its project, when somebody may decide in Discord.
 // The message then holds what the decision is about: the plan, the command or the last report. Its key changes with it.
 export function needs(o,q,a,p,may){
+  o=facing(o)
   const at=o.history?.length||0,mark=x=>':'+createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0,12)
   if(o.live&&q)return {key:`${o.id}:input:${o.live.sid}:${q.id}`,input:true,q:q.id,color:orange,...(q.permission?{head:'Asks for permission',...permissionCard(q)}:{head:'Needs your answer',...questionCard(o.live.role,q.questions)})}
   if(o.live&&o.input)return {key:`${o.id}:input:${o.live.sid}`,input:true,head:'Needs your decision',text:`${o.live.role} is waiting for you. Answer it in Workstreams.`,color:orange}
@@ -65,7 +67,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
   cfg={...blank(),...cfg};if(!levels.includes(cfg.hush))cfg.hush=cfg.hush===false?'off':'details'
   const first=new Map(),told=new Set(),started=now(),laid=new Map() // laid: per message, how many pages of its file are posted
   const may=()=>cfg.people.some(x=>x.reply&&x.decide),answered=new Map() // answered: per request, the answers given so far
-  const open=o=>o.live&&cfg.people.some(x=>x.reply)&&[...asked.values()].find(q=>q.sid===o.live.sid&&(!q.guarded||may()))
+  const open=o=>(o=facing(o)).live&&cfg.people.some(x=>x.reply)&&[...asked.values()].find(q=>q.sid===o.live.sid&&(!q.guarded||may()))
   const need=o=>may()?needs(o,open(o),offer(o),board().projects.find(p=>p.objectives.includes(o)),true):needs(o,open(o))
   const channels=()=>[...new Set([cfg.attention,cfg.progress,...Object.values(cfg.projects)].filter(Boolean))]
   const hangUp=()=>{line?.close();line=undefined;lineProblem=''}

@@ -70,6 +70,11 @@ const side=(cost,length,more={})=>({steps:4000,cost,objectives:22,median:length*
 return {by:'day',model:'anthropic/claude-opus-5-6',enough:{steps:300,goals:10,hours:48,objectives:5,reviews:10,settled:72},points:pts,quality:[],objectives:[],finished:22,partial:0,versions:[],models:['anthropic/claude-opus-5-6','openai/gpt-6.3-astra'],recent:side(700,240),
  tweaks:[t('a',12,'Shorter tool lists',side(900,240),side(680,238)),t('b',9,'Engineer on lower effort',side(800,240),side(600,350)),t('c',6,'Summaries earlier',side(800,240),side(650,275)),t('d',3,'New reviewer texts',side(800,240),side(640,0,{length:undefined,median:undefined,objectives:2,hours:60}))]}})()
 
+// Two tests at the same time
+const {facing}=await import('../src/engine/together.js'),tester=(role,on,more)=>({...item(role,sonnet('medium'),0,'Scroll through 500 recipes and measure the frame rate.'),kind:'test',on,...more})
+const pair=[item('Engineer',opus('medium')),item('Reviewer',astra('high'),1),tester('QA',''),tester('Laptop tester','m2',{beside:true})],near=run(2,pair[2],1.2,.5,{passed:undefined,half:true,apart:true,where:'Desk',reply:'Scrolling stays at 60 fps with 500 recipes.\nWORK_DONE'}),far=run(3,pair[3],1.2,undefined,{host:'m2',apart:true})
+const smooth={...job('sm','WEB-18','Keep the recipe list smooth on slow computers','running',{items:pair,index:2,note:'QA is done on Desk. Waiting for Laptop tester on Laptop.',runs:[run(0,pair[0],3.4,1.9),run(1,pair[1],1.8,1.3,{review:pass(2)}),near]}),live:null,twins:[{id:'tw',twin:'sm',index:3,state:'running',note:'',live:far,runs:[far],history:[]}]}
+
 // Several computers
 const win=(cpu,threads,memory,gpu,g)=>({system:'windows',cpu,threads,memory,gpus:gpu?[{name:gpu,memory:g}]:[],disk:g===8?38:640,space:g===8?930:1863}),lin=(memory=96)=>({system:'linux',cpu:'AMD EPYC 7443 24-Core Processor',threads:48,memory,gpus:[],disk:800,space:3726})
 const T1=(...a)=>a.map(([name,version,more])=>({name,version,at:'/x/'+name,...more})),sel5=opus('medium')
@@ -88,3 +93,4 @@ const fit=Object.fromEntries(projects.map(p=>[p.id,{'':{},...Object.fromEntries(
 const db5={...db,rev:20,limit:4,projects,machines:all.map(x=>x.m),hosts:{here:{name:'Desk',tags:['fast'],jobs:[],facts:{system:'windows',cpu:'AMD Ryzen 9 7950X 16-Core Processor',threads:32,memory:64,gpus:[{name:'NVIDIA GeForce RTX 4090',memory:24}],disk:876,space:3726,tools:T1(['node','24.1.0'],gd,dn,['git','2.54.0'],['blender','5.3.1'])}},network:{port:47821,addresses:['100.64.0.1','192.168.1.20'],trouble:''},list:all.map(x=>x.l),fit,needs,waits:[{project:'a',keys:['APP-6','APP-7','APP-8'],count:3,machines:['m5','m6','m7'],missing:['Godot 4.8 (.NET)','.NET 10']}]}}
 
 export {db,db5 as computers,paces,tests,models}
+export const both={...board,rev:9,machines:[{id:'m2',name:'Laptop',limit:2}],projects:[{...first,together:true,objectives:[facing(smooth),...web]},board.projects[1]]}

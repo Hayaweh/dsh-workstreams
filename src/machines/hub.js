@@ -11,6 +11,7 @@ import {able,command} from './tools.js'
 import {scan} from './needs.js'
 import {readFileSync} from 'node:fs'
 import {git} from '../engine/isolation.js'
+import {squads,root} from '../engine/together.js'
 import {atHome} from '../engine/asks.js'
 import {renamed} from '../open.js'
 import {ok,tip,pack,unpack,adopt,large,lacking,largeAt,keepLarge,setupOf,tidyIn,clearFile} from './copy.js'
@@ -31,7 +32,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const project=id=>{const p=db().projects.find(x=>x.id===id);ok(p,'Unknown project');return p}
   const at=id=>{const l=lines.get(id);if(old(l))throw new Away(`Workstreams on ${name(id)} does not fit the version here.`);if(!l?.hello){if(!find(id)){const e=Error('This computer was removed');e.code='session/not-found';throw e}throw new Away('No contact with '+name(id)+'.')}return l}
   const call=(id,...a)=>{try{return at(id).line.call(...a)}catch(e){return Promise.reject(e)}}
-  const steps=()=>db().projects.flatMap(p=>p.objectives.map(o=>({p,o})))
+  const steps=()=>db().projects.flatMap(p=>squads(p).map(o=>({p,o})))
   const place=()=>db().home||dir,self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list()},tags:db().hereTags}),may=(m,p)=>!m.only||m.only.includes(p.id)
   const because=(p,role,m)=>{const no=barred(p,role,m.id,m);if(no!=='only')return no&&'you decided against it';const asked=(p.rules??[]).filter(r=>r.kind==='only'&&r.words&&(!r.role||r.role===role)).map(r=>r.words);return asked.length?'it is not '+asked.join(' or '):'you chose other computers for it'}
   // The reasons against a computer that can pass by themselves.
@@ -59,7 +60,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     p.needs={...p.needs,...x,modules:x.modules,head};if(JSON.stringify(p.needs)!==was)save()
   }catch{ /* Its folder may be gone for now. */ }finally{read.add(p.id)}})().finally(()=>{reading=undefined})
   // What a computer still has to know: its live sessions, the objectives whose copy may be needed again, and how many full test runs may go at once.
-  const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted').map(({o})=>o.id),...(find(id)?.suites?{suites:find(id).suites}:{})})
+  const wanted=id=>({sids:steps().filter(({o})=>o.live?.host===id).map(({o})=>o.live.sid),trees:steps().filter(({o})=>o.tree&&!o.tree.removed&&o.state!=='accepted'&&!o.main).map(({o})=>o.id),...(find(id)?.suites?{suites:find(id).suites}:{})})
   const old=l=>!!l?.hello&&!fits(l.hello)
   function start(){
     if(server||closed||!keys||!list().length&&!pairs.size)return
@@ -154,14 +155,14 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         const file=join(dir,'machine-'+uid()+'.bundle');try{const sent=await pack(p.cwd,file,refs,want.have);let shown=0;await l.line.file(file,{op:'bundle',project:p.id,refs:sent},(n,all)=>{const s=Math.floor(n/all*100);if(s!==shown){shown=s;kit.note=`Copying the project to ${name(id)}: ${s}%.`}})}finally{clearFile(file)}
       }
       for(const [i,x] of want.lacking.entries()){const path=await largeAt(p.cwd,x);if(path){kit.note=`Copying large files to ${name(id)}: ${i+1} of ${want.lacking.length}.`;await l.line.file(path,{op:'large',project:p.id,x})}}
-      kit.note=`Preparing the worktree on ${name(id)}.`;Object.assign(kit,{head:refs[mineRef],cwd:(await l.line.call('place',{oid:o.id,key:o.key,project:p.id,name:p.name,refs,branch:o.tree.branch},900000)).cwd,state:'ready'})
+      kit.note=`Preparing the worktree on ${name(id)}.`;Object.assign(kit,{head:refs[mineRef],cwd:(await l.line.call('place',{oid:root(o).id,key:o.key,project:p.id,name:p.name,refs,branch:o.tree.branch},900000)).cwd,state:'ready'})
     })().catch(e=>{kit.state='failed';kit.lost=['machine/away','machine/slow'].includes(e.code);kit.why=e instanceof RangeError?e.message:kit.lost?`The contact with ${name(id)} was lost.`:`The project could not be copied to ${name(id)}.`})
     return kit
   }
   // Unfinished work comes here as a commit of its own from time to time. Nothing uses it as long as that computer belongs to this one.
   const keptAt=o=>'refs/workstreams/kept/'+o.key,forgetKept=(p,o)=>git(p.cwd,'update-ref','-d',keptAt(o)).catch(()=>{}),marking=new Map()
   function mark(p,o,r=o.runs.at(-1)){
-    const l=r?.host&&lines.get(r.host);if(!l?.hello?.marks||old(l)||!o.key||!o.tree||r.home||r.left||r.index<0||r.access?.sandbox==='read-only'||r!==o.runs.at(-1)||r.kept?.at>=r.endedAt)return Promise.resolve()
+    const l=r?.host&&lines.get(r.host);if(!l?.hello?.marks||old(l)||!o.key||!o.tree||r.home||r.left||r.apart||r.index<0||r.access?.sandbox==='read-only'||r!==o.runs.at(-1)||r.kept?.at>=r.endedAt)return Promise.resolve()
     let job=marking.get(r.sid);if(job)return r.endedAt?job.then(()=>mark(p,o,r)):job
     job=(async()=>{
       const at=now(),since=await tip(o.tree.cwd,'HEAD'),{head}=await l.line.call('mark',{sid:r.sid,oid:o.id,have:[since,...(r.kept?[r.kept.head]:[])]},1800000)
@@ -185,8 +186,10 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     const job=homeward.get(r.sid);if(job){if(job.state==='busy')return;homeward.delete(r.sid);return job}
     const l=at(id),next={state:'busy'};homeward.set(r.sid,next)
     next.done=(async()=>{
-      const since=await tip(o.tree.cwd,'HEAD'),{head}=await l.line.call('collect',{sid:r.sid,oid:o.id,since,task:o.items[r.index]?.task,access:r.access},1800000)
-      if(head!==since){await adopt(p,o,head);await tidyIn(p.cwd)}
+      const since=await tip(o.tree.cwd,'HEAD'),{head}=await l.line.call('collect',{sid:r.sid,oid:root(o).id,since,task:o.items[r.index]?.task,access:r.access},1800000)
+      // What a test changed there is no part of the work.
+      if(head!==since&&r.apart){await git(p.cwd,'update-ref','refs/workstreams/aside/'+r.sid,head);r.aside={head,files:(await git(p.cwd,'diff','--name-only','--no-renames','-z',since,head)).split('\0').filter(Boolean).slice(0,20)}}else if(head!==since)await adopt(p,o,head)
+      if(head!==since)await tidyIn(p.cwd)
       if(r.kept){delete r.kept;await forgetKept(p,o)}
     })().then(()=>{next.state='home';log(id,r.sid)},e=>{next.state='failed';next.lost=e.code==='machine/away';next.why=e instanceof RangeError?e.message:`The work could not be fetched from ${name(id)}.`})
   }

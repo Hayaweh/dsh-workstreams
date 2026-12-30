@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.11.0 - 2026-12-30
+
+### New
+
+- **Tests on several computers at the same time.** Does your work have to run on a strong PC and on a laptop? Turn it on under **Project settings → Tests on several computers**, for each project by itself. Such tests then start together on the same version. The next step, also a fix, begins only when all have reported, and it gets every report with the name of the computer.
+- **Go on without it.** If a computer is off, you can leave its test out. The next reports say that it was not tested there.
+
 ## 0.10.4 - 2026-12-30
 
 ### New

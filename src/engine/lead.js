@@ -3,6 +3,7 @@
 import {gaps} from './gaps.js'
 import {told,pending} from './proposals.js'
 import {unlisted} from './rounds.js'
+import {facing,squads} from './together.js'
 
 const cut=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s},line=(s,n=140)=>cut(String(s??'').replace(/\s+/g,' '),n)
 const title=o=>o.key+' '+cut(o.goal.trim().split('\n')[0],120),many=(n,one)=>n+' '+one+(n===1?'':'s')
@@ -24,7 +25,7 @@ function ended(r){
 
 /** ask(o): what the owner has to do for an objective, as {head,text}. */
 export function overview(p,{db,ask=()=>{},now=Date.now()}){
-  const list=p.objectives,live=list.filter(o=>o.live),all=db.projects.flatMap(x=>x.objectives).filter(o=>o.live).length,due=new Map(list.map(o=>[o,!o.dry&&ask(o)]).filter(x=>x[1]))
+  const list=p.objectives.map(facing),live=list.filter(o=>o.live),all=db.projects.flatMap(squads).filter(o=>o.live).length,due=new Map(list.map(o=>[o,!o.dry&&ask(o)]).filter(x=>x[1]))
   const step=o=>o.index>=0&&o.items.length?` · step ${o.index+1} of ${o.items.length}`:'',of=o=>{const m=upOf(p,o);return m?' · part of '+m.key:''}
   return [`${p.name} (${p.key}), ${stamp(now)}. Sessions now: ${live.length} here, ${all} of at most ${db.limit||2} in all projects.`,db.rest?'The owner paused all work.':p.rest?'The owner paused this project. Nothing in it starts until he resumes it.':'',p.direction?'':'The project has no direction yet.',p.cards?.length?'\nYour proposals:\n'+told(p):'',
     ...section('Working now',live.map(o=>`${title(o)}${of(o)}${step(o)} · ${o.live.role}, ${uses(o.live.selection)}, for ${span(now-o.live.at)}${o.dry?' · waits for quota':''}`)),
@@ -40,7 +41,7 @@ export function overview(p,{db,ask=()=>{},now=Date.now()}){
 }
 /** Everything about one objective but its reports. cost(run): what a session cost so far, if known. */
 export function details(p,o,{ask=()=>{},cost=()=>undefined}={}){
-  const up=upOf(p,o),parts=partsOf(p,o),need=!o.dry&&ask(o),spent=[o,...parts].flatMap(x=>x.runs).map(cost).filter(x=>x!==undefined),left=gaps(p,up??o).filter(g=>!g.in&&(!up||g.from===o))
+  const up=upOf(p,o),parts=partsOf(p,o),need=!o.dry&&ask(o),spent=[o,...parts].flatMap(x=>facing(x).runs).map(cost).filter(x=>x!==undefined),left=gaps(p,up??o).filter(g=>!g.in&&(!up||g.from===o))
   return [title(o)+(o.milestone?' (milestone)':'')+(up?` (part of ${title(up)})`:''),`State: ${states[o.state]??o.state}.${o.note?' '+line(o.note,600):''}`,need?`The owner has to act: ${need.head}. ${cut(need.text,1500)}`:'',
     waitsFor(p,o).length?'Waits for: '+waitsFor(p,o).join(', '):'',o.tree&&!o.tree.removed?`Branch ${o.tree.branch}, worktree ${o.tree.cwd}`:o.merged?'Merged into '+o.merged.into:'',spent.length?`Cost so far: ${usd(spent.reduce((a,b)=>a+b,0))} at API prices, an estimate and not a bill`:'',
     '\nGoal:\n'+cut(o.goal,6000),
@@ -48,13 +49,14 @@ export function details(p,o,{ask=()=>{},cost=()=>undefined}={}){
     ...section('Parts',parts.map(x=>title(x)+' · '+(states[x.state]??x.state)+(waitsFor(p,x).length?' · after '+waitsFor(p,x).join(', '):''))),
     ...(o.state==='staffing'&&o.proposal?section('Proposed objectives',o.proposal.objectives.map(x=>`${x.id}: ${line(x.goal,400)} · team ${x.team}${x.after?.length?' · after '+x.after.join(', '):''}`)):[]),
     ...section('Steps',o.items.map((x,i)=>`${i+1}. ${x.role}${x.round>1?' round '+x.round:''}, ${uses(x.selection)}${x.scope==='read only'?', read only':''}${i===o.index&&o.state!=='accepted'?' (now)':''}: ${line(x.task,300)}`),40),
-    ...section('Sessions, for report',o.runs.map((r,i)=>`${i+1}. ${r.role}, ${uses(r.selection)}, ${stamp(r.at)}${r.endedAt?', '+span(r.endedAt-r.at):''}: ${ended(r)}`),60),
+    ...section('Sessions, for report',facing(o).runs.map((r,i)=>`${i+1}. ${r.role}, ${uses(r.selection)}, ${stamp(r.at)}${r.endedAt?', '+span(r.endedAt-r.at):''}: ${ended(r)}`),60),
     ...section('Decisions of the owner',(o.decisions||[]).map(x=>(x.about?`(${x.role} asked: ${line(x.about,300)}) `:'')+line(x.text,500))),
     ...section('Known gaps that are left',left.map(g=>`${g.severity}: ${line(g.title,200)}${g.where?' ('+line(g.where,100)+')':''}`),40)].filter(Boolean).join('\n')
 }
 const page=12000
 /** One report, in pieces. n: the number of the session in details(). */
 export function report(o,n,from=0){
+  o=facing(o)
   const r=n?o.runs[n-1]:o.runs.findLast(r=>r.reply)??o.runs.at(-1);if(!r)return o.key+' has no sessions yet.'
   const said=r.reply||r.heard||'';if(!said)return `${r.role} of ${o.key} has not reported anything yet (${ended(r)}).`
   const start=Math.max(0,Math.min(from,said.length)),end=Math.min(said.length,start+page)
