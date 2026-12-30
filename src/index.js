@@ -128,7 +128,7 @@ export function apply(ctx){
           finally{picking=false}
         }
         if(a.op==='models')return reply(await app.route(a.all===true))
-        if(a.op==='supply')return reply(app.supply())
+        if(a.op==='supply')return reply(await app.supply())
         if(a.op==='open')return reply(await app.peek(a.sid))
         // A chat with the lead does not wait for the engine either.
         if(a.op==='leadTalk')return reply(await app.overhear(a.project,a.have,a.most))

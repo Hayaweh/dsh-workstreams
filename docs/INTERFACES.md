@@ -238,7 +238,9 @@ A name that is unknown, or a computer that the owner keeps away from this role o
 
 - OpenRouter's list names audio as an input of the model. The names are kept in `db.hear`, read once a day.
 - A tool on the main computer plays sound to a model: its name contains audio, video, sound or listen, and its description says "audio".
-- The owner has not switched the model off (`db.deaf`).
+- The owner has not switched its sound off (`db.deaf`).
+
+The owner's switches are in `src/engine/able.js`: `db.unused` holds exact models (`provider/model`), `db.blind` and `db.deaf` hold `provider/name` for a model in all its sizes. An entry of `db.deaf` without a provider is from before 0.12 and counts for all of them. Whether a model takes pictures comes from DSH (`inputModalities`).
 
 A step listens if its role, mandate or task says so. With a model that can hear it runs on the main computer or on one from which sound reaches it (`hosts.sounds`), unless `on` names another one. While the list was never read, nothing changes.
 

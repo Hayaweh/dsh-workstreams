@@ -859,6 +859,14 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     control('Plan reviewer').props.onChange({target:{value:''}});assert.equal(control('Plan reviewer').props.value,'','None for this plan');control('What should change? Describe the result you want.').props.onChange({target:{value:'Swim'}});await render().find(x=>x.children[0]==='Request plan').props.onClick()
     const plan=sent.find(x=>x.op==='plan');assert.deepEqual([plan.checker,plan.selection.model],[null,'open']);delete db.checker;delete db.planner;state[0]=db;db.projects.forEach((p,i)=>{p.objectives=others[i]});global.fetch=was;fresh()
   }
+  {// What models may do: used ones first, a dash where a model cannot do it, one switch at a time
+    const was=global.fetch,sent=[],can=(model,x={})=>({model,context:250000,see:true,hear:false,on:{use:true,see:true,hear:true},...x}),able=[{provider:'local',models:[can('spare'),can('sample',{hear:true,on:{use:false,see:true,hear:false},used:{roles:2,steps:1,plans:true}})]},{provider:'other',models:[can('big',{context:1050000,see:null})]}]
+    global.fetch=async(_,q)=>{const a=JSON.parse(q.body);sent.push(a);return {ok:true,json:async()=>db}}
+    fresh();window.dshWorkstreams.set('supply',{source:'tool',unmetered:false,providers:['local','other'],sound:{known:true,tool:'video_read'},able});theme('Models');const all=()=>JSON.stringify(render()),box=name=>render().find(x=>x.props?.['aria-label']===name);assert.match(all(),/Still used by /);assert.match(all(),/2 roles, 1 open step and your planning defaults/)
+    assert.equal(box('Sound: sample (local)').props.checked,false);assert.equal(box('Use it: spare (local)'),undefined);assert.match(all(),/None is used in your teams/)
+    await box('Sound: sample (local)').props.onChange({target:{checked:true}});assert.deepEqual(sent.findLast(x=>x.op==='settings').able,{provider:'local',model:'sample',kind:'hear',on:true})
+    render().find(x=>x.children[0]==='Show all 2').props.onClick();assert.ok(box('Pictures: spare (local)'));assert.equal(box('Sound: spare (local)'),undefined);global.fetch=was;fresh()
+  }
   // The tour: offered on an empty board, goes on when a step is done, and ends for good
   db.projects.length=0;db.rev=1;state[1]=[{...selection,left:60,efforts:[]}];fresh()
   global.fetch=async(_,q)=>{const a=JSON.parse(q.body);if(a.op==='tour')db.tour={step:a.step,base:a.base};return {ok:true,json:async()=>db}}

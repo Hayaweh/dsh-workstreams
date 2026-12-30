@@ -39,7 +39,7 @@ const pictures={
   discord:[sample.board,async v=>{await tab(v,'Settings');await v.press('[role=tab]','Discord')},{height:1000}]
 }
 
-const answers={paces:sample.paces,leadTalk:sample.talk,branches:[],efficiency:sample.efficiency,models:sample.models,testing:sample.tests,supply:{source:'tool',unmetered:false,providers:['anthropic','openai']},updates:{version:'1',auto:{on:false},heads:['main']},
+const answers={paces:sample.paces,leadTalk:sample.talk,branches:[],efficiency:sample.efficiency,models:sample.models,testing:sample.tests,supply:{source:'tool',unmetered:false,providers:['anthropic','openai'],sound:{known:true,tool:'video_read'},able:sample.able},updates:{version:'1',auto:{on:false},heads:['main']},
   discord:{token:true,bot:'Workstreams bot',hush:'details',attention:'1',progress:'',projects:{},people:[{id:'5',name:'Robin',reply:true,decide:true,tag:true}],channels:[{id:'1',name:'#needs-you'},{id:'2',name:'#progress'}],problem:'',report:{}}}
 const labels=Object.fromEntries('board,lead,timeline,agents,teams,quota,costs,history,machines,settings'.split(',').map(k=>[k,k[0].toUpperCase()+k.slice(1)]));Object.assign(labels,{panel:'Workstreams',project:'Projects',open:'Open session',browse:'Browse…'})
 

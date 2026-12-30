@@ -2,6 +2,17 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.12.0 - 2026-12-31
+
+### New
+
+- **See what each model can do, and switch parts of it off.** Settings → Models lists the models of each provider that is on, with their context size. **Use it** off: the model is not offered for new teams, plans and suggestions any more, while steps that have it keep it. **Pictures** or **Sound** off: work that needs it is not moved to this model, and its sessions measure instead.
+
+### Better
+
+- **Switches count for one provider.** If sound does not reach a model through one provider, you can still use it through another. This table replaces "Models that can hear", and what you switched off there stays off.
+- **Sessions know when their model gets no pictures.** They measure, and list what you should look at.
+
 ## 0.11.6 - 2026-12-31
 
 ### Better

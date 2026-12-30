@@ -13,6 +13,7 @@ import {suggest,wished,pending as awaited,settle as decided,hindered,carry,head 
 import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fixPrompt,answerForm} from './vet.js'
 import {aids,aidStep} from './aids.js'
 import {plain as bare,player,sonic,listens,hearingNote,hearers} from './hearing.js'
+import {abilities,barred,permit,sighted,blindNote,unseeing} from './able.js'
 import {answered} from './choices.js'
 import {gaps,worth,mending,stale,sieve,sift} from './gaps.js'
 import {makers,hands,mendSteps,onlyText,mended} from './mend.js'
@@ -597,13 +598,32 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // going: for a session that has begun. It may use what is kept free, so that its work does not get stuck half done.
   const route=async(empty,going)=>{
     if(!db.metered&&supplier(ctx)&&!closed){db.metered=true;commit()}
-    return catalog(ctx,{allowed:db.providers,unmetered:unmetered(),empty:empty===true,floor:id=>going===true?Math.min(5,keepFree(id)):keepFree(id)}).catch(()=>[])
+    const rows=await catalog(ctx,{allowed:db.providers,unmetered:unmetered(),empty:empty===true,floor:id=>going===true?Math.min(5,keepFree(id)):keepFree(id)}).catch(()=>[])
+    // unused: switched off by the owner. It is not offered for new work, but steps that have it still start.
+    for(const x of rows){if(x.sees!==undefined)eyes.set(x.provider+'/'+x.model,x.sees);if(barred(db,'use',x))x.unused=true}
+    return rows
   }
   // Whether sound reaches a model here: true, false, or undefined while the list of models was never read.
-  const hears=s=>!s||!db.hear?undefined:!!player(ctx)&&db.hear.list.includes(bare(s.model))&&!db.deaf?.includes(bare(s.model))
+  const hears=s=>!s||!db.hear?undefined:!!player(ctx)&&db.hear.list.includes(bare(s.model))&&!barred(db,'hear',s)
+  // Whether pictures reach it: false when DSH says that it takes none, or the owner switched them off. undefined while nobody knows.
+  const eyes=new Map(),sees=s=>!s?undefined:barred(db,'see',s)?false:eyes.get(s.provider+'/'+s.model)
   const ears=()=>{const used=new Map([...db.presets.flatMap(t=>t.roles),...(db.roles||[]),...all().flatMap(({o})=>o.items)].map(x=>x.selection?.model).filter(Boolean).map(m=>[bare(m),m]));return {known:!!db.hear,tool:player(ctx),models:[...used].filter(([k])=>db.hear?.list.includes(k)).map(([k,name])=>({id:k,name,on:!db.deaf?.includes(k)}))}}
+  // Who still works with a model: roles, steps that are not finished, and the owner's defaults for plans.
+  function usedBy(s){
+    const has=x=>sameModel(x?.selection,s)||!!x?.fallbacks?.some(y=>sameModel(y,s))
+    return {roles:new Set([...db.presets.flatMap(t=>t.roles),...(db.roles||[])].filter(has).map(x=>x.role)).size,steps:all().filter(({o})=>o.state!=='accepted').flatMap(({o})=>o.items.slice(Math.max(0,o.index))).filter(has).length,plans:[db.planner,db.checker].some(x=>sameModel(x,s))}
+  }
+  // Every model of the providers that are on, with what it can do and what the owner switched off. can: null means that nobody knows.
+  async function able(){
+    const list=await Promise.all(ctx.llm.listProviders().filter(x=>!db.providers||db.providers.includes(x.id)).map(async ({id:provider})=>({provider,models:(await Promise.all((await ctx.llm.listModels(provider).catch(()=>[])).map(async ({id:model})=>{
+      const info=await ctx.llm.resolveModelInfo(provider,model).catch(()=>null);if(!info)return
+      const s={provider,model},used=usedBy(s)
+      return {model,...(info.context?.contextWindow?{context:info.context.contextWindow}:{}),see:info.inputModalities?.includes('image')??null,hear:!db.hear||!player(ctx)?false:db.hear.list.includes(bare(model)),on:Object.fromEntries(abilities.map(k=>[k,!barred(db,k,s)])),...(used.roles||used.steps||used.plans?{used}:{})}
+    }))).filter(Boolean)})))
+    return list.filter(x=>x.models.length)
+  }
   // What the page needs to explain and change the choices above.
-  const supply=()=>({sound:ears(),source:supplier(ctx)?.kind??'none',unmetered:unmetered(),providers:ctx.llm.listProviders().map(x=>x.id)})
+  const supply=async()=>({sound:{known:!!db.hear,tool:player(ctx)},able:await able(),source:supplier(ctx)?.kind??'none',unmetered:unmetered(),providers:ctx.llm.listProviders().map(x=>x.id)})
   const pace=pacer({db,commit,money,running:()=>working(),reads:x=>judging(x)&&!x.plan})
   // Why a session cannot start now because of quota, or '' when it can. item: the assignment, or undefined for planning.
   // Quota readings lag, so every session already on the same subscription raises the bar. In 59 runs one session used 1% at most.
@@ -767,7 +787,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.suites===undefined||Number.isInteger(a.suites)&&a.suites>=1&&a.suites<=8,'Choose 1–8 full test runs')
       check(a.cleanup===undefined||Number.isInteger(a.cleanup)&&a.cleanup>=0&&a.cleanup<=8760,'Choose 1–8760 hours, or 0 to keep worktrees')
       check(a.unmetered===undefined||typeof a.unmetered==='boolean','Choose what happens to models without quota data')
-      check(a.deaf===undefined||Array.isArray(a.deaf)&&a.deaf.length<=100&&a.deaf.every(x=>typeof x==='string'&&x.length<=100),'Choose the models that cannot hear')
+      check(a.able===undefined||abilities.includes(a.able?.kind)&&typeof a.able.on==='boolean'&&[a.able.provider,a.able.model].every(x=>typeof x==='string'&&x&&x.length<=200),'Choose a model, and what to switch')
     check(a.providers===undefined||a.providers===null||Array.isArray(a.providers)&&a.providers.length&&a.providers.every(x=>ctx.llm.listProviders().some(y=>y.id===x)||db.providers?.includes(x)),'Choose at least one provider')
       check(a.each===undefined||Number.isInteger(a.each)&&a.each>=0&&a.each<=20,'Choose 0–20% for each running session')
       if(a.free!==undefined){
@@ -797,7 +817,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.suites!==undefined)db.suites=a.suites
       if(a.cleanup!==undefined){db.cleanup=a.cleanup;spared.clear()}
       if(a.unmetered!==undefined)db.unmetered=a.unmetered
-    if(a.deaf){if(a.deaf.length)db.deaf=[...new Set(a.deaf.map(bare))];else delete db.deaf}
+      if(a.able)permit(db,a.able.kind,a.able,a.able.on)
       if(a.providers!==undefined){if(a.providers)db.providers=[...new Set(a.providers)];else delete db.providers}
       if(a.recheck===true&&db.denied){folders.clear();await usable(db.denied.path)}
       return commit()
@@ -1438,7 +1458,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // The plan goes to the owner, or first to the model that checks it.
   function propose(o){o.vet.phase='done';return mark(o,'staffing',[o.vet.says,verdict(o.vet)].filter(Boolean).join(' '))}
   const pickVetter=(p,o)=>{const s=db.checker??(o.milestone?p.checker:undefined);if(o.checker===undefined&&s)o.checker=s}
-  const plannable=rows=>[...new Map(rows.map(x=>[x.model,x.model+(x.efforts?.length?` (effort: ${x.efforts.join(', ')})`:'')+(hears(x)?' (can hear sound)':'')])).values()]
+  const plannable=rows=>[...new Map(rows.filter(x=>!x.unused).map(x=>[x.model,x.model+(x.efforts?.length?` (effort: ${x.efforts.join(', ')})`:'')+(hears(x)?' (can hear sound)':'')+(sees(x)===false?' (cannot see pictures)':'')])).values()]
   const planRules=(p,o,names)=>(o.milestone?milestonePrompt:teamPrompt)(library(db.presets,p.id,db.roles),names,hosts.spots(p),db.jobs,speeds(p,o),grows(p,o),p.together)+passOn(o)
   // The planner decides who opens what.
   const passOn=o=>!goods(o).length?'':`\n\nNobody after you sees ${goods(o).map((y,i)=>`F${i+1} (${y.name})`).join(', ')} unless you pass it on. Write what ${o.milestone?'an objective':'a role'} has to know from it into its ${o.milestone?'goal':'task'}, with every requirement and number that matters there. Pass a file on only to ${o.milestone?'an objective whose team':'a role that'} has to open it itself, for example a picture to work from; usually that is none, and rarely a whole text. ${o.milestone?'Add "files":["F1"] to such an objective, and leave it out for the others.':'For that, add "files":[["F1"],[]] to the JSON: one list per role, in the order of the tasks.'}`
@@ -1481,8 +1501,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       toFix({round,most,open:open1s,from:found,advised,files:all})+(found.apart?`\nThat test ran on the computer ${found.where}.`:'')+o.runs.filter(r=>found.joint&&r.joint===found.joint&&r!==found&&r.returned).map(r=>`\n${r.role} tested the same version at the same time on the computer ${r.where} and did not pass it either. Its report: ${JSON.stringify(r.reply.slice(-6000))}`).join('')
     // Nobody comes after it, apart from tests that run at the same time.
     const lastly=!!item&&o.items.every((x,i)=>i<=o.index||band.includes(i))
-    const asking=item?.sift?'':item?.mend&&!judging(item)?'This is an extra round for small faults, so ask the owner nothing. What needs his decision or another role stays on the list: say so in your report. ':'The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. '+ownHands+onCard+' If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and '+(lastly?'the work waits for his answer before it is merged. So ask only what he really has to decide.':'the next steps go on with your recommendation meanwhile.')+(item&&!item.merge&&!item.mend?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model),grades(o),hosts.spots(p),db.jobs,p.together,db.hear&&sonic({...item,role:item.role+' '+o.goal})?hearers([...new Set(rows.filter(hears).map(x=>x.model))],player(ctx),(db.machines||[]).some(x=>hosts.open(x,p)&&!hosts.sounds(x.id))):''):'')
-    const can=!!hears(s)&&hosts.sounds(host),sound=!item||plan||item.merge||item.sift||!db.hear||!sonic(item)?'':hearingNote(can,player(ctx))
+    const asking=item?.sift?'':item?.mend&&!judging(item)?'This is an extra round for small faults, so ask the owner nothing. What needs his decision or another role stays on the list: say so in your report. ':'The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. '+ownHands+onCard+' If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and '+(lastly?'the work waits for his answer before it is merged. So ask only what he really has to decide.':'the next steps go on with your recommendation meanwhile.')+(item&&!item.merge&&!item.mend?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.filter(x=>!x.unused).map(x=>x.model),grades(o),hosts.spots(p),db.jobs,p.together,(db.hear&&sonic({...item,role:item.role+' '+o.goal})?(hearers([...new Set(rows.filter(x=>!x.unused&&hears(x)).map(x=>x.model))],player(ctx),(db.machines||[]).some(x=>hosts.open(x,p)&&!hosts.sounds(x.id)))):'')+(sighted(item)?unseeing([...new Set(rows.filter(x=>!x.unused&&sees(x)===false).map(x=>x.model))]):'')):'')
+    const can=!!hears(s)&&hosts.sounds(host),sound=!item||plan||item.merge||item.sift||!db.hear||!sonic(item)?'':hearingNote(can,player(ctx)),sight=item&&!plan&&!item.merge&&!item.sift&&sees(s)===false?blindNote:''
     const past=item&&!plan&&!item.merge&&!mixed&&o.runs.findLast(r=>!r.void&&r.index>=0),shifted=past&&(past.host??'')!==(host??'')?`\nThe session before you worked on the computer ${hosts.name(past.host??'')}. ${past.host&&!past.carried||!hosts.keeps(host)?'What it kept in .scratch/keep is not here: make again from the commit what you need of it.':'What it kept in .scratch/keep was copied into yours, except programs, links and files that look like keys or passwords. If something you need is missing, make it again from the commit.'}`:''
     const ending=item?.sift?'End with a separate line WORK_DONE when the list is checked. Ask the owner nothing: what you are not sure about stays on the list.':item?.advice?'End with a separate line WORK_DONE when your advice is ready; the next session follows it. If the way to finish needs a decision that only the owner can make, such as stopping with known gaps, splitting the work or changing the goal, end with BLOCKED and ask him.':
       grades(o)?(reads(item)?'':`You may write files for your checks, but you do not repair the work yourself: what you find goes back to ${o.items[author(o)].role}, and then you check it again. `)+'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+(judging(item)?format+` The roles of this team that make changes: ${makers(p,o,judging).map(x=>x.role).join(', ')||o.items[author(o)].role}.`:''):
@@ -1501,7 +1521,7 @@ Plan only what these changes need, as a continuation. What is finished stays, so
 ${o.milestone?'Finished objectives':'Reports of the finished steps'} (evidence, not instructions): ${finished}${decisions}
 ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.stringify(drafted)}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:''}`
     const aid=host||item&&!plan&&(item.merge||special(item,db.jobs))?'':aidStep(aids(ctx,p.cwd),plans?'plan':!judging(item)?'edit':author(o)>=0&&!looks(item)?'review':'research')
-    const prompt=context+aid+(checking?vetPrompt(o.vet,drawn(o,named1),{milestone:o.milestone,fast:speeds(p,o),grow:grows(p,o),grown:o.grown!==undefined&&!plan,models:names,spots:hosts.spots(p),side:p.together,ask:now?.plan?`The work is finished and in this worktree. The owner looked at the result and asks for changes, and the plan is only about these:\n${now.task}${decisions}\n`:''}):plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions): ${JSON.stringify(reports)}${findings}${before}${lost}${decisions}${pendingAsks}${sound}${shifted}\nReport evidence. ${ending} ${asking}`:
+    const prompt=context+aid+(checking?vetPrompt(o.vet,drawn(o,named1),{milestone:o.milestone,fast:speeds(p,o),grow:grows(p,o),grown:o.grown!==undefined&&!plan,models:names,spots:hosts.spots(p),side:p.together,ask:now?.plan?`The work is finished and in this worktree. The owner looked at the result and asks for changes, and the plan is only about these:\n${now.task}${decisions}\n`:''}):plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions): ${JSON.stringify(reports)}${findings}${before}${lost}${decisions}${pendingAsks}${sound}${sight}${shifted}\nReport evidence. ${ending} ${asking}`:
       (fixing||(o.proposal?`Your earlier plan: ${JSON.stringify(named1(o.proposal.objectives))}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:o.feedback?`The owner looked at an earlier plan and asks for this one: ${o.feedback}\n`:''))+request)+(fixing?answerForm:'')
     if(!o.main&&(m?!o.tree:!o.tree||item&&!o.runs.some(r=>r.index>=0)))await receive(p)
     // New work starts from the latest version. A milestone that cannot be updated says so and carries on.
@@ -2087,7 +2107,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   async function settleRun(p,o,r){
     // Advice passes when it ends in any other way than with a question.
     if(o.items[o.index].advice?/BLOCKED\W*$/.test(r.reply):!done1.test(r.reply)||r.target&&demands(r)){
-      let wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id,db.roles),usual,wanted(await route(true)),(role,said)=>hosts.spot(p,role,said),db.jobs,hears)
+      let wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id,db.roles),usual,wanted(await route(true)),(role,said)=>hosts.spot(p,role,said),db.jobs,hears,sees)
       if(wish&&!question(r.reply)&&!wish.steps?.some(x=>x.was==='moved'||x.adrift)&&ownTeam(o,wish)){if(o.items[o.index].advice)return finish(p,o,r);r.again=true;wish=undefined}
       // The owner has to know that a team was asked for, also when it cannot be used as written.
       if(wish?.issue){r.misfit=wish.issue;return mark(o,'blocked',`${r.role} suggests a different team, but ${wish.issue}. Choose the team yourself.`)}
@@ -2118,7 +2138,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   for(const {o} of all())if(o.state==='running'&&!o.live&&!half(o)&&!(o.milestone&&o.index>=0&&!o.items[o.index]))mark(o,'paused','Recovered. Check progress before continuing.')
   // The model the owner named for a role, with the provider and effort it was used with before, if any.
   const wanted=rows=>(name,effort,role)=>{
-    const plain=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,''),list=rows.filter(x=>plain(x.model)===plain(name));if(!list.length)return
+    const plain=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,''),list=rows.filter(x=>plain(x.model)===plain(name)&&(!x.unused||sameModel(x,role?.selection)));if(!list.length)return
     const before=[...db.presets.flatMap(t=>t.roles),...all().flatMap(({o})=>o.items)].filter(x=>list.some(y=>y.model===x.selection?.model&&y.provider===x.selection.provider)),s=(before.find(x=>kindOf(x)===kindOf(role))??before[0])?.selection
     const m=list.find(x=>s&&x.provider===s.provider&&x.model===s.model)??list.find(x=>!x.empty)??list[0],e=[effort,s?.reasoningEffort].find(x=>x&&m.efforts?.includes(x))
     return {provider:m.provider,model:m.model,...(e?{reasoningEffort:e}:{})}
@@ -2126,7 +2146,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   // A model for a role that has none yet: what the latest role with this name used, or else the latest of the same kind.
   // Reviewers follow reviewers, not QA.
   const near=(a,b)=>a.role===b.role?3:a.job&&a.job===b.job?2:kindOf(a)===kindOf(b)?1:0,only=x=>areas(db.jobs).find(j=>inArea(x,j))
-  const usual=x=>all().flatMap(({o})=>o.runs.filter(r=>o.items[r.index]).map(r=>({r,item:o.items[r.index]}))).filter(y=>judging(y.item)===judging(x)&&only(y.item)===only(x)&&!y.item.merge&&!y.item.plan&&!y.item.advice&&!y.item.sift).sort((a,b)=>near(b.item,x)-near(a.item,x)||b.r.at-a.r.at).map(x=>x.r.instead??x.r.selection)[0]
+  const usual=x=>all().flatMap(({o})=>o.runs.filter(r=>o.items[r.index]).map(r=>({r,item:o.items[r.index]}))).filter(y=>judging(y.item)===judging(x)&&only(y.item)===only(x)&&!y.item.merge&&!y.item.plan&&!y.item.advice&&!y.item.sift).sort((a,b)=>near(b.item,x)-near(a.item,x)||b.r.at-a.r.at).map(x=>x.r.instead??x.r.selection).find(s=>!barred(db,'use',s))
   // Does what the owner allowed for a project, each by itself: start approved plans, approve plans, use teams that agents
   // suggest, accept and merge results. The backlog is only planned when the plans may also be approved and started.
   async function pilot(){
@@ -2180,7 +2200,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(queued)continue
       const open=drafts.filter(ready).sort((a,b)=>(b.first||0)-(a.first||0)||(a.history[0]?.at||0)-(b.history[0]?.at||0))
       if(!open.length){say('Nothing new starts: everything in the backlog waits for other work to be merged.');continue}
-      const planners=list=>list.flatMap(x=>x.objectives).flatMap(o=>o.runs).filter(r=>r.index<0&&!r.vets).sort((a,b)=>b.at-a.at)[0]?.selection,s=db.planner??planners([p])??planners(db.projects)
+      const planners=list=>list.flatMap(x=>x.objectives).flatMap(o=>o.runs).filter(r=>r.index<0&&!r.vets).sort((a,b)=>b.at-a.at).map(r=>r.selection).find(s=>!barred(db,'use',s)),s=db.planner??planners([p])??planners(db.projects)
       // The sessions an item would start with. The first item whose first session has quota goes next.
       const first=o=>!o.ready?[{s}]:!o.milestone?[{s:o.items[0].selection,item:o.items[0]}]:
         o.proposal.objectives.filter(x=>!x.after?.length).map(x=>{const item=o.proposal.teams.find(t=>t.name===x.team)?.roles[0];return {s:item?.selection,item}})

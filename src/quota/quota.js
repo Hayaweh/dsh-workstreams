@@ -53,7 +53,7 @@ export async function catalog(ctx,{allowed,unmetered=false,empty=false,floor=()=
       const least=floor(account(provider)),out=!!p&&!(left>least);if(out&&!(empty&&p.active!==false))continue
       try{
         const info=await ctx.llm.resolveModelInfo(provider,model),back=out&&refilled(plans,provider,model,least),pace=p&&forecast(plans,provider,model),days=p&&week(plans,provider,model)
-        rows.push({provider,model,left,...(p?{age:p.measuredMinutesAgo}:{}),...(out?{empty:true}:{}),...(back?{back}:{}),account:account(provider),plan:p?.label??known[account(provider)]??provider,...(pace?{pace}:{}),...(days?{week:days}:{}),efforts:info.reasoning?.efforts.map(e=>e.id)??[]})
+        rows.push({provider,model,left,...(p?{age:p.measuredMinutesAgo}:{}),...(out?{empty:true}:{}),...(back?{back}:{}),account:account(provider),plan:p?.label??known[account(provider)]??provider,...(pace?{pace}:{}),...(days?{week:days}:{}),efforts:info.reasoning?.efforts.map(e=>e.id)??[],...(info.inputModalities?{sees:info.inputModalities.includes('image')}:{})})
       }catch{ /* Unresolved routes are not eligible. */ }
     }
   }
