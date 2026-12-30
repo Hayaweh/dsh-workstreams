@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.11.2 - 2026-12-30
+
+### Better
+
+- **The menu stays at the top when you scroll.** So do the lines below it, such as a question for you, an error or **All work is paused**. Only the content of the page scrolls.
+
 ## 0.11.1 - 2026-12-30
 
 ### Fixed

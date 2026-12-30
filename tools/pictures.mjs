@@ -78,7 +78,7 @@ async function open(url,width){
   const shot=async(name,{from,to,alone,height=2600})=>{
     await size(height);await wait(500);const b=await ev(`(()=>{const at=s=>[...document.querySelectorAll(s)].at(-1)?.getBoundingClientRect(),a=${from?`document.querySelector(${JSON.stringify(from)})?.getBoundingClientRect().top`:'0'},z=${to?`at(${JSON.stringify(to.replace('^',''))})?.${to[0]==='^'?'top-28':'bottom'}`:height};const e=${alone?`document.querySelector(${JSON.stringify(alone)})?.getBoundingClientRect()`:'null'};return e?[e.top,e.bottom,e.left,e.right]:[a,z]})()`)
     if(typeof b[0]!=='number'||typeof b[1]!=='number')throw Error('nothing to show')
-    const y=Math.max(0,b[0]-(from||alone?14:-34)),end=Math.min(height,b[1]+(to||alone?14:0)),x=alone?b[2]-14:16,wide=alone?b[3]-b[2]+28:width-32
+    const y=Math.max(0,b[0]-(from||alone?14:-6)),end=Math.min(height,b[1]+(to||alone?14:0)),x=alone?b[2]-14:16,wide=alone?b[3]-b[2]+28:width-32
     // The whole window is taken and cut here: a clip can come back with a part of the page repeated.
     const all=await say('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),
       cut=await ev(`(async()=>{const i=new Image();i.src='data:image/png;base64,${all.result.data}';await i.decode();const k=i.width/innerWidth,c=document.createElement('canvas');c.width=${wide}*k;c.height=${end-y}*k;c.getContext('2d').drawImage(i,${x}*k,${y}*k,c.width,c.height,0,0,c.width,c.height);return c.toDataURL('image/webp',.88).split(',')[1]})()`)
