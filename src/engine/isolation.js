@@ -116,6 +116,8 @@ export async function branches(cwd){
   return all.filter(x=>x.ref.startsWith('refs/heads/')||!all.some(y=>y.ref.startsWith('refs/heads/')&&y.sha===x.sha)).slice(0,300).map(({ref,name,date})=>({ref,name,date}))
 }
 /** Files with certain endings that one commit changed. */
+/** The files that differ between a commit and the newest one. */
+export const since=async(cwd,base)=>(await git(cwd,'diff','--name-only','--no-renames','-z',base,'HEAD')).split('\0').filter(Boolean)
 export const touched=async(cwd,sha,like)=>(await git(cwd,'diff-tree','--no-commit-id','--name-only','-r','-z',sha)).split('\0').filter(f=>like.test(f))
 /** The folder for throwaway copies and builds of the current step, empty. It hides itself from Git, and the dot hides it from most
  *  build tools. A project that has one of its own keeps it, and this one is then not there. */

@@ -115,6 +115,8 @@ try{
   console.log('PASS the direction reaches planners and plan reviewers')
   // The chat: read only, in the project folder, on the chosen model, and nothing is sent until the owner writes
   const before=started.length;await act('lead',null,{selection:claude});const {sid}=P().lead;assert.deepEqual([S(sid).mode,S(sid).cwd,S(sid).model.model,started.length],['read-only',cwd,'opus',before]);assert.deepEqual(await app.peek(sid),{});assert.ok(!P().objectives.some(o=>o.runs.some(r=>r.sid===sid)))
+  // The same chat on another model
+  {const v=await app.overhear(P().id);await act('leadModel',null,{selection:{...gpt,reasoningEffort:'low'}});assert.deepEqual([P().lead.sid,P().lead.selection,S(sid).model],[sid,{...gpt,reasoningEffort:'low'},{...gpt,reasoningEffort:'low'}]);assert.ok(v.tag);await assert.rejects(act('leadModel',null,{selection:{}}),/characters/);await act('leadModel',null,{selection:claude});assert.equal(S(sid).model.model,'opus')}
   {const v=await app.overhear(P().id);assert.deepEqual([v.running,v.lines],[false,[]]);assert.deepEqual(await app.overhear(P().id,v.tag),{same:true});log(S(sid),'assistant/message',{message:{content:[{type:'text',text:'Hello'}]}});assert.equal((await app.overhear(P().id,v.tag)).lines.at(-1).text,'Hello');await assert.rejects(app.overhear('x'),/no chat/)}
   {// Written on the page: with files, before its next step while it works, once, and never into a chat that is gone
     const s=S(sid),one=app.attach('sketch.png',Buffer.from('abc')),n='say-00000001',from=started.length

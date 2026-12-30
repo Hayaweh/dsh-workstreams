@@ -33,7 +33,7 @@ export function mendSteps(p,o,list,judging,again,jobs){
   // The reviews of the parts that these gaps are from. What came before the first change looked into something, it did not check the work.
   const from=new Set(todo.map(g=>g.from)),checks=byRole(family(p,o).filter(x=>from.has(x)).flatMap(x=>{const at=x.items.findIndex(y=>usual(y)&&!judging(y));return at<0?[]:again(x.items.slice(at+1),1,true)}))
   if(!checks.length)return []
-  const n=k=>k===1?'a known gap':k+' known gaps',mend={at:Date.now(),keys:todo.map(g=>g.key)},base=o.tree.head.slice(0,12)
+  const n=k=>k===1?'a known gap':k+' known gaps',mend={at:Date.now(),keys:todo.map(g=>g.key),base:o.tree.head},base=o.tree.head.slice(0,12)
   const long=todo.reduce((a,g)=>a+g.detail.length+g.title.length+g.where.length+80,0)>40000
   const lines=of=>todo.map((g,i)=>of(g)?`${i+1}. ${g.title}\n   Found by ${g.role} in ${g.from.key}${g.where?', at '+g.where:''}${g.detail?'\n   '+(long?g.detail.slice(0,300):g.detail).replace(/\s*\n\s*/g,'\n   '):''}`:'').filter(Boolean).join('\n').slice(0,46000)
   const step=({result,recheck,round,files,count,...x},task)=>({...x,instance:1,instances:1,task,mend})
@@ -50,5 +50,7 @@ If you write an evidence block, add "fixed" to it: the numbers of the points bel
 ${lines(()=>true)}`))
   ]
 }
+/** Only text for people changed, such as notes and documents, so no test can come out differently. */
+export const onlyText=files=>files.length>0&&files.every(f=>/\.(md|markdown|rst|adoc)$/i.test(f)||/(^|\/)(docs?|notes?)\/.*\.txt$/i.test(f)&&!/(^|\/)(CMakeLists|requirements[\w.-]*)\.txt$/i.test(f))
 /** What a review of the fixes takes off the list. */
 export const mended=(item,r)=>Object.fromEntries((r.review?.fixed||[]).map(n=>item.mend.keys[n-1]).filter(Boolean).map(k=>[k,{fixed:`before the work was finished, checked by ${r.role}`}]))

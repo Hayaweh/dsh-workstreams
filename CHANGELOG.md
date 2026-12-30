@@ -2,6 +2,21 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.9.1 - 2026-12-30
+
+### New
+
+- **Change the model and effort of a lead in its chat.** Both are next to **Send**. The same chat goes on, and the change counts from its next step. If you change them in DSH, the page shows that too.
+
+### Better
+
+- **Rounds for small faults no longer repeat the full test suite.** Testers run only the tests for what the fixes changed. If only notes or documents changed, nobody tests and the review is enough. The full suite runs again only if the fixes changed code that much depends on, and then in one role.
+- **With testers on several computers, the full suite runs once.** The others test only what can come out differently on their computer.
+
+### Fixed
+
+- **The first role no longer looks busy while its plan is checked.** The steps of an objective said "Checking the plan" for the plan reviewer and for the first role of the team too. That role now says "Not started".
+
 ## 0.9.0 - 2026-12-30
 
 ### New

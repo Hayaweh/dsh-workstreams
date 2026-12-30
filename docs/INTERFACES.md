@@ -169,7 +169,7 @@ From another plugin, use DSH's `tools/pre-execute` event in the same way.
 
 Workstreams registers the tool `test_slot`, so that full test suites do not slow each other down. Every DSH session can use it.
 
-In a team, only **QA** runs the full suite, once, on the finished work. Without QA, the last role does, if the change can break something elsewhere. In an objective marked `light` nobody does: a later checkpoint of the milestone has it. Everybody else runs only the tests for what they change. If one of them asks for the slot, the tool turns it away, unless it says in `why` that repairing or changing the suite itself is its assignment. Sessions outside a team are never turned away. A role counts as QA if its job is of the kind "tests".
+In a team, only **QA** runs the full suite, once, on the finished work. With several testers it is the last one that is not bound to another computer, and the others test what can differ on theirs. In a fix round (`mend`) only that one may repeat it, and only if the fixes changed code that much depends on. If only text changed since `mend.base`, the testers are left out. Without QA, the last role does, if the change can break something elsewhere. In an objective marked `light` nobody does: a later checkpoint of the milestone has it. Everybody else runs only the tests for what they change. If one of them asks for the slot, the tool turns it away, unless it says in `why` that repairing or changing the suite itself is its assignment. Sessions outside a team are never turned away. A role counts as QA if its job is of the kind "tests".
 
 - `run` with `command`, and optionally `description` and `workdir`: the command waits in line and starts by itself, as a background job of DSH's own shell tool, in the session's sandbox. The slot is free again as soon as the process has ended, with any result. DSH then tells the session, also when it has ended its turn. Each command is one place in line.
 - `take` and `done`: for a run that cannot be one command. The slot also goes back when the turn ends, when the time is up, or when others wait and no command of the session has run for five minutes.
@@ -189,6 +189,8 @@ The chat in `lead.sid` of a project has the tool `workstreams`. All of its calls
 - `proposals`: what waits for the owner, and what he decided.
 
 Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `direction`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs.
+
+The action `leadModel` with `selection` moves the chat of the lead to another model or effort.
 
 The action `park` with `on` and `now` pauses one project; `rest` on the project is `{at, now}`.
 

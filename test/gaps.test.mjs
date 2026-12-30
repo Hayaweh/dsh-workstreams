@@ -127,6 +127,20 @@ try{
   await turn(q,'Already there\nWORK_DONE');assert.deepEqual([get(q).state,steps(q).length,get(q).gaps.length],['verification',7,4])
   // Left alone by the owner before anything started. A restart keeps that
   left.openai=1;left.anthropic=1;await act('mend',q,{gaps:[key(q,'Bolts')]});assert.deepEqual([get(q).state,!!get(q).live],['queued',false]);app.close();open();await act('unmend',q);assert.deepEqual([get(q).state,steps(q).length,get(q).gaps.length],['verification',7,4]);await assert.rejects(act('unmend',q),/No fixes/);left.openai=90;left.anthropic=90;await ticks()
+  // --- With testers: only what changed is tested, by one of them in full at most, and not at all if only text changed
+  {
+    const testers=[...feature,{...feature[1],role:'Far tester',job:'QA',kind:'test',on:''},{...feature[1],role:'QA',job:'QA',kind:'test'}],round=async(goal,file)=>{
+      await act('plan',null,{goal,selection:claude});const t=by(goal).id;await ticks();await turn(t,'{}');await act('approve',t,{items:testers,preset:''});await ticks()
+      put(t,goal+'.js');await turn(t,'Built\nWORK_DONE');await turn(t,says([['should','Typo','Engineer']]));assert.equal(get(t).live.role,'Far tester');assert.match(last(),/QA runs the full test suite, once for all computers/)
+      await turn(t,says([]));assert.equal(get(t).live.role,'QA');assert.match(last(),/You are the one who runs the full test suite/);await turn(t,says([]))
+      assert.equal(get(t).live.role,'Engineer');assert.match(last(),/This round only fixes small faults/);put(t,file);await turn(t,'Fixed\nWORK_DONE')
+      const who=[];while(get(t).live){who.push([get(t).live.role,last()]);await turn(t,says([],{fixed:[1]}))}
+      assert.equal(get(t).state,'verification');return {who,t}
+    }
+    const code=await round('Tower','fix.js');console.log('  code changed:',code.who.map(x=>x[0]).join())
+    assert.deepEqual(code.who.map(x=>x[0]),['Reviewer','Far tester','QA']);for(const [role,said] of code.who.slice(1)){assert.match(said,/Run only the tests that cover what changed since commit [0-9a-f]{12}/);assert.equal(/Run the full test suite again only if/.test(said),role==='QA');assert.doesNotMatch(said,/You are the one who runs the full/)}
+    const words=await round('Bridge','fix.md');assert.deepEqual(words.who.map(x=>x[0]),['Reviewer'],'only text, so nobody tests');assert.ok(get(words.t).items.every(x=>!x.mend||x.kind!=='test'));assert.ok(get(words.t).history.some(x=>/Only text was changed/.test(x.note||'')))
+  }
   // What is left goes into the backlog when it is accepted, and a merge check later uses the real review
   await act('accept',q,{merge:true,gaps:[key(q,'Statue')]});assert.equal(get(q).state,'accepted');assert.match(mended()[0].goal,/1\. Statue/)
   console.log('PASS a fix round for small faults that the team can fix')

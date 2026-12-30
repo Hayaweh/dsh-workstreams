@@ -3,7 +3,7 @@ import {talk,enclosed,queued} from './talk.js'
 import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
 import {scan,context,sameNotes} from './memory.js'
-import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,touched,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
+import {workspace,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,touched,since as changedSince,tipOf,link,fetchRemote,pull,push,controllable} from './isolation.js'
 import {library,grown,teamPrompt,milestonePrompt,staffing,proposal,overlong,slow,usualMost,approved,regroup,regroupPrompt} from './milestone.js'
 import {kindOf,dress,starters,jobOf,isKind,areas,inArea,special,endings,job as newJob} from './jobs.js'
 import {account,catalog,supplier} from '../quota/quota.js'
@@ -14,7 +14,7 @@ import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fi
 import {aids,aidStep} from './aids.js'
 import {answered} from './choices.js'
 import {gaps,worth,mending,stale,sieve,sift} from './gaps.js'
-import {makers,hands,mendSteps,mended} from './mend.js'
+import {makers,hands,mendSteps,onlyText,mended} from './mend.js'
 import {isDoc} from './blend.js'
 import {ledger,unmoved,listed as onList,agreed,toFix,toCheck,turning,turned,archive,points,listable,mostPoints,longestPoint} from './rounds.js'
 import {readFileSync,realpathSync,statSync} from 'node:fs'
@@ -190,13 +190,25 @@ function review(o){
 }
 // Each review once, in its latest version.
 const latest=items=>[...new Map(items.map(x=>[[x.role,x.instance,x.task].join('\n'),x])).values()]
-// Who runs the full test suite: QA, once, on the finished work. Without QA in the team, its last role does.
+// Who runs the full test suite: QA, once, on the finished work. Without QA in the team, its last role does. With several testers it is
+// one of them, not one per computer: the last that is not bound to another computer. A round for small faults counts by itself.
+const mainTester=(o,item)=>{const list=o.items.filter(x=>isQA(x)&&!x.merge&&!x.plan&&!x.sift&&x.mend?.at===item.mend?.at);return list.findLast(x=>!x.on)??list.at(-1)}
+const sameRoleAs=(a,b)=>!!a&&!!b&&a.role===b.role&&(a.instance||1)===(b.instance||1)
 export function suiteBy(o,item){
+  if(!item||item.merge||item.plan||item.sift)return false
   const steps=o.items.filter(x=>!x.merge&&!x.plan&&!x.sift)
-  return !item||item.merge||item.plan||item.sift?false:steps.some(isQA)?isQA(item):!o.light&&steps.at(-1)===item
+  return steps.some(isQA)?isQA(item)&&sameRoleAs(mainTester(o,item),item):!o.light&&steps.at(-1)===item
 }
+// The work passed its full suite before. What a few small fixes changed since is all that can be different.
+const mendRule=(o,item)=>{
+  const main=suiteBy(o,item),since=item.mend.base?'since commit '+item.mend.base.slice(0,12):'since the commit in your assignment'
+  return `This round only fixes small faults, and the work passed its tests before it. Run only the tests that cover what changed ${since}, and none if only text changed, such as notes or documents. `+
+    (main?'Run the full test suite again only if the fixes changed code that much else depends on. Then name that code in your report, and why. Nobody else in this round may.'+slotted+' ':'Do not run the full test suite, whole test lanes or gates, or smoke runs, even if your assignment, an earlier report or the project asks for it. ')+
+    (isQA(item)&&!main?elsewhere(o,item)+'If the fixes cannot make a difference here, run nothing, say so and pass. ':'')
+}
+const elsewhere=(o,item)=>{const main=mainTester(o,item);return item.on&&(item.on||'')!==(main.on||'')?`${main.role} tests on another computer. Here, test only what can come out differently on this one, such as its hardware, its drivers and what is installed on it. What gives the same result on every computer is not repeated. `:`${main.role} tests too. Do only the part that your assignment gives to you. `}
 const slotted=' Start it with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that.'
-const testRule=(o,item)=>!item||item.sift?'':suiteBy(o,item)?(isQA(item)?'You are the one who runs the full test suite; the others ran only the tests for what they changed. Run it once on this version.':'This team has no QA. If the changes of this objective can break something elsewhere, run the full test suite once, at the end.')+slotted+' If something fails, repeat only the failed tests, here and on the base version, to see whether this work caused it. Do not run the whole suite again for that. If your rights do not allow a part of it, say which part did not run. ':
+const testRule=(o,item)=>!item||item.sift?'':item.mend?mendRule(o,item):isQA(item)&&!suiteBy(o,item)&&!item.merge?`${mainTester(o,item).role} runs the full test suite, once for all computers, so do not run it too, also if your assignment, an earlier report or the project asks for it. ${elsewhere(o,item)}`:suiteBy(o,item)?(isQA(item)?'You are the one who runs the full test suite; the others ran only the tests for what they changed. Run it once on this version.':'This team has no QA. If the changes of this objective can break something elsewhere, run the full test suite once, at the end.')+slotted+' If something fails, repeat only the failed tests, here and on the base version, to see whether this work caused it. Do not run the whole suite again for that. If your rights do not allow a part of it, say which part did not run. ':
   `Do not run a full test suite, whole test lanes or gates, or smoke runs for things you did not touch. That counts even if your assignment, an earlier report, the project or the owner's general rules ask for it: ${o.items.some(isQA)?'QA does that once, when the work is finished, and failures come back':o.light?'a later checkpoint of this milestone does that, with everything together':'the last role of the team does that once'}. ${judging(item)?'Judge the change itself. Run a single test only if you doubt something, and never ask for changes because the full suite has not run.':'Run only the tests that cover what you change, while you work and once at the end, and name them in your report.'} The only exception: your assignment is to repair or change that suite itself. Such a run goes through the test_slot tool, with why. `
 // The reviews to run again. Every review counts, also when a later team only had a fix looked at. But when the owner approved another
 // model for a role, the step that asked for it must not come back on the old one: it would only ask again.
@@ -489,11 +501,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const heard1=new Map()
   async function overhear(project,have,most){
     most=Math.min(200,Math.max(14,Math.trunc(most)||14));const sid=db.projects.find(p=>p.id===project)?.lead?.sid;check(sid,'There is no chat with this lead')
-    const state=ctx.agents.get(sid)?await api.state({sessionId:sid},AbortSignal.timeout(5000)):undefined,tag=sid+' '+most+' '+(state?[state.cursor,!!state.running,!!state.pendingInput?.length,...(state.queue||[]).map(x=>x.id)].join(' '):'asleep')
+    const agent=ctx.agents.get(sid),state=agent?await api.state({sessionId:sid},AbortSignal.timeout(5000)):undefined,model=agent?.model.current?.(),tag=sid+' '+most+' '+(state?[state.cursor,!!state.running,!!state.pendingInput?.length,...(state.queue||[]).map(x=>x.id),model?.model,model?.reasoningEffort].join(' '):'asleep')
     if(have===tag)return {same:true}
     if(heard1.get(project)?.tag!==tag){
       const page=await api.events({address:{kind:'session',sessionId:sid},maxMessages:most>14?600:150},AbortSignal.timeout(8000)),waits=queued(state?.queue)
-      heard1.set(project,{tag,...talk(page.records.map(x=>x.event),state?.running,most),...(page.hasMore?{older:true}:{}),...(waits.length?{queue:waits}:{}),...(state?.pendingInput?.length?{asks:true}:{})})
+      heard1.set(project,{tag,...talk(page.records.map(x=>x.event),state?.running,most),...(page.hasMore?{older:true}:{}),...(model?{model}:{}),...(waits.length?{queue:waits}:{}),...(state?.pendingInput?.length?{asks:true}:{})})
     }
     return heard1.get(project)
   }
@@ -829,7 +841,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     const p=db.projects.find(x=>x.id===a.project);check(p,'Select a project')
     // Other sessions' progress must not reject the owner's click, so only the item being changed is compared.
-    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','lead','direction','card','needsAsk','park'].includes(a.op)
+    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','lead','direction','card','needsAsk','park','leadModel'].includes(a.op)
     check(onProject?a.prev===(p.rev||0):target&&a.orev===(target.rev||0),'This changed while you were looking. Check it and try again.')
     if(onProject)p.rev=(p.rev||0)+1
     // Existing IDs stay, because folders and branches carry them.
@@ -896,6 +908,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       return commit()
     }
     // The old chat may still answer, but its answers no longer count.
+    // The same chat goes on with another model or effort, from its next step.
+    if(a.op==='leadModel'){
+      const lead=p.lead,s=named(a.selection);check(lead,'Start a chat with the lead first');check(!(await peek(lead.sid)).gone,'The chat with the lead is gone. Start a new one.')
+      try{await ctx.agents.get(lead.sid).model.select({...s})}catch{check(false,'DSH did not take this model. Choose another one.')}
+      lead.selection=s;return commit()
+    }
     if(a.op==='lead'){p.lead=await chat(p,named(a.selection));for(const x of p.cards||[])if(awaited(x))delete x.wish;return commit()}
     if(a.op==='needsAsk'){
       check(!p.needs?.asking,'It is being checked already');const {sid}=await chat(p,named(a.selection),'Tools')
@@ -1726,14 +1744,21 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     if(checks(o)&&o.findings?.role===r.role)delete o.findings
     const by=o.items[o.index];r.art=undefined;delete r.artOf
     if(r.commit&&!by?.merge)for(const j of areas(db.jobs)){if(!j.files||inArea(by,j))continue;const files=await touched(o.tree.cwd,r.commit,endings(j)).catch(()=>[]);if(files.length){r.art=files.slice(0,50);r.artOf=j.name;break}}
-    delete o.unsaved;r.passed=true;o.index++
+    delete o.unsaved;r.passed=true;o.index++;let untested=''
     if(by?.mend){
       // Nothing was changed, so there is nothing to check.
       if(!judging(by)&&(!o.items[o.index]||judging(o.items[o.index]))&&!o.runs.some(x=>x.commit&&o.items[x.index]?.mend?.at===by.mend.at))o.items.splice(o.index)
       else if(judging(by))o.sifted={...o.sifted,at:Date.now(),drop:{...o.sifted?.drop,...mended(by,r)},note:o.sifted?.note||''}
+      // Only text was changed: a review is enough, and nobody has to test. Without a review one tester looks at it.
+      const left=o.items.slice(o.index)
+      if(by.mend.base&&isQA(left[0])&&onlyText(await changedSince(o.tree.cwd,by.mend.base).catch(()=>[]))){
+        const seen1=judging(by)||left.some(x=>kindOf(x)==='check'),rest=left.filter((x,i)=>!isQA(x)||!x.mend||!seen1&&!i)
+        if(rest.length<left.length){o.items.splice(o.index,left.length,...rest);untested=' Only text was changed, so nothing is tested again.'}
+      }
     }
     if(r.commit)await survey(p,o)
-    const note=by?.sift?o.sifted?.note:r.commit?`${r.role} committed ${r.commit.slice(0,10)}${r.art?`. It changed files that only the job ${r.artOf} should change: `+r.art.slice(0,3).join(', '):''}`:''
+    let note=by?.sift?o.sifted?.note:r.commit?`${r.role} committed ${r.commit.slice(0,10)}${r.art?`. It changed files that only the job ${r.artOf} should change: `+r.art.slice(0,3).join(', '):''}`:''
+    if(untested)note=(note+untested).trim()
     return o.index===o.items.length?complete(p,o,note):mark(o,o.state==='paused'?'paused':'queued',note)
   }
   // Merges finished parts into the milestone and starts the ones that waited for them.
