@@ -44,7 +44,7 @@ let buttonsOn=null,pauseAt=0,noFiles=false,refuseAll=false,n
 n=make();const last=()=>sent.at(-1).content,says=async(re,...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k+1,'one answer to '+a[0]);assert.match(last(),re)},quiet=async(...a)=>{const k=sent.length;write(...a);await n.tick();assert.equal(sent.length,k,'no answer to '+a[0])}
 const about=n=>sent.findLast(m=>m.embeds?.[0].title.startsWith(`SX-${n} `))
 try{
-  await n.action({op:'discordToken',token});await n.action({op:'discordChannels',attention:'11111',progress:'22222'})
+  await n.action({op:'discordToken',token});await n.action({op:'discordChannels',attention:'11111',progress:'22222',hush:false})
   // People: tagging and replying are separate choices
   let st=await n.action({op:'discordFind',query:'li'});assert.deepEqual(st.found,[{id:'100002',name:'lisa',user:'lisa'}]);assert.deepEqual(st.owner,{id:'100001',name:'Robin'})
   await assert.rejects(n.action({op:'discordFind',query:'zz'}),/Nobody/);await assert.rejects(n.action({op:'discordPerson',id:'<@1>'}),/from the list/)

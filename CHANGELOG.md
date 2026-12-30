@@ -6,10 +6,11 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ### New
 
-- **Private messages in a public Discord channel.** Turn on **Keep the content private** under Settings → Discord. The channel then only gets the ID and what it is about. People who may reply press **Show it to me** and get the text, the file and the buttons in a message that nobody else sees. The answer stays there too.
+- **Private messages in a public Discord channel.** **Keep the content private** under Settings → Discord is on from the start. The channel only gets the ID and what it is about. People who may reply press **Show it to me** and get the text, the file and the buttons in a message that nobody else sees. The answer stays there too. Turn it off to have everything in the channel as before.
 
 ### Better
 
+- **The board has the full width for your objectives.** The project cards beside them are gone, because the Projects page lists every project. If a project itself needs you, a button above the objectives says so.
 - **More room for your work.** The name, the menu and the buttons at the top share one line. In a narrow window the menu gets a line of its own. The tour has moved to Settings → Updates.
 
 ## 0.9.4 - 2026-12-30

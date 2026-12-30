@@ -58,7 +58,8 @@ function finished(p,o){
 // run and action change the board; replies older than stale are not carried out.
 // off, spent, tests and quotas are for the daily report: when DSH was off, what a period cost (nothing while that is still being read), when sessions tested, and what is left.
 export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,board,credentials,run=fn=>fn(),action:change,off=()=>[],spent=()=>undefined,tests=()=>({}),quotas=async()=>[],fetch=globalThis.fetch,connect=gateway,hold=20000,step=1000,patience=900000,stale=600000,now=Date.now}){
-  const blank=()=>({projects:{},seen:[],people:[],posts:{},cursors:{}})
+  // Private until the owner decides otherwise, also for settings saved before there was a choice.
+  const blank=()=>({hush:true,projects:{},seen:[],people:[],posts:{},cursors:{}})
   let cfg={},closed=false,busy=false,nextAt=0,fails=0,readAt=0,readFails=0,sendProblem='',readProblem='',reportProblem='',reportAt=0,reportFails=0,line,lineAt=0,lineProblem=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   cfg={...blank(),...cfg}
@@ -187,7 +188,7 @@ export function notifier({file,asked=new Map(),offer=()=>undefined,give,attach,b
         cfg.attention=v
       }
       if(a.progress!==undefined)cfg.progress=channel(a.progress)
-      if(typeof a.hush==='boolean'){if(a.hush)cfg.hush=true;else delete cfg.hush}
+      if(typeof a.hush==='boolean')cfg.hush=a.hush
       if(a.project!==undefined){
         if(!board().projects.some(p=>p.id===a.project))throw new RangeError('Project no longer available')
         const v=channel(a.channel);if(v)cfg.projects[a.project]=v;else delete cfg.projects[a.project]

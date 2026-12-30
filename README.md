@@ -9,7 +9,7 @@ Workstreams is a plugin for DeepSeek Harness (DSH), the desktop app in which AI 
 - **You stay in charge.** You approve the plan and accept the result. Your project changes only then, unless you switch on more freedom.
 - **It keeps going.** Through review rounds, empty quotas and restarts, also while you are away. Discord can tell you when you are needed.
 
-![The board, with two projects and their objectives in four columns: Backlog, In progress, Needs attention and Accepted](docs/images/board.png)
+![The board, with the objectives of two projects in four columns: Backlog, In progress, Needs attention and Accepted](docs/images/board.png)
 
 *The pictures show made-up projects.*
 
@@ -87,7 +87,7 @@ The timeline shows when each role worked, across all your projects, and what hel
 
 - **Ask one chat instead of reading every report.** Each project has a *lead* that knows its board, reports and files. Ask what is stuck or what should come next, and let it propose your next milestone. Nothing changes before you press **Do it**. The direction you keep there goes to every planner.
 - **It can work while you are away.** Per project you switch on what may happen without a click: start approved plans, approve plans, approve other teams, accept results, fix small faults first, and turn known gaps into new objectives. All of it is off at first.
-- **Decide from your phone.** Connect Discord, and you get a message when you are needed, with buttons to answer. If you allow it, you can also approve plans, permit a command and accept results there.
+- **Decide from your phone.** Connect Discord, and you get a message when you are needed, with buttons to answer. If you allow it, you can also approve plans, permit a command and accept results there. The content stays private: the channel only shows what it is about, and you open the rest for yourself.
 - **Get a daily report** in Discord: what was finished, what it cost and where the time went, at a time you choose.
 - **It survives a restart.** After a crash or restart, sessions go on where they stopped, and a question that waits for you stays open. If it is not clear what happened, the objective pauses and says so.
 
