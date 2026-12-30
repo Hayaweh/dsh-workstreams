@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.11.4 - 2026-12-30
+
+### New
+
+- **What a step keeps goes along to the next computer.** Recordings, logs, pictures and measurements that a step puts aside for later ones are copied when the next step runs on another computer, and come back afterwards. Before, a reviewer on the laptop could not open what was made on the main PC. Programs, links and files that look like keys or passwords are left out, and it is at most 200 MB for each objective.
+
 ## 0.11.3 - 2026-12-30
 
 ### New

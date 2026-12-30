@@ -19,6 +19,8 @@ The other computer must be able to reach the main one, for example in your home 
 - **Exceptions** are yours: a project or role never runs on a computer, or only on one.
 - **One step** can be bound to a computer under **Runs on**, for example a test that only makes sense on the laptop.
 
+**Files for later steps travel along.** What a session keeps for the next ones, such as recordings, logs or pictures, is copied to the computer that takes the next step, up to 200 MB for each objective. Programs and files that look like keys or passwords are left out.
+
 Each computer has its own number of sessions at once. On that computer itself you decide two more things under **Machines**:
 
 - **Take new work:** turn it off when you need the computer yourself. What runs now goes on.

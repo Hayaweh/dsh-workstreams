@@ -6,6 +6,7 @@ import {listen,line,fits,Away} from './wire.js'
 import {compare} from '../changelog.js'
 import {facts,room,words,lacks} from './facts.js'
 import {lender} from './models.js'
+import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
 import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said} from './match.js'
 import {able,command} from './tools.js'
 import {scan} from './needs.js'
@@ -70,7 +71,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   function met(id,socket){
     if(id.startsWith('pair:'))return pairing(id.slice(5),socket)
     lines.get(id)?.line.close()
-    const l={since:now(),info:new Map(),papers:new Map()}
+    const l={id,since:now(),info:new Map(),papers:new Map()}
     // It may use a model only while a session of the board runs there with it.
     l.loan=lender({ctx,allowed:(provider,model)=>steps().some(({o})=>o.live?.host===id&&o.live.selection.provider===provider&&o.live.selection.model===model)})
     l.line=line(socket,{flows:{async* model(x,signal){
@@ -99,6 +100,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     if(op==='bundle'){const [[ref,head]]=Object.entries(refs);// Also after the step has ended: then its work is fetched once more.
       ok(steps().some(({p:q,o})=>{const r=o.live??o.runs.at(-1);return q.id===p&&r?.host===id&&!r.home&&!r.left&&'refs/heads/'+o.tree?.branch===ref}),'Nobody waits for this');return void await unpack(project(p).cwd,path,{[ref]:head})}
     if(op==='large')return void await keepLarge(project(p).cwd,x,path)
+    if(op==='kept'){const w=asked.get(ticket);ok(w?.names.has(n),'Nobody waits for this');return void await putKept(w.cwd,w.prefix+n,path,w.names.get(n))}
     if(op==='shown'){ok(showing.has(ticket)&&typeof n==='string'&&n===basename(n)&&!/[\\/:]/.test(n)&&!/^\.+$/.test(n),'Nobody waits for this');const to=join(showing.get(ticket),n);mkdirSync(showing.get(ticket),{recursive:true,mode:0o700});copyFileSync(path,to);return void showing.set(ticket+'/',to)}
     if(op==='mark'){
       const [[ref,head]]=Object.entries(refs),o=project(p).objectives.find(o=>o.runs.at(-1)?.sid===sid&&o.runs.at(-1).host===id&&ref==='refs/heads/kept/'+o.key),cwd=project(p).cwd;ok(o,'Nobody waits for this')
@@ -155,9 +157,22 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         const file=join(dir,'machine-'+uid()+'.bundle');try{const sent=await pack(p.cwd,file,refs,want.have);let shown=0;await l.line.file(file,{op:'bundle',project:p.id,refs:sent},(n,all)=>{const s=Math.floor(n/all*100);if(s!==shown){shown=s;kit.note=`Copying the project to ${name(id)}: ${s}%.`}})}finally{clearFile(file)}
       }
       for(const [i,x] of want.lacking.entries()){const path=await largeAt(p.cwd,x);if(path){kit.note=`Copying large files to ${name(id)}: ${i+1} of ${want.lacking.length}.`;await l.line.file(path,{op:'large',project:p.id,x})}}
-      kit.note=`Preparing the worktree on ${name(id)}.`;Object.assign(kit,{head:refs[mineRef],cwd:(await l.line.call('place',{oid:root(o).id,key:o.key,project:p.id,name:p.name,refs,branch:o.tree.branch},900000)).cwd,state:'ready'})
+      kit.note=`Preparing the worktree on ${name(id)}.`;Object.assign(kit,{head:refs[mineRef],cwd:(await l.line.call('place',{oid:root(o).id,key:o.key,project:p.id,name:p.name,refs,branch:o.tree.branch},900000)).cwd})
+      await along(l,p,o,kit).catch(()=>{ /* A step can do without them. */ });kit.state='ready'
     })().catch(e=>{kit.state='failed';kit.lost=['machine/away','machine/slow'].includes(e.code);kit.why=e instanceof RangeError?e.message:kit.lost?`The contact with ${name(id)} was lost.`:`The project could not be copied to ${name(id)}.`})
     return kit
+  }
+  // What the steps before kept in .scratch/keep. Asked for by name, so that nothing else can arrive.
+  const asked=new Map()
+  async function along(l,p,o,kit){
+    if(!l.hello?.keeps)return;const mine1=await kept(o.tree.cwd);if(!mine1.length)return
+    const list=unsent(mine1,await l.line.call('kept',{oid:root(o).id},60000));for(const [i,x] of list.entries()){const f=await fileOf(o.tree.cwd,x.name);kit.note=`Copying kept files to ${name(l.id)}: ${i+1} of ${list.length}.`;if(f)await l.line.file(f,{op:'kept',oid:root(o).id,name:x.name,at:x.at})}
+  }
+  // Files of a test that ran beside others go into a folder with the name of its computer, because both may have called theirs the same.
+  async function home(l,o,r){
+    if(!l.hello?.keeps)return;const oid=root(o).id,prefix=r.apart?'from '+name(l.id).replace(/[\\/:*?"<>|\x00-\x1f]/g,'-').replace(/[. ]+$/,'')+'/':''
+    const list=unsent(await l.line.call('kept',{oid},60000),await kept(o.tree.cwd),prefix),ticket=uid();r.carried=true;if(!list.length)return
+    asked.set(ticket,{cwd:o.tree.cwd,prefix,names:new Map(list.map(x=>[x.name,x.at]))});try{await l.line.call('keptSend',{oid,ticket,names:list.map(x=>x.name)},1800000)}catch(e){delete r.carried;throw e}finally{asked.delete(ticket)}
   }
   // Unfinished work comes here as a commit of its own from time to time. Nothing uses it as long as that computer belongs to this one.
   const keptAt=o=>'refs/workstreams/kept/'+o.key,forgetKept=(p,o)=>git(p.cwd,'update-ref','-d',keptAt(o)).catch(()=>{}),marking=new Map()
@@ -191,6 +206,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       if(head!==since&&r.apart){await git(p.cwd,'update-ref','refs/workstreams/aside/'+r.sid,head);r.aside={head,files:(await git(p.cwd,'diff','--name-only','--no-renames','-z',since,head)).split('\0').filter(Boolean).slice(0,20)}}else if(head!==since)await adopt(p,o,head)
       if(head!==since)await tidyIn(p.cwd)
       if(r.kept){delete r.kept;await forgetKept(p,o)}
+      await home(l,o,r).catch(()=>{ /* The work itself is here. */ })
     })().then(()=>{next.state='home';log(id,r.sid)},e=>{next.state='failed';next.lost=e.code==='machine/away';next.why=e instanceof RangeError?e.message:`The work could not be fetched from ${name(id)}.`})
   }
   function view(){
@@ -229,6 +245,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     begun,mark,fetch,
     /** Takes over what was saved of a step whose computer is gone or was given up. */
     async claim(p,o,r){await adopt(p,o,r.kept.head);await forgetKept(p,o)},
+    /** Whether files that a step keeps can go there. */
+    keeps:id=>!id||!!lines.get(id)?.hello?.keeps,
     view,find,name,prepare,bring,log,has:id=>!!lines.get(id)?.hello&&!old(lines.get(id)),port:()=>server?.port(),
     /** Why a computer cannot take this step, or nothing. Being full is not a reason here. */
     unfit(m,{p,role,scope,on}){
@@ -339,4 +357,4 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */
-export const alone={has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}
+export const alone={keeps:()=>false,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}

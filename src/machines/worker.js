@@ -1,3 +1,4 @@
+import {kept,putKept,fileOf} from './keep.js'
 import {put} from '../store.js'
 import {existsSync,mkdirSync,readFileSync,copyFileSync,readdirSync,rmSync,statSync,realpathSync} from 'node:fs'
 import {join,basename,resolve,relative,isAbsolute} from 'node:path'
@@ -36,7 +37,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   function offer(){const routes=loan.routes(),text=routes.join();if(text===provided)return;if(!routes.length)given?.();else if(given)given.replace(routes);else given=ctx.llm.registerAdapter(routes,loan.adapter);if(!routes.length)given=undefined;provided=text}
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
   let renewing='',flaw=''
-  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,updates:!!update,suites:cfg.suites??tests.most?.()??1,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,keeps:true,updates:!!update,suites:cfg.suites??tests.most?.()??1,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
   const tell=async()=>{if(state==='on'||state==='old')await about().then(me=>link.call('about',me)).catch(()=>{})}
   // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
   async function renew(sha){
@@ -132,6 +133,9 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       const x=statSync(at);if(!x.isFile())return {folder:true};ok(x.size<=1073741824,'This file is larger than 1 GB. Open it on that computer.')
       await link.file(at,{op:'shown',ticket,name:basename(at)});return {}
     },
+    // What the steps kept here, and those of it that the main computer lacks.
+    kept:async({oid})=>kept(tree(oid).tree.cwd),
+    async keptSend({oid,ticket,names}){const {cwd}=tree(oid).tree;for(const n of names){const f=await fileOf(cwd,n);if(f)await link.file(f,{op:'kept',ticket,name:n})}return true},
     // What a session has so far, for the case that this computer never comes back. have: commits of the main computer, first the one the step began with.
     async mark({sid,oid,have}){
       const t=tree(oid),at=repo(t.project);job(sid);const x=await snapshot(t.tree.cwd,join(dir,'worker-'+uid()+'.index')),was=t.mark
@@ -158,10 +162,11 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
     const at=repo(t.project),list=await link.call('lacking',{project:t.project,list:await large(t.tree.cwd,head,have[0])});for(const x of list){const path=await largeAt(at,x);if(path)await link.file(path,{op:'large',project:t.project,x})}
     const out=join(dir,'worker-'+uid()+'.bundle'),ref=to.ref??'refs/heads/'+t.tree.branch;try{const refs=await pack(at,out,{[ref]:head},have);await link.file(out,{op:'bundle',project:t.project,...to,refs})}finally{clearFile(out)}
   }
-  async function got(path,{op,project,refs,x,id,name}){
+  async function got(path,{op,project,refs,x,id,name,oid,at:when}){
     fit()
     if(op==='bundle')return void await unpack(repo(project),path,refs)
     if(op==='large')return void await keepLarge(repo(project),x,path)
+    if(op==='kept')return void await putKept(tree(oid).tree.cwd,name,path,when)
     ok(op==='paper'&&/^[\w-]{1,64}$/.test(id)&&typeof name==='string'&&name===basename(name)&&!/[\\/:]/.test(name)&&!/^\.+$/.test(name),'Unexpected file')
     const at=join(into,id);mkdirSync(at,{recursive:true,mode:0o700});copyFileSync(path,join(at,name));return join(at,name)
   }
