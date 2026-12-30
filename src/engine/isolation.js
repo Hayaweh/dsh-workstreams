@@ -115,21 +115,31 @@ export async function branches(cwd){
   const all=out.split('\n').filter(Boolean).map(l=>l.split(' ')).filter(x=>!x[3]&&!x[0].startsWith('refs/heads/workstreams/')).map(([ref,sha,date])=>({ref,sha,date,name:short1(ref)}))
   return all.filter(x=>x.ref.startsWith('refs/heads/')||!all.some(y=>y.ref.startsWith('refs/heads/')&&y.sha===x.sha)).slice(0,300).map(({ref,name,date})=>({ref,name,date}))
 }
-/** Files with certain endings that one commit changed. */
 /** The files that differ between a commit and the newest one. */
 export const since=async(cwd,base)=>(await git(cwd,'diff','--name-only','--no-renames','-z',base,'HEAD')).split('\0').filter(Boolean)
+/** Files with certain endings that one commit changed. */
 export const touched=async(cwd,sha,like)=>(await git(cwd,'diff-tree','--no-commit-id','--name-only','-r','-z',sha)).split('\0').filter(f=>like.test(f))
-/** The folder for throwaway copies and builds of the current step, empty. It hides itself from Git, and the dot hides it from most
+/** What later steps still need, such as logs, stays in .scratch/keep as long as the worktree. Of too much, the oldest files go. */
+export const mostKept=200*1024*1024
+function thin(at,most){
+  const files=[],walk=d=>{for(const e of readdirSync(d,{withFileTypes:true})){const f=join(d,e.name);if(e.isDirectory())walk(f);else{const s=lstatSync(f);files.push({f,size:s.size,at:s.mtimeMs})}}};walk(at)
+  let sum=0;for(const x of files.sort((a,b)=>b.at-a.at)){sum+=x.size;if(sum>most)try{rmSync(x.f,{force:true})}catch{ /* Still in use. */ }}
+}
+/** The folder for throwaway copies and builds of the current step, empty except for what is kept. It hides itself from Git, and the dot hides it from most
  *  build tools. A project that has one of its own keeps it, and this one is then not there. */
-export async function scratch(cwd){
+export async function scratch(cwd,most=mostKept){
   try{
     const at=join(cwd,'.scratch');if(!existsSync(cwd)||lstatSync(at,{throwIfNoEntry:false})?.isSymbolicLink()||await git(cwd,'ls-files','-z','--','.scratch'))return false
     mkdirSync(at,{recursive:true})
     // Made anew, so that a link which a session left there is not written through.
     const hide=join(at,'.gitignore');rmSync(hide,{recursive:true,force:true});writeFileSync(hide,'*\n',{flag:'wx'})
-    const old=readdirSync(at).filter(n=>n!=='.gitignore');if(!old.length)return true
+    // A link in its place is not followed, but cleared like everything else.
+    const keep=join(at,'keep'),kept=lstatSync(keep,{throwIfNoEntry:false})?.isDirectory();if(kept)thin(keep,most)
+    const old=readdirSync(at).filter(n=>n!=='.gitignore'&&!(kept&&n==='keep'))
+    if(!old.length){mkdirSync(keep,{recursive:true});return true}
     // Big builds take a while to delete, so that goes on beside everything else. What a program still holds goes the next time.
     const to=join(at,'.old-'+Date.now());mkdirSync(to);for(const n of old)try{renameSync(join(at,n),join(to,n))}catch{ /* Still in use. */ }
+    if(!existsSync(keep))mkdirSync(keep)
     rm(to,{recursive:true,force:true,maxRetries:3,retryDelay:500}).catch(()=>{});return true
   }catch{return false}
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {action,asks} from '../src/engine/asks.js'
 import {scratch} from '../src/engine/isolation.js'
 import {execFileSync} from 'node:child_process'
-import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync,utimesSync,symlinkSync,lstatSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 
@@ -43,7 +43,13 @@ q=ask('permission',{toolName:'pwsh',callId:'c2'});assert.ok(!a.list()[0].permiss
   try{
     git('init','-q');assert.equal(await scratch(join(dir,'gone')),false);assert.equal(await scratch(dir),true);assert.equal(git('status','--porcelain','--untracked-files=all'),'')
     mkdirSync(join(at,'copy','target'),{recursive:true});writeFileSync(join(at,'copy','target','a.o'),'x');rmSync(join(at,'.gitignore'));assert.equal(await scratch(dir),true);assert.ok(!existsSync(join(at,'copy')));assert.equal(git('status','--porcelain','--untracked-files=all'),'','hidden again')
-    for(let i=0;i<100&&readdirSync(at).length>1;i++)await new Promise(r=>setTimeout(r,20));assert.deepEqual(readdirSync(at),['.gitignore'])
+    for(let i=0;i<100&&readdirSync(at).length>1;i++)await new Promise(r=>setTimeout(r,20));assert.deepEqual(readdirSync(at),['.gitignore','keep'])
+    // What later steps need stays, up to a limit: then the oldest files go
+    const keep=join(at,'keep');mkdirSync(join(keep,'run'));writeFileSync(join(keep,'run','new.log'),'12345');writeFileSync(join(keep,'old.log'),'12345');utimesSync(join(keep,'old.log'),1,1);writeFileSync(join(at,'gone.log'),'x')
+    assert.equal(await scratch(dir),true);assert.ok(!existsSync(join(at,'gone.log')));assert.deepEqual(readdirSync(keep).sort(),['old.log','run']);assert.equal(readFileSync(join(keep,'run','new.log'),'utf8'),'12345');assert.equal(git('status','--porcelain','--untracked-files=all'),'')
+    assert.equal(await scratch(dir,7),true);assert.deepEqual(readdirSync(keep),['run'])
+    // A link in its place is cleared, and what it points to is left alone
+    {const far=join(dir,'far');mkdirSync(far);writeFileSync(join(far,'a.txt'),'a');rmSync(keep,{recursive:true});symlinkSync(far,keep,'junction');assert.equal(await scratch(dir,0),true);assert.ok(lstatSync(keep).isDirectory()&&!readdirSync(keep).length);await new Promise(r=>setTimeout(r,200));assert.equal(readFileSync(join(far,'a.txt'),'utf8'),'a');rmSync(far,{recursive:true})}
     rmSync(join(at,'.gitignore'));writeFileSync(join(at,'mine.txt'),'x');git('add','-f','.scratch/mine.txt');assert.equal(await scratch(dir),false);assert.equal(readFileSync(join(at,'mine.txt'),'utf8'),'x');assert.ok(!existsSync(join(at,'.gitignore')))
   }finally{rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100})}
 }

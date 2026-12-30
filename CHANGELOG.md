@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.9.2 - 2026-12-30
+
+### Fixed
+
+- **Logs that a later role needs are no longer deleted.** Every worktree has a folder `.scratch/keep` that stays until the worktree is removed. Roles put the logs of their runs there and name them in the report, so a reviewer can check them. The rest of `.scratch` is still emptied after each step. The folder holds up to 200 MB, and does not travel to other computers.
+
 ## 0.9.1 - 2026-12-30
 
 ### New
