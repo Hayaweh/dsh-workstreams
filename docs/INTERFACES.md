@@ -232,6 +232,16 @@ If other computers work on the project, a planner may add `places` to its reply,
 
 A name that is unknown, or a computer that the owner keeps away from this role or project, is left out. The plan then says so and is not approved automatically. The owner changes the computer of a step that has not started with the action `place` (`index`, `role`, `on`, where `null` means any).
 
+## Hearing
+
+`src/engine/hearing.js` decides whether sound reaches a model. All three must be true:
+
+- OpenRouter's list names audio as an input of the model. The names are kept in `db.hear`, read once a day.
+- A tool on the main computer plays sound to a model: its name contains audio, video, sound or listen, and its description says "audio".
+- The owner has not switched the model off (`db.deaf`).
+
+A step listens if its role, mandate or task says so. With a model that can hear it runs on the main computer, unless `on` names another one, because the line to other computers carries no files of a tool result. While the list was never read, nothing changes.
+
 ## Plan review
 
 A plan reviewer ends its report with a `review` block that has only findings, and from the second round on the numbers of the earlier points that are still open:
@@ -335,7 +345,7 @@ A session that ends with `BLOCKED` because a role is missing puts this block bef
 ````
 
 - `steps` lists every session still to come, in order. The role that asks leaves itself out if its part is finished.
-- A role is looked up in the objective first, then in the team library. Without `task` it keeps the one it has. `model` (and `effort`) asks for another model, for example `"model":"gpt-6.3-astra"` for a step that has to hear something. The step then has no fallback models, and waits if that model has no quota. A role found in neither needs `mandate`, and may have `scope` and `job`.
+- A role is looked up in the objective first, then in the team library. Without `task` it keeps the one it has. `model` (and `effort`) asks for another model, for example `"model":"gpt-6.3-astra"` for a step that has to hear something. A step that listens and has a model that can hear keeps it if the one named cannot (`mute` in the suggestion). The step then has no fallback models, and waits if that model has no quota. A role found in neither needs `mandate`, and may have `scope` and `job`.
 - `job` of a new role is one from the owner's list. If none fits, `jobKind` (`makes`, `checks`, `tests` or `researches`) and `jobFor` (when to use it, one sentence) describe a new one, which joins the list when he approves. Without `job`, it follows from the name and the scope. A known role keeps the job it has.
 - `"on":"Laptop"` binds a step to one computer, for work that can only be done there. A step keeps the computer it was bound to. If the name is unknown or the owner's exceptions speak against it, the step stays unbound and the reason is shown (`adrift`).
 - A role without a model gets the one that kind of role used last. If there is none, the owner chooses it.

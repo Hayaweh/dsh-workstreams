@@ -14,6 +14,14 @@ Give a role models that take over when its own has no quota left. The first on t
 
 A session that is cut off in the middle waits for its own model, because only that session knows what it did. Without fallback models, Workstreams never swaps your choice for another model.
 
+## Models that can hear
+
+Some models can listen to a recording. Workstreams looks up which ones once a day in OpenRouter's public list. They also need a tool on your main computer that plays sound to them. DSH does not bring one, so it has to come from a plugin.
+
+- **A step that has to listen** runs on your main computer, unless you choose another one for it.
+- **A model that cannot hear** checks sound by measuring: spectrogram, loudness, pitch, transitions. Its report lists what you should listen to.
+- **A report says that no sound arrived?** Switch that model off under **Settings → Models → Models that can hear**. Some accounts do not get sound, even if the model could hear.
+
 ## Which one is best?
 
 See what each model really delivers for you under [Role statistics](Timeline-and-statistics.md#role-statistics).

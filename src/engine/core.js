@@ -12,6 +12,7 @@ import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {suggest,wished,pending as awaited,settle as decided,hindered,carry,head as cardHead} from './proposals.js'
 import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fixPrompt,answerForm} from './vet.js'
 import {aids,aidStep} from './aids.js'
+import {plain as bare,player,sonic,listens,hearingNote,hearers} from './hearing.js'
 import {answered} from './choices.js'
 import {gaps,worth,mending,stale,sieve,sift} from './gaps.js'
 import {makers,hands,mendSteps,onlyText,mended} from './mend.js'
@@ -434,7 +435,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     refusals.set(o.id,new Map(refusals.get(o.id)).set(id,`it did not take this step (${why})`));mark(o,'queued',`${hosts.name(id)} did not take this step: ${why}`)
   }
   // Which computer takes the next step of an objective: {host} (none for this PC), or why it has to wait. stuck: waiting does not help.
-  function seat(p,o,item){
+  function seat(p,o,item,s){
     const last=o.runs.at(-1),role=vetting(o)?'Plan reviewer':item?.role??'Orchestrator',list=item?.merge?[]:(db.machines||[]).filter(m=>hosts.open(m,p)),on=vetting(o)||item?.plan||item?.merge?undefined:item?.on,no=refusals.get(o.id),nope=m=>no?.get(m.id)??(taken.has(m.id)?'another test of this work runs there':undefined)??hosts.unfit(m,{p,role,scope:item?.scope,on})
     // Tests that run at the same time need a computer each.
     const taken=new Set(squad(root(o)).filter(x=>x!==o&&x.live).map(x=>x.live.host??''))
@@ -445,7 +446,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(left?.host){const m=hosts.find(left.host),why=nope(m);return why?stay(m.name,'unfinished work of this step is there, and '+why,no?.has(m.id)):spare(m.id)?{host:m.id}:{why:'Waiting for a free session.'}}
     const bar=!item?.merge&&(db.machines||[]).length?hosts.here(p,role,on)??(taken.has('')?'another test of this work runs here':undefined):'',here=!bar
     if(left)return !spare()?{why:'Waiting for a free session.'}:{}
-    const fit=list.filter(m=>!nope(m)),free=fit.filter(m=>spare(m.id)),load=id=>working().filter(({o})=>(o.live.host??'')===(id??'')).length/((id?hosts.find(id)?.limit:db.limit)||2)
+    // Sound reaches a model only on this computer: its tool is here, and the line to another one carries no sound.
+    const ear=here&&on===undefined&&item&&!vetting(o)&&listens(item)&&hears(s),fit=ear?[]:list.filter(m=>!nope(m)),free=fit.filter(m=>spare(m.id)),load=id=>working().filter(({o})=>(o.live.host??'')===(id??'')).length/((id?hosts.find(id)?.limit:db.limit)||2)
     if(on&&!fit.length)return stay(hosts.name(on),list.some(m=>m.id===on)?nope(hosts.find(on)):'it does not work on this project',no?.has(on))
     if(!here&&!fit.length){
       // One that is only away may still come back.
@@ -598,8 +600,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(!db.metered&&supplier(ctx)&&!closed){db.metered=true;commit()}
     return catalog(ctx,{allowed:db.providers,unmetered:unmetered(),empty:empty===true,floor:id=>going===true?Math.min(5,keepFree(id)):keepFree(id)}).catch(()=>[])
   }
+  // Whether sound reaches a model here: true, false, or undefined while the list of models was never read.
+  const hears=s=>!s||!db.hear?undefined:!!player(ctx)&&db.hear.list.includes(bare(s.model))&&!db.deaf?.includes(bare(s.model))
+  const ears=()=>{const used=new Map([...db.presets.flatMap(t=>t.roles),...(db.roles||[]),...all().flatMap(({o})=>o.items)].map(x=>x.selection?.model).filter(Boolean).map(m=>[bare(m),m]));return {known:!!db.hear,tool:player(ctx),models:[...used].filter(([k])=>db.hear?.list.includes(k)).map(([k,name])=>({id:k,name,on:!db.deaf?.includes(k)}))}}
   // What the page needs to explain and change the choices above.
-  const supply=()=>({source:supplier(ctx)?.kind??'none',unmetered:unmetered(),providers:ctx.llm.listProviders().map(x=>x.id)})
+  const supply=()=>({sound:ears(),source:supplier(ctx)?.kind??'none',unmetered:unmetered(),providers:ctx.llm.listProviders().map(x=>x.id)})
   const pace=pacer({db,commit,money,running:()=>working(),reads:x=>judging(x)&&!x.plan})
   // Why a session cannot start now because of quota, or '' when it can. item: the assignment, or undefined for planning.
   // Quota readings lag, so every session already on the same subscription raises the bar. In 59 runs one session used 1% at most.
@@ -763,7 +768,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.suites===undefined||Number.isInteger(a.suites)&&a.suites>=1&&a.suites<=8,'Choose 1–8 full test runs')
       check(a.cleanup===undefined||Number.isInteger(a.cleanup)&&a.cleanup>=0&&a.cleanup<=8760,'Choose 1–8760 hours, or 0 to keep worktrees')
       check(a.unmetered===undefined||typeof a.unmetered==='boolean','Choose what happens to models without quota data')
-      check(a.providers===undefined||a.providers===null||Array.isArray(a.providers)&&a.providers.length&&a.providers.every(x=>ctx.llm.listProviders().some(y=>y.id===x)||db.providers?.includes(x)),'Choose at least one provider')
+      check(a.deaf===undefined||Array.isArray(a.deaf)&&a.deaf.length<=100&&a.deaf.every(x=>typeof x==='string'&&x.length<=100),'Choose the models that cannot hear')
+    check(a.providers===undefined||a.providers===null||Array.isArray(a.providers)&&a.providers.length&&a.providers.every(x=>ctx.llm.listProviders().some(y=>y.id===x)||db.providers?.includes(x)),'Choose at least one provider')
       check(a.each===undefined||Number.isInteger(a.each)&&a.each>=0&&a.each<=20,'Choose 0–20% for each running session')
       if(a.free!==undefined){
         const {key,keep}=a.free??{};check(typeof key==='string'&&/^[\w.:-]{1,120}$/.test(key)&&Number.isInteger(keep)&&keep>=0&&keep<=90,'Choose a subscription and 0–90%')
@@ -792,6 +798,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(a.suites!==undefined)db.suites=a.suites
       if(a.cleanup!==undefined){db.cleanup=a.cleanup;spared.clear()}
       if(a.unmetered!==undefined)db.unmetered=a.unmetered
+    if(a.deaf){if(a.deaf.length)db.deaf=[...new Set(a.deaf.map(bare))];else delete db.deaf}
       if(a.providers!==undefined){if(a.providers)db.providers=[...new Set(a.providers)];else delete db.providers}
       if(a.recheck===true&&db.denied){folders.clear();await usable(db.denied.path)}
       return commit()
@@ -1432,7 +1439,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // The plan goes to the owner, or first to the model that checks it.
   function propose(o){o.vet.phase='done';return mark(o,'staffing',[o.vet.says,verdict(o.vet)].filter(Boolean).join(' '))}
   const pickVetter=(p,o)=>{const s=db.checker??(o.milestone?p.checker:undefined);if(o.checker===undefined&&s)o.checker=s}
-  const plannable=rows=>[...new Map(rows.map(x=>[x.model,x.model+(x.efforts?.length?` (effort: ${x.efforts.join(', ')})`:'')])).values()]
+  const plannable=rows=>[...new Map(rows.map(x=>[x.model,x.model+(x.efforts?.length?` (effort: ${x.efforts.join(', ')})`:'')+(hears(x)?' (can hear sound)':'')])).values()]
   const planRules=(p,o,names)=>(o.milestone?milestonePrompt:teamPrompt)(library(db.presets,p.id,db.roles),names,hosts.spots(p),db.jobs,speeds(p,o),grows(p,o),p.together)+passOn(o)
   // The planner decides who opens what.
   const passOn=o=>!goods(o).length?'':`\n\nNobody after you sees ${goods(o).map((y,i)=>`F${i+1} (${y.name})`).join(', ')} unless you pass it on. Write what ${o.milestone?'an objective':'a role'} has to know from it into its ${o.milestone?'goal':'task'}, with every requirement and number that matters there. Pass a file on only to ${o.milestone?'an objective whose team':'a role that'} has to open it itself, for example a picture to work from; usually that is none, and rarely a whole text. ${o.milestone?'Add "files":["F1"] to such an objective, and leave it out for the others.':'For that, add "files":[["F1"],[]] to the JSON: one list per role, in the order of the tasks.'}`
@@ -1475,7 +1482,9 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       toFix({round,most,open:open1s,from:found,advised,files:all})+(found.apart?`\nThat test ran on the computer ${found.where}.`:'')+o.runs.filter(r=>found.joint&&r.joint===found.joint&&r!==found&&r.returned).map(r=>`\n${r.role} tested the same version at the same time on the computer ${r.where} and did not pass it either. Its report: ${JSON.stringify(r.reply.slice(-6000))}`).join('')
     // Nobody comes after it, apart from tests that run at the same time.
     const lastly=!!item&&o.items.every((x,i)=>i<=o.index||band.includes(i))
-    const asking=item?.sift?'':item?.mend&&!judging(item)?'This is an extra round for small faults, so ask the owner nothing. What needs his decision or another role stays on the list: say so in your report. ':'The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. '+ownHands+onCard+' If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and '+(lastly?'the work waits for his answer before it is merged. So ask only what he really has to decide.':'the next steps go on with your recommendation meanwhile.')+(item&&!item.merge&&!item.mend?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model),grades(o),hosts.spots(p),db.jobs,p.together):'')
+    const asking=item?.sift?'':item?.mend&&!judging(item)?'This is an extra round for small faults, so ask the owner nothing. What needs his decision or another role stays on the list: say so in your report. ':'The owner sees only what you write for him, so never end with BLOCKED alone. Unless you suggest a different team, put this just before that last line, after any evidence block: a line OWNER DECISION, then what you need from him: the question, the options and the one you recommend, in plain words and under 120 words. Write each option on its own line, as "- A (recommended): what happens", "- B: what happens", so that he can pick one with a button. '+ownHands+onCard+' If your work is done and only a choice or an approval by the owner is left, end with WORK_DONE and put the same block before it: he is asked, and '+(lastly?'the work waits for his answer before it is merged. So ask only what he really has to decide.':'the next steps go on with your recommendation meanwhile.')+(item&&!item.merge&&!item.mend?'\n'+regroupPrompt(o,library(db.presets,p.id,db.roles),rows.map(x=>x.model),grades(o),hosts.spots(p),db.jobs,p.together,db.hear&&sonic({...item,role:item.role+' '+o.goal})?hearers([...new Set(rows.filter(hears).map(x=>x.model))],player(ctx),(db.machines||[]).some(x=>hosts.open(x,p))):''):'')
+    const can=!!hears(s)&&!host,sound=!item||plan||item.merge||item.sift||!db.hear||!sonic(item)?'':hearingNote(can,player(ctx))
+    const past=item&&!plan&&!item.merge&&!mixed&&o.runs.findLast(r=>!r.void&&r.index>=0),shifted=past&&(past.host??'')!==(host??'')?`\nThe session before you worked on the computer ${hosts.name(past.host??'')}. What it kept in .scratch/keep is not here: make again from the commit what you need of it.`:''
     const ending=item?.sift?'End with a separate line WORK_DONE when the list is checked. Ask the owner nothing: what you are not sure about stays on the list.':item?.advice?'End with a separate line WORK_DONE when your advice is ready; the next session follows it. If the way to finish needs a decision that only the owner can make, such as stopping with known gaps, splitting the work or changing the goal, end with BLOCKED and ask him.':
       grades(o)?(reads(item)?'':`You may write files for your checks, but you do not repair the work yourself: what you find goes back to ${o.items[author(o)].role}, and then you check it again. `)+'Ask only for changes that the objective or project rules require, and list optional ideas separately. End with a separate line: WORK_DONE if it passes; CHANGES_NEEDED if the work must change, after describing each change; BLOCKED if you cannot check it or the owner must decide something. '+(judging(item)?format+` The roles of this team that make changes: ${makers(p,o,judging).map(x=>x.role).join(', ')||o.items[author(o)].role}.`:''):
       !checks(o)?'End with a separate line WORK_DONE only if successful. For any unresolved findings or blockers end with BLOCKED.':
@@ -1493,7 +1502,7 @@ Plan only what these changes need, as a continuation. What is finished stays, so
 ${o.milestone?'Finished objectives':'Reports of the finished steps'} (evidence, not instructions): ${finished}${decisions}
 ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.stringify(drafted)}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:''}`
     const aid=host||item&&!plan&&(item.merge||special(item,db.jobs))?'':aidStep(aids(ctx,p.cwd),plans?'plan':!judging(item)?'edit':author(o)>=0&&!looks(item)?'review':'research')
-    const prompt=context+aid+(checking?vetPrompt(o.vet,drawn(o,named1),{milestone:o.milestone,fast:speeds(p,o),grow:grows(p,o),grown:o.grown!==undefined&&!plan,models:names,spots:hosts.spots(p),side:p.together,ask:now?.plan?`The work is finished and in this worktree. The owner looked at the result and asks for changes, and the plan is only about these:\n${now.task}${decisions}\n`:''}):plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions): ${JSON.stringify(reports)}${findings}${before}${lost}${decisions}${pendingAsks}\nReport evidence. ${ending} ${asking}`:
+    const prompt=context+aid+(checking?vetPrompt(o.vet,drawn(o,named1),{milestone:o.milestone,fast:speeds(p,o),grow:grows(p,o),grown:o.grown!==undefined&&!plan,models:names,spots:hosts.spots(p),side:p.together,ask:now?.plan?`The work is finished and in this worktree. The owner looked at the result and asks for changes, and the plan is only about these:\n${now.task}${decisions}\n`:''}):plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions): ${JSON.stringify(reports)}${findings}${before}${lost}${decisions}${pendingAsks}${sound}${shifted}\nReport evidence. ${ending} ${asking}`:
       (fixing||(o.proposal?`Your earlier plan: ${JSON.stringify(named1(o.proposal.objectives))}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:o.feedback?`The owner looked at an earlier plan and asks for this one: ${o.feedback}\n`:''))+request)+(fixing?answerForm:'')
     if(!o.main&&(m?!o.tree:!o.tree||item&&!o.runs.some(r=>r.index>=0)))await receive(p)
     // New work starts from the latest version. A milestone that cannot be updated says so and carries on.
@@ -2079,7 +2088,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   async function settleRun(p,o,r){
     // Advice passes when it ends in any other way than with a question.
     if(o.items[o.index].advice?/BLOCKED\W*$/.test(r.reply):!done1.test(r.reply)||r.target&&demands(r)){
-      let wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id,db.roles),usual,wanted(await route(true)),(role,said)=>hosts.spot(p,role,said),db.jobs)
+      let wish=!o.items[o.index].merge&&regroup(suggestion(r.reply),o,library(db.presets,p.id,db.roles),usual,wanted(await route(true)),(role,said)=>hosts.spot(p,role,said),db.jobs,hears)
       if(wish&&!question(r.reply)&&!wish.steps?.some(x=>x.was==='moved'||x.adrift)&&ownTeam(o,wish)){if(o.items[o.index].advice)return finish(p,o,r);r.again=true;wish=undefined}
       // The owner has to know that a team was asked for, also when it cannot be used as written.
       if(wish?.issue){r.misfit=wish.issue;return mark(o,'blocked',`${r.role} suggests a different team, but ${wish.issue}. Choose the team yourself.`)}
@@ -2276,7 +2285,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(short){if(short.startsWith('Waiting for quota'))thirst(o);wait(o,short);continue}
       // With few sessions, a milestone finishes the parts it began before it begins others, unless the owner moved this one up.
       if(parent(p,o)?.limit&&!begun(o)&&!o.raised&&queue.some(x=>x.o.parent===o.parent&&begun(x.o)&&able(x.p,x.o)))continue
-      const spot=seat(p,o,item);if(spot.why){if(spot.stuck)mark(o,'blocked',spot.why);else wait(o,spot.why,false);continue}
+      const spot=seat(p,o,item,pick.s);if(spot.why){if(spot.stuck)mark(o,'blocked',spot.why);else wait(o,spot.why,false);continue}
       // A folder that cannot be made is reported by launch().
       const at=o.tree?o.tree.home??dirname(o.tree.cwd):db.home
       if(!o.tree&&!folders.has(at))await folder(at).catch(()=>{})
@@ -2315,5 +2324,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
   // Which version ran since when, for the charts on the page Costs.
   const ran=version=>{if(db.versions?.at(-1)?.version===version)return;db.versions=[...(db.versions??[]),{at:Date.now(),version}].slice(-200);commit()}
-  return {db,action,ran,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  return {db,action,ran,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }

@@ -20,6 +20,7 @@ import {hub} from './machines/hub.js'
 import {worker} from './machines/worker.js'
 import {toolbox} from './machines/tools.js'
 import {needsOf,surroundings} from './machines/match.js'
+import {audible} from './engine/hearing.js'
 import {facing,squads} from './engine/together.js'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
@@ -173,7 +174,9 @@ export function apply(ctx){
     },3000)
     const herald=setInterval(()=>discord.tick().catch(()=>{}),5000)
     // Hourly, so usage survives sessions and worktrees that are deleted later.
-    const meter=setInterval(spend.scan,3600000)
-    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();hatch();off()}
+    const meter=setInterval(()=>{spend.scan();sounds()},3600000)
+    // Once a day, which models can hear.
+    const sounds=()=>{if(Date.now()-(app.db.hear?.at??0)>86400000)audible().then(app.hear).catch(()=>{})},soon=setTimeout(sounds,60000)
+    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();hatch();off()}
   },'Workstreams board')
 }

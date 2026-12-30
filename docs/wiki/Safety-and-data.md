@@ -26,7 +26,7 @@ An update runs the code of the repository it comes from with your rights. Follow
 | **Discord**, if connected | Messages, as much as you [allow](Discord.md#what-the-channel-shows) |
 | **Your Git remotes**, if syncing is on | Your commits |
 | **The Workstreams repository** | A check for updates every two minutes, unless you turn it off |
-| **openrouter.ai** | A request for public model prices, for the page Costs |
+| **openrouter.ai** | A request for the public list of models, once a day: their prices, and which can hear |
 
 ## Where your data is
 

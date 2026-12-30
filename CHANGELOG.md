@@ -2,6 +2,22 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.11.3 - 2026-12-30
+
+### New
+
+- **Workstreams knows which models can hear.** It looks this up once a day in OpenRouter's public list and tells it to planners and to sessions that work with sound. Sound does not reach a model on your account? Switch it off under **Settings → Models → Models that can hear**.
+
+### Better
+
+- **Models that cannot hear review sound by measuring.** They use spectrograms, loudness, pitch and transitions, never claim to have listened, and list what you should listen to yourself.
+- **Steps that listen run on this computer.** Sound cannot reach a model on another one yet. You can still choose a computer for a step yourself.
+- **A session that changes computers is told so.** It knows that files which the step before kept there are missing here, and makes them again.
+
+### Fixed
+
+- **A listening step is not moved to a model that cannot hear.** Sessions guessed which model could, and named the wrong one. The step now keeps its model, and the card tells you when a model cannot hear.
+
 ## 0.11.2 - 2026-12-30
 
 ### Better

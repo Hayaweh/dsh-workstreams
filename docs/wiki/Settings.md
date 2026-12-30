@@ -23,6 +23,7 @@ These are the settings for everything. Each [project](#project-settings) has its
 - **Default plan reviewer:** the model that checks plans, if you want one
 - **Providers:** which ones may be used
 - **Models without quota data:** whether they are offered
+- **Models that can hear:** switch one off if sound does not reach it ([more](Models.md#models-that-can-hear))
 - **Limits:** opens the limits on the page Quota
 
 More under [Models](Models.md).
