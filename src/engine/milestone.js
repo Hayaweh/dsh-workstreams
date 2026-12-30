@@ -19,11 +19,20 @@ const fresh='{"name":"team name","useFor":"when to use this team","roles":[{"rol
 
 const named='"models":[{"team":"team name","role":"role title","model":"model ID","effort":"only if the owner names one"}]'
 
-export const teamPrompt=(teams,models=[],spots='',jobs,fast)=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Choose the team for this objective and write one assignment per role.${areas(jobs).length?' If it needs both work that belongs to one job alone and other work, define a new team that has roles for both.':''}
+export const teamPrompt=(teams,models=[],spots='',jobs,fast,grow)=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Choose the team for this objective and write one assignment per role.${areas(jobs).length?' If it needs both work that belongs to one job alone and other work, define a new team that has roles for both.':''}
 ${rules(teams,models,jobs)}${fast?`\nThe owner wants short ways in this project. "checkpoint":false leaves out the role of the team that tests, usually QA: the review alone decides, with the tests for what changed. Use it for a change that stays within its own part. Use "checkpoint":true if other work rests on it, if it touches many parts, or if only trying it out shows whether it works. Write an assignment for every role of the team in both cases.`:''}${bind(spots)}
 ${asksPoints('the whole objective')}
-Reply ONLY with JSON: {"team":"library team name",${fast?'"checkpoint":false,':''}"done":["a result that can be checked"],"tasks":["specific assignment and acceptance criteria, one per role in the team's order"],${named}}. For a new team (1–12 roles): {"newTeam":${fresh},"done":["..."],"tasks":["..."],"models":[]}.`
+Reply ONLY with JSON: {"team":"library team name",${fast?'"checkpoint":false,':''}"done":["a result that can be checked"],"tasks":["specific assignment and acceptance criteria, one per role in the team's order"],${named}}. For a new team (1–12 roles): {"newTeam":${fresh},"done":["..."],"tasks":["..."],"models":[]}.${grow?`\n${growing}`:''}`
 
+// One objective that is really several can become a milestone before anything is built.
+const growing='There is one exception to this form. If this objective is really several pieces of work that different teams could do side by side, each in files of its own, or if it is far too big for a few sessions, do not squeeze it into one team. Reply ONLY with {"milestone":true,"why":"what the pieces are, in plain words for the owner, under 50 words"} instead. You then get the rules for a milestone and plan it here, with what you know already. Do this only if it is worth it: every piece gets a team, a review and a merge of its own. What one session builds in about an hour, or what has to be tuned as a whole, stays one objective.'
+/** Whether the planner of one objective wants a milestone instead. planned: it gave the objectives right away. */
+export function grown(reply){
+  let v;try{v=parse(reply)}catch{return}
+  if(!v||Array.isArray(v)||v.team||v.newTeam||v.tasks)return
+  const planned=Array.isArray(v.objectives)&&v.objectives.length>0
+  if(planned||v.milestone===true)return {planned,why:typeof v.why==='string'?v.why.replace(/\s+/g,' ').trim().slice(0,400):''}
+}
 /** The most objectives in one plan for speed. The owner sets it for each project, and fast is that number. */
 export const usualMost=25
 const atMost=fast=>typeof fast==='number'?fast:usualMost

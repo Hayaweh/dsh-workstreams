@@ -1,7 +1,7 @@
 // Split for speed: short chains, a review everywhere, and QA only at the checkpoints.
 import assert from 'node:assert/strict'
 import {engine,suiteBy} from '../src/engine/core.js'
-import {milestonePrompt,teamPrompt,proposal,approved,staffing,flow,slow} from '../src/engine/milestone.js'
+import {grown,milestonePrompt,teamPrompt,proposal,approved,staffing,flow,slow} from '../src/engine/milestone.js'
 import {vetPrompt,unvetted} from '../src/engine/vet.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -28,6 +28,11 @@ const x=(id,after=[],more={})=>({id,goal:'Goal '+id,after,team:'Full',tasks:['bu
   // One objective alone
   const one=(checkpoint,fast=true,team='Full')=>staffing(JSON.stringify({team,checkpoint,tasks:['a','b','c']}),lib,undefined,[],undefined,undefined,fast).items.map(y=>y.role).join();assert.equal(one(false),'Engineer,Reviewer');assert.equal(one(true),'Engineer,Reviewer,QA');assert.equal(one(false,false),'Engineer,Reviewer,QA');assert.equal(one(false,true,'Bare'),'Engineer,QA')
   assert.equal(suiteBy({items:[E,R],light:true},R),false);assert.equal(suiteBy({items:[E,R]},R),true)
+  // One objective that is really several
+  assert.deepEqual(grown('{"milestone":true,"why":"Two\\n pages"}'),{planned:false,why:'Two pages'});assert.equal(grown(plan(x('1'))).planned,true)
+  for(const s of ['{"team":"Full","tasks":["a"],"milestone":true}','{"milestone":false}','{"objectives":[]}','[]','no JSON',''])assert.equal(grown(s),undefined,s)
+  assert.match(teamPrompt(lib,[],'',undefined,true,true),/"milestone":true/);assert.doesNotMatch(teamPrompt(lib,[],'',undefined,true),/"milestone":true/)
+  assert.match(vetPrompt(unvetted(''),[],{fast:true,grow:true}),/can turn it into a milestone/);assert.match(vetPrompt(unvetted(''),[],{milestone:true,grown:true}),/turned one objective into/)
   // What the planner and the plan reviewer are told
   const fast=milestonePrompt(lib,[],'',undefined,true),usual=milestonePrompt(lib);assert.match(fast,/1–25 objectives/);assert.match(fast,/longest chain/);assert.match(fast,/"checkpoint":false/);assert.match(usual,/1–10 objectives/);assert.match(usual,/Do not split only to have more parts/);assert.doesNotMatch(usual,/checkpoint|"chain"/);assert.match(teamPrompt(lib,[],'',undefined,true),/"checkpoint":false/);assert.doesNotMatch(teamPrompt(lib),/checkpoint/)
   assert.match(vetPrompt(unvetted(''),[],{milestone:true,fast:true}),/on purpose/);assert.doesNotMatch(vetPrompt(unvetted(''),[],{milestone:true}),/on purpose/)
@@ -79,8 +84,21 @@ try{
   assert.equal(get(z).live.role,'Engineer');assert.match(last(),/QA does that once/);put(z,'z.txt');await turn(z,'Joined\nWORK_DONE');await turn(z,'Good\nWORK_DONE');assert.equal(get(z).live.role,'QA');assert.match(last(),/You are the one who runs the full test suite/)
   // The planner may keep a chain, and is not asked twice
   await act('plan',null,{goal:'Chain',selection:claude,milestone:true});const c=by('Chain').id,line=plan(x('1'),x('2',['1']),x('3',['2']));await ticks();await turn(c,line);assert.ok(get(c).live);await turn(c,line);assert.equal(get(c).state,'staffing')
+  // Planned as one objective, but it is several: the same session plans the milestone
+  const two=plan(x('A',[],{goal:'Left page'}),x('B',[],{goal:'Right page'}),x('Z',['A','B'],{goal:'Both pages'})),ask='{"milestone":true,"why":"Two pages that share nothing"}',single=JSON.stringify({team:'Quick',tasks:['build','review']})
+  await act('plan',null,{goal:'Pages',selection:claude});const g=by('Pages').id;await ticks();assert.match(last(),/There is one exception/);const sid=get(g).live.sid
+  await turn(g,ask);assert.equal(get(g).live?.sid,sid,'the same session goes on');assert.equal(get(g).milestone,true);assert.match(last(),/Yes, make this a milestone[\s\S]*1–40 objectives/);assert.match(get(g).note,/makes this a milestone/)
+  await turn(g,two);assert.equal(get(g).state,'staffing');assert.equal(get(g).proposal.objectives.length,3);assert.match(get(g).note,/made this a milestone: Two pages that share nothing\. Review/);assert.equal(get(g).items.length,0)
+  // The owner wants it as one after all. The planner is not offered the choice again
+  await assert.rejects(act('replan',g,{milestone:true,selection:claude}),/has not started/);await act('replan',g,{milestone:false,selection:claude,feedback:'Keep it small'});assert.equal(get(g).milestone,undefined);await ticks();assert.doesNotMatch(last(),/There is one exception/);assert.match(last(),/asks for this one: Keep it small/)
+  await turn(g,single);assert.equal(get(g).state,'staffing');assert.equal(get(g).items.length,2);assert.equal(get(g).proposal,undefined)
+  // And the other way round, then it runs like any milestone
+  await act('replan',g,{milestone:true,selection:claude});assert.deepEqual([get(g).milestone,get(g).items.length,get(g).from],[true,0,undefined]);await ticks();assert.match(last(),/1–40 objectives/);await turn(g,two);assert.doesNotMatch(get(g).note,/made this a milestone/);await act('approveMilestone',g,get(g).proposal);await ticks()
+  assert.ok(by('Left page').live&&by('Right page').live);assert.equal(by('Left page').parent,g);await assert.rejects(act('replan',by('Left page').id,{milestone:true,selection:claude}),/still active/)
+  // Objectives given right away count, with a second opinion too
+  await act('plan',null,{goal:'Direct',selection:claude,checker:gpt});const d=by('Direct').id;await ticks();await turn(d,two);assert.equal(get(d).milestone,true);assert.equal(get(d).live?.role,'Plan reviewer');assert.match(last(),/turned one objective into this milestone/)
   // Off again: planned as before
-  await act('fast',null,{on:false});assert.equal(P().fast,undefined);assert.equal(P().most,40,'kept for the next time');await act('plan',null,{goal:'Usual',selection:claude,milestone:true});const u=by('Usual').id;await ticks();assert.match(last(),/1–10 objectives/);await turn(u,line);assert.equal(get(u).state,'staffing','a chain is fine here')
+  await act('fast',null,{on:false});assert.equal(P().fast,undefined);assert.equal(P().most,40,'kept for the next time');await act('plan',null,{goal:'Usual',selection:claude,milestone:true});const u=by('Usual').id;await ticks();assert.match(last(),/1–10 objectives/);await turn(u,line);assert.equal(get(u).state,'staffing','a chain is fine here');await act('plan',null,{goal:'Plain',selection:claude});await ticks();assert.doesNotMatch(last(),/There is one exception/)
   app.close();console.log('PASS a milestone for speed: asked for a better plan, QA only at the checkpoint')
 }finally{Date.now=now;rmSync(temp,{recursive:true,force:true,maxRetries:5})}
 process.exit(0)

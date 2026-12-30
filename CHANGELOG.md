@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.8.2 - 2026-12-30
+
+### New
+
+- **An objective that is too big can become a milestone.** With **Split for speed** on, the planner of a single objective can say that it is really several pieces of work. It then plans them as a milestone in the same session. That plan is approved like any other.
+- **You can switch it yourself, in every project.** A proposed team has **Too big for one objective?**, and a plan that was one objective before has **Plan it as one objective**. After that the planner does not suggest a milestone again.
+
 ## 0.8.1 - 2026-12-30
 
 ### New

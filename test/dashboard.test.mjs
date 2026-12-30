@@ -33,6 +33,7 @@ function render(){
     // And where he writes to a lead.
     if(x.type.name==='TalkBox'){const at=offset;offset=8000;walk(x.type(x.props));offset=at;return}
     // And what counts as done, which comes and goes with the plan.
+    if(x.type.name==='Grow'){const at=offset;offset=8200;walk(x.type(x.props));offset=at;return}
     if(x.type.name==='Counts'){const at=offset;offset=8100;walk(x.type(x.props));offset=at;return}
     // And the lists that draw only what is near the screen.
     if(x.type.name==='Rolls'){const at=offset;offset=6000+4*rolls++;Object.assign(x,x.type(x.props));offset=at}
@@ -486,6 +487,10 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     assert.doesNotMatch(page(),/Plan checked|still objects/);m.vet={phase:'done',done:2,by:'sample',points:[point('Too big','fixed')],hints:[]};assert.match(page(),/Plan checked/);assert.match(page(),/2 rounds, 1 point fixed/)
     m.vet.points.push(point('No test','open',{refused:true,note:'There is one'}));assert.match(page(),/still objects/);assert.match(page(),/The planner disagrees: +There is one/)
     m.vet={phase:'check',done:0,points:[],hints:[]};m.checker={provider:'other',model:'gone'};m.state='queued';assert.ok(render().some(x=>x.children[0]==='Show me the plan now'));assert.match(page(),/gone checks it before you get it/)
+    // One objective becomes a milestone, and the other way round
+    {const keep1={...m};m.grown='Two pages';m.state='staffing';delete m.vet;open();assert.ok(page().includes('This was one objective before.'));await render().find(x=>x.children?.[0]==='Plan it as one objective').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).milestone],['replan',false])
+      delete m.grown;open();assert.ok(!page().includes('This was one objective before.'));delete m.milestone;delete m.proposal;m.items=[{...role('Engineer','workspace edits',selection),task:'Do'}];open();assert.ok(page().includes('Too big for one objective?'));await render().find(x=>x.children?.[0]==='Plan it as a milestone').props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).milestone,sent.at(-1).selection],['replan',true,selection])
+      m.parent='other';open();assert.ok(!page().includes('Too big for one objective?'),'not for a part of a milestone');delete m.parent;for(const k of Object.keys(m))delete m[k];Object.assign(m,keep1);open()}
     // How much runs side by side, and which objectives do without QA
     {const kept=m.proposal;m.state='staffing';delete m.vet;const full=[role('Engineer','workspace edits',selection),{...role('Reviewer','read only',selection),kind:'check'},{...role('QA','read only',selection),kind:'test'}];m.proposal={fast:true,chain:'One thing is tuned',objectives:[{id:'A',goal:'One',after:[],team:'T',tasks:['a','b','try A'],light:true},{id:'B',goal:'Two',after:[],team:'T',tasks:['a','b','try B']},{id:'C',goal:'Three',after:['A','B'],team:'T',tasks:['a','b','try C']}],teams:[{name:'T',about:'',fresh:false,roles:full}]};m.runs=[{sid:'zz',index:-1,role:'Orchestrator',at:1,endedAt:2,reply:'{}'}];open();const lap=()=>words(render().find(x=>x.props?.className==='lap')).replace(/ +/g,' '),qa=n=>render().find(x=>x.props?.['aria-label']==='QA for objective '+n)
       assert.match(lap(),/3 objectives up to 2 at once longest chain 2 2 with QA/);assert.match(page(),/Why not more side by side/);const tries=n=>render().some(x=>x.props?.['aria-label']==='QA assignment '+n);assert.ok(!tries(1)&&tries(2));assert.equal(qa(3),undefined,'the last one always has QA');assert.equal(qa(1).props.value,'light');qa(1).props.onChange({target:{value:'qa'}});assert.ok(tries(1));qa(2).props.onChange({target:{value:'light'}});assert.ok(!tries(2));m.proposal=kept;m.runs=[];open()}
