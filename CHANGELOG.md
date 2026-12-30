@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.10.5 - 2026-12-30
+
+### Fixed
+
+- **A part of a milestone waits for your answer before it is merged.** If its last step asked "Do you approve this?" while other parts still had work, it was merged at once, and nobody acted on a "no". Now your answer goes back to the role that asked, and changes are made before the merge. Other parts go on meanwhile, only those that build on this one wait too.
+
 ## 0.10.4 - 2026-12-30
 
 ### New

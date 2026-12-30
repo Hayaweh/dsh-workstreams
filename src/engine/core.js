@@ -1735,8 +1735,6 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     if(!o.tree?.head)return
     try{o.clash=await clashes(p,o);delete o.unchecked}catch{o.unchecked=true}
   }
-  // Whether a step that has not started yet could still use an answer to this objective's question.
-  const later1=(p,o)=>!!parent(p,o)&&parts(p,parent(p,o)).some(x=>x!==o&&x.state!=='accepted'&&x.items.length>x.index+(x.live?1:0)&&!(x.state==='blocked'&&x.items.length===x.index+1))
   // Work that could not be fetched from another computer. After a restart it is tried once more by itself: the reason may be gone.
   const refetched=new Set()
   async function finish(p,o,r){
@@ -1752,7 +1750,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     }
     // The last step is done, but a question is open and nobody comes after it who could use the answer. So it is not finished yet.
     const end=o.items[o.index]
-    if(!o.milestone&&o.index===o.items.length-1&&!end.merge&&!end.plan&&!end.sift&&!r.settled&&!later1(p,o)){
+    if(!o.milestone&&o.index===o.items.length-1&&!end.merge&&!end.plan&&!end.sift&&!r.settled){
       const over=unanswered(p,o).filter(x=>x.sid!==r.sid).map(({sid,role,question})=>({sid,role,question}))
       if(over.length||question(r.reply)){r.over=over;return mark(o,'blocked',stopNote(r))}
     }

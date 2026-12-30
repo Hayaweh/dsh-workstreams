@@ -11,7 +11,7 @@ import {join} from 'node:path'
 const claude={provider:'anthropic',model:'opus'},gpt={provider:'openai',model:'astra'},F='```'
 const make=(role,scope,selection,more={})=>({role,mandate:'General '+role,scope,...(selection?{selection}:{}),...more})
 const feature=[make('Engineer','workspace edits',claude,{task:'build'}),make('Reviewer','read only',gpt,{task:'review'})],pair={name:'Pair',roles:feature.map(({task,...x})=>x)}
-const plan=(...tasks)=>JSON.stringify({team:'Pair',tasks}),split=(...goals)=>JSON.stringify({objectives:goals.map((goal,i)=>({id:String(i+1),goal,after:[],team:'Pair',tasks:['do','check']}))})
+const plan=(...tasks)=>JSON.stringify({team:'Pair',tasks}),split=(...goals)=>JSON.stringify({objectives:goals.map((x,i)=>{const [goal,...after]=[].concat(x);return {id:String(i+1),goal,after,team:'Pair',tasks:['do','check']}})})
 const root=realpathSync(tmpdir()),temp=mkdtempSync(join(root,'workstreams-changes-')),cwd=join(temp,'repo'),file=join(temp,'board.json'),trees=join(temp,'trees')
 const left={anthropic:90,openai:90},soon=new Date(Date.now()+90*3600000).toISOString(),win=leftPct=>({window:'7d',leftPct,resetsAt:soon})
 const sessions=new Map(),started=[];let app,n=0
@@ -81,16 +81,22 @@ try{
   await assert.rejects(act('approveMilestone',m,{...get(m).proposal,later:true}),/no longer available/);await act('approveMilestone',m,get(m).proposal);await ticks();assert.deepEqual(kids(),['Doors accepted','Lamps accepted','Oil running']);assert.deepEqual([get(m).state,get(m).index,get(m).proposal],['running',1,undefined]);assert.match(last(),/about the whole milestone\) The doors squeak/)
   assert.ok(existsSync(join(get(by('Oil').id).tree.cwd,'Doors.txt')),'starts from the finished milestone');await pass(by('Oil').id,'oil.txt');await ticks();assert.equal(get(m).state,'verification')
   await act('revise',m,{text:'More'});await ticks();await turn(m,split('Extra'));await act('keep',m);assert.deepEqual([get(m).state,get(m).proposal,kids().length],['verification',undefined,3]);await act('accept',m,{merge:true});assert.ok(existsSync(join(cwd,'oil.txt')))
-  // The last step of the last objective ends with a question: neither it nor the milestone is finished before the answer
+  // A question is still open after the last step of a part: it is not merged before the answer, whatever the others do
   {
-    const m=await start('House','Roof','Walls'),roof=by('Roof').id,walls=by('Walls').id
-    put(roof,'roof.txt');await turn(roof,'Built\nWORK_DONE');await turn(roof,'Good\nOWNER DECISION\nTiles or thatch? I recommend tiles.\nWORK_DONE');await ticks();assert.deepEqual([get(roof).state,get(roof).open.length],['accepted',1],'others still go on, so this does not hold them up')
-    put(walls,'walls.txt');await turn(walls,'Built\nWORK_DONE');await turn(walls,'Good\nOWNER DECISION\nWhite walls?\nWORK_DONE');await ticks();assert.deepEqual([get(walls).state,get(walls).asks.done,get(m).state],['blocked',true,'running'])
-    await act('decide',walls,{then:'retry',text:'Yes'});await ticks();assert.equal(get(walls).live.role,'Reviewer');await turn(walls,'Good\nWORK_DONE');await ticks()
-    // An answer that is still missing for the part merged earlier
-    assert.deepEqual([get(walls).state,get(m).state],['accepted','running']);assert.match(get(m).note,new RegExp('Answer the open question in '+get(roof).key));const n=get(m).history.length;await ticks();assert.equal(get(m).history.length,n)
+    const m=await start('House','Roof','Walls',['Paint','1']),roof=by('Roof').id,walls=by('Walls').id,paint=by('Paint').id,asks='Good\nOWNER DECISION\nDo you approve the roof?\nWORK_DONE'
+    put(roof,'roof.txt');await turn(roof,'Built\nWORK_DONE');await turn(roof,asks);await ticks();assert.deepEqual([get(roof).state,get(roof).asks.done,get(walls).live.role,get(paint).state],['blocked',true,'Engineer','waiting'],'the others go on, and what builds on it waits')
+    // Not approved: the review sends it back, and he is asked again about the new version
+    await act('decide',roof,{then:'retry',text:'No, it is too flat'});await ticks();assert.equal(get(roof).live.role,'Reviewer');assert.match(last(),/Do you approve the roof\?\) Answer: No, it is too flat/);await turn(roof,'Too flat\nCHANGES_NEEDED');assert.deepEqual([get(roof).live.role,roles(roof)],['Engineer',['Engineer','Reviewer','Engineer2','Reviewer2']])
+    put(roof,'steep.txt');await turn(roof,'Steeper\nWORK_DONE');await turn(roof,asks);await ticks();assert.deepEqual([get(roof).state,get(paint).state],['blocked','waiting'])
+    await act('decide',roof,{then:'next',text:'Approved'});await ticks();assert.deepEqual([get(roof).state,get(paint).live.role],['accepted','Engineer']);assert.ok(existsSync(join(get(paint).tree.cwd,'steep.txt')))
+    // Asked by an earlier role: the review was told not to ask it again
+    put(walls,'walls.txt');await turn(walls,'Built\nOWNER DECISION\nWhite walls?\nWORK_DONE');await turn(walls,'Good\nWORK_DONE');await ticks();assert.deepEqual([get(walls).state,get(walls).asks.done,get(walls).asks.question],['blocked',true,'White walls?'])
+    await act('decide',walls,{then:'retry',text:'Yes'});await ticks();assert.equal(get(walls).live.role,'Reviewer');await turn(walls,'Good\nWORK_DONE');await ticks();assert.equal(get(walls).state,'accepted')
+    // He went on without the review, and a question from before it is still open: the milestone waits for that answer
+    put(paint,'paint.txt');await turn(paint,'Painted\nOWNER DECISION\nGloss or matt?\nWORK_DONE');await turn(paint,'No light here\nOWNER DECISION\nGo on without a look?\nBLOCKED');await act('overrule',paint);await ticks()
+    assert.deepEqual([get(paint).state,get(paint).open.length,get(m).state],['accepted',1,'running']);assert.match(get(m).note,new RegExp('Answer the open question in '+get(paint).key));const n=get(m).history.length;await ticks();assert.equal(get(m).history.length,n)
     await act('pause',m);await act('continue',m);await ticks();assert.equal(get(m).state,'running')
-    await act('reply',roof,{sid:get(roof).open[0].sid,text:''});await ticks();assert.equal(get(m).state,'verification')
+    await act('reply',paint,{sid:get(paint).open[0].sid,text:''});await ticks();assert.equal(get(m).state,'verification')
     // Files with a request for changes are added to those that are there, and marked as new for the planner
     const file=(n,s='x')=>app.attach(n,Buffer.from(s)),old=file('old.txt'),fresh=file('fresh.png'),more=file('more.png');await act('files',m,{files:[old]});await act('revise',m,{text:'Look at this',files:[fresh]});await ticks()
     assert.deepEqual(get(m).files.map(x=>x.name),['old.txt','fresh.png']);assert.match(last(),/F1: .*old\.txt \(1 bytes\)\n/);assert.match(last(),/F2: .*fresh\.png \(1 bytes\), new with this request for changes/)
