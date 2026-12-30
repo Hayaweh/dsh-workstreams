@@ -26,6 +26,7 @@ import {userInfo} from 'node:os'
 import {alone} from '../machines/hub.js'
 import {renamed} from '../open.js'
 import {tip} from '../machines/copy.js'
+import {stilled as own,laid,takes} from './places.js'
 import {squad,squads,root,mates,twin,hydrate,half,fold,without,disband,putBy,alongside,paired} from './together.js'
 
 export {quota,forecast,catalog} from '../quota/quota.js'
@@ -359,7 +360,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Nor in a project that is paused.
   const held=(p,o)=>{if(p.rest||o.main?.state==='paused')return true;const m=parent(p,o);return !!m&&(['paused','blocked'].includes(m.state)||!!m.items[m.index])}
   // m.limit: how many sessions a milestone runs at once, within the limit for everything. Returns the milestone that is at its limit.
-  const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].flatMap(squad).filter(x=>x.live&&!x.dry&&!laid(p,x)).length>=m.limit?m:undefined}
+  const full=(p,o)=>{const m=o.milestone?o:parent(p,o);return m?.limit&&[m,...parts(p,m)].flatMap(squad).filter(x=>takes(p,x)).length>=m.limit?m:undefined}
   function complete(p,o,note){
     if(o.parent)return mark(o,'merging',note)
     if(o.milestone&&parts(p,o).some(x=>x.state!=='accepted'||unanswered(p,x).length))return mark(o,o.state==='paused'?'paused':'running',note)
@@ -389,10 +390,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(o.state==='paused')mark(o,'paused',note);else enqueue(o,note);return true
   }
   const live=()=>all().filter(({o})=>o.live)
-  // Paused at once by the owner (o.still, p.rest.now): this objective, its milestone or its project. Its session keeps its place in the work and goes on where it was.
-  const own=(p,o)=>!!(p.rest?.now||o.still||parent(p,o)?.still),homeOf=o=>db.projects.find(p=>p.objectives.includes(root(o))),laid=(p,o)=>!!o.live?.rested&&own(p,o)
-  // Sessions that take a place. One that waits for quota (o.dry) or was paused by itself keeps its session, but gives its place to other work.
-  const working=()=>live().filter(({p,o})=>!o.dry&&!laid(p,o))
+  const homeOf=o=>db.projects.find(p=>p.objectives.includes(root(o)))
+  const working=()=>live().filter(({p,o})=>takes(p,o))
   // One that may go on after such a pause counts again at once, so nothing new takes its place. It starts when fewer than the limit really work.
   const roomy=(p,o)=>{const up=list=>list.filter(x=>x.live&&!x.dry&&!x.live.rested),host=o.live.host??'',m=o.milestone?o:parent(p,o);return up(all().map(x=>x.o)).filter(x=>(x.live.host??'')===host).length<((host?hosts.find(host)?.limit:db.limit)||(host?1:2))&&!(m?.limit&&up([m,...parts(p,m)].flatMap(squad)).length>=m.limit)}
   const spare=id=>id?hosts.has(id)&&working().filter(({o})=>o.live.host===id).length<(hosts.find(id)?.limit||1):working().filter(({o})=>!o.live.host).length<(db.limit||2)

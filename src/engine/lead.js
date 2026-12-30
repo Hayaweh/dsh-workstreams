@@ -3,7 +3,8 @@
 import {gaps} from './gaps.js'
 import {told,pending} from './proposals.js'
 import {unlisted} from './rounds.js'
-import {facing,squads} from './together.js'
+import {facing} from './together.js'
+import {sessions} from './places.js'
 
 const cut=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s},line=(s,n=140)=>cut(String(s??'').replace(/\s+/g,' '),n)
 const title=o=>o.key+' '+cut(o.goal.trim().split('\n')[0],120),many=(n,one)=>n+' '+one+(n===1?'':'s')
@@ -23,12 +24,18 @@ function ended(r){
   return r.passed?'done':/CHANGES_NEEDED\W*$/.test(r.reply||'')?'asked for changes':/BLOCKED\W*$/.test(r.reply||'')?'blocked':r.reply?'reported':'no report'
 }
 
+/** How many sessions work, and how many places that leaves. Each computer has a limit of its own. */
+function busy(p,db,{working,paused,dry}){
+  const on=id=>working.filter(({o})=>(o.live.host??'')===id).length,far=(db.machines||[]).filter(m=>!m.off||on(m.id)),idle=[paused.length&&paused.length+' paused',dry.length&&many(dry.length,'session').replace(/ sessions?$/,'')+(dry.length===1?' waits':' wait')+' for quota'].filter(Boolean).join(', ')
+  return `Sessions now: ${working.filter(x=>x.p===p).length} working in this project. In all projects: ${on('')} of at most ${db.limit||2}${far.length?' on this PC':''}${far.map(m=>`, ${on(m.id)} of at most ${m.limit||1} on ${m.name}`).join('')}.${idle?` Also ${idle}${db.rest?'':', which take no place'}.`:''}`
+}
 /** ask(o): what the owner has to do for an objective, as {head,text}. */
 export function overview(p,{db,ask=()=>{},now=Date.now()}){
-  const list=p.objectives.map(facing),live=list.filter(o=>o.live),all=db.projects.flatMap(squads).filter(o=>o.live).length,due=new Map(list.map(o=>[o,!o.dry&&ask(o)]).filter(x=>x[1]))
+  const list=p.objectives.map(facing),now1=sessions(db),live=now1.working.filter(x=>x.p===p).map(x=>x.o),idle=[...now1.paused,...now1.dry].filter(x=>x.p===p).map(x=>x.o),due=new Map(list.map(o=>[o,!o.dry&&ask(o)]).filter(x=>x[1]))
   const step=o=>o.index>=0&&o.items.length?` · step ${o.index+1} of ${o.items.length}`:'',of=o=>{const m=upOf(p,o);return m?' · part of '+m.key:''}
-  return [`${p.name} (${p.key}), ${stamp(now)}. Sessions now: ${live.length} here, ${all} of at most ${db.limit||2} in all projects.`,db.rest?'The owner paused all work.':p.rest?'The owner paused this project. Nothing in it starts until he resumes it.':'',p.direction?'':'The project has no direction yet.',p.cards?.length?'\nYour proposals:\n'+told(p):'',
-    ...section('Working now',live.map(o=>`${title(o)}${of(o)}${step(o)} · ${o.live.role}, ${uses(o.live.selection)}, for ${span(now-o.live.at)}${o.dry?' · waits for quota':''}`)),
+  return [`${p.name} (${p.key}), ${stamp(now)}. ${busy(p,db,now1)}`,db.rest?'The owner paused all work.':p.rest?'The owner paused this project. Nothing in it starts until he resumes it.':'',p.direction?'':'The project has no direction yet.',p.cards?.length?'\nYour proposals:\n'+told(p):'',
+    ...section('Working now',live.map(o=>`${title(o)}${of(o)}${step(o)} · ${o.live.role}, ${uses(o.live.selection)}, for ${span(now-o.live.at)}`)),
+    ...section('Has a session that does not work now, and goes on later where it was',idle.map(o=>`${title(o)}${of(o)}${step(o)} · ${o.live.role}, ${uses(o.live.selection)} · ${now1.paused.some(x=>x.o===o)?'paused by the owner':'waits for quota'}`)),
     ...section('Waits for the owner',[...due].map(([o,x])=>`${title(o)}${of(o)} · ${x.head}: ${line(x.text,300)}`)),
     ...section('In the queue',list.filter(o=>o.state==='queued'&&!o.live).sort((a,b)=>(a.queuedAt||0)-(b.queuedAt||0)).map(o=>title(o)+of(o)+(o.note?' · '+line(o.note,200):''))),
     ...section('Milestones under way',list.filter(o=>o.milestone&&!['accepted','backlog'].includes(o.state)).map(o=>{const parts=partsOf(p,o),n=s=>parts.filter(x=>x.state===s);return `${title(o)} · ${states[o.state]??o.state}${parts.length?` · ${n('accepted').length} of ${parts.length} parts merged${parts.length>n('accepted').length?', open: '+parts.filter(x=>x.state!=='accepted').map(x=>x.key+' '+(states[x.state]??x.state)).join(', '):''}`:''}`})),

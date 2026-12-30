@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.11.6 - 2026-12-31
+
+### Better
+
+- **Code blocks have a Copy button**, in the chat with the lead and in reports. Blocks inside a numbered list are shown as blocks too.
+
+### Fixed
+
+- **The lead no longer counts paused sessions as working.** It thought that all places were taken while some were free. It now names the sessions that work, those that are paused and those that wait for quota, and counts each computer against its own limit.
+
 ## 0.11.5 - 2026-12-31
 
 ### New

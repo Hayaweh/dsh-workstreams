@@ -97,7 +97,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 
 ## Sessions and quota
 
-- The number of sessions at once is a setting, 2 at first.
+- The number of sessions at once is a setting, 2 at first. `src/engine/places.js` says which sessions take a place, for the scheduler and for what the lead reads.
 - The owner can pause one project (`rest` on the project: `at`, `now`), with the same two ways as everything. `held` keeps its queue back and `own` stops its sessions, so they give their places to other projects, and its quota share is divided among the rest. Once its sessions have stopped (`quiet`), what is about all projects leaves it out: board, timeline, agents, questions, Discord and the needs in the daily report. History and costs keep it. What the owner paused inside it stays paused when he resumes the project.
 - The owner can pause everything (`rest` on the board: `at`, `now`, `until`). With `now`, running turns are cancelled and their commands and test runs stopped, again whenever one wakes up. The sessions keep their places. Without it, they finish their step. Nothing new starts in either case, and a restart of DSH does not end it. On resuming, the same sessions are told to go on, one after the other. This does not count as a failure, and the time is not counted as work.
 - While a milestone takes in the project version (its own Integrator step), none of its objectives start, because each starts from the milestone's branch. The page says so (`joining` in `client.js`), as places may be free meanwhile.
