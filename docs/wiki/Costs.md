@@ -1,0 +1,23 @@
+The page **Costs** shows what your work would cost at API prices, per project, model and day. It needs no quota source. The amounts are estimates, not your bill.
+
+## Efficiency
+
+Did a change make the work cheaper? **Costs → Efficiency** shows it.
+
+![The cost per step for each day, with four changes and what each of them did](../images/efficiency.webp)
+
+1. Change one thing, for example the effort of a role.
+2. Press **+ Add change** and say what you did.
+3. After some days, read the verdict. It compares the time before and after, role by role, and says when the difference can be chance.
+
+**Cheaper steps are no gain if the work takes more of them,** or comes back more often. So the page shows that too.
+
+## Ideas
+
+Above the changes you may find ideas that would save tokens, such as tools no session used in two weeks. They are worked out from your own sessions, without asking a model. **Try it** says what to do; Workstreams does not change DSH's settings itself.
+
+## What usually costs the most
+
+- **Work that comes back.** A clear goal and a good list of what counts as done save more than a cheaper model.
+- **Large teams for small jobs.** Every role reads the project again.
+- **High effort everywhere.** Use it where the thinking happens.

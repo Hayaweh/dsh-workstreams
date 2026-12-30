@@ -1,0 +1,36 @@
+Let a laptop or a second PC take some of the sessions. Your main computer keeps the board, decides what starts, and merges. The others run the sessions they are given and send the work back.
+
+![The page Machines with several computers, what each is doing, and what each project needs](../images/machines.webp)
+
+More computers give you room for more builds and tests, not more quota. They need no sign-in: their sessions use the models of your main computer.
+
+## Add a computer
+
+1. Install DSH and Workstreams on it.
+2. On the main computer, open **Machines** and press **+ Add a computer**. You get a code that works for ten minutes.
+3. On the other computer, open **Machines → Let this PC work for another one** and paste the code.
+
+The other computer must be able to reach the main one, for example in your home network or through Tailscale.
+
+## Where work runs
+
+- **Workstreams checks what a project needs,** such as Node, .NET, Python, Godot or Blender, and gives a computer only work it has the tools for.
+- **Install** puts a missing tool on that computer, into a folder of its own. For others you get the command.
+- **Exceptions** are yours: a project or role never runs on a computer, or only on one.
+- **One step** can be bound to a computer under **Runs on**, for example a test that only makes sense on the laptop.
+
+Each computer has its own number of sessions at once. On that computer itself you decide two more things under **Machines**:
+
+- **Take new work:** turn it off when you need the computer yourself. What runs now goes on.
+- **Allow full access:** whether roles with [full access](Safety-and-data.md#full-access) may run there. Off at first.
+
+## Take the laptop with you
+
+Pause it on the page **Machines**, or just close it. Its sessions wait and go on when the contact is back. Do you need the work before that? **Go on elsewhere** continues from the last saved state.
+
+## Not possible yet
+
+- Projects with Git submodules
+- Opening a session that runs on another computer
+
+How the connection is protected: [Safety and data](Safety-and-data.md#other-computers).

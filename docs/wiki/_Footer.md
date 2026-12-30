@@ -1,0 +1,1 @@
+These pages are written in the [repository](https://github.com/Hayaweh/dsh-workstreams/tree/main/docs/wiki) and published from there. Changes made here are overwritten. Something wrong or missing? [Open an issue](https://github.com/Hayaweh/dsh-workstreams/issues).

@@ -1,0 +1,40 @@
+A reviewer names the version it checked, the tests it ran and what has to change. Reviewers never change the work themselves.
+
+![A review that asks for changes, with one finding to fix, one idea, the tests and the buttons to choose from](../images/review.webp)
+
+## What happens after a review
+
+- **Passed:** the next role starts, or the work waits for you to accept it.
+- **Changes needed:** the role that did the work fixes them, then the review runs again. All by itself.
+- **Still not right after a few rounds:** you decide. You can run one more round, continue anyway, or let another model try.
+
+The number of extra rounds is under **Settings → Work**, 2 at first.
+
+## No endless loops
+
+- **The same finding after two fixes?** An Adviser looks for another approach first. If that does not help, you decide.
+- **Many rounds?** After every five, an Adviser reads all findings together and says why the work keeps coming back.
+
+## Findings
+
+| Label | Meaning |
+|---|---|
+| **Must fix** | Sends the work back |
+| **Should** | A small fault. The work can pass with it. |
+| **Idea** | A suggestion |
+
+## Known gaps
+
+What a review lets pass is not lost. You get it as a list when the work is finished.
+
+![Four known gaps, three of them chosen to be fixed](../images/gaps.webp)
+
+- **Fix gaps now:** the same team fixes what it is able to, and the reviews check it.
+- **Accept:** the gaps you ticked become one objective in the backlog.
+- Before you see the list, one session removes what is already fixed or named twice. You can turn this off under **Settings → Work**.
+
+To have small faults fixed without asking, see [Automation](Automation.md).
+
+## Tests
+
+Full test runs take turns, so that they do not slow each other down. How many may run at once is under **Settings → Work**. One is safest if your tests measure speed.

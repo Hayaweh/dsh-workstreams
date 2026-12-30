@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.10.4 - 2026-12-30
+
+### New
+
+- **Workstreams has a wiki.** It explains every page and setting in short, with pictures, and says what to do when something does not start. You find the link under Settings → Updates → Help.
+
 ## 0.10.3 - 2026-12-30
 
 ### Better

@@ -2335,7 +2335,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         setting('Clean up worktrees',row((db.cleanup??24)>0&&h(NumberField,{key:'cleanup'+(db.cleanup??24),label:'Hours until a merged worktree is removed',value:db.cleanup??24,min:1,max:8760,unit:'hours after the merge',save:cleanup=>run('settings',{cleanup})}),btn((db.cleanup??24)>0?'Turn off':'Turn on',()=>run('settings',{cleanup:(db.cleanup??24)>0?0:24}))),
         (db.cleanup??24)>0?'Removes the folder of finished work this long after it was merged into its milestone or your project. Its branch, commits and reports stay. Files that Git ignores, such as build output and logs, are deleted with it. A folder with changes that are not committed, or that a program is using, is kept.':'Worktrees stay until you remove them on the page of the objective.')),
         part==='discord'&&h(Discord,{db}),
-        part==='updates'&&h(Updates,{found,now:upgrade,installing}),part==='updates'&&themed('Help',setting('Tour',btn('Take the tour',tour),'Shows the way from adding a project to finished work, with the real controls.'))))
+        part==='updates'&&h(Updates,{found,now:upgrade,installing}),part==='updates'&&themed('Help',setting('Tour',btn('Take the tour',tour),'Shows the way from adding a project to finished work, with the real controls.'),setting('Wiki',h('a',{href:'https://github.com/Hayaweh/dsh-workstreams/wiki',target:'_blank',rel:'noreferrer'},'Open the wiki'),'Explains every page and setting, with pictures, and what to do when something does not start.'))))
   }
   // A guided first round. It points at the real controls, and every step can be skipped.
   const word=(name,help)=>h('li',{key:name},h('strong',null,name),' '+help)
