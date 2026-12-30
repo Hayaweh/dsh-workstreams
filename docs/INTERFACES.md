@@ -192,6 +192,8 @@ Its other tool, `workstreams_propose`, makes a card and changes nothing else. `k
 
 The action `leadModel` with `selection` moves the chat of the lead to another model or effort.
 
+`discordChannels` takes `hush` (true or false): the channel for what needs the owner then only gets the ID and the kind of request. The button `ws:show` answers with the full message, visible only to the person who pressed it.
+
 The action `park` with `on` and `now` pauses one project; `rest` on the project is `{at, now}`.
 
 On a project, `lead` is `{sid, selection, at}` and `direction` is `{text, at}`. `picks` holds, per session that asks, what the page shows with the question: `list` and `rest` (the options), `steps` (`title`, `text`: what the owner has to do first) and `look` (the question speaks of the report, so it is opened).

@@ -15,7 +15,7 @@ const answer=(body,status=200)=>({ok:status<300,status,headers:new Headers(),jso
 async function fetch(url,init){
   if(url.includes('cdn.discordapp.com')){assert.ok(!init.headers,'no token goes to the file server');return {ok:!url.includes('lost'),status:200,arrayBuffer:async()=>Buffer.from('data')}}
   const u=new URL(url),path=u.pathname.replace('/api/v10','')
-  if(/^\/(interactions|webhooks)\//.test(path)||init.method==='PATCH'){calls.push([init.method,path,JSON.parse(init.body)]);return {ok:true,status:204,headers:new Headers(),json:async()=>{throw Error('empty')}}}
+  if(/^\/(interactions|webhooks)\//.test(path)||init.method==='PATCH'){const form=init.body?.get,data=JSON.parse(form?init.body.get('payload_json'):init.body);if(form&&noFiles)return answer({},403);if(form)data.file=await init.body.get('files[0]').text();calls.push([init.method,path,data]);if(path.startsWith('/webhooks/'))return answer({id:String(++id)});return {ok:true,status:204,headers:new Headers(),json:async()=>{throw Error('empty')}}}
   if(path==='/users/@me')return answer({id:'900000'})
   if(path==='/applications/@me')return answer({id:'900000',name:'Bot',owner:{id:'100001',username:'robin',global_name:'Robin'}})
   if(path==='/users/@me/guilds')return answer([{id:'1',name:'Home'}])
@@ -181,6 +181,25 @@ try{
     // Work that has started already goes on when its next steps are approved, so there is no later
     const going={state:'staffing',index:0,items:[item('Planner',{plan:true}),item('Engineer')]};assert.deepEqual(labels({components:buttons(going,{},undefined,{may:true,a:{op:'approve'}})}),['Approve the steps','Revise plan…']);assert.doesNotMatch(hint(going,true,{op:'approve'}),/later/);assert.match(await run('later',going),/not waiting for that/)
     const big={milestone:true,state:'staffing',index:-1,items:[]};assert.deepEqual(labels({components:buttons(big,{},undefined,{may:true,a:{op:'approveMilestone'}})}),['Approve and start','Approve, start later','Revise plan…']);assert.match(hint(big,true,{op:'approveMilestone'}),/`later` to approve it and start it another time/);assert.deepEqual(labels({components:buttons(big,{},undefined,{a:{op:'approveMilestone'}})}),['Revise plan…'])
+  }
+  // Kept private: the channel gets the ID, and the rest only shows to whoever asks for it
+  {
+    const team=()=>[item('Engineer',{task:'Hidden task'}),item('Reviewer',{scope:'read only'})],plan=at=>{reset(1,{state:'staffing',index:0,items:team(),asks:undefined,review:undefined,tree:undefined,open:undefined,ready:undefined,note:'Secret note',history:[{at:1},{at}]});get(1).live=null;return n.tick()},copy=()=>({id:String(id)}),desc=x=>x.embeds[0].description
+    assert.equal((await n.action({op:'discordChannels',hush:true})).hush,true);let from=sent.length;await plan(40);post=about(1);assert.equal(sent.length,from+1);assert.deepEqual(labels(post),['Show it to me']);assert.equal(post.file,undefined);assert.match(post.content,/<@100001>/);assert.doesNotMatch(JSON.stringify(sent.slice(from)),/Secret|Goal 1|Hidden|Sand/)
+    await says(/not shown here in full/,'approve',{to:post.id});assert.equal(get(1).state,'staffing','nothing is approved unseen');await says(/only in Workstreams/,'status',{mention:true})
+    assert.match((await press(post,'ws:show',{user:'7'}))[0][2].data.content,/Only people allowed/)
+    out=await press(post,'ws:show');assert.deepEqual([out[0][2].type,out[0][2].data.flags],[5,64]);assert.match(desc(out[1][2]),/Goal 1[^]*Hidden task/);assert.match(out[1][2].file,/# 1\. Engineer/);assert.ok(labels(out[1][2]).includes('Approve and start'));const seen=copy()
+    // Somebody without the right to decide reads it too, without the buttons for that
+    out=await press(post,'ws:show',{user:'100002'});assert.match(desc(out[1][2]),/Hidden task/);assert.ok(!labels(out[1][2]).includes('Approve and start'));assert.match((await press(copy(),'ws:approve',{user:'100002'}))[0][2].data.content,/not approve/)
+    from=sent.length;out=await press(seen,'ws:approve');assert.equal(get(1).state,'queued');assert.equal(out[0][2].type,6);assert.match(out[1][2].content,/is approved/);assert.deepEqual([out[1][2].embeds,out[1][2].components],[[],[]]);assert.ok(out[2][1].endsWith('/channels/11111/messages/'+post.id),'the button in the channel goes away');assert.equal(sent.length,from)
+    assert.match((await press(seen,'ws:approve'))[0][2].data.content,/already settled/)
+    // Several questions stay in the private copy, and so does a refusal
+    reset(1,{state:'running',live:{sid:'sess',role:'Engineer'},runs:[{sid:'sess',index:0,role:'Engineer'}]});got=ask([q[0],q[1]]);await n.tick();post=about(1);assert.doesNotMatch(JSON.stringify(post),/Red/);await press(post,'ws:show');const mine=copy();assert.deepEqual(labels(calls.at(-1)[2]).slice(0,2),['Red','Blue']);out=await press(mine,'ws:pick:0:1');assert.equal(out[0][2].type,7);assert.match(desc(out[0][2].data),/✅ Red/)
+    out=await press(mine,'ws:pick:1:skip');out=out.length?out:[];await got.catch(()=>{});assert.ok(!sent.some(m=>/✅ Red/.test(JSON.stringify(m))&&BigInt(m.id)>BigInt(post.id)))
+    // Without the right to attach files it comes in pages, the buttons last
+    noFiles=true;await plan(41);get(1).items[0].scope='full access';await n.tick();post=about(1);out=await press(post,'ws:show');assert.ok(out.length>=3);assert.deepEqual([out.at(-1)[0],out.at(-1)[2].flags],['POST',64]);assert.ok(labels(out.at(-1)[2]).includes('Approve and start'));assert.ok(out.slice(1,-1).every(x=>!x[2].components));noFiles=false
+    // Off again: as before
+    await n.action({op:'discordChannels',hush:false});await plan(42);assert.match(desc(about(1)),/Hidden task/);console.log('PASS private content: a button in the channel, everything else only for the reader')
   }
   // Files, in the form of a button and with a reply
   {

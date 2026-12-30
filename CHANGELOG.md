@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.9.5 - 2026-12-30
+
+### New
+
+- **Private messages in a public Discord channel.** Turn on **Keep the content private** under Settings → Discord. The channel then only gets the ID and what it is about. People who may reply press **Show it to me** and get the text, the file and the buttons in a message that nobody else sees. The answer stays there too.
+
 ## 0.9.4 - 2026-12-30
 
 ### New
