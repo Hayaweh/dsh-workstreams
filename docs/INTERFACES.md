@@ -245,7 +245,7 @@ The planner adds an answer to each point to its plan: `"answers":[{"point":1,"fi
 
 Its sessions are runs with `vets`, and `asked` is how many points were open after it. The action `unvet` shows the plan without waiting. `plan`, `startDraft`, `replan` and `revise` take `checker`: a model, or `null` for none. Without it the default counts. The action `settings` takes `planner` and `checker` as these defaults, and `null` removes one.
 
-The planner of a single objective may reply `{"milestone":true,"why":"…"}` where the project is split for speed. It then gets the rules for a milestone in the same session. The objective gets `milestone` and `grown` (the reason, empty if the owner asked). `replan` takes `milestone`, `true` or `false`, to plan it the other way before it starts, and `whole` marks one that the owner wants as one objective.
+The planner of a single objective may reply `{"milestone":true,"why":"…"}`. It then gets the rules for a milestone in the same session. The objective gets `milestone` and `grown` (the reason, empty if the owner asked). `replan` takes `milestone`, `true` or `false`, to plan it the other way before it starts, and `whole` marks one that the owner wants as one objective.
 
 ## What counts as done
 

@@ -31,7 +31,7 @@ const x=(id,after=[],more={})=>({id,goal:'Goal '+id,after,team:'Full',tasks:['bu
   // One objective that is really several
   assert.deepEqual(grown('{"milestone":true,"why":"Two\\n pages"}'),{planned:false,why:'Two pages'});assert.equal(grown(plan(x('1'))).planned,true)
   for(const s of ['{"team":"Full","tasks":["a"],"milestone":true}','{"milestone":false}','{"objectives":[]}','[]','no JSON',''])assert.equal(grown(s),undefined,s)
-  assert.match(teamPrompt(lib,[],'',undefined,true,true),/"milestone":true/);assert.doesNotMatch(teamPrompt(lib,[],'',undefined,true),/"milestone":true/)
+  assert.match(teamPrompt(lib,[],'',undefined,true,true),/side by side[\s\S]*"milestone":true/);const big=teamPrompt(lib,[],'',undefined,false,true);assert.match(big,/far too big for one team[\s\S]*"milestone":true[\s\S]*keep it as one/);assert.doesNotMatch(big,/side by side|checkpoint/);assert.match(vetPrompt(unvetted(''),[],{grow:true}),/far too big for one team/);assert.match(vetPrompt(unvetted(''),[],{milestone:true,grown:true}),/has to be worth it/);assert.doesNotMatch(teamPrompt(lib,[],'',undefined,true),/"milestone":true/)
   assert.match(vetPrompt(unvetted(''),[],{fast:true,grow:true}),/can turn it into a milestone/);assert.match(vetPrompt(unvetted(''),[],{milestone:true,grown:true}),/turned one objective into/)
   // What the planner and the plan reviewer are told
   const fast=milestonePrompt(lib,[],'',undefined,true),usual=milestonePrompt(lib);assert.match(fast,/1–25 objectives/);assert.match(fast,/longest chain/);assert.match(fast,/"checkpoint":false/);assert.match(usual,/1–10 objectives/);assert.match(usual,/Do not split only to have more parts/);assert.doesNotMatch(usual,/checkpoint|"chain"/);assert.match(teamPrompt(lib,[],'',undefined,true),/"checkpoint":false/);assert.doesNotMatch(teamPrompt(lib),/checkpoint/)
@@ -98,7 +98,9 @@ try{
   // Objectives given right away count, with a second opinion too
   await act('plan',null,{goal:'Direct',selection:claude,checker:gpt});const d=by('Direct').id;await ticks();await turn(d,two);assert.equal(get(d).milestone,true);assert.equal(get(d).live?.role,'Plan reviewer');assert.match(last(),/turned one objective into this milestone/)
   // Off again: planned as before
-  await act('fast',null,{on:false});assert.equal(P().fast,undefined);assert.equal(P().most,40,'kept for the next time');await act('plan',null,{goal:'Usual',selection:claude,milestone:true});const u=by('Usual').id;await ticks();assert.match(last(),/1–10 objectives/);await turn(u,line);assert.equal(get(u).state,'staffing','a chain is fine here');await act('plan',null,{goal:'Plain',selection:claude});await ticks();assert.doesNotMatch(last(),/There is one exception/)
+  await act('fast',null,{on:false});assert.equal(P().fast,undefined);assert.equal(P().most,40,'kept for the next time');await act('plan',null,{goal:'Usual',selection:claude,milestone:true});const u=by('Usual').id;await ticks();assert.match(last(),/1–10 objectives/);await turn(u,line);assert.equal(get(u).state,'staffing','a chain is fine here');
+  // An objective that is far too big becomes a milestone here too, by the usual rules
+  await act('plan',null,{goal:'Massive',selection:claude});const w=by('Massive').id;await ticks();assert.match(last(),/far too big for one team/);await turn(w,ask);assert.equal(get(w).milestone,true);assert.match(last(),/Yes, make this a milestone[\s\S]*1–10 objectives/);await turn(w,two);assert.equal(get(w).state,'staffing');assert.equal(get(w).proposal.fast,undefined)
   app.close();console.log('PASS a milestone for speed: asked for a better plan, QA only at the checkpoint')
 }finally{Date.now=now;rmSync(temp,{recursive:true,force:true,maxRetries:5})}
 process.exit(0)

@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.8.3 - 2026-12-30
+
+### Better
+
+- **An objective that is far too big becomes a milestone in every project.** Planners no longer need **Split for speed** for that. Without it they do so only if the work is far too big for one team, or is clearly several separate features. With it they also do so if the parts can be done side by side.
+
 ## 0.8.2 - 2026-12-30
 
 ### New

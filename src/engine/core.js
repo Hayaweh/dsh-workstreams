@@ -1765,7 +1765,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   const speeds=(p,o)=>p.fast&&!planning(o)?p.most??usualMost:false
   // A single objective that is too big can become a milestone while it is planned: its planner asks for it, or the owner.
   // Not a part of a milestone, not work that has started, and not after the owner wanted it as one.
-  const grows=(p,o)=>!!speeds(p,o)&&!o.milestone&&!o.parent&&!o.whole&&o.index<0
+  const grows=(p,o)=>!o.milestone&&!o.parent&&!o.whole&&o.index<0
   function grow(p,o,why){
     for(const k of ['from','checklist','vet','novel','unmet','adrift','whole','proposal'])delete o[k]
     o.milestone=true;o.grown=why;o.items=[];pickVetter(p,o)
