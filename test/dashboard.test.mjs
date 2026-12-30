@@ -96,12 +96,20 @@ assert.match(JSON.stringify(render()),/Accept the prerequisite/)
   // One project paused: left out wherever all projects are shown, until it is chosen
   {
     const was=global.fetch,sent=[],says=()=>words(render()),find1=l=>render().find(x=>x.type==='button'&&words(x).trim()===l),press=l=>find1(l).props.onClick();global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>({})}}
-    const p=db.projects.find(x=>x.objectives.includes(two));fresh();click('project');const tab1=render().find(x=>x.type==='button'&&x.props?.['aria-pressed']!==undefined&&words(x).trim()===p.name);tab1?.props.onClick();await press('⏸ Pause project');assert.match(says(),/go to your other projects/);await press('Stop now');state[0]=db;{const x=sent.findLast(x=>x.op==='park');assert.deepEqual([x.on,x.now,x.project],[true,true,p.id])}
+    const p=db.projects.find(x=>x.objectives.includes(two));fresh();click('project');const tab1=render().find(x=>x.type==='button'&&/^pick2/.test(x.props?.className||'')&&words(x).includes(p.name));tab1?.props.onClick();await press('⏸ Pause project');assert.match(says(),/go to your other projects/);await press('Stop now');state[0]=db;{const x=sent.findLast(x=>x.op==='park');assert.deepEqual([x.on,x.now,x.project],[true,true,p.id])}
     const before={...two},live={sid:'l',role:'Reviewer',index:0,selection,at:1};Object.assign(two,{state:'running',note:'',live,runs:[{...live}]});const mine=up.live;delete up.live
     p.rest={at:1,now:true};fresh();click('board');assert.ok(card('W-3'),'still there while it stops');assert.match(words(card('W-3')),/Stopping for the pause/);p.rest={at:1,now:false};assert.match(words(card('W-3')),/Pauses after this step/)
-    live.rested=true;assert.ok(!card('W-3'));assert.match(says(),/is paused and not shown here/);for(const t of ['timeline','agents']){fresh();click(t);assert.match(says(),/is paused and not shown here/);assert.doesNotMatch(says(),/W-3/)}
-    fresh();click('history');assert.doesNotMatch(says(),/not shown here/);fresh();click('board');await press('Show');assert.match(words(card('W-3')),/Project paused/);assert.doesNotMatch(says(),/not shown here/)
-    fresh();click('board');await press('Resume project');state[0]=db;assert.equal(sent.findLast(x=>x.op==='park').on,false)
+    live.rested=true;const picks1=()=>render().find(x=>x.type==='select'&&x.props['aria-label']==='All projects');for(const t of ['board','timeline','agents']){fresh();click(t);assert.doesNotMatch(says(),/W-3/);assert.ok(!words(picks1()).includes(p.name),'not even by name')}
+    {const others=db.projects.filter(x=>x!==p);for(const x of others)x.rest={at:1,now:true};const lives=others.flatMap(x=>x.objectives).filter(o=>o.live).map(o=>[o,o.live]);for(const [o,l] of lives)o.live={...l,rested:true};fresh();click('board');assert.match(says(),/projects are paused|project is paused/);for(const x of others)delete x.rest;for(const [o,l] of lives)o.live=l}
+    fresh();click('history');assert.ok(words(picks1()).includes(p.name))
+    // Under Projects it is in a group of its own, and every project remembers where the owner was in it
+    {
+      const o={...up,id:'zz1',key:'ZZ-1',goal:'Second home',parent:undefined,milestone:undefined,live:undefined,runs:[],after:null,state:'backlog'},other={...p,id:'zz',name:'Zebra',rest:undefined,cards:[],lead:undefined,objectives:[o]},settle=()=>{render();state.length=2},row=n=>render().find(x=>/^pick2/.test(x.props?.className||'')&&words(x).includes(n)),pick=n=>{row(n).props.onClick();settle()},has=c=>render().some(x=>x.props?.className===c)
+      db.projects.push(other);fresh();click('project');settle();assert.match(words(render().find(x=>x.props?.className==='projNav')),new RegExp('Zebra.*Paused.*'+p.name));assert.match(row(p.name).props.className,/parked/);assert.doesNotMatch(row('Zebra').props.className,/parked/)
+      pick('Zebra');render().find(x=>x.props?.className==='piece'&&words(x).includes('Second home')).props.onClick();settle();assert.ok(has('projNav')&&!has('hero'),'the list stays beside an objective')
+      pick(p.name);assert.match(says(),/This project is paused/);pick('Zebra');assert.ok(!has('hero'),'back in the objective');pick('Zebra');assert.ok(has('hero'),'and then to the first page of the project');pick(p.name)
+    }
+    await press('Resume project');db.projects.splice(db.projects.findIndex(x=>x.id==='zz'),1);state[0]=db;assert.equal(sent.findLast(x=>x.op==='park').on,false)
     delete p.rest;up.live=mine;delete two.live;Object.assign(two,before);global.fetch=was;fresh();click('board')
   }
   // Work that goes back and forth shows its round, and a finished one how much the reviews let pass

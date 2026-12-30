@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.9.4 - 2026-12-30
+
+### New
+
+- **All your projects beside the open one.** The Projects page has a list on the left that stays there, also while you look at an objective. It shows how many sessions work in each project and how many things need you. When you change the project, you are back where you last were in it. Click the open project to get to its first page.
+
+### Better
+
+- **A paused project is only shown under Projects,** in a group of its own. The line about it on the other pages is gone, and so is its place in the lists of the Lead page and in the project filter. History and Costs still count what was done.
+
 ## 0.9.3 - 2026-12-30
 
 ### Fixed
