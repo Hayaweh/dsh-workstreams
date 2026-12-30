@@ -193,7 +193,7 @@ Also:
 - The owner can change a card himself, or tell the lead what should be different. That is a message in the chat of the lead, so it uses quota. The card waits for the turn that answers it: either a new version takes its place, or it shows what the lead said.
 - For everything else, the lead hears what became of its proposals when it looks at the board. **Do it** and **No** do not start it.
 - A new chat takes the role and the tool from the old one. Nothing important may exist only in a chat: what later work has to know belongs in the direction.
-- The direction is a text of up to 12,000 characters that the owner edits. Planners and plan reviewers get it with every plan. A role gets it if its assignment, its objective or the milestone mentions the direction, because it is no file in the project. The others do not: their assignment holds what they need, and the text would be sent along with every step. What the goal of an objective says counts more.
+- The direction is a text of up to 12,000 characters that the owner edits. Planners and plan reviewers get it with every plan. A role gets it if its own assignment mentions the direction, because it is no file in the project. If only the objective does, it is told not to search for it. The others do not: their assignment holds what they need, and the text would be sent along with every step. What the goal of an objective says counts more.
 
 ## After a restart or crash
 

@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.10.2 - 2026-12-30
+
+### Better
+
+- **The direction only goes to roles that need it.** A role gets the long text if its own assignment mentions the direction. A mention in the objective is no longer enough, because that sent it to every role of the team.
+
 ## 0.10.1 - 2026-12-30
 
 ### Fixed

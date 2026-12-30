@@ -112,7 +112,8 @@ try{
   const a=await start('Harbour',{checker:gpt});assert.match(last(),/Direction of the project, kept by the owner.*\nRace mode first\.\nObjective: Harbour/);await turn(a,plan('Build','Check'));assert.equal(live(a)[0],'Plan reviewer');assert.match(last(),/Race mode first/)
   await act('unvet',a).catch(()=>{});await turn(a,'Fine\n```review\n{"findings":[]}\n```');await act('approve',a,{items:get(a).items,preset:''});await ticks();assert.equal(live(a)[0],'Engineer');assert.doesNotMatch(last(),/Race mode first/)
   // A role that is told to follow it gets the text, because it is no file it could find
-  const z=await start('Quay. Read the direction first.');await turn(z,plan('Build','Check'));await act('approve',z,{items:get(z).items,preset:''});await ticks();assert.equal(live(z)[0],'Engineer');assert.match(last(),/no file in the project.*\n<direction>\nRace mode first\.\n<\/direction>/);await act('cancel',z);await ticks()
+  const z=await start('Quay. Read the direction first.');await turn(z,plan('Build','Check'));await act('approve',z,{items:get(z).items.map((x,i)=>i?{...x,task:'Check it against the direction'}:x),preset:''});await ticks();assert.equal(live(z)[0],'Engineer');assert.match(last(),/Do not search for it: what you need of it is in your assignment/);assert.doesNotMatch(last(),/Race mode first/,'the objective alone does not send the long text to everybody')
+  put(z,'z.txt');await turn(z,'Built\nWORK_DONE');assert.equal(live(z)[0],'Reviewer');assert.match(last(),/no file in the project.*\n<direction>\nRace mode first\.\n<\/direction>/);await act('cancel',z);await ticks()
   await act('direction',null,{text:' '});assert.equal(P().direction,undefined)
   console.log('PASS the direction reaches planners and plan reviewers')
   // The chat: read only, in the project folder, on the chosen model, and nothing is sent until the owner writes
