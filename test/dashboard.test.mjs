@@ -253,6 +253,8 @@ control('Type Alpha to confirm').props.onChange({target:{value:'Alpha'}});assert
     assert.equal(events(),0);slow.history.unshift({at:noon-3*864e5,state:'queued',note:''});assert.equal(events(),1);slow.history.shift()
     // A paused project takes no place at the top, and is still found in what was done
     const p=db.projects.at(-1);p.rest={at:1,now:false};slow.live.rested=true;assert.ok(!entries().some(x=>/ live/.test(x.props.className)&&/Slow job/.test(flat(x))));assert.equal(events(),1);assert.ok(has('Big job').length);delete p.rest;delete slow.live.rested
+    // With nothing to do the top says so
+    {const calm=()=>/Nothing happening now/.test(flat(render())),was=db.projects.map(p=>[p,p.objectives]);assert.ok(!calm());for(const p of db.projects)p.objectives=p.objectives.filter(x=>x.state==='accepted'&&!x.live);assert.ok(calm());for(const [p,l] of was)p.objectives=l}
     // The old names of the page still lead to it
     for(const old of ['agents','history']){fresh();window.dshWorkstreams.set('tab',{v:old});db.front=old;state.length=2;assert.ok(render().some(x=>x.props?.className==='sideBy'),old)}delete db.front;fresh();click('activity')}
   // Objectives: one line per objective and day, with what came of it
