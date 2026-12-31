@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.14.3 - 2026-12-31
+
+### Fixed
+
+- **Words in the lead chat no longer sit a pixel higher than the rest of their line.** This could happen beside animated pictures.
+
 ## 0.14.2 - 2026-12-31
 
 ### Fixed
