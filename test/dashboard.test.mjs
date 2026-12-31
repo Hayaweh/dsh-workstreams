@@ -379,7 +379,7 @@ assert.ok(render().some(x=>x.children[0]==='Resolve conflict'));assert.match(JSO
 fresh();click('costs');assert.match(JSON.stringify(render()),/Reading your session history/)
 // Two parts of the page with the same style name spoil each other: the daily report once squeezed the chart of the last 30 days
 {const all=render(),inside=(x,test)=>!!x&&typeof x==='object'&&(Array.isArray(x)?x.some(y=>inside(y,test)):test(x)||inside(x.children,test)),of=name=>all.find(x=>x.props?.className===name),bar=x=>x.props?.className==='bar';assert.ok(inside(of('wsTop'),bar)&&!inside(of('wsBody'),bar),'the menu does not scroll with the page');assert.ok(inside(of('wsBody'),x=>x.type==='article'))}
-{const css=(await import('node:fs')).readFileSync(new URL('../src/client.js',import.meta.url),'utf8');for(const [name,n] of [['daily',0],['parts',2]])assert.equal(css.split('.wsb .'+name+'{').length-1,n,name)}
+{const css=(await import('node:fs')).readFileSync(new URL('../src/client.js',import.meta.url),'utf8');for(const [name,n] of [['daily',0],['parts',2],['options',1]])assert.equal(css.split('.wsb .'+name+'{').length-1,n,name)}
 // Quota per subscription with its forecast, and the cost of each day
 {
   const words=x=>Array.isArray(x)?x.map(words).join(''):x==null||typeof x==='boolean'?'':typeof x==='object'?typeof x.type==='function'?words(x.type(x.props)):words(x.children):String(x),was=state[1],all=()=>{state.length=2;return words(render().find(x=>x.props?.className==='usage'))},soon=new Date(Date.now()+2*864e5).toISOString(),row=(left,pace,more)=>({...selection,left,account:'local',plan:'My plan',efforts:[],...(pace?{pace:{window:'7d',used:100-left,resetsAt:soon,left:pace}}:{}),...more})
