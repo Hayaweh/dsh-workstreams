@@ -48,7 +48,7 @@ Both return the same object, or the same as a JSON string:
 | `windows[].window` | yes | Name of the limit. Names that start with days, such as `7d`, take part in pacing. |
 | `windows[].leftPct` | yes | What is left, 0 to 100. |
 | `windows[].resetsAt` | yes | When it refills, as an ISO date in the future. |
-| `windows[].projectedLeftAtResetPct` | no | What will be left at the reset if use goes on like now. Can be negative. Shown until Workstreams has measured the speed itself. |
+| `windows[].projectedLeftAtResetPct` | no | What will be left at the reset if use goes on like now. Can be negative. Shown from the second day of a week on, until Workstreams has measured the speed itself. |
 | `windows[].models` | no | The limit covers only models whose ID contains one of these words. |
 
 A model's quota is the lowest of all windows that cover it. A provider without valid windows cannot start work. `read()` is called often, so return a cached value.

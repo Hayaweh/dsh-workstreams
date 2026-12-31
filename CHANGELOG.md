@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.14.5 - 2026-12-31
+
+### Better
+
+- **The quota forecast no longer waits a day after a reset.** Until the new week says enough, it goes by your use in the week before.
+
 ## 0.14.4 - 2026-12-31
 
 ### Better

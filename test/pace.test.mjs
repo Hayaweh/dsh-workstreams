@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {pacer,between,priceOf,usedSince,frame,grants,settle} from '../src/quota/pace.js'
+import {pacer,outlook,between,priceOf,usedSince,frame,grants,settle} from '../src/quota/pace.js'
 import {sums} from '../src/quota/budget.js'
 const H=3600000,Q=900000,near=(a,b,d=.01,why)=>assert.ok(Math.abs(a-b)<=d,`${why||''} ${a} is not ${b}`),round=x=>Object.fromEntries(Object.entries(x).map(([k,v])=>[k,Math.round(v*100)/100]))
 
@@ -11,6 +11,21 @@ const H=3600000,Q=900000,near=(a,b,d=.01,why)=>assert.ok(Math.abs(a-b)<=d,`${why
 {
   const m=new Map(Array.from({length:40},(_,q)=>[q,q<20?100:40])),marks=Array.from({length:41},(_,q)=>[q*Q,q<=20?100-q:80-(q-20)]);near(priceOf(marks,m),40)
   assert.equal(priceOf([[0,50],[Q,49]],m),undefined,'one point says too little');near(priceOf([[0,50],[Q,45],[2*Q,100],[3*Q,95]],m),20);assert.equal(usedSince([[0,50],[Q,45],[2*Q,100],[3*Q,97]],0,96),4);assert.equal(usedSince([[0,50],[Q,45],[2*Q,42]],Q,40),5);assert.equal(usedSince([],0,40),0)
+}
+// What will be left at the reset: the week before counts as one day, idle hours included
+{
+  const D=24*H,now=100*D,w=(left,passed)=>({left,days:7,resetsAt:new Date(now+(7-passed)*D).toISOString()}),at=(d,y)=>[now-d*D,y],go=(marks,week)=>outlook(marks,week,now)
+  // 10% a day before the reset, which was half a day ago
+  const old=Array.from({length:8},(_,i)=>at(7.51-i,100-10*i));let r=go([...old.slice(0,8),at(.49,100)],w(100,.5));near(r.rate*24,10/1.5,.01);near(r.left,100-10/1.5*6.5,.1);assert.equal(r.early,true)
+  r=go([...old,at(.49,100),at(.1,95)],w(95,.5));near(r.rate*24,10,.01,'the same speed as before');near(r.left,30,.1)
+  assert.equal(go([],w(99,.5)),undefined,'nothing known yet');assert.equal(go([at(.9,50),at(.49,100)],w(99,.5)),undefined,'less than a day known')
+  r=go([],w(70,3));near(r.left,30,.1,'after a day, this week alone is enough');assert.equal(r.early,false)
+  // Idle days count: 60% on one day, then nothing for four
+  r=go([at(5.5,100),at(4.5,40)],w(100,.5));near(r.rate*24,12/1.5,.01);
+  // But not days with an empty quota
+  r=go([at(4.5,100),at(2.5,0)],w(100,.5));near(r.rate*24,50/1.5,.01)
+  // A refill in the middle of a week starts the count again
+  r=go([at(4,80),at(2,40),at(1.99,100),at(.5,90)],w(90,3));near(r.rate*24,(10+20)/(1.99+1),.2);assert.equal(go(old,{left:50,resetsAt:new Date(now-1).toISOString()}),undefined)
 }
 // Timeframes start at a time of day
 {

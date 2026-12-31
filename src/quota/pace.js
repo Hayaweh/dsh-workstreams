@@ -34,6 +34,23 @@ export function usedSince(marks,from,left){
   const list=marks.slice(start);if(!list.length)return 0
   return Math.max(0,(list.findLast(m=>m[0]<=from)??list[0])[1]-left)
 }
+/** What will be left at the reset if use goes on: {left, rate per hour, early}. The speed is that of this week plus one day at the speed of the
+ *  week before the reset. So the first hours do not decide it, and what was used before counts less from day to day. Hours without use count
+ *  too, but not those with an empty quota. early: this week is younger than a day, so most of it comes from before the reset. */
+export function outlook(marks,week,now){
+  const span=(week.days??7)*24*hour,end=Date.parse(week.resetsAt),day=span/7;let start=end-span,full=100
+  if(!(end>now)||start>=now)return
+  // A refill in the middle of a week. The normal one lies between two readings, and its time is known.
+  for(let i=1;i<marks.length;i++)if(marks[i][1]>marks[i-1][1]+1&&marks[i-1][0]>start&&marks[i][0]<=now){start=marks[i][0];full=marks[i][1]}
+  let used=0,time=0;const before=marks.filter(m=>m[0]<start)
+  before.forEach(([at,left],i)=>{
+    const next=before[i+1],to=next?.[0]??start,part=to-Math.max(at,start-span);if(part<=0||left<=0)return
+    time+=part;if(next)used+=next[1]>left+1?100-next[1]:Math.max(0,left-next[1])
+  })
+  const known=time>=day,spent=Math.max(0,full-week.left),passed=now-start;if(!known&&passed<day)return
+  const rate=(spent+(known?used/time*day:0))/(passed+(known?day:0))*hour
+  return {left:week.left-rate*(end-now)/hour,rate,early:passed<day}
+}
 /** The timeframe a moment is in. They start at a time of day and repeat every so many hours, also over a clock change. */
 export function frame(now,every,at){
   const [h,m]=at.split(':').map(Number),d=new Date(now),day=n=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,h,m).getTime(),first=day(0)>now?-1:0
@@ -209,7 +226,7 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     const now=clock(),{led}=facts(),w=shares()
     return [...new Set([...rows.map(r=>r.account),...Object.keys(db.pacing??{})])].map(id=>{
       const row=rowOf(rows,id),week=row?.week,c=cfg(id),v=c.mode==='budget'&&tally(id,now),run=week&&even(id,week,c.keep,now)
-      return {id,plan:row?.plan,...c,...(week?{left:week.left,resetsAt:week.resetsAt,line:run.line,spare:run.after-run.line,perHour:usedSince(facts().marks[id]??[],now-24*hour,week.left)/Math.max(1,Math.min(24,(week.days??7)*24-(Date.parse(week.resetsAt)-now)/hour,(now-(facts().marks[id]?.[0]?.[0]??now))/hour))}:{}),price:price(id),steps:stepsOf(id),lifted:lifted(c,week,now),read:led?.through,
+      return {id,plan:row?.plan,...c,...(week?{left:week.left,resetsAt:week.resetsAt,line:run.line,spare:run.after-run.line,ahead:outlook(facts().marks[id]??[],week,now),perHour:usedSince(facts().marks[id]??[],now-24*hour,week.left)/Math.max(1,Math.min(24,(week.days??7)*24-(Date.parse(week.resetsAt)-now)/hour,(now-(facts().marks[id]?.[0]?.[0]??now))/hour))}:{}),price:price(id),steps:stepsOf(id),lifted:lifted(c,week,now),read:led?.through,
         ...(v?{budget:{from:v.pool.from,to:v.pool.to,total:v.total,other:v.pool.auto?v.other:0,debt:v.pool.debt||0,spent:sum(v.spent),soon:sum(v.soon),last:v.pool.log?.[0],projects:projects().filter(p=>w?.[p.id]||v.spent[p.id]>.005||v.soon[p.id]).map(p=>({id:p.id,name:p.name,cap:v.cap?.[p.id],spent:v.spent[p.id]||0,soon:v.soon[p.id]||0,owes:v.pool.owed?.[p.id]||0}))}}:{})}
     })
   }

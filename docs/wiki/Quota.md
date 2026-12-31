@@ -1,5 +1,7 @@
 The page **Quota** shows what is left of each subscription, what it is worth, and how fast it may be used. It needs a [quota source](#quota-source).
 
+The forecast says what will be left at the reset if you go on like this. Right after a reset it goes by your use in the week before, and the new week counts more every day.
+
 ![Two subscriptions with what is left, what one percent is worth, limits and pacing](../images/quota.webp)
 
 ## When quota runs out
