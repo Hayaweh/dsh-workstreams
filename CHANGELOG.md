@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.13.1 - 2026-12-31
+
+### Better
+
+- **Sessions leave your screen alone.** Every session that starts from now on is told not to bring windows to the front, minimize them or move your mouse and keys while you work. If a check really needs that, it asks you first.
+
 ## 0.13.0 - 2026-12-31
 
 ### New

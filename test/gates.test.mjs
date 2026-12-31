@@ -43,7 +43,7 @@ try{
 
   const {o,ask,go}=await begin('Boat');assert.match(ask,/checked while it is built[\s\S]*"gates":\[2,5\]/);assert.deepEqual(o().gates.cuts,[1,3])
   await assert.rejects(act('gates',o().id,{cuts:[4]}),/none after the last/);await act('gates',o().id,{cuts:[]});assert.equal(o().gates,undefined);await act('gates',o().id,{cuts:[1,3]});await go()
-  const e=o().live.sid,tree=o().tree.cwd,copy=tree+'-check';assert.ok(app.gated(e));assert.match(last(e),/- Gate 1: point 1\n- Gate 2: points 2 to 3\n- End: point 4/)
+  const e=o().live.sid,tree=o().tree.cwd,copy=tree+'-check';assert.ok(app.gated(e));assert.match(last(e),/never take his screen, keyboard or mouse/);assert.match(last(e),/- Gate 1: point 1\n- Gate 2: points 2 to 3\n- End: point 4/)
   await assert.rejects(gate(e,3),/The end needs no call/);await assert.rejects(gate(e,1),/Nothing was changed/);assert.equal(o().side,undefined)
   writeFileSync(join(tree,'a.txt'),'one\n');mkdirSync(join(tree,'build','deep'),{recursive:true});writeFileSync(join(tree,'build','deep','game.exe'),'v1');writeFileSync(join(tree,'x.log'),'1');writeFileSync(join(tree,'.scratch','mine'),'trial');writeFileSync(join(tree,'.scratch','keep','n.txt'),'kept')
   assert.match(await gate(e,1),/Gate 1 is recorded as commit/);assert.equal(readFileSync(join(tree,'.scratch','mine'),'utf8'),'trial','what the session tries out stays');assert.equal(git(tree,'log','-1','--format=%s'),'Engineer: Gate 1: Loads'.replace('Engineer: ','Engineer: '))

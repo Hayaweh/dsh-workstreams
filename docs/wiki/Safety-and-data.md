@@ -4,6 +4,10 @@ Sessions run in DSH's sandbox, in their own copy of your project. For anything b
 
 **The sandbox ends where you use the result.** Building or running your merged project runs its code with your rights. Look at work you do not trust before you accept it.
 
+### Your screen
+
+Sessions are told not to take the focus, your mouse or your keyboard, and to test without a window where they can. If a check needs the focus, they ask you first. This is an instruction and not a lock, so a program can still come to the front.
+
 ### Full access
 
 You can give a role full access to your PC, after a warning. Nothing limits such a role, and reviewers do not see what it changes outside the project. Plans with one always wait for you. Use it only where you must.
