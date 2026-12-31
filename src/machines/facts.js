@@ -2,6 +2,7 @@ import os from 'node:os'
 import {execFile} from 'node:child_process'
 import {statfs} from 'node:fs/promises'
 import {dirname,resolve} from 'node:path'
+import {screens} from './screens.js'
 
 // What a computer is, for the page and for the rules that say where work may run.
 const names={win32:'windows',darwin:'macos',linux:'linux'},GB=1024**3
@@ -18,7 +19,7 @@ export async function room(dir){
 }
 /** dir: where the copies of the projects go. */
 export async function facts(dir){
-  const cpu=os.cpus(),out={system:names[process.platform]??process.platform,release:os.version?.()||os.release(),arch:process.arch,cpu:(cpu[0]?.model??'').trim().slice(0,80),threads:cpu.length,memory:Math.round(os.totalmem()/GB),gpus:await cards()}
+  const cpu=os.cpus(),out={system:names[process.platform]??process.platform,release:os.version?.()||os.release(),arch:process.arch,cpu:(cpu[0]?.model??'').trim().slice(0,80),threads:cpu.length,memory:Math.round(os.totalmem()/GB),gpus:await cards(),screens:await screens()}
   return {...out,...await room(dir)}
 }
 /** Words of a rule: "linux", a tag, "32 GB" of memory or "8 GB graphics". All of them have to be true. */

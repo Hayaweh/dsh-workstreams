@@ -13,6 +13,7 @@ These are the settings for everything. Each [project](#project-settings) has its
 | **Check known gaps before you get the list** | On | Removes what is already fixed or named twice |
 | **Full test runs at once** | 1 | More means less waiting, but can upset tests that measure speed |
 | **Longest full test run** | 60 minutes | A longer run is stopped, but only when others wait |
+| **Windows of sessions** | No preference | The monitor on which sessions may open windows, see [Your screen](Safety-and-data.md#your-screen) |
 | **Start page** | Board | What Workstreams opens with |
 
 **How many sessions?** Start with 2. Raise it if your PC stays quick and work waits for a free session.

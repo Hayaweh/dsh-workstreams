@@ -48,6 +48,8 @@ try{
   // Its own setting counts until the main computer says a number, which it keeps
   assert.equal(far.suites(),undefined);assert.equal(hosts.view().list[0].suites,3);for(const suites of [0,9,1.5,'2'])await assert.rejects(hosts.action({op:'machineEdit',id:m.id,suites}),/1–8 full test runs/);await hosts.action({op:'machineEdit',id:m.id,suites:2});await until(()=>far.suites()===2&&hosts.view().list[0].suites===2,'the number arrives')
   far.close();await until(()=>!connected(),'away');await hosts.action({op:'machineEdit',id:m.id,suites:4});openFar();assert.equal(far.suites(),2,'remembered');await until(()=>far.suites()===4,'said with the next contact');assert.equal(far.view().suites,4);await until(connected,'back with four')
+  {const seen=hosts.view().list[0].facts.screens;assert.ok(Array.isArray(seen));const s=seen.at(-1);if(s){assert.equal(hosts.window(m.id),'');await hosts.action({op:'machineEdit',id:m.id,screen:s});assert.match(hosts.window(m.id),new RegExp(s.w+' by '+s.h+' pixels'));assert.equal(hosts.window(''),'','only there');await hosts.action({op:'machineEdit',id:m.id,screen:null});assert.equal(m.screen,undefined)}await assert.rejects(hosts.action({op:'machineEdit',id:m.id,screen:{x:1}}),/Choose a monitor/)}
+ 
   console.log('PASS a computer is added with a code that works once')
 
   // Without the owner's word nothing goes there.

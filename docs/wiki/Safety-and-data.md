@@ -6,7 +6,11 @@ Sessions run in DSH's sandbox, in their own copy of your project. For anything b
 
 ### Your screen
 
-Sessions are told not to take the focus, your mouse or your keyboard, and to test without a window where they can. If a check needs the focus, they ask you first. This is an instruction and not a lock, so a program can still come to the front.
+Sessions are told not to take the focus, your mouse or your keyboard, and to test without a window where they can. If a check needs the focus, they ask you first.
+
+Under **Settings → Windows of sessions** you click the monitor on which they may open windows. **Look again** reads your monitors anew, after you connected one. While the chosen monitor is not connected, there is no preference. A rule about windows in your project goes first. Other computers have their own choice on the **Machines** page, under **Windows open on**.
+
+This is an instruction and not a lock, so a program can still come to the front.
 
 ### Full access
 

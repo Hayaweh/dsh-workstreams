@@ -5,6 +5,7 @@ import os from 'node:os'
 import {listen,line,fits,Away} from './wire.js'
 import {compare} from '../changelog.js'
 import {facts,room,words,lacks} from './facts.js'
+import {screens,chosen,windowsOn} from './screens.js'
 import {lender} from './models.js'
 import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
 import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said} from './match.js'
@@ -231,6 +232,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       pair:[...pairs.values()].filter(x=>!x.used).map(({code,until,only})=>({code,until,...(only?{only}:{})}))[0]}
   }
   const seen={get:id=>find(id)?.facts}
+  // The monitors of this computer. Not all the time: asking takes a second. Without an answer, what was known stays.
+  let looked=0;async function view1(age=0){if(!mine||now()-looked<age)return;looked=now();const list=await screens();if(list.length&&mine)mine={...mine,screens:list}}
   // Remembered, so that a rule can be checked and shown while the computer is off.
   // Not the free space: it changes all the time, and each save writes the whole board.
   const lasting=f=>JSON.stringify({...f,disk:0})
@@ -246,7 +249,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const begun=(async()=>{
     // DSH may open its store for secrets later than this.
     while(!keys&&!closed)try{keys=JSON.parse(await secrets.get()||'{}')}catch{await new Promise(go=>setTimeout(go,2000).unref?.())}
-    if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';carry();start();await Promise.all([facts(place()).then(x=>{mine=x}),kit.refresh(),study()])})()
+    if(list().some(m=>!keys[m.id]))trouble='The key of a computer could not be read. Remove it and add it again.';carry();start();await Promise.all([facts(place()).then(x=>{mine=x;looked=now()}),kit.refresh(),study()])})()
   return {
     begun,mark,fetch,
     /** Takes over what was saved of a step whose computer is gone or was given up. */
@@ -283,6 +286,9 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       const no=because(p,role,{...m,facts:m.id?lines.get(m.id)?.hello?.facts??m.facts:m.facts});return no?{no:`not on ${m.name}, because ${no}`}:{on:m.id}
     },
     /** What a session is told about the tools it has. */
+    /** Where its windows may open. Looks again first when it matters. */
+    look:async id=>{if(!id&&db().screen)await view1(60000)},
+    window:id=>id?windowsOn(lines.get(id)?.hello?.facts?.screens??find(id)?.facts?.screens,find(id)?.screen):windowsOn(mine?.screens,db().screen),
     tools:(p,id)=>said(needsOf(p),(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)?.tools??[]),
     begin:async(id,x)=>call(id,'begin',{...x,needs:needsOf(steps().find(({o})=>o.id===x.oid).p),info:await about(x.selection)},30000),
     async api(id,method,args,ms=method==='events'?8000:3500){
@@ -314,6 +320,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         if(a.port!==(db().network?.port??usualPort))ok(!list().length,'Remove the other computers first: they know this one by its port.')
         db().network={port:a.port,...(address?{address}:{})};stop();save();return start()
       }
+      if(a.op==='machineScreens')return view1()
       if(a.op==='machineHere'){db().hereTags=words(a.tags);return save()}
       // The next session starts from what is here, without what the last one changed over there.
       if(a.op==='machineRelease'){const o=project(a.project).objectives.find(x=>x.id===a.id),r=o?.runs.at(-1);ok(r?.void&&r.host&&!o.live,'Nothing waits for another computer here');await soon([mark(project(a.project),o,r)]);ok(o.runs.at(-1)===r&&!o.live,'This moved on meanwhile');r.left=true;return save()}
@@ -355,6 +362,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         if(a.suites!==undefined){ok(Number.isInteger(a.suites)&&a.suites>=1&&a.suites<=8,'Choose 1–8 full test runs');m.suites=a.suites;const l=lines.get(m.id);if(l?.hello&&!old(l))l.line.call('keep',wanted(m.id),60000).catch(()=>{})}
         if(a.off!==undefined){ok(typeof a.off==='boolean','Choose on or off');if(a.off)m.off=true;else delete m.off}
         if(a.projects!==undefined){if(a.projects===null)delete m.only;else{ok(Array.isArray(a.projects),'Choose projects');m.only=[...new Set(a.projects.map(x=>project(x).id))]}}
+        if(a.screen!==undefined){const s=chosen(a.screen);if(s)m.screen=s;else delete m.screen}
         if(a.tags!==undefined)m.tags=words(a.tags);return save()
       }
       ok(a.op==='machineRemove','Unknown action');ok(!lines.get(m.id)?.hello||old(lines.get(m.id))||!wanted(m.id).sids.length,'Sessions still run on '+m.name+'. Stop them or let them finish first.')
@@ -365,4 +373,4 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */
-export const alone={keeps:()=>false,sounds:id=>!id,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}
+export const alone={keeps:()=>false,sounds:id=>!id,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',look:async()=>{},window:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}

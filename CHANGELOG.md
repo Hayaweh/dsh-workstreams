@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.14.0 - 2026-12-31
+
+### New
+
+- **Choose the monitor for windows.** Under **Settings → Work**, click the monitor on which sessions may open windows, for example to test a game. Every other computer has its own choice on the **Machines** page. Without a choice nothing changes.
+
+### Better
+
+- **No consoles that pop up.** Sessions are told to start command windows and other helpers hidden.
+
 ## 0.13.1 - 2026-12-31
 
 ### Better
