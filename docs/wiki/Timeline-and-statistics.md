@@ -12,6 +12,18 @@ Small marks inside a bar show tests, other long commands and waiting for a turn 
 
 **Lots of "Waiting for you"?** Consider [Automation](Automation.md) or [Discord](Discord.md). **Lots of "Waiting for a free session"?** Allow more sessions at once, or add [another computer](Other-computers.md).
 
+## Activity
+
+What works now, what waits, and everything that was done, day by day.
+
+![The Activity page: sessions at work, below them the objectives and the sessions of today](../images/activity.webp)
+
+- **At the top:** sessions that work, wait for your answer or wait for quota, and work that waits to start. A time in orange means that it takes much longer than usual.
+- **Objectives:** what came of each one that day. Select one to see its sessions.
+- **Sessions:** each with its role, model and result. **Open session** shows its whole conversation.
+
+On a narrow page, a switch chooses between the two lists. Paused projects are only in the lists, not at the top.
+
 ## Role statistics
 
 Do you need the expensive model for this role? **Teams → Role statistics** shows, for each role and model, how often its work passed without changes and how long it usually took.

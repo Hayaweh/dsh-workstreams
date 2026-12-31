@@ -186,7 +186,7 @@ function stopNote(r){
   return q?r.over?`The work is done, but ${question(r.reply)?r.role:r.over[0].role} has a question: ${first}`:`${r.role} needs your decision: ${first}`:signed.test(r.reply)?`${r.role} could not go on and did not say what it needs from you.`:`${r.role} stopped without a clear result.`
 }
 // The pages that Workstreams can open with.
-const fronts=['board','lead','timeline','agents','teams','quota','costs','history','project','machines','settings']
+const fronts=['board','lead','timeline','activity','teams','quota','costs','project','machines','settings']
 // Boards from before 0.10 do not say who paused something. Its history does: the first note since it was paused.
 function setAside(o){
   if(o.state==='blocked')return !o.live&&/^Stopped\. What it changed/.test(o.note||'')

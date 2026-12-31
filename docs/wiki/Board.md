@@ -23,8 +23,7 @@ The board shows the work of all projects in five columns.
 ## Other pages
 
 - **Projects** lists your projects on the left. Each shows what is going on and how many things need you, and brings you back to where you were in it.
-- **Agents** lists the sessions, with their role and model.
-- **History** keeps finished work and its reports.
+- **Activity** shows [what works now and what was done](Timeline-and-statistics.md#activity).
 - **Timeline** shows [when each role worked](Timeline-and-statistics.md).
 
 A click on **Workstreams** at the top leads to your start page. Choose it under **Settings → Work**.

@@ -25,7 +25,7 @@ function drawn(db,tab,more={}){
   return {n,size}
 }
 const seen=new Map();const small=board(40),large=board(1200);assert.equal(large.projects[0].objectives.length,6000)
-for(const [tab,more] of [['board'],['board',{'board query':'objective'}],['timeline'],['timeline',{timeline:{span:12*hour,end:null}}],['agents'],['history'],['history',{'history show':'done'}],['project'],['quota'],['settings'],['teams']]){
+for(const [tab,more] of [['board'],['board',{'board query':'objective'}],['timeline'],['timeline',{timeline:{span:12*hour,end:null}}],['activity'],['activity',{'activity show':'sessions'}],['activity',{'history show':'done'}],['project'],['quota'],['settings'],['teams']]){
   const a=drawn(small,tab,more),b=drawn(large,tab,more),name=tab+' '+JSON.stringify(more||{})
   if(process.env.SHOW)console.log(name,a,b)
   assert.ok(seen.get(a.size)===undefined||seen.get(a.size)===tab,name+' is a page of its own');seen.set(a.size,tab)

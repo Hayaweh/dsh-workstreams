@@ -2,6 +2,18 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.15.0 - 2026-12-31
+
+### New
+
+- **Activity takes the place of Agents and History.** At the top is what works now and what waits. Below it is what was done, by objective and by session: next to each other on a wide page, otherwise with a switch.
+
+### Better
+
+- The search on that page finds roles and models in both lists.
+- A session also shows its model on a page of medium width.
+- Work that runs now is listed once, at the top, and no longer a second time under today.
+
 ## 0.14.6 - 2026-12-31
 
 ### Better
