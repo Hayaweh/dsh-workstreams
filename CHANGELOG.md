@@ -6,7 +6,7 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ### Better
 
-- **Every second row on the Agents page is shaded,** so that a line is easier to follow.
+- **Every second row on the Agents and History pages is shaded,** so that a line is easier to follow.
 
 ### Fixed
 

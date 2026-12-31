@@ -53,7 +53,7 @@ assert.ok(JSON.stringify(render()).includes('Requires: Task 0'))
   opened='';global.fetch=async()=>{throw Error('offline')};click('open');await new Promise(r=>setTimeout(r));assert.equal(opened,'one','opens anyway');global.fetch=was
 }
 fresh();click('quota');assert.match(JSON.stringify(render()),/60/)
-fresh();click('history');assert.equal(render().filter(x=>x.props?.className==='event').length,7)
+fresh();click('history');assert.equal(render().filter(x=>/^event( band1)?$/.test(x.props?.className||'')).length,7);assert.ok(render().some(x=>x.props?.className==='event band1'))
 fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Task 1')).props.onClick()
 assert.match(JSON.stringify(render()),/Accept the prerequisite/)
 {const x=render().filter(x=>x.props?.['aria-label']==='Add another prerequisite').at(-1);assert.equal(x.props.value,'');const ids=JSON.stringify(x.children);assert.ok(ids.includes('Task 4'));assert.ok(!ids.includes('Task 3'),'finished already');assert.ok(!ids.includes('Task 1'),'not itself');assert.ok(!ids.includes('Task 0'),'chosen already');assert.ok(render().some(x=>x.props?.['aria-label']?.startsWith('Remove prerequisite')))}
