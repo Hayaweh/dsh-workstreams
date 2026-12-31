@@ -1,5 +1,6 @@
 // The daily report: what was finished since the last one, what it cost, and what waits for the owner.
 import {kindOf} from '../quota/budget.js'
+import {squad} from '../engine/together.js'
 const minute=60000,green=0x57F287,grey=0x5B616E,blue=0x528FF2,orange=0xE67E22,violet=0x7C5FD3
 const short=(s,n)=>{s=String(s??'').trim();return s.length>n?s.slice(0,n-1).trimEnd()+'…':s}
 const title=o=>short(o.goal.trim().split('\n')[0],70).replace(/([\\*_~`|>#[\]])/g,'\\$1')
@@ -67,7 +68,7 @@ export function gather({projects,off=[],rests=[],tests={},from,to,need=()=>undef
     return {id:p.id,name:p.name,done,milestones:done.filter(o=>o.milestone).length,objectives:done.filter(o=>!o.milestone).length,
       steps:ended.filter(({r})=>r.passed&&r.index>=0).length,back:ended.filter(({r})=>/CHANGES_NEEDED\W*$/.test(r.reply||'')).length,
       time,longest,work:works.reduce((n,k)=>n+time[k],0),wait:waits.reduce((n,k)=>n+time[k],0),
-      live:quiet(p)?0:p.objectives.filter(o=>o.live&&!o.dry).length,
+      live:quiet(p)?0:p.objectives.flatMap(squad).filter(o=>o.live&&!o.dry).length,
       needs:quiet(p)?[]:p.objectives.flatMap(o=>{const e=need(o);return e&&e.head!=='Waiting for quota'?[{o,head:e.head}]:[]})}
   })
 }

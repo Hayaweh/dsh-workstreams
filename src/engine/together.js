@@ -32,12 +32,13 @@ export function twin(o,index,saved){
   return t
 }
 /** For whoever only reads: the sessions of the twins count as sessions of their objective, and the one that has a question is its running one.
+ *  lives: all that run, if there are several. each: the same ones, with what each of them does or waits for.
  *  client.js has the same function. */
 export function facing(o){
   const more=[...o.twins??[],...o.side?[o.side]:[]];if(!more.length)return o
   const all=[o,...more],on=o.state==='blocked'?o:all.find(x=>x.live&&x.input)??all.find(x=>x.live&&!x.dry)??all.find(x=>x.live)??o,runs=more.flatMap(t=>t.runs.filter(r=>r.index===t.index)),out={...o,runs:[...o.runs.filter(r=>r.index<o.index),...runs,...o.runs.filter(r=>r.index>=o.index)]}
-  const lives=all.map(x=>x.live).filter(Boolean);if(lives.length>1)out.lives=lives
-  for(const k of ['live','input','dry','testing','job','away'])if(on[k])out[k]=on[k];else delete out[k]
+  const says=['live','input','dry','testing','job','away'],busy=all.filter(x=>x.live);if(busy.length>1){out.lives=busy.map(x=>x.live);out.each=busy.map(x=>Object.fromEntries(says.filter(k=>x[k]).map(k=>[k,x[k]])))}
+  for(const k of says)if(on[k])out[k]=on[k];else delete out[k]
   return out
 }
 /** After loading, the twins are plain objects again. */

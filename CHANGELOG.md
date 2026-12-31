@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.14.2 - 2026-12-31
+
+### Fixed
+
+- **Sessions that run side by side are all shown.** Tests on two computers, or a reviewer who checks while the engineer builds, had one line together under **Live sessions**, and counted as one. Each now has its own line with its own role, computer and state, also on the **Agents** page. The numbers beside your projects and in the daily report count them too.
+
 ## 0.14.1 - 2026-12-31
 
 ### Fixed
