@@ -4,9 +4,14 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ## 0.14.6 - 2026-12-31
 
+### Better
+
+- **Every second row on the Agents page is shaded,** so that a line is easier to follow.
+
 ### Fixed
 
 - **The columns on the Agents page line up again** when some sessions ran on another computer.
+- The filters on the Agents and History pages are next to each other again, instead of one on each line.
 
 ## 0.14.5 - 2026-12-31
 
