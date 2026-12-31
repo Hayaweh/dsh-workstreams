@@ -53,6 +53,7 @@ Open a project, then **Project settings**:
 
 - **How work runs**
   - **Split for speed:** [many small objectives](Plans-and-milestones.md#split-for-speed) that run side by side, and the most objectives in a plan
+  - **Review while building:** the reviewer checks [finished parts](Reviews.md#review-while-building) while the work goes on
   - **Test at the same time:** tests on [several computers](Other-computers.md) start together
 - **Unattended work:** what happens [without a click](Automation.md)
 - **Roles:** the roles planners can choose from

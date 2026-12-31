@@ -145,11 +145,12 @@ export async function scratch(cwd,most=mostKept){
 }
 // Workers cannot write the shared .git directory, so the Host records their work.
 // Returns the new commit, or nothing when the assignment changed no files. Safe to repeat.
-export async function save(p,o,r){
+// gate: only recorded in between, see gates.js. Then the session goes on, so nothing of it is cleared away.
+export async function save(p,o,r,gate){
   const cwd=await workspace(p,o),tree=o.tree,merge=o.items[r.index]?.merge
   // Name the verified Git directory: the worktree's own .git file is writable by the worker.
   const at=(...args)=>run(['-C',cwd,'--git-dir='+tree.admin,'--work-tree='+cwd,...args],'Could not commit the changes. Check Git identity, file locks and disk space.',120000)
-  await scratch(cwd);await at('add','-A')
+  if(!gate)await scratch(cwd);await at('add','-A')
   const staged=await at('diff','--cached','--raw','--no-renames','--ignore-submodules=none')
   requireSafe(!/^:\d+ 160000 /m.test(staged),'A nested Git repository or submodule changed. Resolve it before committing.')
   const merging=existsSync(join(tree.admin,'MERGE_HEAD'))
@@ -161,7 +162,7 @@ export async function save(p,o,r){
   // After merging the project in, only what differs from it is this objective's work.
   const joined=merge&&!merge.id?await at('rev-parse','MERGE_HEAD'):undefined
   if(staged||merging){
-    const task=(o.items[r.index]?.task??'').split('\n')[0]
+    const task=gate??(o.items[r.index]?.task??'').split('\n')[0]
     const subject=r.access?.sandbox==='read-only'?`Changes present after read-only ${r.role}`:`${r.role}: ${task}`
     await at('-c','commit.gpgSign=false','commit','-q','--no-verify','-m',subject.length>72?subject.slice(0,71)+'…':subject,'-m',`Workstreams-Objective: ${o.key?o.key+' ':''}${o.id}\nWorkstreams-Session: ${r.sid}`)
   }

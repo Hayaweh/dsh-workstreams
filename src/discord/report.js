@@ -34,7 +34,7 @@ function pour(sum,free,list,kind){
 function session(sum,o,r,from,to,off,tests,longest){
   const live=o.live?.sid===r.sid,start=Math.max(r.at,from),end=Math.min(live?to:r.endedAt??r.at,to);if(!(end>start))return
   const w=(...why)=>(r.waits||[]).filter(x=>why.includes(x.why)).map(x=>[x.at,x.end??to]),t=k=>tests.filter(x=>x[2]===k).map(([a,b])=>[a,b??to])
-  let free=pour(sum,[[start,end]],[...off,...w('rest','still')])
+  let free=pour(sum,[[start,end]],[...off,...w('rest','still','gate')])
   free=pour(sum,free,w('quota'),'quota');free=pour(sum,free,w(undefined),'you')
   for(const [a,b,k,what] of tests)if(k!==1){const n=Math.min(b??to,end)-Math.max(a,start);if(n>=minute)longest.push({o,what:what||(k?'Command':'Tests'),time:n})}
   free=pour(sum,free,t(0),'test');free=pour(sum,free,t(2),'cmd');free=pour(sum,free,t(1),'line')

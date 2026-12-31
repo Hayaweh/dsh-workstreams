@@ -7,8 +7,8 @@ import {randomUUID as uid} from 'node:crypto'
 import {kindOf} from './jobs.js'
 
 const shared=new Set(['key','goal','brief','parent','tree','items','checklist','files','given','sorted','findings','decisions','milestone','branch','after','light','planner','queuedAt','still','unlimited'])
-/** An objective and its twins. */
-export const squad=o=>o?.twins?[o,...o.twins]:[o]
+/** An objective, its twins, and the reviewer beside it (o.side, see gates.js). */
+export const squad=o=>o?.twins||o?.side?[o,...o.twins??[],...o.side?[o.side]:[]]:[o]
 export const squads=p=>p.objectives.flatMap(squad)
 /** The objective on the board that a twin belongs to. */
 export const root=o=>o.main??o
@@ -34,14 +34,14 @@ export function twin(o,index,saved){
 /** For whoever only reads: the sessions of the twins count as sessions of their objective, and the one that has a question is its running one.
  *  client.js has the same function. */
 export function facing(o){
-  if(!o.twins)return o
-  const all=[o,...o.twins],on=o.state==='blocked'?o:all.find(x=>x.live&&x.input)??all.find(x=>x.live&&!x.dry)??all.find(x=>x.live)??o,runs=o.twins.flatMap(t=>t.runs.filter(r=>r.index===t.index)),out={...o,runs:[...o.runs.filter(r=>r.index<o.index),...runs,...o.runs.filter(r=>r.index>=o.index)]}
+  const more=[...o.twins??[],...o.side?[o.side]:[]];if(!more.length)return o
+  const all=[o,...more],on=o.state==='blocked'?o:all.find(x=>x.live&&x.input)??all.find(x=>x.live&&!x.dry)??all.find(x=>x.live)??o,runs=more.flatMap(t=>t.runs.filter(r=>r.index===t.index)),out={...o,runs:[...o.runs.filter(r=>r.index<o.index),...runs,...o.runs.filter(r=>r.index>=o.index)]}
   const lives=all.map(x=>x.live).filter(Boolean);if(lives.length>1)out.lives=lives
   for(const k of ['live','input','dry','testing','job','away'])if(on[k])out[k]=on[k];else delete out[k]
   return out
 }
 /** After loading, the twins are plain objects again. */
-export const hydrate=o=>{if(o.twins)o.twins=o.twins.map(t=>twin(o,t.index,t))}
+export const hydrate=o=>{if(o.twins)o.twins=o.twins.map(t=>twin(o,t.index,t));if(o.side)o.side=twin(o,o.side.index,o.side)}
 /** The finished session of a test that waits for the others. */
 export const half=o=>{const r=o.runs.at(-1);return !o.live&&r?.half&&r.index===o.index&&!r.void?r:undefined}
 /** Puts the sessions of all tests back into their objective. rank: 0 passed, 1 has a question or could not finish, 2 asks for changes.

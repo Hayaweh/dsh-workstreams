@@ -5,6 +5,7 @@ import {budget} from './quota/budget.js'
 import {efficiency} from './quota/efficiency.js'
 import {ideas} from './quota/ideas.js'
 import {notifier,needs} from './discord/notify.js'
+import {gatekeeper} from './engine/gatekeeper.js'
 import {leads} from './engine/lead.js'
 import {shown} from './engine/proposals.js'
 import {slot,slotTool,jobsOf} from './engine/slot.js'
@@ -64,11 +65,11 @@ export function apply(ctx){
   const own=machine(ctx,dir)
   ctx.effect(()=>{
     // Other computers that work for this one, and this one working for another.
-    let far;const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version,asked=()=>prompts.open
+    let far,gates;const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version,asked=()=>prompts.open
     const vault=ref=>{const store=()=>{const c=ctx.get('credentials');if(!c)throw new RangeError('DSH credential storage is not available');return c};return {get:async()=>(await store().resolve(ref).catch(()=>undefined))?.value,set:v=>store().set(ref,v),unset:()=>store().unset(ref)}}
     const kit=toolbox({dir:()=>join(app.db.home,'tools'),changed:()=>far?.tell(),log:x=>ctx.logger.warn(x)})
     const hosts=hub({ctx,kit,bind:own.listen,dir,db:()=>app.db,save:()=>app.save(),version,secrets:vault('WORKSTREAMS_MACHINES'),prompts:asked,over:(sid,id)=>app.over(sid,id),sha:()=>fresh.sha()})
-    const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner paused all work.')}},money:()=>spend.ledger(),hosts})
+    const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,equip:sid=>gates?.look(sid),tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner paused all work.')}},money:()=>spend.ledger(),hosts})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects.map(p=>({...p,objectives:p.objectives.map(facing)})),own.shared)
     const prompts=asks({live:sid=>{if(app.db.projects.some(p=>p.lead?.sid===sid))return {role:'Lead'};for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid)return o.live;return far.live(sid)},hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts);app.ran(version)
     far=worker(ctx,{kit,dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{most:()=>app.db.suites??1,of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},update:{pick:sha=>fresh.pick(sha),async install(sha){await outside(await fresh.prepare(false,sha))},failed:()=>{const {last}=fresh.state;return last?.state==='failed'?String(last.problem??'It did not start.'):undefined}},log:x=>ctx.logger.warn(x)})
@@ -99,10 +100,12 @@ export function apply(ctx){
       return reason?{kind:'deny',reason}:next()
     })
     const unstay=ctx.on('working-directory/access',async({agent,path},next)=>{stay(whose,agent.session,path);return next()})
-    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>far.suites()??app.db.suites??1,jobs:commands}),maySuite=s=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===s.id)return !o.live.vets&&suiteBy(o,o.items[o.live.index]);return far.live(s.id)?.suite??true},name=s=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return far.live(s.id)?.role??'Another session'}
+    const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>far.suites()??app.db.suites??1,jobs:commands}),maySuite=s=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===s.id)return !o.live.vets&&!o.pair&&suiteBy(o,o.items[o.live.index]);return far.live(s.id)?.suite??true},name=s=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return far.live(s.id)?.role??'Another session'}
     const untool=ctx.tools?.register(slotTool(slots,name,maySuite)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
     const watch=setInterval(()=>slots.look(),3000)
     const lead=leads(ctx,{db:()=>app.db,suggest:app.suggest,save:app.save,ask:o=>needs(o,facing(o).live&&[...prompts.open.values()].find(x=>x.sid===facing(o).live.sid)),paces:app.paces,costs:spend.read,cost:r=>spend.ledger()?.sessions.get(r.sid)})
+    // Reviewed while building: the session that builds has a tool to say so. What it built is copied beside everything else.
+    gates=gatekeeper(ctx,{of:sid=>app.gated(sid),async report(sid,n,note){const job=await serial(()=>app.reach(sid,n,note));await job.fill();return serial(()=>job.done())}})
     // First in line, so they see a request before DSH's own card does. DSH 0.4 ignores the short form, which was true.
     const first={prepend:true},unasks=[ctx.on('tools/pre-execute',(exec,next)=>{prompts.saw(exec);return next()},first),ctx.on('user-questions/request',(request,next)=>prompts.question(request,next),first),ctx.on('approval/request',(request,next)=>prompts.permission(request,next),first)]
     const off=ctx.webServer.register({kind:'exact',path:'/local-workstreams',auth:'required',async handler(req,res){
@@ -177,6 +180,6 @@ export function apply(ctx){
     const meter=setInterval(()=>{spend.scan();sounds()},3600000)
     // Once a day, which models can hear.
     const sounds=()=>{if(Date.now()-(app.db.hear?.at??0)>86400000)audible().then(app.hear).catch(()=>{})},soon=setTimeout(sounds,60000)
-    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();hatch();off()}
+    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();gates.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();hatch();off()}
   },'Workstreams board')
 }

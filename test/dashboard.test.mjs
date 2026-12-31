@@ -698,6 +698,8 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));assert.ok(has('No new work starts by itself'));fresh();click('board');{const sign=()=>render().find(x=>x.props?.className==='asks2'&&/no new work/.test(x.children.join('')));assert.equal(sign().props.title,project.pilot);const said=project.pilot;delete project.pilot;assert.ok(!sign());project.pilot=said}delete project.auto;delete project.pilot;fresh();click('project');setup('General')
   }
   const sync1=()=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']==='Sync by itself').props;assert.equal(sync1()['aria-checked'],true);await sync1().onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['autosync',false])
+  // Review while building.
+  {click('project');setup('How work runs');const pairs=()=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']==='Review while building').props;assert.equal(pairs()['aria-checked'],false);await pairs().onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['pairs',true])}
   project.sync={...sync,problem:'Edits are in the way.'};click('board');assert.ok(has('Not in sync with '));assert.ok(has('Edits are in the way.'));button('View project').props.onClick();assert.ok(button('Sync now'))
   project.autosync=false;assert.ok(!has('Not in sync with '));assert.ok(!button('Sync now'));assert.equal(sync1()['aria-checked'],false);await sync1().onClick();assert.equal(sent.at(-1).on,true)
   delete project.autosync;project.sync=kept;if(!kept)delete project.sync;global.fetch=was

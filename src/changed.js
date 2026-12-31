@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 
-const alive=o=>!!o.live||!!o.twins?.some(t=>t.live)
+const alive=o=>!!o.live||!!o.twins?.some(t=>t.live)||!!o.side?.live
 // A board grows to many MB, nearly all of it reports of finished work. The page has those already, so it gets the objectives that
 // changed since its last answer, and only the IDs of the others. client.js puts them together again (joinBoard).
 export function changes(){

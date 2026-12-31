@@ -5,6 +5,7 @@ import {check,text,roster,team,crew,sized,fileIds,isPlace} from './core.js'
 import {jobList,areaRules,newJob,duty,dress,areas,inArea,kindOf} from './jobs.js'
 import {joined} from './together.js'
 import {points,asksPoints,mostPoints,longestPoint} from './rounds.js'
+import {asksGates,cutsOf} from './gates.js'
 
 /** Teams a project can use. A project team replaces a global one with the same name. Roles without a team come last, as one nameless entry. */
 export function library(presets,project,single=[]){
@@ -22,10 +23,10 @@ const fresh='{"name":"team name","useFor":"when to use this team","roles":[{"rol
 
 const named='"models":[{"team":"team name","role":"role title","model":"model ID","effort":"only if the owner names one"}]'
 
-export const teamPrompt=(teams,models=[],spots='',jobs,fast,grow,side)=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Choose the team for this objective and write one assignment per role.${areas(jobs).length?' If it needs both work that belongs to one job alone and other work, define a new team that has roles for both.':''}
+export const teamPrompt=(teams,models=[],spots='',jobs,fast,grow,side,pairs)=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Choose the team for this objective and write one assignment per role.${areas(jobs).length?' If it needs both work that belongs to one job alone and other work, define a new team that has roles for both.':''}
 ${rules(teams,models,jobs)}${fast?`\nThe owner wants short ways in this project. "checkpoint":false leaves out the role of the team that tests, usually QA: the review alone decides, with the tests for what changed. Use it for a change that stays within its own part. Use "checkpoint":true if other work rests on it, if it touches many parts, or if only trying it out shows whether it works. Write an assignment for every role of the team in both cases.`:''}${bind(spots,side)}
-${asksPoints('the whole objective')}
-Reply ONLY with JSON: {"team":"library team name",${fast?'"checkpoint":false,':''}"done":["a result that can be checked"],"tasks":["specific assignment and acceptance criteria, one per role in the team's order"],${named}}. For a new team (1–12 roles): {"newTeam":${fresh},"done":["..."],"tasks":["..."],"models":[]}.${grow?`\n${growing(fast)}`:''}`
+${asksPoints('the whole objective')}${pairs?asksGates():''}
+Reply ONLY with JSON: {"team":"library team name",${fast?'"checkpoint":false,':''}"done":["a result that can be checked"],${pairs?'"gates":[2],':''}"tasks":["specific assignment and acceptance criteria, one per role in the team's order"],${named}}. For a new team (1–12 roles): {"newTeam":${fresh},"done":["..."],${pairs?'"gates":[],':''}"tasks":["..."],"models":[]}.${grow?`\n${growing(fast)}`:''}`
 
 // One objective that is really several can become a milestone before anything is built. The owner may not know how big his wish is.
 // Split for speed: also work of a usual size, if its parts can be done side by side.
@@ -64,7 +65,7 @@ export function slow(reply,teams,fast=true){
   if(f.parts>atMost(fast))return `This plan has ${f.parts} objectives. The owner allows ${atMost(fast)} in this project. Join small ones that belong together, without losing a requirement.`
   if(f.chain>2&&f.parts/f.chain<1.6&&!(typeof v.chain==='string'&&v.chain.trim()))return `This plan has ${f.parts} objectives, and its longest chain is ${f.chain} of them, one after another. So hardly anything runs side by side. Look at every "after" again: is a settled interface or a stub enough to start, and can a large objective be split along its files? If the chain has to be this long, say why in "chain".`
 }
-export const milestonePrompt=(teams,models=[],spots='',jobs,fast,_,side)=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Split this milestone into 1–${fast?atMost(fast):10} objectives for separate teams.
+export const milestonePrompt=(teams,models=[],spots='',jobs,fast,_,side,pairs)=>`Plan only. No edits. Use the brief and targeted checks, not a full scan. Split this milestone into 1–${fast?atMost(fast):10} objectives for separate teams.
 Each objective gets its own worktree. Objectives that do not wait for each other run at the same time. Once an objective passes review, it is merged, and the ones waiting for it start from the merged result.
 ${fast?speedy+`- If the work needs more than ${atMost(fast)} objectives, make them larger, and say in "chain" where it could be cut into two milestones.
 `:`- Let an objective wait only if it needs another one's result or would change the same files. Everything else should run in parallel.
@@ -73,8 +74,8 @@ ${fast?speedy+`- If the work needs more than ${atMost(fast)} objectives, make th
 - If work for an objective already exists on a Git branch that this worktree does not contain, name it in "branch". That objective then continues the branch instead of starting again. Use it once per branch.
 ${areas(jobs).map(j=>`- Work that belongs to the job "${j.name}" alone is a separate objective for a team with that job. What needs its result waits for it.\n`).join('')}- If there is more than one objective, the last one waits for the rest and checks the whole milestone together.
 ${rules(teams,models,jobs)}${bind(spots,side)}${spots?` Here "places"${side?' and "together" belong':' belongs'} into each objective that needs it.`:''}
-${asksPoints('one objective, so each objective has its own')}
-Reply ONLY with JSON: {${fast?'"chain":"",':''}"objectives":[{"id":"A",${fast?'"checkpoint":false,':''}"goal":"short title on the first line\\nresult and acceptance criteria (about 1200 characters; more if a requirement would get lost)","done":["a result that can be checked"],"after":["ids it waits for"],"branch":"existing branch to continue, or empty","team":"team name","tasks":["assignment for each role in the team's order (about 500 characters; more if a requirement would get lost)"]}],"newTeams":[${fresh}],${named}}. Leave newTeams empty when the library covers everything.`
+${asksPoints('one objective, so each objective has its own')}${pairs?asksGates(true):''}
+Reply ONLY with JSON: {${fast?'"chain":"",':''}"objectives":[{"id":"A",${fast?'"checkpoint":false,':''}"goal":"short title on the first line\\nresult and acceptance criteria (about 1200 characters; more if a requirement would get lost)","done":["a result that can be checked"],${pairs?'"gates":[],':''}"after":["ids it waits for"],"branch":"existing branch to continue, or empty","team":"team name","tasks":["assignment for each role in the team's order (about 500 characters; more if a requirement would get lost)"]}],"newTeams":[${fresh}],${named}}. Leave newTeams empty when the library covers everything.`
 
 function parse(reply){
   const plain=reply.replace(/^```(?:json)?\s*|\s*```$/gi,'')
@@ -135,7 +136,7 @@ export function staffing(reply,teams,pick=()=>undefined,goods=[],spot=()=>undefi
   check(t,'Unknown team')
   // One list per role. A single list is meant for all of them.
   const flat=Array.isArray(v.files)&&v.files.some(x=>typeof x==='string'),items=joined(assign(t.roles,v.tasks).map((x,i)=>({...x,...chosen(flat?v.files:v.files?.[i],goods),...placed(spot(x.role,v.places?.[i]))})).filter((x,i,all)=>!(fast&&v.checkpoint===false&&unchecked(all))||kindOf(x)!=='test'),v.together===true)
-  return {items,done:points(v.done),novel:strange(items,teams),...honour(v.models,[{is:()=>true,roles:items}],pick),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
+  return {items,done:points(v.done),gates:cutsOf(v.gates,points(v.done).length),novel:strange(items,teams),...honour(v.models,[{is:()=>true,roles:items}],pick),from:{name:t.name,about:t.about||'',...(t.fresh?{fresh:true}:{})}}
 }
 /** Tells a session how to ask for a role that its team does not have. */
 export const regroupPrompt=(o,teams,models=[],sends,spots='',jobs,side,ears='')=>`If the rest of this objective needs a role that is missing here, such as one for pictures, sounds or models that nobody here can make, or a step needs another model, for example because yours cannot hear or see what has to be judged, do not only describe the gap: suggest the team from here on. End with BLOCKED and put this block just before that last line, after any OWNER DECISION:
@@ -180,7 +181,7 @@ export function order(list){
   }
   return out
 }
-const shape=(x,i)=>({id:text(String(x.id??i+1),40),goal:text(x.goal),...(points(x.done).length?{done:points(x.done)}:{}),after:[...new Set((Array.isArray(x.after)?x.after:[]).map(String))],...(typeof x.branch==='string'&&x.branch.trim()?{branch:text(x.branch,250)}:{}),...(x.light===true?{light:true}:{}),...(fileIds(x.files).length?{files:fileIds(x.files)}:{}),...(Array.isArray(x.places)&&x.places.some(isPlace)?{places:x.places.slice(0,12).map(y=>isPlace(y)?y:null)}:{}),...(x.together===true?{together:true}:{})})
+const shape=(x,i)=>({id:text(String(x.id??i+1),40),goal:text(x.goal),...(points(x.done).length?{done:points(x.done)}:{}),...(cutsOf(x.gates,points(x.done).length).length?{gates:cutsOf(x.gates,points(x.done).length)}:{}),after:[...new Set((Array.isArray(x.after)?x.after:[]).map(String))],...(typeof x.branch==='string'&&x.branch.trim()?{branch:text(x.branch,250)}:{}),...(x.light===true?{light:true}:{}),...(fileIds(x.files).length?{files:fileIds(x.files)}:{}),...(Array.isArray(x.places)&&x.places.some(isPlace)?{places:x.places.slice(0,12).map(y=>isPlace(y)?y:null)}:{}),...(x.together===true?{together:true}:{})})
 const most=100,few=list=>{check(Array.isArray(list)&&list.length&&list.length<=most,`Use 1–${most} objectives`);return list}
 /** Whether a team can do without the role that tests: then its review decides. */
 export const unchecked=roles=>roles.some(r=>kindOf(r)==='test')&&roles.some(r=>kindOf(r)==='check')

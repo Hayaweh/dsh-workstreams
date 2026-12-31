@@ -10,6 +10,21 @@ A reviewer names the version it checked, the tests it ran and what has to change
 
 The number of extra rounds is under **Settings → Work**, 2 at first.
 
+## Review while building
+
+Usually the reviewer starts when everything is built. With **Review while building**, under **Project settings → How work runs**, it checks finished parts while the work goes on.
+
+![Three groups of points: the first has passed, the second is being checked, the end is still open](../images/gates.webp)
+
+- **Gates:** the planner sorts what counts as done into up to four groups. A check follows after each one, and the last group belongs to the final review. Change them in the plan, or before the work starts.
+- **Findings** go straight to the session that builds. It fixes them before it goes on to the next gate.
+- **A gate that has passed** is checked again only if its files change later.
+- **Nothing waits:** without a free place, without quota or if the reviewer stops, the work goes on and everything is checked at the end.
+
+The reviewer works in its own copy of the code, with everything that was built so far. The copy is deleted after the final review. It needs a team where a reviewer follows directly after the role that builds, and both run on this computer.
+
+Good for work with several parts that build on each other. For small work, the usual review costs less.
+
 ## No endless loops
 
 - **The same finding after two fixes?** An Adviser looks for another approach first. If that does not help, you decide.

@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.13.0 - 2026-12-31
+
+### New
+
+- **Review while building.** The reviewer can check finished parts while the engineer goes on with the next one. What it finds goes straight into the running session, so mistakes are fixed before more is built on top of them. Turn it on for a project under **Project settings → How work runs**. It is off at first and counts for new plans.
+- **You choose the parts.** The planner sorts the points that count as done into up to four groups, called gates. You can change them before the work starts, or keep the review only at the end. The objective shows which gates have passed.
+- **Own copy for the reviewer.** It gets each part as a commit, together with everything that was already built, so nobody has to wait and nothing changes under its hands.
+
 ## 0.12.1 - 2026-12-31
 
 ### Better
