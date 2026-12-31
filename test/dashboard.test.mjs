@@ -584,15 +584,16 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
   m.losses={files:['a.txt'],ignored:[],commits:2,branches:['b'],unmerged:['b'],waiting:[]};assert.match(text(),/2 commits are on no other branch/);assert.match(text(),/cannot be recovered/)
   await render().find(x=>x.children[0]==='Delete, but keep the commits on their branch').props.onClick();assert.equal(sent.at(-1).op,'delete');assert.equal(sent.at(-1).keep,true)
 }
-// A long history folds up to the last two finished steps, and only the running step is open
+// All steps are in view, and only the running one is open. Only a very long history folds.
 {
   const was=project.objectives,step=i=>({role:i%2?'Reviewer':'Engineer',task:'T'+i,mandate:'M',scope:i%2?'read only':'workspace edits',round:1+(i>>1),selection,...(i===7?{result:'returned'}:{})})
   const run=i=>({sid:'s'+i,role:step(i).role,index:i,selection,at:1,endedAt:i===8?undefined:60001,reply:i===8?undefined:'Report '+i,...(i===7?{review:{commit:'',tests:[],findings:[{severity:'must',title:'X',detail:'',place:''}]}}:{})})
   const o={id:'long',key:'AL-60',goal:'Long',state:'running',index:8,items:Array.from({length:10},(_,i)=>step(i)),runs:Array.from({length:9},(_,i)=>run(i)),history:[{state:'running',at:1}]};o.live=o.runs[8]
   project.objectives=[o];fresh();click('project');item('Long')
-  const steps=()=>render().filter(x=>x.type==='details'&&/^step/.test(x.props?.className??'')),past=render().find(x=>x.type==='details'&&x.props?.className==='past')
-  assert.equal(steps().length,10);assert.equal(past.children.flat().filter(x=>/^step/.test(x?.props?.className??'')).length,6);assert.deepEqual(steps().map(x=>x.props.open),Array.from({length:10},(_,i)=>i===8))
+  const steps=()=>render().filter(x=>x.type==='details'&&/^step/.test(x.props?.className??'')),past=()=>render().find(x=>x.type==='details'&&x.props?.className==='past')
+  assert.equal(steps().length,10);assert.equal(past(),undefined);assert.deepEqual(steps().map(x=>x.props.open),Array.from({length:10},(_,i)=>i===8))
   assert.match(text(steps()[7]),/8\. Reviewer · Round 4.*Changes requested.*1 to fix/s);assert.match(text(steps()[9]),/Not started/);assert.equal(render().filter(x=>x.children[0]==='open').length,9,'the running session is opened from the top')
+  {const {items,runs,index}=o,many=n=>{o.items=Array.from({length:n+1},(_,i)=>({...step(i),result:undefined}));o.runs=[];o.index=n};many(100);assert.equal(past(),undefined);many(101);assert.equal(past().children.flat().filter(x=>/^step/.test(x?.props?.className??'')).length,51);assert.equal(steps().length,102);Object.assign(o,{items,runs,index})}
   project.objectives=was
 }
 // Pickers start on the model used last, unless it is no longer offered

@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.14.4 - 2026-12-31
+
+### Better
+
+- **All steps of an objective are in view.** Finished steps were hidden under "Earlier steps" as soon as there were five of them. Now this happens only with more than 100.
+
 ## 0.14.3 - 2026-12-31
 
 ### Fixed
