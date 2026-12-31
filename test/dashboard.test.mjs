@@ -920,3 +920,6 @@ console.log('PASS evidence, reviewer comparison, kept quota and tour')
 }
 console.log('PASS other computers')
 console.log('PASS dashboard lanes, timeline, typed project removal, session navigation, quota, activity, dependency detail and team editor')
+
+// A class whose buttons are all laid out freely must belong to one place only. In 0.14.0 one was shared with the page of an objective.
+{const code=(await import('node:fs')).readFileSync(new URL('../src/client.js',import.meta.url),'utf8');for(const [,name] of code.matchAll(/\.([\w-]+) button\{[^}]*position:absolute/g))assert.equal([...code.matchAll(new RegExp("className:'(?:[^']* )?"+name+"(?: [^']*)?'",'g'))].length,1,name)}

@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.14.1 - 2026-12-31
+
+### Fixed
+
+- **Buttons and tabs no longer lie on top of each other.** In 0.14.0 this happened on the page of an objective.
+
 ## 0.14.0 - 2026-12-31
 
 ### New
