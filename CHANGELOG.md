@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.14.6 - 2026-12-31
+
+### Fixed
+
+- **The columns on the Agents page line up again** when some sessions ran on another computer.
+
 ## 0.14.5 - 2026-12-31
 
 ### Better
