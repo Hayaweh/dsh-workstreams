@@ -2619,9 +2619,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // One proposal of the lead. The words that say what happens come from the engine, not from the lead.
   function Offer({p,x,run,visit,open=true,toggle}){
-    const body=x.kind==='add'?'goal':'text',lists=x.lists,[own,write]=K('card '+p.id+' '+x.n,lists?Object.fromEntries(lists.map(y=>[y.id,y.done.join('\n')])):x[body]||''),[big,size]=S(!!x.milestone),[mode,turn]=S(''),[note,say]=S(''),[wish,ask]=K('card wish '+p.id+' '+x.n,''),w=x.wish,busy=w&&!w.back
+    const body=['add','edit'].includes(x.kind)?'goal':'text',lists=x.lists,[own,write]=K('card '+p.id+' '+x.n,lists?Object.fromEntries(lists.map(y=>[y.id,y.done.join('\n')])):x[body]||''),[big,size]=S(!!x.milestone),[mode,turn]=S(''),[note,say]=S(''),[wish,ask]=K('card wish '+p.id+' '+x.n,''),w=x.wish,busy=w&&!w.back
     const editable=!!lists||x[body]!==undefined,send=more=>run('card',{project:p.id,n:x.n,...more}),target=x.id&&p.objectives.find(o=>o.id===x.id)
-    const lines=x.kind==='direction'&&mode!=='edit'&&noted(p,'card '+x.n,()=>compared(p.direction?.text||'',x.text),p.direction?.at)
+    const lines=mode!=='edit'&&x.kind==='edit'&&x.was!==x.goal?noted(p,'card '+x.n,()=>compared(x.was,x.goal)):x.kind==='direction'&&mode!=='edit'&&noted(p,'card '+x.n,()=>compared(p.direction?.text||'',x.text),p.direction?.at)
     const told=()=>send({wish}).then(ok=>{if(ok){ask('');turn('')}})
     return h('div',{className:open?'offer open':'offer'},h('button',{className:'offerHead','aria-expanded':open,onClick:toggle},arrow1(),h('span',null,h('b',null,x.head),!open&&h('small',null,busy?'The lead is working on it':x.why)),h('small',{className:'when'},'#'+x.n+' · '+quietFor(x.at)+' ago')),open&&h('div',{className:'offerBody'},x.what&&h('small',null,x.what),
       h('p',{className:'offerWhy'},h('b',null,'Why: '),x.why),x.asked&&h('p',{className:'offerWhy'},h('b',null,'You asked: '),x.asked),
