@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {accounts,free,purse,times} from '../src/quota/paid.js'
+import {accounts,free,pays,purse,times} from '../src/quota/paid.js'
 import {pacer} from '../src/quota/pace.js'
 import {asks} from '../src/engine/asks.js'
 import {permissionCard} from '../src/discord/cards.js'
@@ -58,11 +58,18 @@ function setup(plans,pacing){
 // Higgsfield's own list. Nothing left, so whatever costs credits asks
 {
   const x=setup([reading(1)]),asked=async(name,a)=>!!await x.purse.charge(tool(name,a))
-  for(const n of ['generate_image','generate_image_batch','generate_video','generate_audio','generate_3d','upscale_video','motion_control','reframe','voice_change','execute_preset','apps_invoke','canvas_run','ads_studio_generate','scene_builder_3d_generate_video','gpu_rental_generate','moodboard_train','soul_train_wizard','edit_image_objects','confirm_billing_purchase','gpu_rent'])assert.equal(await asked(n),true,n)
+  for(const n of ['generate_image','generate_image_batch','generate_video','generate_audio','generate_3d','upscale_video','motion_control','reframe','voice_change','execute_preset','apps_invoke','canvas_run','ads_studio_generate','scene_builder_3d_generate_video','gpu_rental_generate','moodboard_train','soul_train_wizard','edit_image_objects','gpu_rent'])assert.equal(await asked(n),true,n)
   for(const n of ['balance','estimate_image_cost','job_status','jobs_wait','show_generations','get_generation_placements','create_project','create_folder','transactions','prepare_generation','media_confirm','editing_room_render_timeline','gpu_list_models','gpu_rental_stop','ads_studio_quote','ads_studio_get_run','show_characters','load_tools','something_new'])assert.equal(await asked(n),false,n)
   assert.equal(await asked('show_characters',{params:{action:'train'}}),true);assert.equal(await asked('edit_image_objects',{get_cost:true}),false);assert.equal(await asked('canvas_run',{confirm:false}),false)
-  // Real money and rented computers, also with a full quota or when nobody reported it
-  for(const y of [setup([reading(99)]),setup([])]){assert.match((await y.purse.charge(tool('confirm_billing_purchase'))).why,/real money/);(await y.purse.charge(tool('gpu_rent'))).note();assert.ok(!y.db.uses?.higgsfield?.length,'says nothing about what a picture takes')}
+  // Rented computers, also with a full quota or when nobody reported it
+  for(const y of [setup([reading(99)]),setup([])]){(await y.purse.charge(tool('gpu_rent'))).note();assert.ok(!y.db.uses?.higgsfield?.length,'says nothing about what a picture takes')}
+}
+// Real money: never, whatever is left and whoever asks
+{
+  for(const t of ['confirm_billing_purchase','renew_trial_auto_renewal','show_plans_and_credits','use_higgsfield','get_account_overview','schedule_trial_downgrade','meta_ads_write'])assert.equal(pays('mcp__Higgsfield__'+t),true,t)
+  for(const t of ['mcp__shop__createCheckout','mcp__x__buy_credits','mcp__x__top_up','mcp__x__enable_auto_refill'])assert.equal(pays(t),true,t)
+  assert.equal(pays('mcp__higgsfield__apps_invoke',{action:'buy_credits'}),true);assert.equal(pays('mcp__higgsfield__apps_invoke',{action:'resize'}),false)
+  for(const t of ['mcp__higgsfield__cancel_trial_auto_renewal','mcp__higgsfield__generate_image','mcp__higgsfield__balance','mcp__higgsfield__transactions','mcp__godot-ai__node_get_properties','pwsh','read',undefined])assert.equal(pays(t),false,t)
 }
 // One call can make many
 {

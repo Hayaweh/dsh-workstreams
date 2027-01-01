@@ -17,6 +17,7 @@ import {asks} from './engine/asks.js'
 import {changes} from './changed.js'
 import {picks} from './engine/choices.js'
 import {seek,show} from './open.js'
+import {pays} from './quota/paid.js'
 import {hub} from './machines/hub.js'
 import {worker} from './machines/worker.js'
 import {toolbox} from './machines/tools.js'
@@ -103,6 +104,7 @@ export function apply(ctx){
     // Tools and commands that spend a subscription, such as Higgsfield. A helper of a session counts as that session.
     const payer=s=>{for(let i=0;s&&i<5;i++){if(atWork(s.id))return s.id;s=ctx.agents.get(s.header?.parentSession)?.session}}
     const unspend=ctx.on('tools/pre-execute',async(exec,next)=>{
+      if(pays(exec.name,exec.arguments))return {kind:'deny',reason:'Workstreams blocks this for good, because it can charge your owner\'s payment method or leads to a checkout. Nobody can approve it. Do not try another way. Go on without it, and say in your report what is missing.'}
       const sid=payer(exec.agent?.session),x=sid&&await app.charge(exec,!!far.live(sid))
       if(x){
         if(!await prompts.spend(sid,exec,x))return {kind:'deny',reason:`The owner did not allow this use of ${x.plan}. ${x.why} Nothing was spent. Do not get the same in another way. Go on without it, or say in your report what is missing.`}

@@ -35,7 +35,8 @@ Some subscriptions are not for models. Sessions spend them through tools, for ex
 - **Enough left:** sessions may use it without asking.
 - **Below "Always keep free", or ahead of an even pace:** the call waits and you are asked, on the board and in Discord. Allow it once, or not. If you refuse, the session goes on without it and is told not to get it another way.
 - **No fresh reading:** you are asked each time.
-- **Buying something or renting a graphics card:** always asks, however much is left.
+- **Renting a graphics card:** always asks, however much is left.
+- **Real money:** tools that buy, subscribe, renew or lead to a checkout are always refused, in every session and for every MCP server. There is no setting for it, and nobody can approve it. What Higgsfield itself charges, such as its auto-refill, is set on its website.
 - Looking up prices, results and what is left never asks.
 
 **To use Higgsfield:** open **Plugins** in DeepSeek Harness, switch on **Connectors** under **Experimental plugins**, press **+** and **Add MCP server**. Name it `higgsfield`, in small letters, with the address `https://mcp.higgsfield.ai/mcp`, and choose **OAuth**. Then sign in on its page. No token is needed. It has over 200 tools. To keep them out of every request, add `toolLoading: on-demand` to its entry in the `cordis.patch.yml` of your DSH profile. Commands of the `higgsfield` program are counted too.

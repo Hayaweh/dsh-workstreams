@@ -7,7 +7,8 @@ What each version brings, newest first. Workstreams shows these points after an 
 ### Fixed
 
 - Workstreams knows which of Higgsfield's tools spend credits. Before, it went by their names, so working with its projects and folders could ask you too.
-- Buying something there and renting a graphics card always ask you.
+- **Nothing can use your payment method.** Tools that buy, subscribe, renew or lead to a checkout are refused in every session, for every MCP server. Nobody can approve them.
+- Renting a graphics card there always asks you.
 - A call that makes several results counts as that many.
 - A Higgsfield server whose name has capitals is recognised too. The wiki says how to sign in.
 

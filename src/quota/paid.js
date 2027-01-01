@@ -5,16 +5,25 @@ const hour=3600000
 // Tools that belong to such a subscription, and commands that spend it. A quota source can name more, see docs/INTERFACES.md.
 // spends: what costs credits there, from its list of 308 tools on 1 January 2027. Of the others, only a name with one of the verbs does.
 // always: asked however much is left.
-const card='This charges your saved payment method. It is real money, not credits.',rent='This rents a computer, which takes credits every second until it is stopped.'
+const rent='This rents a computer, which takes credits every second until it is stopped.'
 const known={higgsfield:{plan:'Higgsfield',tools:['mcp__higgsfield__'],verbs:/(?:^|_)(?:generate|upscale|train|animate|invoke|execute)(?:_|$)/,
   spends:new Set('build_ai_influencer,canvas_run,create_voice_from_confirmed_audio,edit_image_objects,marketing_studio_v2_create,motion_control,outpaint_image,reframe,remove_background,separate_stems,video_analysis_create,virality_predictor,voice_change'.split(',')),
-  always:{confirm_billing_purchase:card,renew_trial_auto_renewal:card,schedule_trial_downgrade:card,gpu_rent:rent,gpu_job_start:rent},
+  always:{gpu_rent:rent,gpu_job_start:rent},
   command:/(?:^|[\s"'\\/&|;(=])(?:higgsfield|higgs|hf)(?:\.(?:exe|cmd|ps1))?["']?\s+(?:generate\s+(?:create|workflow)|product-photoshoot\s+create|marketplace-cards\s+create|marketing-studio\s+dtc-ads\s+(?:create|generate)|soul-id\s+create)\b(?![^|;&\n]*\s--?h(?:elp)?\b)/i}}
 
 // Looking something up, asking for a price, or waiting for a result costs nothing. Anything else may. A tool tells this only by its name.
 const first=new Set('get,list,show,search,find,read,check,explore,describe,help,load,view'.split(',')),any=new Set('balance,status,wait,cost,costs,estimate,explore,info,upload,confirm,import'.split(',')),makes=new Set('generate,create,upscale,train,render,run,animate,edit,convert'.split(','))
 export function free(name){const words=String(name).replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);return first.has(words[0])||!words.some(w=>makes.has(w))&&words.some(w=>any.has(w))}
 
+// Real money. No limit and no answer of the owner allows these, in any session: tools of MCP servers that buy, subscribe or renew, and some
+// of Higgsfield's whose names do not say it: links to a checkout, one that does not say what it does, and paid ads.
+const money=/(?:^|_)(?:billing|purchases?|checkout|payments?|pay|buy|subscribe|top_?up|(?:auto_?)?refill|renew(?:al)?)(?:_|$)/,doors=new Set('use_higgsfield,show_plans_and_credits,get_account_overview,schedule_trial_downgrade,meta_ads_write'.split(','))
+const flat=s=>String(s??'').replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().replace(/[^a-z0-9]+/g,'_')
+/** Whether a call could charge the owner's payment method. Cancelling a renewal stops a charge. */
+export function pays(name,args){
+  const x=flat(/^mcp__.+?__(.+)$/.exec(String(name??''))?.[1])
+  return !!x&&x!=='cancel_trial_auto_renewal'&&(money.test(x)||doors.has(x)||x==='apps_invoke'&&money.test(flat(args?.action)))
+}
 /** Whether a call of a tool costs nothing. id: whose tool it is. a: what it is called with. */
 function costless(id,name,a={}){
   // Asking for the price of something, or trying what would happen
