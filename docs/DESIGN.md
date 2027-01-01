@@ -317,6 +317,8 @@ One computer has the board. Others (*workers*) run sessions for it. `src/machine
 
 **Big tools** have no fixed source. A session installs them into the same folder, because every start text names it (`shelf()`), and leaves a `tool.json` there, which `look()` reads. Windows gives programs in the sandbox no second folder to write to, so these tools are only read from there, and whoever calls one gives it folders in the worktree.
 
+**Unused tools.** `db.use` holds the last day a folder of the folder for tools was used, by computer: a session of a project that needs it started there, or the log of a session names it in a command (`audit-scan.mjs`). What a project needs now is never offered for removal. A folder is renamed before it is deleted, so one that a program still uses stays whole.
+
 Every computer looks for its tools at the start, every ten minutes, and when the owner presses **Check again**. A program keeps the search path it was started with, so before each look the folders that installers added since then are put behind the others in the search path of DSH itself (`widen` in `tools.js`). That is what a restart would do, and sessions and Git find a new tool too.
 
 The commands of a session get these tools through DSH's shell environment service, whose `collect` is wrapped while Workstreams runs: `PATH`, `GODOT`, `BLENDER` and `DOTNET_ROOT`, for that one command only. On the main computer this holds only for tools that were installed from the page. The start text names the tools and their places as well, because texts in a project often name another one.

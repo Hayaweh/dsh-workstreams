@@ -1,5 +1,5 @@
 // What sessions really ran with, from their own logs: models with their effort, and rights. A process of its own, because unpacking is heavy.
-// Usage: audit-scan.mjs <folders with sessions, as JSON> <session ids, as JSON>. Prints {sid:{models,access}}. A session without a log is left out.
+// Usage: audit-scan.mjs <folders with sessions, as JSON> <session ids, as JSON>. Prints {sid:{models,access,tools}}. A session without a log is left out.
 import {readFileSync,readdirSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
 import {zstdDecompressSync} from 'node:zlib'
@@ -18,7 +18,7 @@ export function unpack(buf){
 }
 /** The names and the rights in a log. Only what DSH writes down itself counts, not what a session says about itself. */
 export function seen(text){
-  const models=new Set();let access=new Set(),began=false
+  const models=new Set(),tools=new Set();let access=new Set(),began=false
   for(const line of text.split('\n')){
     const type=/"type":"([a-z/-]+)"/.exec(line.slice(0,400))?.[1]
     // The header of a request also holds every tool, so only its start is read.
@@ -26,8 +26,10 @@ export function seen(text){
     else if(type==='permission/preset')try{const p=JSON.parse(line),x=(p.event??p).data?.preset;if(x)access=began?access.add(x):new Set([x])}catch{ /* Cut off. */ }
     // DSH opens a session with its usual rights, and Workstreams sets the right ones before the first message.
     else if(type==='turn/start')began=true
+    // Folders beside the worktrees that a command names, for the question which tools are still used.
+    else if(type==='tool/call')for(const m of line.matchAll(/(?:[\\/]tools|WORKSTREAMS_TOOLS[}"'%]*)[\\/]+([\w.+-]{1,60})(?=[\\/])/g))if(tools.size<200)tools.add(m[1])
   }
-  return {models:[...models],access:[...access]}
+  return {models:[...models],access:[...access],...(tools.size?{tools:[...tools]}:{})}
 }
 if(process.argv[2]&&process.argv[1]?.endsWith('audit-scan.mjs')){
   try{os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL)}catch{ /* Not allowed here. */ }

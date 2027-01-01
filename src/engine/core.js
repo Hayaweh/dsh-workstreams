@@ -1653,7 +1653,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     // Tests at the same time all name the version, so that the reports can be compared.
     // target: the version a reviewer has in front of it.
     const target=item&&!plan&&!item.advice&&!item.sift&&grades(o)&&(gate?.commit??o.tree.head??o.tree.base)
-    const shelf=hosts.shelf?.(p,host)
+    const shelf=hosts.shelf?.(p,host);hosts.touch?.(p,host)
     const run={sid,...(target?{target}:{}),...(earlier?{earlier}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,...(item?{set:{scope:item.scope,...(looksAgain(p,o)?{self:true}:{}),...(shelf?{shelf}:{})}}:{}),...(mixed?{apart:true}:{}),...(gate?{copy:true,gate:gate.n}:{}),...(pairing?{gates:true}:{}),quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(p,host,{plans:plan||checking,installs:!!item&&!plan&&(item.scope==='full access'||/install/i.test(item.role+' '+(item.job||'')))})+continues+constraints+prompt}}
     if(gate)gate.state='checking'
     delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role);equip(sid)

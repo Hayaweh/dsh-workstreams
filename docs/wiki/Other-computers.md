@@ -41,6 +41,8 @@ Workstreams can do this for Node, Python, .NET, Godot and Blender. Others, such 
 
 **Big tools** such as ComfyUI are installed by a session. It puts them into the same folder, models included, and describes them there, so that later sessions find them.
 
+**Tools nobody uses:** when no session used one for a month and no project needs it, **Machines** gets an amber mark. **Remove…** deletes its folder after a second question, **Keep** asks again in a month. Workstreams only sees what its own sessions do, so keep a tool you use yourself.
+
 ## Test on several computers at the same time
 
 Does your work have to run on a strong PC and on a weak one? Turn on **Test at the same time** under **Project settings → How work runs**. It is off at first and counts for one project.

@@ -70,7 +70,7 @@ export function barred(p,role,id,machine){
   const only=all.filter(r=>r.kind==='only'),own=only.filter(r=>r.role),use=own.length?own:only;return use.length&&!use.some(hit)?'only':undefined
 }
 /** What a session uses for each need: the agreed version, or what there is as long as that one is not installed. */
-function used(needs,tools,kit){
+export function used(needs,tools,kit){
   const list=fixed(needs,kit),miss=new Set(pick(list,tools).missing.filter(n=>parts(n).exact)),net=list.some(n=>miss.has(n)&&parts(n).tool==='dotnet')
   return pick(list.map((n,i)=>miss.has(n)||net&&parts(n).tool==='dotnet'?needs[i]:n),tools).found
 }
@@ -98,6 +98,8 @@ export function said(needs,tools,kit){
 export function strays(needs,tools,kit){
   const list=fixed(needs,kit),miss=new Set(pick(list,tools).missing);return needs.flatMap((n,i)=>miss.has(list[i])&&parts(list[i]).exact?[{want:label(list[i]),has:versionsOf(n,tools)[0]??''}]:[])
 }
+/** The folder that a tool of the folder for tools lies in. */
+export const folderOf=(t,f)=>{const root=(f?.toolsAt??'').replace(/\\/g,'/').toLowerCase()+'/',at=String(t?.at).replace(/\\/g,'/');return t?.own&&root.length>1&&at.toLowerCase().startsWith(root)?at.slice(root.length).split('/')[0]:undefined}
 const big=f=>(f.tools??[]).filter(t=>t.other).map(t=>`${t.name}${t.version?' '+t.version:''}: ${t.at}${t.about?` (${t.about})`:''}`)
 /** The one place for tools, for the session to read. f: the facts of its computer. plans: it plans or checks a plan, others: [{name,facts}] of the other
  *  computers. installs: its step is there to install something. */

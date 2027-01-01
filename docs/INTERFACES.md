@@ -150,13 +150,15 @@ Write a list to `~/.dsh/workstreams/import.json`. Workstreams picks it up within
 | --- | --- |
 | `project` | Acronym of the project. |
 | `ref` | Your own name for the entry, used by `after`. |
-| `goal` | What should be true at the end, up to 50,000 characters. |
+| `goal` | What should be true at the end, up to 4,000 characters. |
 | `milestone` | `true` for a goal that is split into objectives. |
 | `after` | Entries above it, or IDs on the board, that must be finished first. |
 | `branch` | An existing branch to continue. |
 | `hold` | `true`: does not start by itself. |
 
 Up to 60 entries. The list is checked before anything is added. With automatic starts on, entries begin by themselves from the top.
+
+An entry with `edit` instead of `ref`, such as `{"project": "WEB", "edit": "WEB-9", "goal": "…", "after": ["WEB-7"]}`, corrects an objective in the backlog that nobody planned yet. What the entry leaves out stays.
 
 ## Tool rules
 
@@ -249,6 +251,7 @@ Folders with samples, docs, add-ons and other people's code are left out.
 
 - `kit` of the board: `{"blender": "5.3.1", "#packages": {"numpy": "2.5.1"}}`, by need. The action `machineKit` without more agrees on all versions and installs them; with `{need, version}` it only sets one.
 - A tool that Workstreams does not know describes itself in `<tools>/<name>/tool.json`: `{"name": "comfyui", "version": "0.50.0", "start": "start.cmd", "about": "one line"}`. Only `name` has to be there. `start` is a path inside the folder. The name can be used as a need, like a tag.
+- `use` of the board: `{from, on: {<computer>: {<folder>: time}}}`. The action `machineIdle{id, name, keep}` keeps a tool from `kit.idle` for another month, or without `keep` deletes it.
 - `set.shelf` of a run: `{at, off: [{want, has}]}`, where tools belong on its computer, and which ones were not the agreed version.
 
 ## Computer of a step

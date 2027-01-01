@@ -15,8 +15,9 @@ const p={id:'p',name:'Racer',pairs:true,objectives:[]},of=(o,git,q=p)=>look(q,o,
 
 {// What a log says: rights count from the first message on, and a tool that talks about a model is no proof
   const line=(type,data)=>JSON.stringify({type,seq:1,time:1,data}),head=c=>line('request/header',{header:{config:c,tools:[{name:'x',description:'{"config":{"model":"fake"}}'}]}})
-  const log=[line('permission/preset',{preset:'workspace-write'}),line('permission/preset',{preset:'read-only'}),line('turn/start',{}),head({...low,provider:'workstreams-anthropic',maxTokens:5}),line('assistant/message',{text:'"type":"request/header"'}),head(opus)].join('\n')+'\n'
+  const log=[line('permission/preset',{preset:'workspace-write'}),line('permission/preset',{preset:'read-only'}),line('turn/start',{}),head({...low,provider:'workstreams-anthropic',maxTokens:5}),line('assistant/message',{text:'"type":"request/header" W:\\t\\tools\\nobody\\x'}),head(opus)].join('\n')+'\n'
   assert.deepEqual(seen(log),{models:['anthropic|opus|low','anthropic|opus|high'],access:['read-only']});assert.deepEqual(seen(log+line('permission/preset',{preset:'danger-full-access'})).access,['read-only','danger-full-access'])
+  assert.deepEqual(seen(log+line('tool/call',{arguments:JSON.stringify({command:'& W:\\t\\tools\\comfyui\\start.cmd; & "$env:WORKSTREAMS_TOOLS\\blender-5.3.1\\blender.exe"; gci W:/t/tools/ffmpeg/bin'})})).tools.sort(),['blender-5.3.1','comfyui','ffmpeg'],'tools that a command names')
   const a=zstdCompressSync(Buffer.from(log)),b=zstdCompressSync(Buffer.from('more'));assert.equal(unpack(Buffer.concat([a,b])),log+'more');assert.equal(unpack(Buffer.concat([a,b.subarray(0,b.length-3)])),log,'the end is still being written')
 }
 {// Everything as set, and the reasons that are no findings

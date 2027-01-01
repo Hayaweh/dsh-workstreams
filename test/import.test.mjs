@@ -28,5 +28,8 @@ try{
   await take(app,temp);assert.equal(p.objectives.length,3,'taken once')
   for(const [bad,why] of [[[{project:'RA',ref:'z',goal:'Second'}],/on the board already/],[[{project:'NO',ref:'z',goal:'Z'}],/no project NO/],[[{project:'RA',ref:'z',goal:'Z'},{project:'RA',ref:'w',goal:'W',after:['nope']}],/waits for nope/],[[{project:'RA',ref:'z',goal:'Z'},{project:'RA',ref:'z',goal:'W'}],/used twice/],[[{project:'RA',ref:'z',goal:' '}],/goal needs/],['{',/JSON|Expected/]]){
     put(bad);await take(app,temp);assert.equal(result().ok,false);assert.match(result().error,why);assert.equal(p.objectives.length,3,'a bad list adds nothing')}
+  // Corrects one that nobody planned yet, and keeps the rest of it.
+  put([{project:'RA',edit:old.key,goal:'Old one, corrected',after:[x.key]}]);await take(app,temp);assert.equal(result().ok,true,result().error);assert.deepEqual([old.goal,old.after,old.hold,p.objectives.length],['Old one, corrected',[x.id],true,3])
+  put([{project:'RA',edit:'RA-99',goal:'Z'}]);await take(app,temp);assert.match(result().error,/not in the backlog/)
   console.log('PASS: a prepared list enters the backlog once, on hold, with branches and prerequisites; a bad list adds nothing')
 }finally{app?.close();rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}

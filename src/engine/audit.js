@@ -118,7 +118,7 @@ export function merge(kept,{p,o},{found,done},now=Date.now()){
   return changed
 }
 /** Starts the looks. db: the board. save: keeps it. folders: where session logs are. */
-export function auditor({db,save,folders,version,log=()=>{},scan}){
+export function auditor({db,save,folders,version,named:told=()=>false,log=()=>{},scan}){
   const facts=new Map(),ran={at:0,looked:0};let busy=false,closed=false,child
   scan??=async sids=>{const run=exec(process.execPath,[fileURLToPath(new URL('./audit-scan.mjs',import.meta.url)),JSON.stringify(folders()),JSON.stringify(sids)],{env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},windowsHide:true,timeout:300000,maxBuffer:8*1024*1024});child=run.child;try{return JSON.parse((await run).stdout)}finally{child=undefined}}
   const all=()=>db().projects.flatMap(p=>p.objectives.filter(o=>recent(p,o)).map(o=>({p,o}))),keyOf=(p,o)=>[o.tree?.head,o.state,o.merged?.at,p.objectives.find(x=>x.id===o.parent)?.merged?.at].join()
@@ -129,7 +129,7 @@ export function auditor({db,save,folders,version,log=()=>{},scan}){
       let changed=false;const list=all()
       // A session that went on after it was read is read again.
       const open=list.flatMap(({o})=>o.runs.filter(r=>ended(r)&&(r.saw?.at??0)<r.endedAt&&(tried.get(r.sid)??0)<Date.now()-3600000)).sort((a,b)=>b.endedAt-a.endedAt).slice(0,30)
-      if(open.length){const at=Date.now(),got=await scan(open.map(r=>r.sid));if(closed)return;for(const r of open){tried.set(r.sid,at);const x=got[r.sid];if(x?.models.length){r.saw={at:Math.max(at,r.endedAt),models:x.models,access:x.access};changed=true}}}
+      if(open.length){const at=Date.now(),got=await scan(open.map(r=>r.sid));if(closed)return;for(const r of open){tried.set(r.sid,at);const x=got[r.sid];if(x?.tools?.length&&told(r.host||'',x.tools,r.endedAt))changed=true;if(x?.models.length){r.saw={at:Math.max(at,r.endedAt),models:x.models,access:x.access};changed=true}}}
       let n=0;for(const {p,o} of list){
         const key=keyOf(p,o);if(facts.get(o.id)?.key===key||n>=10)continue
         n++;try{facts.set(o.id,{key,git:await gitFacts(p,o)})}catch(e){facts.set(o.id,{key,failed:true});log('The audit could not look at '+o.key+': '+(e?.message??e))}

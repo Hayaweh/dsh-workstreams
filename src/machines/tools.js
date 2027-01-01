@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process'
 import {createHash,randomUUID as uid} from 'node:crypto'
 import {createWriteStream,existsSync,mkdirSync,readdirSync,renameSync,statfsSync} from 'node:fs'
-import {access,cp,readdir,readFile,rm,stat} from 'node:fs/promises'
+import {access,cp,lstat,readdir,readFile,rm,stat} from 'node:fs/promises'
 import {pipeline} from 'node:stream/promises'
 import {basename,delimiter,dirname,isAbsolute,join,parse,relative} from 'node:path'
 import os from 'node:os'
@@ -46,6 +46,7 @@ async function described(at){
   const line=(s,n)=>typeof s==='string'?s.replace(/\s+/g,' ').trim().slice(0,n):'',name=line(x?.name,40).toLowerCase();if(!/^[a-z0-9][a-z0-9 .+_-]*$/.test(name)||parts(name).tool)return
   const start=line(x.start,200),to=start&&join(at,start),away=to&&relative(at,to);return {name,version:line(x.version,40),about:line(x.about,200),other:true,at:to&&!away.startsWith('..')&&!isAbsolute(away)&&await exists(to)?to:at}
 }
+async function weight(dir){let n=0;for(const x of await listed(dir)){const at=join(dir,x.name);if(x.isSymbolicLink())continue;n+=x.isDirectory()?await weight(at):(await lstat(at).catch(()=>undefined))?.size??0}return n}
 const plain=['git','go','cargo','cmake','ninja','java','ffmpeg','docker','pnpm','yarn','bun','deno','ruby','php','make','gcc','clang']
 /** All tools found, for the page and for the rules. first: this is what its name runs on this computer. own: it was installed by Workstreams. */
 export async function look(dir){
@@ -127,10 +128,16 @@ const web={windows:{'git-lfs':'winget install GitHub.GitLFS',git:'winget install
 export const command=(need,sys)=>{const {tool,net}=parts(need);return tool==='godot'&&net&&sys==='macos'?'brew install --cask godot-mono':web[sys]?.[tool]}
 
 export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
-  let found,looked,closed=false,looking,turn=Promise.resolve();const jobs=new Map(),stopper=new AbortController()
+  let found,looked,shelf=[],closed=false,looking,turn=Promise.resolve();const jobs=new Map(),stopper=new AbortController()
   const fetched=async(u,ms=30000)=>{const r=await get(u,{headers:{'user-agent':'workstreams'},signal:AbortSignal.any([stopper.signal,AbortSignal.timeout(ms)])});if(!r.ok)throw new RangeError(`${new URL(u).host} answered ${r.status}`);return r}
   const net={json:async u=>(await fetched(u)).json(),text:async u=>(await fetched(u)).text()}
-  const refresh=()=>looking??=look(dir()).then(x=>{found=x;looked=Date.now();changed()}).finally(()=>{looking=undefined})
+  // The folders of the tools with their age. Their sizes come later and once a day: a big one has very many files.
+  const sizes=new Map();let weighing
+  async function stock(){
+    const root=dir(),list=(await listed(root)).filter(x=>x.isDirectory()&&!x.name.startsWith('.'));shelf=await Promise.all(list.map(async x=>({name:x.name,since:Math.round((await stat(join(root,x.name)).catch(()=>undefined))?.birthtimeMs||Date.now()),...(sizes.get(x.name)?{size:sizes.get(x.name).size}:{})})))
+    weighing??=(async()=>{for(const x of list)if(!closed&&!(sizes.get(x.name)?.at>Date.now()-86400000)){const size=Math.round(await weight(join(root,x.name))/1e8)/10;sizes.set(x.name,{size,at:Date.now()});const on=shelf.find(y=>y.name===x.name);if(on&&on.size!==size){on.size=size;changed()}}})().catch(()=>{}).finally(()=>{weighing=undefined})
+  }
+  const refresh=()=>looking??=look(dir()).then(async x=>{found=x;looked=Date.now();await stock();changed()}).finally(()=>{looking=undefined})
   async function unpack(file,to){
     mkdirSync(to,{recursive:true});const zip=/\.(zip|nupkg)$/.test(file),[tool,args]=zip&&!win&&!mac?['unzip',['-q',file,'-d',to]]:[win?join(process.env.SystemRoot??'C:\\Windows','System32','tar.exe'):'tar',['-xf',file,'-C',to]]
     await new Promise((yes,no)=>execFile(tool,args,{windowsHide:true,timeout:900000},e=>e?no(new RangeError('The download could not be unpacked')):yes()))
@@ -174,6 +181,16 @@ export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
     list:()=>found,
     /** When that was. */
     looked:()=>looked,
+    /** What is in the folder for tools: [{name, since, size in GB}]. */
+    folders:()=>shelf,
+    /** Deletes one of them. Only a folder that lies directly in there. */
+    async remove(name){
+      const x=(await listed(dir())).find(x=>x.name===name&&x.isDirectory()&&!x.isSymbolicLink()&&!x.name.startsWith('.'));if(!x||basename(name)!==name)throw new RangeError('This tool is not there any more')
+      if([...jobs.values()].some(j=>j.state!=='failed'))throw new RangeError('Something is being installed there. Try again when that is done')
+      // Renamed first: if a program still uses it, nothing is half deleted.
+      const at=join(dir(),name),gone=join(dir(),'.old-'+uid().slice(0,8));try{renameSync(at,gone)}catch{throw new RangeError('A program still uses '+name+'. Close it and try again')}
+      sizes.delete(name);await rm(gone,{recursive:true,force:true,maxRetries:5,retryDelay:300}).catch(()=>{});await refresh()
+    },
     /** What is being installed, and what went wrong. */
     jobs:()=>[...jobs.values()].map(({need,state,got,total,why})=>({need,state,...(total?{part:Math.round(got/total*20)*5}:{}),...(why?{why}:{})})),
     install(needs){
@@ -181,7 +198,7 @@ export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
         if(typeof need!=='string'||need.length>1000||!able(need))throw new RangeError('Workstreams cannot install '+String(need).slice(0,60)+' by itself')
         if(jobs.has(need)&&jobs.get(need).state!=='failed')continue
         const job={need,state:'waiting',got:0,total:0};jobs.set(need,job)
-        turn=turn.then(async()=>{if(closed)return;job.state='loading';changed();try{await one(need,job);jobs.delete(need)}catch(e){job.state='failed';job.why=e instanceof RangeError?e.message:'The download was interrupted';log(`${need}: ${e.message}`)}changed()})
+        turn=turn.then(async()=>{if(closed)return;job.state='loading';changed();try{await one(need,job);jobs.delete(need);await stock()}catch(e){job.state='failed';job.why=e instanceof RangeError?e.message:'The download was interrupted';log(`${need}: ${e.message}`)}changed()})
       }
       changed();return turn
     },

@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.23.0 - 2027-01-01
+
+### New
+
+- **Free the space of tools nobody uses.** When no session used a tool in the folder `tools` for a month, and no project needs it, the page Machines tells you its size and when it was last used. **Remove** deletes it, **Keep** asks again in a month. Nothing is removed by itself. Workstreams starts to watch with this version, so the first ones can appear in a month.
+
 ## 0.22.0 - 2027-01-01
 
 ### New

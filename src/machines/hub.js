@@ -8,7 +8,7 @@ import {facts,room,words,lacks} from './facts.js'
 import {screens,chosen,windowsOn} from './screens.js'
 import {lender} from './models.js'
 import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
-import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf} from './match.js'
+import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
 import {able,command} from './tools.js'
 import {viewer,offered} from './clips.js'
 import {scan} from './needs.js'
@@ -36,7 +36,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const at=id=>{const l=lines.get(id);if(old(l))throw new Away(`Workstreams on ${name(id)} does not fit the version here.`);if(!l?.hello){if(!find(id)){const e=Error('This computer was removed');e.code='session/not-found';throw e}throw new Away('No contact with '+name(id)+'.')}return l}
   const call=(id,...a)=>{try{return at(id).line.call(...a)}catch(e){return Promise.reject(e)}}
   const steps=()=>db().projects.flatMap(p=>squads(p).map(o=>({p,o})))
-  const place=()=>db().home||dir,self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list(),toolsAt:join(place(),'tools')},tags:db().hereTags}),everyone=()=>[self(),...list().map(m=>({...m,facts:lines.get(m.id)?.hello?.facts??m.facts}))],may=(m,p)=>!m.only||m.only.includes(p.id)
+  const place=()=>db().home||dir,self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list(),toolsAt:join(place(),'tools'),...(kit.folders?{folders:kit.folders()}:{})},tags:db().hereTags}),everyone=()=>[self(),...list().map(m=>({...m,facts:lines.get(m.id)?.hello?.facts??m.facts}))],may=(m,p)=>!m.only||m.only.includes(p.id)
   const because=(p,role,m)=>{const no=barred(p,role,m.id,m);if(no!=='only')return no&&'you decided against it';const asked=(p.rules??[]).filter(r=>r.kind==='only'&&r.words&&(!r.role||r.role===role)).map(r=>r.words);return asked.length?'it is not '+asked.join(' or '):'you chose other computers for it'}
   // The reasons against a computer that can pass by themselves.
   function away(m,p){
@@ -63,6 +63,16 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     }
     return n
   }
+  // When a tool was last used, by day: a project that needs it had a session there, or a command of a session names its folder. Before it was watched, nothing is known.
+  const day=86400000,since=()=>db().use??={from:now(),on:{}},mark1=(id,name,at)=>{const x=since().on[id]??={};if(!(x[name]>at-day)){x[name]=at;return true}return false}
+  function touch(p,id){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{};for(const {tool} of used(needsOf(p),f.tools??[],db().kit)){const name=folderOf(tool,f);if(name)mark1(id??'',name,now())}}
+  function idle(){
+    const u=db().use;if(!u)return []
+    return everyone().flatMap(m=>{const f=m.facts??{};if(!f.folders?.length)return []
+      // What a project needs now stays, also when it rests: it would only be installed again.
+      const keep=new Set(db().projects.filter(p=>welcome(p,m)).flatMap(p=>used(needsOf(p),f.tools??[],db().kit).map(x=>folderOf(x.tool,f))))
+      return f.folders.filter(x=>!keep.has(x.name)&&now()-Math.max(u.from,x.since||0,u.on[m.id]?.[x.name]||0)>30*day).map(x=>({id:m.id,name:x.name,size:x.size,...(u.on[m.id]?.[x.name]?{last:u.on[m.id][x.name]}:{from:Math.max(u.from,x.since||0)})}))})
+  }
   const wishes=()=>[...new Set(db().projects.flatMap(needsOf))]
   function shelfView(){
     const all=everyone(),rows=wishes().filter(n=>parts(n).tool).map(need=>{
@@ -74,7 +84,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       })}
     })
     const others=new Map();for(const m of all)for(const t of m.facts?.tools??[])if(t.other){const k=t.name+' '+t.version;if(!others.has(k))others.set(k,{name:t.name,version:t.version,about:t.about,on:[]});others.get(k).on.push(m.id)}
-    return {at:self().facts.toolsAt,rows:rows.sort((a,b)=>!!b.able-!!a.able||a.label.localeCompare(b.label)),others:[...others.values()]}
+    return {at:self().facts.toolsAt,rows:rows.sort((a,b)=>!!b.able-!!a.able||a.label.localeCompare(b.label)),others:[...others.values()],idle:idle()}
   }
   // Until 0.4 every project named its computers, and roles had rules of their own.
   function carry(){
@@ -320,6 +330,9 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     look:async id=>{if(!id&&db().screen)await view1(60000)},
     window:id=>id?windowsOn(lines.get(id)?.hello?.facts?.screens??find(id)?.facts?.screens,find(id)?.screen):windowsOn(mine?.screens,db().screen),
     tools(p,id,how={}){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{};return said(needsOf(p),f.tools??[],db().kit)+shelf(f,{...how,others:how.plans?everyone().filter(m=>m.id&&may(m,p)&&m.facts?.toolsAt).map(m=>({name:m.name,facts:m.facts})):[]})},
+    touch,
+    /** Commands of a session on that computer named these folders. */
+    named(id,names,at){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{};let any=false;for(const x of f.folders??[])if(names.some(n=>n.toLowerCase()===x.name.toLowerCase())&&mark1(id??'',x.name,at))any=true;return any},
     /** For the audit: where tools belong there, and which ones of the project are not the agreed version. */
     shelf(p,id){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{},off=strays(needsOf(p),f.tools??[],db().kit);return f.toolsAt?{at:f.toolsAt,...(off.length?{off}:{})}:undefined},
     begin:async(id,x)=>call(id,'begin',{...x,needs:needsOf(steps().find(({o})=>o.id===x.oid).p),agreed:db().kit,info:await about(x.selection)},30000),
@@ -387,6 +400,11 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         db().kit={...db().kit,...Object.fromEntries(open.flatMap((n,i)=>got[i]?[[n,got[i]]]:[])),...(Object.keys(packs).length?{'#packages':packs}:{})};save()
         ok(await spread(true)||!got.some(x=>!x),'The pages of the makers could not be reached. Try again later');return
       }
+      // A tool that nobody used for a month: the owner keeps it for another one, or frees the space.
+      if(a.op==='machineIdle'){
+        const x=idle().find(x=>x.id===(a.id??'')&&x.name===a.name);ok(x,'This tool is not on the list any more');if(a.keep){since().on[x.id]??={};since().on[x.id][x.name]=now();return save()}
+        if(x.id)await call(x.id,'tools',{remove:x.name},600000);else await kit.remove(x.name);delete since().on[x.id]?.[x.name];return save()
+      }
       if(a.op==='machineTools'){
         const p=a.project?project(a.project):undefined,m=a.id?find(a.id):self();ok(m,'This computer is no longer in the list');const l=a.id&&lines.get(a.id),x=a.id?{...m,facts:l?.hello?.facts??m.facts}:m
         ok(!a.id||l?.hello,m.name+' is not connected');ok(!a.id||l.hello.tools,m.name+' has a version that cannot install tools yet. Update it first.')
@@ -419,4 +437,4 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */
-export const alone={keeps:()=>false,sounds:id=>!id,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',look:async()=>{},window:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({}),shelf:()=>undefined}
+export const alone={keeps:()=>false,sounds:id=>!id,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',look:async()=>{},window:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({}),shelf:()=>undefined,touch(){},named:()=>false}
