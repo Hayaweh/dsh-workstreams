@@ -1,3 +1,4 @@
+import {AsyncResource} from 'node:async_hooks'
 import {randomUUID} from 'node:crypto'
 // Only a few full test runs at a time on this PC, normally one. Timing tests fail when suites compete for the processor.
 // Kept outside the plugin instance, so that reloading the plugin does not hand the slot to a second session.
@@ -15,7 +16,7 @@ export function slot({wait=240000,max=3600000,count=1,now=Date.now,store=globalT
   const mins=at=>Math.max(1,Math.round((now()-at)/60000)),mine=(sid,run)=>s.holders.find(h=>h.sid===sid&&!!h.run===!!run)
   const free=h=>{s.holders=s.holders.filter(x=>x!==h)}
   async function launch(h){
-    try{return h.job=await jobs.start(h.sid,h.run)}catch(e){free(h);next();throw e}
+    try{return h.job=await (h.within??(f=>f()))(()=>jobs.start(h.sid,h.run))}catch(e){free(h);next();throw e}
   }
   function next(){
     s.holders=s.holders.filter(h=>h.run||now()-h.seen<=most())
@@ -27,7 +28,7 @@ export function slot({wait=240000,max=3600000,count=1,now=Date.now,store=globalT
       s.line=s.line.filter(y=>y!==x);s.had.add(x.sid)
       const h={sid:x.sid,name:x.name,at:now(),seen:now()};s.holders.push(h)
       if(!x.run){x.go('yours');continue}
-      h.run=x.run;const job=launch(h);if(x.begun)x.begun(job);else job.catch(e=>jobs.tell(x.sid,`Your full test run (${x.run.description}) could not start: ${e.message}`))
+      h.run=x.run;h.within=x.within;const job=launch(h);if(x.begun)x.begun(job);else job.catch(e=>jobs.tell(x.sid,`Your full test run (${x.run.description}) could not start: ${e.message}`))
     }
   }
   const beside=()=>many()>1?` Up to ${many()} full runs may go at once here. If a performance-sensitive test fails, run it again alone before you blame the change.`:''
@@ -37,7 +38,9 @@ export function slot({wait=240000,max=3600000,count=1,now=Date.now,store=globalT
     const old=s.line.find(y=>y.sid===sid&&y.run);if(old){old.run=spec;return `You already had a run in line. This command takes its place: ${place(old)}`}
     // A place that was taken by hand is used for this run.
     const held=mine(sid),at=held?0:s.line.findIndex(y=>y.sid===sid);if(held)free(held)
-    let begun;const x={sid,name,run:spec,seen:now(),begun:p=>{begun=p}}
+    // A timer of this plugin may start it later. DSH takes that for a part of the last reload, and then the session that hears of the end
+    // could not reload a plugin. So it starts as if the call itself had done it.
+    let begun;const x={sid,name,run:spec,seen:now(),within:AsyncResource.bind(f=>f()),begun:p=>{begun=p}}
     if(at<0)s.line.push(x);else s.line.splice(at,held?0:1,x)
     // Its own slot goes on without a new place in line.
     if(held)s.had.delete(sid)

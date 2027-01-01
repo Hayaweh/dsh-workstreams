@@ -162,6 +162,14 @@ Everything that is fixed is read again at every step, so its size counts as ofte
 - **Earlier reports** (`handover.js`): the beginning with the summary, the checks that were run and the points left open, without the data blocks. When a role did the same assignment again later, its older reports are short. The full texts are in a file.
 - **Tools** (`guards/spare.js`): a session of an objective starts without those it may not use. The list never changes while it runs, because then everything would have to be read again at full price.
 
+### Waits
+
+- A provider with a short memory, which its answers show by counting what they wrote into it, forgets a conversation after five minutes. In four days that was 9% of the cost, nearly all of it waits of 5 to 35 minutes for tests and commands.
+- `warm.js` keeps the last request of each running session of the board (`llm/stream`, the frozen options of a step) and sends it again after four minutes with `maxTokens: 1`. The request is the same, so the provider reads it from memory and renews it. Nothing goes into the log of the session.
+- It checks itself: when the answer shows that little came from memory, it stops for that session. After five minutes it does not send anything, because that would cost the full price.
+- At most 14 times for each wait, which costs about 60% of what one loss costs, and 4 times while the owner is asked something. The saving is counted only when the next real step did find everything in memory.
+- A memory of one hour would make all writing 60% dearer, and writing is more than half of the cost.
+
 ## Ideas for saving
 
 Above the changes, the page suggests what would make the work cheaper (`ideas.js`). No model is asked: fixed rules look at what the session logs say. `habits.mjs` keeps a few sums per session in the usage index: summaries, pauses, and which tools and skills a session had and used.

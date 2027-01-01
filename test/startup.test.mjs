@@ -19,7 +19,7 @@ try {
       webServer:{register(){routes++;return ()=>routes--}}
     })
     await new Promise(resolve=>setImmediate(resolve))
-    assert.deepEqual([routes,guards],[2,16])
+    assert.deepEqual([routes,guards],[2,19])
     for(const name of ['tools/pre-execute','user-questions/request','approval/request'])assert.ok(early.includes(name),name)
     dispose()
     assert.deepEqual([routes,guards],[0,0])

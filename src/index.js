@@ -2,6 +2,7 @@ import {createHash,randomBytes} from 'node:crypto'
 import {engine,suiteBy} from './engine/core.js'
 import {refuse,stay} from './guards/guard.js'
 import {trimmer} from './guards/spare.js'
+import {warmer} from './quota/warm.js'
 import {budget} from './quota/budget.js'
 import {efficiency} from './quota/efficiency.js'
 import {ideas} from './quota/ideas.js'
@@ -78,6 +79,11 @@ export function apply(ctx){
     far=worker(ctx,{kit,started:sid=>spare?.start(sid),dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{most:()=>app.db.suites??1,of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},update:{pick:sha=>fresh.pick(sha),async install(sha){await outside(await fresh.prepare(false,sha))},failed:()=>{const {last}=fresh.state;return last?.state==='failed'?String(last.problem??'It did not start.'):undefined}},log:x=>ctx.logger.warn(x)})
     const whose=s=>app.find(s)||far.find(s)
     spare=trimmer(ctx,{of(sid){for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid)return o.live.access?.sandbox!=='danger-full-access';const j=far.live(sid);return !!j&&!j.free}})
+    // An hour at most, and less while the owner has a question: nobody knows when he answers. The computer where a session runs does this.
+    const warm=warmer(ctx,{file:join(dir,'warm.json'),of(sid){
+      for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid&&!o.live.host)return app.db.warm===false||app.db.rest?.now||p.rest?.now||o.runs.at(-1)?.rested||o.dry||o.state==='stopping'?0:o.input?4:14
+      const j=far.live(sid);return j?app.db.warm===false?0:14:undefined
+    }})
     // Every command of a session finds the tools of its project. DSH puts these on top of what the computer itself sets, only for that command.
     const shell=ctx.get('shellEnv'),bare=shell?.[Symbol.for('cordis.original')]??shell,plain=bare?.collect
     const suited=function(exec){const v=plain.call(this,exec);try{const s=exec.agent?.session,more=s&&equipment(s.id);return more&&Object.keys(more).length?Object.freeze({...v,...more}):v}catch{return v}}
@@ -155,7 +161,7 @@ export function apply(ctx){
         if(a.op==='branches')return reply(await app.sources(a.project))
         if(a.op==='paces')return reply(await app.paces())
         if(a.op==='usage')return reply(spend.read())
-        if(a.op==='efficiency')return reply(spend.look(usage=>{const project=a.project||undefined,e=efficiency(usage,app.db,{by:a.by,project,model:a.model||undefined});return {...e,ideas:ideas(usage,app.db,{project,model:e.model})}}))
+        if(a.op==='efficiency')return reply(spend.look(usage=>{const project=a.project||undefined,e=efficiency(usage,app.db,{by:a.by,project,model:a.model||undefined});return {...e,warm:warm.sums(usage.prices),ideas:ideas(usage,app.db,{project,model:e.model})}}))
         if(a.op==='show'){
           const found=await seek(a.path,app.db.projects,{fetch:hosts.fetch,known:id=>hosts.find(id)?.name})
           if(a.copy!==true)await show(found);return reply(found)
@@ -195,6 +201,6 @@ export function apply(ctx){
     const meter=setInterval(()=>{spend.scan();sounds()},3600000)
     // Once a day, which models can hear.
     const sounds=()=>{if(Date.now()-(app.db.hear?.at??0)>86400000)audible().then(app.hear).catch(()=>{})},soon=setTimeout(sounds,60000)
-    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();gates.close();spare.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unspend();unstay();for(const x of unasks)x();hatch();off()}
+    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();gates.close();spare.close();warm.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unspend();unstay();for(const x of unasks)x();hatch();off()}
   },'Workstreams board')
 }

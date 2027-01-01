@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.18.0 - 2027-01-01
+
+### New
+
+- **Waiting no longer costs a whole conversation.** Claude forgets a conversation after 5 minutes, and a session that waited longer for a test paid for everything again. Workstreams now renews it with a tiny request every 4 minutes, for up to an hour. **Costs → Efficiency** shows what that cost and saved, and you can turn it off under **Settings → Work**.
+
 ## 0.17.0 - 2027-01-01
 
 ### New

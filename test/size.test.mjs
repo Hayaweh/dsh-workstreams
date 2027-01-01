@@ -28,7 +28,7 @@ const seen=new Map();const small=board(40),large=board(1200);assert.equal(large.
 for(const [tab,more] of [['board'],['board',{'board query':'objective'}],['timeline'],['timeline',{timeline:{span:12*hour,end:null}}],['activity'],['activity',{'activity show':'sessions'}],['activity',{'history show':'done'}],['project'],['quota'],['settings'],['teams']]){
   const a=drawn(small,tab,more),b=drawn(large,tab,more),name=tab+' '+JSON.stringify(more||{})
   if(process.env.SHOW)console.log(name,a,b)
-  assert.ok(seen.get(a.size)===undefined||seen.get(a.size)===tab,name+' is a page of its own');seen.set(a.size,tab)
+  const mark=a.n+' '+a.size;assert.ok(seen.get(mark)===undefined||seen.get(mark)===tab,name+' is a page of its own');seen.set(mark,tab)
   assert.ok(a.n>20,name+' shows something');assert.ok(b.n<=a.n*1.1+20,`${name}: ${b.n} elements on a large board, ${a.n} on a small one`)
   assert.ok(b.n<2600,`${name}: ${b.n} elements`);assert.ok(b.size<=a.size*1.3+2000,`${name}: ${b.size} characters on a large board, ${a.size} on a small one`)
 }

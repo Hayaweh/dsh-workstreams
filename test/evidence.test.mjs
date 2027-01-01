@@ -44,6 +44,9 @@ console.log('PASS quota from a service, a tool or nowhere')
   t=116*min;assert.match(await s.take('c','C'),/yours/,'a newcomer may pass a place that is not waiting');t=177*min;assert.match(await s.take('a','A'),/yours/,'time is up, and a place lapses after ten minutes');s.close()
   // Time runs out for whoever holds it while someone waits
   t=0;const z=slot({now:()=>t,store:{},wait:20});await z.take('a','A');await z.take('b','B');t=59*min;await z.take('b','B');t=61*min;assert.match(await z.take('a','A'),/asked before you/);assert.match(await z.take('b','B'),/yours/);z.close()}
+// A command that waited starts as if the call had done it, not as a part of whatever gave the slot back
+{const {AsyncLocalStorage}=await import('node:async_hooks'),in_=new AsyncLocalStorage(),seen=[],z=slot({now:()=>0,store:{},wait:20,jobs:{start:async sid=>{seen.push([sid,in_.getStore()]);return 'j'},active:()=>true,list:()=>[]}})
+  await z.take('a','A');await in_.run('call',()=>z.run('b','B',{command:'x',description:'d'}));assert.equal(seen.length,0);in_.run('reload',()=>z.done('a'));await 0;assert.deepEqual(seen,[['b','call']]);z.close()}
 // More than one at once, changed while it is used, and what an older version left behind
 {let n=2;const store={[Symbol.for('workstreams.slot')]:{holder:{sid:'old',name:'Old',at:0},line:[]}},s=slot({now:()=>0,store,count:()=>n,wait:20})
   assert.match(await s.take('a','A'),/yours.*Up to 2 full runs.*run it again alone/);assert.match(await s.take('b','B'),/Old has had it.*A has had it/);n=3;assert.match(await s.take('b','B'),/yours/)

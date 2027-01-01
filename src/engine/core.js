@@ -781,6 +781,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const screen=a.screen===undefined?undefined:chosen(a.screen)
       check(a.shelves===undefined||typeof a.shelves==='boolean','Choose whether the backlog has categories')
       check(a.sift===undefined||typeof a.sift==='boolean','Choose whether known gaps are checked first')
+      check(a.warm===undefined||typeof a.warm==='boolean','Choose on or off')
       check(a.planRounds===undefined||Number.isInteger(a.planRounds)&&a.planRounds>=0&&a.planRounds<=10,'Choose 0–10 extra rounds')
     check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
       // The models that new plans start with. null: none chosen.
@@ -817,6 +818,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       for(const [k,s] of Object.entries(first))if(s)db[k]=s;else delete db[k]
       if(a.fresh!==undefined)db.fresh=a.fresh
       if(a.sift!==undefined)db.sift=a.sift
+      if(a.warm!==undefined){if(a.warm)delete db.warm;else db.warm=false}
       if(a.front!==undefined){if(a.front==='board')delete db.front;else db.front=a.front}
       if(a.screen!==undefined){if(screen)db.screen=screen;else delete db.screen}
       if(a.shelves!==undefined)db.shelves=a.shelves

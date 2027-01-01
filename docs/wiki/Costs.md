@@ -30,6 +30,14 @@ Did a change make the work cheaper? **Costs → Efficiency** shows it.
 
 Above the changes you may find ideas that would save tokens, such as tools no session used in two weeks. They are worked out from your own sessions, without asking a model. **Try it** says what to do; Workstreams does not change DSH's settings itself.
 
+## Waiting sessions
+
+Claude keeps a conversation in memory for 5 minutes. A session that waits longer, for example for a full test run, pays for the whole conversation again at its next step.
+
+**Keep waiting sessions ready** renews that memory every 4 minutes, for up to an hour. Each time costs about a twenty-fifth of what it saves, and nothing is added to the conversation. It starts no session and never goes on while you paused the work or the quota is used up.
+
+It is on. You find it under **Settings → Work**, and what it cost and saved under **Costs → Efficiency**.
+
 ## What usually costs the most
 
 - **Work that comes back.** A clear goal and a good list of what counts as done save more than a cheaper model.
