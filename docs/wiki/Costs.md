@@ -12,6 +12,20 @@ Did a change make the work cheaper? **Costs → Efficiency** shows it.
 
 **Cheaper steps are no gain if the work takes more of them,** or comes back more often. So the page shows that too.
 
+### Rework
+
+**Rework** is what an objective costs after the first review that sends it back. The page splits it, so that you see where to look:
+
+![What finished objectives cost, split into first try, merging and rework](../images/rework.webp)
+
+| Part | What it is | What may help |
+|---|---|---|
+| **Fixing** | The work on the findings | A clearer goal, or a better first try |
+| **Checking again** | Reviews and tests of the fixes | Fewer rounds, or a smaller team |
+| **Other rework** | Advice after several rounds, and helper sessions | |
+
+**Merging** is no rework: it combines the objective with other finished work and checks the result. Steps that were planned from the start are no rework either.
+
 ## Ideas
 
 Above the changes you may find ideas that would save tokens, such as tools no session used in two weeks. They are worked out from your own sessions, without asking a model. **Try it** says what to do; Workstreams does not change DSH's settings itself.

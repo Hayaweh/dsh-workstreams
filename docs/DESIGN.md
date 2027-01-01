@@ -142,7 +142,8 @@ The page Costs shows under Efficiency whether a change to the way of working mad
 - Only the cost per step gets a verdict. But cheaper steps are no gain when an objective takes so many more of them that it costs the same. So the median steps per finished objective are next to it, and the verdict is amber, not green, when they take back the whole saving. Until enough objectives are finished to know, it has no colour. What an objective costs and how much comes back depends on the work, so these columns are pale. Two of them wait for 72 hours, because at first only short objectives are begun and finished since a change.
 - A summary of a session costs, but is no step. Otherwise fewer summaries would make each step look dearer.
 - Figures from fewer than 10 reviews are shown as a count, and those from fewer than 5 finished objectives not at all.
-- Checks that were planned from the start are no rework, even when they come after the first return.
+- Checks that were planned from the start are no rework, even when they come after the first return. Nor are a merge (`item.merge`) and the checks after it (`item.recheck`): they have a part of their own, because nobody did anything wrong.
+- Rework is split into fixing, checking again and the rest (advice and helpers). One number does not say what to change.
 - Cheaper is not better when more work comes back. So the share of reviews that sent work back, and of the cost that came after the first of them, are always on the same page. In hours these two still go by days.
 - Sessions that helped in the worktree of an objective count for it. Objectives with missing logs are left out, and the page says how many.
 

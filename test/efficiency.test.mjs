@@ -43,6 +43,11 @@ usage.files={};o.objectives=[];for(const x of ['p1','p2','p3','p4'])spend(x,now-
 
 // Work that was added on advice is rework too
 for(const k of ['rows','fine'])usage.files['g/p1'][k]=Object.fromEntries(Object.entries(usage.files['g/p1'][k]).filter(([x])=>!x.includes('local/')));planned.items[2]={advice:true};near(eff().objectives[0].rework,1)
+// Rework in its parts. A merge and the checks that follow only because of it are none, with or without a review that sent work back
+{const runs=[['r1',{}],['r2',{target:'x',returned:true}],['r3',{}],['r4',{target:'y',passed:true}],['r5',{}],['r6',{}],['r7',{target:'z',passed:true}]].map(([sid,more],index)=>{spend(sid,now-2*D,index+1,1);return run(sid,now-2*D,{index,...more})}),items=[{},{},{round:2},{round:2},{round:2,advice:true},{merge:{id:'m'}},{round:3,recheck:true}],kept=g.objectives
+  g.objectives=[done('parts',now-D,runs,{items})];const e=eff(),[x]=e.objectives,c=e.quality.find(x=>x.finished);for(const y of [x,c]){near(y.first,3);near(y.fix,3);near(y.check,4);near(y.other,5);near(y.merge,13);near(y.rework,12)}
+  near(e.recent.rework,12/28);near(e.recent.median,28);near(e.recent.redo.fix,3/28);near(x.median,28)
+  runs[1].returned=false;runs[1].passed=true;const [y]=eff().objectives;near(y.rework,0);near(y.merge,13);g.objectives=kept}
 
 // Before and after a change goes by when a session began. Ten objectives a day, one session of 60 steps each
 const at=now-3*D;let made=0;function week(from,days,each,more={}){for(let i=0;i<days*10;i++){const t=from+i*D/10,id='c'+made++;spend(id,t,60,each*(1+(i%5-2)/20));g.objectives.push(done(id,t+H,[run(id,t),run(id+'r',t+H/2,{index:1,role:'QA',target:'x',passed:i%4>0,returned:i%4===0})],{items:[{},{}],...more}));usage.files['g/'+id+'r']={rows:{},cwd,created:t+H/2}}}

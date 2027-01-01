@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.16.2 - 2027-01-01
+
+### Better
+
+- **See what rework is made of.** **Costs → Efficiency** now splits it into fixing, checking again and other, also for objectives you finished before.
+- Merging other work in and checking the result has its own colour and no longer counts as rework. So your share of rework can drop a little.
+
 ## 0.16.1 - 2027-01-01
 
 ### Fixed
