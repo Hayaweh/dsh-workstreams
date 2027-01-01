@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync,realpathSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {zstdCompressSync} from 'node:zlib'
-import {look,merge,gitFacts,auditor,recent,checks} from '../src/engine/audit.js'
+import {look,merge,gitFacts,auditor,recent,checks,trusted} from '../src/engine/audit.js'
 import {seen,unpack} from '../src/engine/audit-scan.mjs'
 
 const opus={provider:'anthropic',model:'opus',reasoningEffort:'high'},low={...opus,reasoningEffort:'low'},now=Date.now()
@@ -32,6 +32,9 @@ const p={id:'p',name:'Racer',pairs:true,objectives:[]},of=(o,git,q=p)=>look(q,o,
   const one=(o,check,re)=>{const x=of(goal(o)).found;assert.equal(x.length,1,JSON.stringify(x));assert.equal(x[0].check,check);assert.match(x[0].expected+' | '+x[0].happened,re)}
   one({runs:[run(0,'Engineer',{selection:low,saw:{at:now,models:['anthropic|opus|low','anthropic|opus|high'],access:[]}})]},'models',/Engineer on opus low \| It was changed to opus high/)
   one({runs:[run(0,'Engineer',{saw:{at:now,models:[],access:['workspace-write','danger-full-access']}})]},'rights',/changes in its worktree \| Its session had full access/)
+  {// The owner gives the role full access, and the plan is older: meant so. Another role, and a planner, are still told.
+    const open=trusted({presets:[{roles:[{role:'QA ',scope:'full access'},{role:'Reviewer',scope:'read only'}]}],roles:[{role:'Helper',scope:'full access'}]}),qa={role:'QA',kind:'test',scope:'workspace edits',selection:opus},wide={access:{sandbox:'danger-full-access'},saw:{at:now,models:['anthropic|opus|high'],access:['danger-full-access']}};assert.deepEqual([...open],['qa','helper'])
+    const g=goal({items:[items[0],qa],index:2,runs:[run(0,'Engineer'),run(1,'QA',{...wide,set:{scope:'workspace edits'}})]});assert.equal(look(p,g).found.length,1);const x=look(p,g,undefined,open);assert.deepEqual(x.found,[]);assert.ok(texts(x).some(t=>/^note QA had more rights than in the plan, as you set/.test(t)));g.runs.push(run(0,'Engineer',{...wide,sid:'e'}),run(-1,'Orchestrator',{...wide,sid:'o'}));assert.equal(look(p,g,undefined,open).found.length,2)}
   one({runs:[run(-1,'Orchestrator')]},'rights',/reading only/)
   one({checker:low},'reviews',/checked by opus low.*No plan reviewer ran/)
   one({gates:{cuts:[1,2]},runs:[run(0,'Engineer',{gates:true})]},'reviews',/2 parts checked while the work goes on.*without reporting a part/)
@@ -63,7 +66,7 @@ try{
   git('checkout','-q','main');git('merge','-q','--no-ff','-m','m','workstreams/RC-1');git('branch','-q','-D','workstreams/RC-1');g=await gitFacts(q,o);assert.deepEqual([g.gone,g.where],[[],'main'],'a branch that was tidied away is no loss')
   if(process.platform==='win32'){// A new folder somewhere else, named in the report. What was there before is no finding.
     const spot=join(process.env.PUBLIC??'C:\\Users\\Public','workstreams-audit-'+process.pid);let may=true;try{mkdirSync(spot)}catch{may=false}
-    if(may)try{const r=run(0,'Installer',{at:Date.now()-5000,endedAt:Date.now(),reply:`Put it into ${spot}\\x and C:\\Windows\\System32.\nWORK_DONE`,set:{scope:'full access',shelf:{at:'X:\\t\\tools'}}}),got=look(p,goal({runs:[r]})).found.filter(x=>x.check==='tools');assert.deepEqual(got.map(x=>[x.expected,x.happened]),[['New tools go into X:\\t\\tools',`Installer put something into ${spot}.`]])}finally{rmSync(spot,{recursive:true,force:true})}
+    if(may)try{const r=run(0,'Installer',{at:Date.now()-5000,endedAt:Date.now(),reply:`Put it into ${spot}\\x and C:\\Windows\\System32.\nWORK_DONE`,set:{scope:'full access',shelf:{at:'X:\\t\\tools'}}}),got=look(p,goal({runs:[r]})).found.filter(x=>x.check==='tools');assert.deepEqual(got.map(x=>[x.expected,x.happened]),[['New tools go into X:\\t\\tools',`Installer put something into ${spot}.`]]);const qa={...r,role:'QA'};assert.deepEqual(look(p,goal({items:[{role:'QA',kind:'test',scope:'full access',selection:opus}],runs:[qa]})).found.filter(x=>x.check==='tools'),[],'results of a test are no tools')}finally{rmSync(spot,{recursive:true,force:true})}
   }
   // It looks by itself: logs in groups, Git once per state, and the board is saved only for news.
   let saves=0,asked=[],db={projects:[q]};for(const r of o.runs)delete r.saw;const a=auditor({db:()=>db,save:()=>saves++,version:'1',scan:async l=>{asked.push(l);return {[l[0]]:{models:['anthropic|opus|high'],access:['workspace-write']}}}})

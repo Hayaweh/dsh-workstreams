@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.25.2 - 2027-01-02
+
+### Fixed
+
+- **Audit** no longer warns about roles you gave full access on purpose. Folders that a testing role makes for its results no longer count as tools in the wrong place either. Warnings like these go away by themselves.
+
 ## 0.25.1 - 2027-01-02
 
 ### Fixed

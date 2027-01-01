@@ -8,6 +8,7 @@ import {homedir,tmpdir} from 'node:os'
 import {isAbsolute,relative} from 'node:path'
 import {plain} from './isolation.js'
 import {along} from './gates.js'
+import {kindOf} from './jobs.js'
 
 const day=86400000,exec=promisify(execFile),span=7*day
 const many=(n,one,more=one+'s')=>n+' '+(n===1?one:more),often=n=>n===1?'once':n===2?'twice':n+' times',whole=(n,what)=>n===1?'Its '+what+' is':(n===2?'Both ':'All '+n+' ')+what+'s are',named=x=>{const [,model,effort]=x.split('|');return model+(effort?' '+effort:'')},idOf=s=>[s.provider?.replace(/^workstreams-/,''),s.model,s.reasoningEffort??''].join('|')
@@ -18,7 +19,7 @@ const waste=/(^|\/)(\.scratch|\.codegraph|graphify-out|node_modules|__pycache__)
 export const big=20*1024*1024
 export const checks=[
   {id:'models',name:'Models',help:'Each session ran on the model and with the effort that was set for its step, or a fallback took over.'},
-  {id:'rights',name:'Rights',help:'No session had more rights than its role allows. Single commands you allowed do not count.'},
+  {id:'rights',name:'Rights',help:'No session had more rights than its role allows. Roles you gave full access, and single commands you allowed, do not count.'},
   {id:'reviews',name:'Reviews and self-checks',help:'The plan check, the checks while building and the self-check happened where they are switched on.'},
   {id:'tools',name:'Tools',help:'Sessions used the versions that all computers agreed on, and put new tools into the folder for tools.'},
   {id:'work',name:'Nothing lost',help:'All committed work is still in its branch, and in the project after merging. What reviewers wrote was taken over.'},
@@ -29,8 +30,11 @@ const settled=(p,o)=>o.state!=='accepted'?0:o.acceptedAt||o.merged?.at||o.histor
 export const recent=(p,o,now=Date.now())=>o.runs.length>0&&(o.state!=='accepted'||now-settled(p,o)<span)
 const ended=r=>!!r.endedAt&&!r.void
 
-/** Everything the board and the logs say about one objective: facts for the page, and findings. git: what gitFacts() found, if it did. */
-export function look(p,o,git){
+const plainly=s=>String(s??'').trim().toLowerCase()
+/** The roles that the owner gives full access, as their names. */
+export const trusted=db=>new Set([...(db.presets??[]).flatMap(t=>t.roles),...(db.roles??[])].filter(r=>r.scope==='full access').map(r=>plainly(r.role)))
+/** Everything the board and the logs say about one objective: facts for the page, and findings. git: what gitFacts() found, if it did. open: the roles with full access now. */
+export function look(p,o,git,open=new Set()){
   const facts=[],found=[],done=new Set(['models','rights','reviews','tools']),add=(check,key,expected,happened,more={})=>found.push({id:[check,o.id,key].join(':'),check,expected,happened,...more}),say=(check,state,text)=>facts.push({check,state,text})
   const runs=o.runs.filter(ended),saw=runs.filter(r=>r.saw),steps=runs.filter(r=>r.index>=0)
   // Models. The log is what DSH sent to the provider.
@@ -39,9 +43,11 @@ export function look(p,o,git){
   if(runs.length)say('models',other.length?'bad':'ok',other.length?`${many(other.length,'session')} did not keep the model that was set`:`Models as set${saw.length?`, confirmed in ${saw.length===runs.length?(saw.length===1?'its log':saw.length===2?'both logs':`all ${saw.length} logs`):`${saw.length} of ${runs.length} logs`}`:''}`)
   for(const r of swaps)say('models','note',`${r.role} ran on ${named(idOf(r.selection))}, its fallback, because ${named(idOf(r.instead))} could not start`)
   // Rights. Fewer than set are no danger and show up in the work itself.
-  const free=runs.filter(r=>{const x=o.items[r.index],most=r.index<0||r.vets?'read-only':r.set?rights[r.set.scope]:x?.role===r.role?rights[x.scope]:undefined;r=[r.access?.sandbox,...r.saw?.access??[]];return most&&r.some(y=>rank.indexOf(y)>rank.indexOf(most))})
+  // A plan keeps the rights its roles had then. Full access that the owner gave the role since is his decision, and no finding.
+  const over=runs.filter(r=>{const x=o.items[r.index],most=r.index<0||r.vets?'read-only':r.set?rights[r.set.scope]:x?.role===r.role?rights[x.scope]:undefined;r=[r.access?.sandbox,...r.saw?.access??[]];return most&&r.some(y=>rank.indexOf(y)>rank.indexOf(most))}),meant=over.filter(r=>r.index>=0&&!r.vets&&(open.has(plainly(r.role))||o.items.some(x=>x.scope==='full access'&&plainly(x.role)===plainly(r.role)))),free=over.filter(r=>!meant.includes(r))
   for(const r of free){const had=rank.findLast(y=>[r.access?.sandbox,...r.saw?.access??[]].includes(y));add('rights',r.sid,`${r.role} with ${words[r.index<0||r.vets?'read-only':rights[r.set?.scope??o.items[r.index].scope]]}`,`Its session had ${words[had]}.`,{at:r.endedAt,sid:r.sid})}
   if(runs.length)say('rights',free.length?'bad':'ok',free.length?`${many(free.length,'session')} had more rights than set`:'Rights as set')
+  if(meant.length)say('rights','note',`${[...new Set(meant.map(r=>r.role))].join(' and ')} had more rights than in the plan, as you set for the role`)
   // The plan check.
   const vets=o.runs.filter(r=>r.vets&&ended(r)),plans=o.runs.filter(r=>r.index<0&&!r.vets&&ended(r)),planned=o.index>=0&&o.items.length>0||!!o.milestone&&o.index>=0
   if(o.checker&&planned&&plans.length){
@@ -62,7 +68,8 @@ export function look(p,o,git){
   for(const r of missed)add('reviews','self '+r.sid,`${r.role} checks its own work before the review`,'Its step ended without that.',{at:r.endedAt,sid:r.sid})
   if(missed.length)say('reviews','bad',`${many(missed.length,'step')} ended without the self-check`);else if(had.length)say('reviews','ok',`${many(had.length,'self-check')} before a review`)
   // Tools. The last session on each computer counts: what was installed meanwhile is as it should be.
-  const kit=steps.filter(r=>r.set?.shelf),latest=[...new Map(kit.map(r=>[r.host||'',r])).values()],off=latest.flatMap(r=>(r.set.shelf.off??[]).map(x=>({r,x}))),put=kit.filter(r=>!r.host&&r.set.scope==='full access').flatMap(r=>outside(r,p).map(at=>({r,at})))
+  // Who tests makes folders for its results, so only roles that make something are asked where they put it.
+  const kit=steps.filter(r=>r.set?.shelf),latest=[...new Map(kit.map(r=>[r.host||'',r])).values()],off=latest.flatMap(r=>(r.set.shelf.off??[]).map(x=>({r,x}))),put=kit.filter(r=>!r.host&&r.set.scope==='full access'&&kindOf(o.items[r.index]?.role===r.role?o.items[r.index]:{role:r.role,scope:r.set.scope})==='make').flatMap(r=>outside(r,p).map(at=>({r,at})))
   for(const {r,x} of off)add('tools','version '+x.want+' '+(r.host||'here'),`${x.want} from the folder for tools, as on every computer`,`${r.role} had ${x.has||'none there'}${r.host?' on another computer':' on this PC'}. Machines → Install the same everywhere solves it.`,{at:r.endedAt,sid:r.sid})
   for(const {r,at} of put)add('tools','place '+at.toLowerCase(),`New tools go into ${r.set.shelf.at}`,`${r.role} put something into ${at}.`,{at:r.endedAt,sid:r.sid})
   if(kit.length)say('tools',off.length||put.length?'bad':'ok',off.length||put.length?[off.length&&`${many(off.length,'tool')} not in the agreed version`,put.length&&`${many(put.length,'folder')} outside the one for tools`].filter(Boolean).join(', '):'Tools as agreed')
@@ -135,8 +142,8 @@ export function auditor({db,save,folders,version,named:told=()=>false,log=()=>{}
         n++;try{facts.set(o.id,{key,git:await gitFacts(p,o)})}catch(e){facts.set(o.id,{key,failed:true});log('The audit could not look at '+o.key+': '+(e?.message??e))}
         if(closed)return
       }
-      const kept=box().found
-      for(const {p,o} of list)if(merge(kept,{p,o},look(p,o,facts.get(o.id)?.git)))changed=true
+      const kept=box().found,wide=trusted(db())
+      for(const {p,o} of list)if(merge(kept,{p,o},look(p,o,facts.get(o.id)?.git,wide)))changed=true
       const known=new Set(db().projects.flatMap(p=>p.objectives.map(o=>o.id))),old=Date.now()-30*day,left=kept.filter(x=>known.has(x.objective)&&!(x.gone<old)&&!(x.seen<old)).slice(-300)
       if(left.length!==kept.length){db().audit.found=left;changed=true}
       Object.assign(ran,{at:Date.now(),looked:list.length});if(changed)save()
@@ -145,7 +152,8 @@ export function auditor({db,save,folders,version,named:told=()=>false,log=()=>{}
   return {tick,
     /** For the page: what every objective did, newest first. */
     view(){
-      const list=all().filter(({o})=>o.runs.some(r=>r.endedAt)).map(({p,o})=>({project:p.id,objective:o.id,at:Math.max(...o.runs.map(r=>r.endedAt??r.at)),facts:look(p,o,facts.get(o.id)?.git).facts})).sort((a,b)=>b.at-a.at)
+      const open=trusted(db())
+      const list=all().filter(({o})=>o.runs.some(r=>r.endedAt)).map(({p,o})=>({project:p.id,objective:o.id,at:Math.max(...o.runs.map(r=>r.endedAt??r.at)),facts:look(p,o,facts.get(o.id)?.git,open).facts})).sort((a,b)=>b.at-a.at)
       return {ran,version,rows:list,checks:checks.map(c=>({...c,open:(db().audit?.found??[]).filter(x=>x.check===c.id&&!x.gone&&!x.seen).length}))}
     },
     /** He has looked at it. ids: which ones. */
