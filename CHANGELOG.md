@@ -10,6 +10,11 @@ What each version brings, newest first. Workstreams shows these points after an 
 - **Edit what is in the backlog.** Until you request a plan, the text, the files and the kind of an objective or milestone can be changed: open it and press **Edit**. The lead can propose such a change too, and its card shows what would be different.
 - **The lead passes your files on.** Files and pictures you give it in the chat can go along with new work, with work that is not finished yet, or with a message to a session. The card lists them before you press **Do it**.
 
+### Fixed
+
+- **The answers to a question stand below each other in wide windows too.** They were in two columns, and the note that you can choose more than one pushed them out of line.
+- **Settings use the whole width of a wide window.** They were squeezed into the left half.
+
 ## 0.18.1 - 2027-01-01
 
 ### Better
