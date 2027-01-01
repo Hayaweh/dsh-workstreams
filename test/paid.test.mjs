@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {accounts,free,purse} from '../src/quota/paid.js'
+import {accounts,free,purse,times} from '../src/quota/paid.js'
 import {pacer} from '../src/quota/pace.js'
 import {asks} from '../src/engine/asks.js'
 import {permissionCard} from '../src/discord/cards.js'
@@ -54,6 +54,21 @@ function setup(plans,pacing){
   x.db.marks={higgsfield:[[now-14*D,99],[now-H,40]]};x.plans=[reading(40)];const no=await x.purse.charge(tool('generate_video'));assert.match(no.why,/^Higgsfield has 40% left\. That is ahead of an even pace until the reset, which has room for this around \w+/)
   x.db.pacing.higgsfield.last=72;x.plans=[reading(40,{windows:[{window:'month',leftPct:40,resetsAt:at(2)}]})];assert.equal(await x.purse.charge(tool('generate_video')),undefined,'free use before the reset')
   x.pace.gauge(await x.purse.rows());assert.equal(x.db.marks.higgsfield.at(-1)[1],40,'readings are noted');const v=x.pace.view(await x.purse.rows())[0];assert.deepEqual([v.id,v.tools,v.left,v.lifted],['higgsfield',true,40,true])
+}
+// Higgsfield's own list. Nothing left, so whatever costs credits asks
+{
+  const x=setup([reading(1)]),asked=async(name,a)=>!!await x.purse.charge(tool(name,a))
+  for(const n of ['generate_image','generate_image_batch','generate_video','generate_audio','generate_3d','upscale_video','motion_control','reframe','voice_change','execute_preset','apps_invoke','canvas_run','ads_studio_generate','scene_builder_3d_generate_video','gpu_rental_generate','moodboard_train','soul_train_wizard','edit_image_objects','confirm_billing_purchase','gpu_rent'])assert.equal(await asked(n),true,n)
+  for(const n of ['balance','estimate_image_cost','job_status','jobs_wait','show_generations','get_generation_placements','create_project','create_folder','transactions','prepare_generation','media_confirm','editing_room_render_timeline','gpu_list_models','gpu_rental_stop','ads_studio_quote','ads_studio_get_run','show_characters','load_tools','something_new'])assert.equal(await asked(n),false,n)
+  assert.equal(await asked('show_characters',{params:{action:'train'}}),true);assert.equal(await asked('edit_image_objects',{get_cost:true}),false);assert.equal(await asked('canvas_run',{confirm:false}),false)
+  // Real money and rented computers, also with a full quota or when nobody reported it
+  for(const y of [setup([reading(99)]),setup([])]){assert.match((await y.purse.charge(tool('confirm_billing_purchase'))).why,/real money/);(await y.purse.charge(tool('gpu_rent'))).note();assert.ok(!y.db.uses?.higgsfield?.length,'says nothing about what a picture takes')}
+}
+// One call can make many
+{
+  for(const [a,n] of [[{},1],[undefined,1],[{params:{model:'x',count:4}},4],[{params:{batch_size:3}},3],[{params:{medias:[{value:'a'},{value:'b'}]}},1],[{requests:[{prompt:'a'},{prompt:'b',count:2}]},3],[{params:[{prompt:'a'},{prompt:'b'}]},2],[{params:{requests:[{params:{count:2}},{}]}},3],[{params:{count:1e9}},100],[{params:{count:'x'}},1]])assert.equal(times(a),n,JSON.stringify(a))
+  const x=setup([reading(10)]);assert.match((await x.purse.charge(tool('generate_image_batch',{requests:Array(12).fill({prompt:'a'})}))).why,/this takes about 12%/);assert.equal(await x.purse.charge(tool('generate_image',{params:{count:4}})),undefined);assert.match((await x.purse.charge(tool('generate_image',{params:{count:2}}))).why,/this takes about 2%, other uses since the last reading took about 4%/)
+  x.db.uses={higgsfield:[[10,4],[9.2,1],[9,1],[8.8,1]].map(([left,n],i)=>({at:i,left,n}))};assert.ok(Math.abs(x.purse.each('higgsfield')-.2)<.001)
 }
 // A server that the owner gave a name with capitals
 {const x=setup([reading(4)]);assert.ok(await x.purse.charge({name:'mcp__Higgsfield__generate_image',arguments:{}}));assert.equal(await x.purse.charge({name:'mcp__Higgsfield__balance',arguments:{}}),undefined)}

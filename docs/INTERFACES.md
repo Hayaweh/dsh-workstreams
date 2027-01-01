@@ -77,6 +77,7 @@ A provider with `tools` that has no models in DSH is a subscription for tools, s
 - Before a session of Workstreams calls such a tool, `src/quota/paid.js` checks what is left above **Always keep free** and, with **Continuous**, above an even line to the reset. What calls since the last reading took is estimated from the last 20.
 - Without room, or without a fresh reading, the call waits for the owner (`spend` in `src/engine/asks.js`). DSH's own request for permission is not used, because it refuses by itself in sessions with full access.
 - Tools whose names say that they only look something up (`get_…`, `…_status`, `balance`) are free.
+- For `higgsfield`, `known` in `src/quota/paid.js` lists what spends credits, and what always asks because it charges a card or runs until it is stopped. A new tool there counts as free unless its name has a verb such as `generate`.
 - For `higgsfield`, commands of its program that generate something count as well. A script that starts the program is not recognised.
 
 ### Without a quota source

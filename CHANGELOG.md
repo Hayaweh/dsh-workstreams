@@ -6,6 +6,9 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ### Fixed
 
+- Workstreams knows which of Higgsfield's tools spend credits. Before, it went by their names, so working with its projects and folders could ask you too.
+- Buying something there and renting a graphics card always ask you.
+- A call that makes several results counts as that many.
 - A Higgsfield server whose name has capitals is recognised too. The wiki says how to sign in.
 
 ## 0.16.0 - 2027-01-01

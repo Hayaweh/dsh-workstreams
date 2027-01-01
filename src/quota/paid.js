@@ -3,11 +3,33 @@
 const hour=3600000
 
 // Tools that belong to such a subscription, and commands that spend it. A quota source can name more, see docs/INTERFACES.md.
-const known={higgsfield:{plan:'Higgsfield',tools:['mcp__higgsfield__'],command:/(?:^|[\s"'\\/&|;(=])(?:higgsfield|higgs|hf)(?:\.(?:exe|cmd|ps1))?["']?\s+(?:generate\s+(?:create|workflow)|product-photoshoot\s+create|marketplace-cards\s+create|marketing-studio\s+dtc-ads\s+(?:create|generate)|soul-id\s+create)\b(?![^|;&\n]*\s--?h(?:elp)?\b)/i}}
+// spends: what costs credits there, from its list of 308 tools on 1 January 2027. Of the others, only a name with one of the verbs does.
+// always: asked however much is left.
+const card='This charges your saved payment method. It is real money, not credits.',rent='This rents a computer, which takes credits every second until it is stopped.'
+const known={higgsfield:{plan:'Higgsfield',tools:['mcp__higgsfield__'],verbs:/(?:^|_)(?:generate|upscale|train|animate|invoke|execute)(?:_|$)/,
+  spends:new Set('build_ai_influencer,canvas_run,create_voice_from_confirmed_audio,edit_image_objects,marketing_studio_v2_create,motion_control,outpaint_image,reframe,remove_background,separate_stems,video_analysis_create,virality_predictor,voice_change'.split(',')),
+  always:{confirm_billing_purchase:card,renew_trial_auto_renewal:card,schedule_trial_downgrade:card,gpu_rent:rent,gpu_job_start:rent},
+  command:/(?:^|[\s"'\\/&|;(=])(?:higgsfield|higgs|hf)(?:\.(?:exe|cmd|ps1))?["']?\s+(?:generate\s+(?:create|workflow)|product-photoshoot\s+create|marketplace-cards\s+create|marketing-studio\s+dtc-ads\s+(?:create|generate)|soul-id\s+create)\b(?![^|;&\n]*\s--?h(?:elp)?\b)/i}}
 
 // Looking something up, asking for a price, or waiting for a result costs nothing. Anything else may. A tool tells this only by its name.
 const first=new Set('get,list,show,search,find,read,check,explore,describe,help,load,view'.split(',')),any=new Set('balance,status,wait,cost,costs,estimate,explore,info,upload,confirm,import'.split(',')),makes=new Set('generate,create,upscale,train,render,run,animate,edit,convert'.split(','))
 export function free(name){const words=String(name).replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);return first.has(words[0])||!words.some(w=>makes.has(w))&&words.some(w=>any.has(w))}
+
+/** Whether a call of a tool costs nothing. id: whose tool it is. a: what it is called with. */
+function costless(id,name,a={}){
+  // Asking for the price of something, or trying what would happen
+  if([a,a.params].some(x=>x?.get_cost===true)||name==='canvas_run'&&a.confirm===false)return true
+  const k=known[id];if(!k?.spends)return free(name)
+  // It shows trained characters, and trains them
+  if(name==='show_characters')return ![a.action,a.params?.action].includes('train')
+  return !k.spends.has(name)&&!k.always[name]&&!k.verbs.test(name)
+}
+/** How many results one call makes: 12 pictures cost 12 times as much as one. */
+export function times(a){
+  const p=a?.params,lists=[a,p].filter(x=>x&&typeof x==='object').flatMap(x=>Array.isArray(x)?[x]:Object.entries(x).filter(([k,v])=>k!=='medias'&&Array.isArray(v)&&v.some(y=>y&&typeof y==='object')).map(([,v])=>v))
+  const one=x=>Math.max(1,Math.trunc(Number(x?.count??x?.batch_size??x?.params?.count??x?.params?.batch_size))||1),n=lists.length?Math.max(...lists.map(l=>l.reduce((s,x)=>s+one(x),0))):one(a)
+  return Math.min(100,Math.max(1,n))
+}
 
 const before=at=>{const d=new Date(at),n=d.getUTCDate();d.setUTCDate(0);d.setUTCDate(Math.min(n,d.getUTCDate()));return +d}
 /** The readings of these subscriptions. plans: what the quota source says. models: providers that have models, which are paced by steps instead. */
@@ -26,34 +48,36 @@ export function purse({read,db,commit,floor,pace,clock=Date.now}){
   // db.uses: when something was spent, and what was left before it. It says what one use takes, and what the last reading cannot know yet.
   const uses=id=>db.uses?.[id]??[]
   async function rows(){const list=await read().catch(()=>[]);for(const r of list){names.set(r.account,r);if(!db.uses?.[r.account]){db.uses={...db.uses,[r.account]:[]};commit()}}return list}
+  const sum=l=>l.reduce((s,u)=>s+(u.n??1),0)
   /** What one use takes, in percent: the average of the last 20. 1% while there are fewer than four. */
   function each(id){
     const l=uses(id).slice(-20).filter(u=>Number.isFinite(u.left));if(l.length<4)return 1
     let n=0;for(let i=1;i<l.length;i++)n+=Math.max(0,l[i-1].left-l[i].left)
-    return Math.min(10,Math.max(.1,n/(l.length-1)))
+    return Math.min(10,Math.max(.1,n/sum(l.slice(0,-1))))
   }
-  /** The subscription that a call spends, if any. */
+  /** The subscription that a call spends, if any: {id,always}. */
   function which({name='',arguments:a}){
     // The owner names the server, so it can have capitals.
-    for(const [id,{tools}] of names)for(const t of tools)if(name.toLowerCase().startsWith(t.toLowerCase()))return free(name.slice(t.length))?undefined:id
-    if(/^(pwsh|powershell|bash|sh)$/i.test(name)&&typeof a?.command==='string')for(const [id,x] of Object.entries(known))if(x.command.test(a.command))return id
+    for(const [id,{tools}] of names)for(const t of tools)if(name.toLowerCase().startsWith(t.toLowerCase())){const x=name.slice(t.length);return costless(id,x,a)?undefined:{id,always:known[id]?.always?.[x]}}
+    if(/^(pwsh|powershell|bash|sh)$/i.test(name)&&typeof a?.command==='string')for(const [id,x] of Object.entries(known))if(x.command.test(a.command))return {id}
   }
   const round=n=>+n.toFixed(1)
-  function why(id,row,now){
+  function why(id,row,now,n){
     const plan=row?.plan??names.get(id).plan;if(row?.left===undefined)return `How much is left of ${plan} is not known right now.`
-    const x=each(id),read=now-(row.age||0)*60000,more=(uses(id).filter(u=>u.at>read).length+1)*x,least=floor(id)
-    if(row.left-more<least)return `${plan} has ${round(row.left)}% left, this takes about ${round(x)}%${more>x?`, other uses since the last reading took about ${round(more-x)}%`:''}, and ${least}% is always kept free.`
+    const x=each(id)*n,read=now-(row.age||0)*60000,others=sum(uses(id).filter(u=>u.at>read))*each(id),more=x+others,least=floor(id)
+    if(row.left-more<least)return `${plan} has ${round(row.left)}% left, this takes about ${round(x)}%${others?`, other uses since the last reading took about ${round(others)}%`:''}, and ${least}% is always kept free.`
     return pace.room(id,row,more)
   }
   /** Before a call runs: nothing when it costs nothing or there is enough, which notes it. Otherwise {id,plan,why,note}. far: a session that
    *  works for another computer, whose limits are not known here. So it asks when nothing is known here either. */
   async function charge(exec,far){
-    const id=which(exec);if(!id)return
+    const hit=which(exec);if(!hit)return
+    const {id,always}=hit,n=times(exec.arguments)
     const list=await rows(),row=list.find(r=>r.account===id)
     // Nobody ever gave a reading, so the owner does not use this.
-    if(!row&&!db.uses?.[id]&&!far)return
-    const now=clock(),note=()=>{db.uses={...db.uses,[id]:[...uses(id),{at:clock(),...(row?.left===undefined?{}:{left:row.left})}].slice(-50)};commit()},no=why(id,row,now)
-    if(no)return {id,plan:row?.plan??names.get(id).plan,why:no,note}
+    if(!always&&!row&&!db.uses?.[id]&&!far)return
+    const now=clock(),note=()=>{db.uses={...db.uses,[id]:[...uses(id),{at:clock(),...(n>1?{n}:{}),...(row?.left===undefined?{}:{left:row.left})}].slice(-50)};commit()},no=always??why(id,row,now,n)
+    if(no)return {id,plan:row?.plan??names.get(id).plan,why:no,note:always?()=>{}:note}
     note()
   }
   return {rows,charge,each,has:id=>names.has(id)}

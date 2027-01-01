@@ -35,11 +35,12 @@ Some subscriptions are not for models. Sessions spend them through tools, for ex
 - **Enough left:** sessions may use it without asking.
 - **Below "Always keep free", or ahead of an even pace:** the call waits and you are asked, on the board and in Discord. Allow it once, or not. If you refuse, the session goes on without it and is told not to get it another way.
 - **No fresh reading:** you are asked each time.
+- **Buying something or renting a graphics card:** always asks, however much is left.
 - Looking up prices, results and what is left never asks.
 
 **To use Higgsfield:** open **Plugins** in DeepSeek Harness, switch on **Connectors** under **Experimental plugins**, press **+** and **Add MCP server**. Name it `higgsfield`, in small letters, with the address `https://mcp.higgsfield.ai/mcp`, and choose **OAuth**. Then sign in on its page. No token is needed. It has over 200 tools. To keep them out of every request, add `toolLoading: on-demand` to its entry in the `cordis.patch.yml` of your DSH profile. Commands of the `higgsfield` program are counted too.
 
-Use shortly after another counts before the next reading shows it. Pacing is **Off** or **Continuous** here. Shares between projects do not count. On [another computer](Other-computers.md) your limits are not known, so sessions there ask each time unless that computer has a quota source too.
+Use shortly after another counts before the next reading shows it, and a call that makes 12 pictures counts 12 times. Pacing is **Off** or **Continuous** here. Shares between projects do not count. On [another computer](Other-computers.md) your limits are not known, so sessions there ask each time unless that computer has a quota source too.
 
 ## Share between projects
 
