@@ -2353,6 +2353,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const tight=m=>m.why&&!m.on||m.facts?.disk===undefined?'':m.facts.disk<20?' bad':m.facts.disk<60?' low':'',drive=m=>{const f=m.facts||{};return h('span',{className:'fDisk'+tight(m),title:f.space?'The drive of the worktrees: '+amount(f.space-f.disk)+' of '+amount(f.space)+' used':'The drive of the worktrees'},...(f.disk===undefined||m.why&&!m.on?[]:[f.space?h('i',null,h('b',{style:{width:Math.min(100,Math.max(3,100*(1-f.disk/f.space)))+'%'}})):null,h('small',null,amount(f.disk)+' free')]))}
     // Stopped without contact, let go of what is over there, and started again.
     const elsewhere=async m=>{ask('');let v;for(const {p,o} of m.list){const to={project:p.id,id:o.id},selection=o.live.selection;if(!(v=await go('cancel',to,v))||!(v=await go('machineRelease',to,v))||!(v=await go('resume',{...to,selection},v)))return}}
+    const titles={dotnet:'.NET',node:'Node',python:'Python',godot:'Godot',blender:'Blender','git-lfs':'Git LFS',git:'Git',go:'Go',cargo:'Rust',cmake:'CMake',ffmpeg:'FFmpeg',docker:'Docker',java:'Java'}
     const nameOfNeed=n=>{for(const p of db.projects){const x=needs(p).list.find(y=>y.need===n);if(x)return x.label}const m=/^(\S+) =(\S+)( \.net)?(?: \+.*)?$/.exec(n);return m?(titles[m[1]]||m[1])+' '+m[2]+(m[3]?' (.NET)':''):n}
     // What the owner can do something about, and only that.
     const notes=[
@@ -2374,7 +2375,6 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       const can=list.some(x=>x.able)&&m&&m.on&&m.tools&&!underway(m).length,hand=list.filter(x=>!x.able&&x.command)
       return [can&&btn('Install',()=>go('machineTools',{id:m.id,...(p?{project:p.id}:{})})),...hand.map(x=>h('button',{key:x.need,title:x.command,onClick:()=>copy(x.command)},hand.length>1||can?'Copy command for '+x.label:'Copy install command')),m&&!underway(m).length&&checkOn(of)]
     }
-    const titles={dotnet:'.NET',node:'Node',python:'Python',godot:'Godot',blender:'Blender','git-lfs':'Git LFS',git:'Git',go:'Go',cargo:'Rust',cmake:'CMake',ffmpeg:'FFmpeg',docker:'Docker',java:'Java'}
     const lackOf=m=>{const lack=new Map();for(const p of db.projects)if(!fit(p,m).no)for(const x of fit(p,m).missing||[]){if(!lack.has(x.need))lack.set(x.need,{...x,of:[]});lack.get(x.need).of.push(p.name)}return lack}
     // On the closed line too. Not for this PC, where a tool that was not found stops nothing.
     const shortOf=m=>{const list=m.here?[]:[...lackOf(m).values()].filter(x=>!underway(m).some(j=>j.need===x.need));return list.length>0&&h('span',{className:'fShort',title:list.map(x=>x.label+' for '+listOf(x.of)).join('\n')},list.length===1?list[0].label+' missing':list.length+' tools missing')}

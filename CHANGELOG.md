@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.25.1 - 2027-01-02
+
+### Fixed
+
+- The page Machines could not be shown while a tool had failed to install. It shows again, with the reason and a button to try again.
+
 ## 0.25.0 - 2027-01-01
 
 ### New
