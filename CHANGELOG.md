@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.21.0 - 2027-01-01
+
+### New
+
+- **The Audit page checks Workstreams itself.** It compares what you set with what really happened: models and efforts, rights, reviews and self-checks, whether all work is still there, and whether branches are clean. It takes the models and rights from the logs of the sessions, looks by itself and uses no quota.
+- **An amber mark on the tab calls you** when something did not go as set. The page then says what was expected, what happened and whether anything is missing. **Seen** takes the mark away, **Copy report** gives you the text to pass on.
+- **For every objective you can see how it went**, for example how often it was checked while it was built.
+
 ## 0.20.1 - 2027-01-01
 
 ### Fixed

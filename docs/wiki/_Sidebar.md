@@ -30,4 +30,5 @@
 - [Settings](Settings.md)
 - [Git](Git.md)
 - [Safety and data](Safety-and-data.md)
+- [Audit](Audit.md)
 - [Troubleshooting](Troubleshooting.md)

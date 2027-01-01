@@ -24,6 +24,7 @@ Workstreams is a plugin for DeepSeek Harness (DSH). You describe what you want d
 | Look up a setting | [Settings](Settings.md) |
 | Know what happens to my repository | [Git](Git.md) |
 | Know what it may do and what it sends | [Safety and data](Safety-and-data.md) |
+| Check that everything went as I set it | [Audit](Audit.md) |
 | Get something unstuck | [Troubleshooting](Troubleshooting.md) |
 
 *All pictures show made-up projects.*

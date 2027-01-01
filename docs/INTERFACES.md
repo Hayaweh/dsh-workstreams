@@ -312,6 +312,13 @@ A project with `together` (action `together{on}`) runs tests that follow each ot
 - Such a run has `apart: true`, `where` (the name of the computer), `half: true` until all have reported, then `joint`, the same number for all that ran together. `aside: {head, files}` is what it changed in the project, kept as `refs/workstreams/aside/<session>`.
 - The action `without{id,index,role}` leaves out one that has not reported.
 
+## Audit
+
+- The action `audit` answers with `{version, ran: {at, looked}, checks: [{id, name, help, open}], rows: [{project, objective, at, facts: [{check, state, text}]}]}`. `state` is `ok`, `note`, `wait` or `bad`.
+- Findings are on the board in `audit.found`: `{id, check, project, objective, at, found, expected, happened, files, lost, sid, seen, gone}`. `lost` is `no`, `kept` or `maybe`, `gone` the time when the check no longer found it. The mark counts those without `seen` and `gone`.
+- The action `auditSeen{ids,on}` marks findings as seen, or not with `on: false`.
+- A run keeps `saw: {at, models, access}` from its log (`provider|model|effort`, and the names of the rights) and `set: {scope, self}`: what its role allowed when it started, and whether a self-check was due.
+
 ## What counts as done
 
 An objective can have `checklist: {at, by, list}`: up to 15 points of up to 500 characters, written by the `planner`, the `lead` or the `owner`. A point can end with ` Check: ` and how to find out whether it holds; the page shows that on a line of its own. A milestone has none; its objectives have their own.

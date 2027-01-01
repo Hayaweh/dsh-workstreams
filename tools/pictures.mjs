@@ -39,13 +39,14 @@ const pictures={
   machines:[sample.computers,v=>tab(v,'Machines'),{height:1060,width:1400}],
   projects:[sample.board,v=>tab(v,'Projects'),{height:900}],
   automation:[sample.board,async v=>{await tab(v,'Projects');await v.press('button','Project settings');await v.press('[role=tab]','Unattended work')},{alone:'.own .part .group'}],
+  audit:[sample.audit.board,v=>tab(v,'Audit'),{height:1000}],
   settings:[sample.board,v=>tab(v,'Settings'),{height:1000}],
   discord:[sample.board,async v=>{await tab(v,'Settings');await v.press('[role=tab]','Discord')},{height:1000}]
 }
 
-const answers={paces:sample.paces,leadTalk:sample.talk,branches:[],efficiency:sample.efficiency,models:sample.models,testing:sample.tests,supply:{source:'tool',unmetered:false,providers:['anthropic','openai'],sound:{known:true,tool:'video_read'},able:sample.able},updates:{version:'1',auto:{on:false},heads:['main']},
+const answers={audit:sample.audit.view,paces:sample.paces,leadTalk:sample.talk,branches:[],efficiency:sample.efficiency,models:sample.models,testing:sample.tests,supply:{source:'tool',unmetered:false,providers:['anthropic','openai'],sound:{known:true,tool:'video_read'},able:sample.able},updates:{version:'1',auto:{on:false},heads:['main']},
   discord:{token:true,bot:'Workstreams bot',hush:'details',attention:'1',progress:'',projects:{},people:[{id:'5',name:'Robin',reply:true,decide:true,tag:true}],channels:[{id:'1',name:'#needs-you'},{id:'2',name:'#progress'}],problem:'',report:{}}}
-const labels=Object.fromEntries('board,lead,timeline,activity,teams,quota,costs,machines,settings'.split(',').map(k=>[k,k[0].toUpperCase()+k.slice(1)]));Object.assign(labels,{panel:'Workstreams',project:'Projects',open:'Open session',browse:'Browse…'})
+const labels=Object.fromEntries('board,lead,timeline,activity,teams,quota,costs,machines,audit,settings'.split(',').map(k=>[k,k[0].toUpperCase()+k.slice(1)]));Object.assign(labels,{panel:'Workstreams',project:'Projects',open:'Open session',browse:'Browse…'})
 
 function react(){
   const find=(dir,depth)=>{let list=[];try{list=readdirSync(dir,{withFileTypes:true})}catch{ /* Not there. */ }

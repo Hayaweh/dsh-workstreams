@@ -46,7 +46,7 @@ function render(){
   try{walk(Page())}finally{state[0]=own}return nodes
 }
 // Another tab is another component, so its hooks start anew. What the page remembers is kept.
-const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|lead|timeline|activity|teams|quota|costs|projects|machines|settings)$/.test(label))state.length=2}
+const click=label=>{render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();if(/^(board|lead|timeline|activity|teams|quota|costs|projects|machines|audit|settings)$/.test(label))state.length=2}
 assert.equal(render().filter(x=>x.props?.className==='lane').length,5)
 assert.ok(JSON.stringify(render()).includes('Requires: Task 0'))
 {
@@ -974,6 +974,15 @@ console.log('PASS evidence, reviewer comparison, kept quota and tour')
   ;[o.live,o.away]=old;if(was)state[0].machines=was;else delete state[0].machines;delete state[0].hosts;fresh()
 }
 console.log('PASS other computers')
+{// The mark calls only for what is neither solved nor seen
+  const was=global.fetch,sent=[];global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>({})}}
+  const db=state[0],o=db.projects[0].objectives[0],x={check:'clean',project:db.projects[0].id,objective:o.id,at:Date.now(),expected:'No logs',happened:'Two logs',lost:'maybe'},all=()=>JSON.stringify(render())
+  const look=found=>{state[0]={...state[0],audit:{found}};fresh();click('audit')}
+  look([]);assert.ok(!render().some(x=>x.props?.className==='count amber'));assert.match(all(),/first look starts/)
+  look([{...x,id:'a'},{...x,id:'b',gone:1,happened:'Gone log'},{...x,id:'c',seen:1,happened:'Seen log'},{...x,id:'d',objective:'nobody'}]);assert.match(all(),/Two logs/);assert.match(all(),/Something may be missing/);assert.match(all(),/Solved/)
+  const button=name=>render().find(x=>x.type==='button'&&x.children[0]===name).props.onClick();button('Seen');button('Show again');await new Promise(r=>setTimeout(r));assert.deepEqual(sent.filter(x=>x.op==='auditSeen').map(x=>[x.ids,x.on]),[[['a'],undefined],[['c'],false]])
+  global.fetch=was;delete state[0].audit;fresh()
+}
 console.log('PASS dashboard lanes, timeline, typed project removal, session navigation, quota, activity, dependency detail and team editor')
 
 // A class whose buttons are all laid out freely must belong to one place only. In 0.14.0 one was shared with the page of an objective.

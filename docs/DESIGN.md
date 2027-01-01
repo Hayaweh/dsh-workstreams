@@ -403,3 +403,13 @@ Measured on a Ryzen 9 7950X in a window of 2560 x 1330, the longest piece of wor
 | Select a bar | 9 | 14 | 208 |
 | Search | 10 | 18 | 149 |
 | New data, Timeline | 8 | 10 | 218 |
+
+## Audit
+
+The page Audit compares what was set with what happened (`src/engine/audit.js`). It watches and changes nothing in the work.
+
+- **The proof comes from somewhere else than the setting.** Models, efforts and rights are read from the logs that DSH writes (`audit-scan.mjs`, a process of its own with low priority, thirty sessions at a time) and kept on the run as `saw`. DSH opens a session with its usual rights, so only what holds from its first message counts. Commits are looked up in Git.
+- **No finding without proof.** What was not seen yet is `wait`. What has a reason that was written down, such as a fallback (`instead`) or a review while building that was given up (`gates.off`), is a `note`. Whether a self-check was due is saved when the session starts (`set.self`), because the setting can change later, and taken back when a pause leaves it out.
+- `look()` gives the facts for the page and the findings. `merge()` keeps the findings on the board (`audit.found`): `gone` when a check no longer finds it, `seen` when the owner has looked. Both come off the mark. A finding that comes back, or grows, counts again.
+- It looks every 20 seconds, beside the scheduler and not in its queue, at open work and what was accepted in the last seven days. Git is asked about an objective again only when its newest commit or its state changed. The times of the looks are not on the board, which would otherwise be saved all the time.
+- **A new kind of fault gets a check of its own**, tried on a real board before it may raise the mark. One false alarm costs more trust than the next true one brings.

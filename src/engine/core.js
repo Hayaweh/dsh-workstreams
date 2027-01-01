@@ -1653,7 +1653,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     // Tests at the same time all name the version, so that the reports can be compared.
     // target: the version a reviewer has in front of it.
     const target=item&&!plan&&!item.advice&&!item.sift&&grades(o)&&(gate?.commit??o.tree.head??o.tree.base)
-    const run={sid,...(target?{target}:{}),...(earlier?{earlier}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,...(mixed?{apart:true}:{}),...(gate?{copy:true,gate:gate.n}:{}),...(pairing?{gates:true}:{}),quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(p,host)+continues+constraints+prompt}}
+    const run={sid,...(target?{target}:{}),...(earlier?{earlier}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,...(item?{set:{scope:item.scope,...(looksAgain(p,o)?{self:true}:{})}}:{}),...(mixed?{apart:true}:{}),...(gate?{copy:true,gate:gate.n}:{}),...(pairing?{gates:true}:{}),quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(p,host)+continues+constraints+prompt}}
     if(gate)gate.state='checking'
     delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role);equip(sid)
     await tell(run)
@@ -2122,7 +2122,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(step&&kind==='completed'){
         const why=!ended?'line':/BLOCKED\W*$/.test(reply)&&!question(reply)&&!suggestion(reply)&&!o.pair?'question':''
         if(why&&await nudge(o,r,whole?reply:'',state.cursor,why))return
-        // Not while the owner wants it quiet: the review then finds it.
+        // Not while the owner wants it quiet: the review then finds it. What is left out on purpose is nothing for the audit.
+        if(r.set?.self&&(db.rest||p.rest||!looksAgain(p,o)))delete r.set.self
         if(!why&&o.state==='running'&&!db.rest&&!p.rest&&done1.test(reply)&&looksAgain(p,o)&&!r.nudges?.some(x=>x.why==='self')&&await nudge(o,r,reply,state.cursor,'self',selfCheck(p,o)))return
       }
     }

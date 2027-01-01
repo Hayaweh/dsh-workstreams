@@ -18,6 +18,7 @@ import {updater} from './update.js'
 import {asks} from './engine/asks.js'
 import {changes} from './changed.js'
 import {picks} from './engine/choices.js'
+import {auditor} from './engine/audit.js'
 import {seek,show} from './open.js'
 import {pays} from './quota/paid.js'
 import {hub} from './machines/hub.js'
@@ -77,6 +78,7 @@ export function apply(ctx){
     const atWork=sid=>{if(app.db.projects.some(p=>p.lead?.sid===sid))return {role:'Lead'};for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid)return o.live;return far.live(sid)}
     const prompts=asks({live:atWork,hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts);app.ran(version)
     far=worker(ctx,{kit,started:sid=>spare?.start(sid),dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{most:()=>app.db.suites??1,of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},update:{pick:sha=>fresh.pick(sha),async install(sha){await outside(await fresh.prepare(false,sha))},failed:()=>{const {last}=fresh.state;return last?.state==='failed'?String(last.problem??'It did not start.'):undefined}},log:x=>ctx.logger.warn(x)})
+    const audit=auditor({db:()=>app.db,save:app.save,version,folders:()=>[join(homedir(),'.dsh','sessions'),join(dir,'machines')],log:x=>ctx.logger.warn(x)}),inspect=setInterval(()=>audit.tick().catch(()=>{}),20000)
     const whose=s=>app.find(s)||far.find(s)
     spare=trimmer(ctx,{of(sid){for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid)return o.live.access?.sandbox!=='danger-full-access';const j=far.live(sid);return !!j&&!j.free}})
     // An hour at most, and less while the owner has a question: nobody knows when he answers. The computer where a session runs does this.
@@ -162,6 +164,8 @@ export function apply(ctx){
         if(a.op==='trunks')return reply(await app.mains(a.project))
         if(a.op==='paces')return reply(await app.paces())
         if(a.op==='usage')return reply(spend.read())
+        if(a.op==='audit')return reply(audit.view())
+        if(a.op==='auditSeen'){audit.seen(a.ids,a.on!==false);return reply(full())}
         if(a.op==='efficiency')return reply(spend.look(usage=>{const project=a.project||undefined,e=efficiency(usage,app.db,{by:a.by,project,model:a.model||undefined});return {...e,warm:warm.sums(usage.prices),ideas:ideas(usage,app.db,{project,model:e.model})}}))
         if(a.op==='show'){
           const found=await seek(a.path,app.db.projects,{fetch:hosts.fetch,known:id=>hosts.find(id)?.name})
@@ -202,6 +206,6 @@ export function apply(ctx){
     const meter=setInterval(()=>{spend.scan();sounds()},3600000)
     // Once a day, which models can hear.
     const sounds=()=>{if(Date.now()-(app.db.hear?.at??0)>86400000)audible().then(app.hear).catch(()=>{})},soon=setTimeout(sounds,60000)
-    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();gates.close();spare.close();warm.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unspend();unstay();for(const x of unasks)x();hatch();off()}
+    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);clearInterval(inspect);audit.close();alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();gates.close();spare.close();warm.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unspend();unstay();for(const x of unasks)x();hatch();off()}
   },'Workstreams board')
 }
