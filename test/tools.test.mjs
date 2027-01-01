@@ -45,6 +45,11 @@ try{
   const A={name:'A',facts:{system:'linux',memory:32}},q={rules:[{id:'1',kind:'only',on:['a']},{id:'2',role:'QA',kind:'only',on:['']},{id:'3',role:'3D Artist',kind:'never',on:['a']}]}
   assert.deepEqual([barred(q,'Engineer','a',A),barred(q,'Engineer','',A),barred(q,'QA','a',A),barred(q,'QA','',A),barred(q,'3D Artist','a',A)],[undefined,'only','only',undefined,'never'])
   assert.equal(barred({rules:[{id:'1',kind:'only',on:[],words:'64 gb'}]},'QA','a',A),'only');assert.equal(barred({rules:[{id:'1',kind:'never',on:[],words:'linux'}]},'QA','a',A),'never');assert.equal(barred({},'QA','a',A),undefined)
+  {// Of a role in all projects. What a project says about that role goes before, and "any" lifts it there.
+    const g=[{id:'g',role:'Laptop tester',kind:'only',on:['a']}],own=(...rules)=>({rules}),at=p=>['a',''].map(id=>barred(p,'laptop tester',id,A,g))
+    assert.deepEqual(at({}),[undefined,'only']);assert.deepEqual(at(own({role:'Laptop tester',kind:'only',on:['']})),['only',undefined]);assert.deepEqual(at(own({role:'Laptop tester',kind:'any',on:[]})),[undefined,undefined])
+    assert.deepEqual(at(own({kind:'only',on:['']})),[undefined,'only'],'a role goes before the whole project');assert.deepEqual(at(own({role:'QA',kind:'never',on:['a']})),[undefined,'only'],'another role changes nothing');assert.equal(barred({},'QA','',A,g),undefined)
+  }
   console.log('PASS exceptions of the owner')
 
   // What a session gets: only what its plain name would not find already, and here only what was installed from here.
@@ -98,6 +103,13 @@ try{
   const [one,two]=db.projects,rule=x=>h.action({op:'machineRule',project:'p2',...x});await rule({kind:'never',on:['m']});await rule({kind:'never',on:['']});assert.deepEqual(two.rules.map(r=>[r.kind,r.on]),[['never',['m','']]],'one sentence');await rule({kind:'only',on:['m']});assert.deepEqual(two.rules.map(r=>[r.kind,r.on]),[['never',['']],['only',['m']]],'the opposite word goes')
   await rule({kind:'never',on:['m']});await rule({lift:''});assert.deepEqual(two.rules.map(r=>[r.kind,r.on]),[['never',['m']]],'allowed again');await rule({kind:'never',on:['']});await rule({kind:'only',on:['m']})
   await assert.rejects(rule({kind:'only',on:['x']}),/Unknown/);await assert.rejects(rule({kind:'only'}),/Choose/);await rule({role:'QA',kind:'only',words:'16 GB graphics'});assert.equal(two.rules.at(-1).words,'16 gb graphics');await rule({drop:two.rules.at(-1).id});assert.equal(two.rules.length,2)
+  {// The same for a role in every project
+    const before=two.rules,every=x=>h.action({op:'machineRule',...x}),put=(p,...r)=>{p.rules=r.map((x,i)=>({id:'x'+i,on:[],...x}))},was=one.rules
+    put(one,{role:'Laptop tester',kind:'only',on:['m']},{role:'QA',kind:'only',words:'engine'});put(two,{role:'Laptop tester',kind:'only',on:['']})
+    await every({role:'Laptop tester',kind:'only',on:['m']});assert.deepEqual(db.rules.map(r=>[r.role,r.kind,r.on]),[['Laptop tester','only',['m']]]);assert.deepEqual(one.rules.map(r=>r.role),['QA'],'the same words are not kept twice');assert.equal(two.rules.length,1,'other words stay')
+    await rule({role:'Laptop tester',kind:'any'});assert.deepEqual(two.rules.map(r=>r.kind),['any']);await rule({role:'Laptop tester',kind:'never',on:['m']});assert.deepEqual(two.rules.map(r=>r.kind),['never'])
+    await assert.rejects(every({kind:'only',on:['m']}),/Choose a role/);await assert.rejects(every({role:'QA',kind:'any'}),/Choose/);await every({drop:db.rules[0].id});assert.equal(db.rules.length,0);one.rules=was;two.rules=before
+  }
   const need=x=>h.action({op:'machineNeeds',project:'p1',...x});await need({add:['Blender 5.2']});assert.ok(needsOf(one).includes('blender 5.2'));assert.deepEqual(h.view().needs.p1.hints,[]);await need({add:['blender 5.3']});assert.deepEqual(one.needs.add,['blender 5.3']);await need({no:['blender 5.3','godot 4.8 .net']});assert.ok(!needsOf(one).some(x=>/blender|godot/.test(x)));await need({add:['godot 4.8 .net']});assert.ok(needsOf(one).includes('godot 4.8 .net'))
   await h.action({op:'machineTools',id:'',project:'p1'});assert.ok(installed.includes('dotnet 10')&&installed.includes('dotnet 8')&&installed.includes('godot 4.8 .net')&&!installed.includes('git-lfs'),installed.join());await assert.rejects(h.action({op:'machineTools',id:'m',project:'p1'}),/not connected/)
   const {room}=await import('../src/machines/facts.js'),d=await room(join(temp,'not','there','yet'));assert.ok(d.space>=d.disk&&d.space>0,'a folder that does not exist yet has a drive already')

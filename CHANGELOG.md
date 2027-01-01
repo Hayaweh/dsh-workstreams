@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.24.0 - 2027-01-01
+
+### New
+
+- **Exceptions for a role in every project.** The page Machines has a section **Roles**. Say once that a role runs only on one computer, or never on it, and it holds in all projects, new ones too. Only roles with an exception are listed.
+- **A project can still differ.** Its own exception for the same role goes before, and is marked **overrides** in both places. **On any computer** lifts the general one in that project.
+- If several projects already say the same about a role, one button makes it a single exception for all of them.
+
 ## 0.23.0 - 2027-01-01
 
 ### New

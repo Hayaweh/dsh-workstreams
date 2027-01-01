@@ -63,10 +63,14 @@ export function hints(p){
 export function shortOf(p,machine,kit){
   const needs=fixed(needsOf(p),kit,machine.facts?.system),tools=machine.facts?.tools;return [...(tools?pick(needs,tools).missing:[]),...needs.filter(x=>!parts(x).tool&&lacks(x,machine).length)]
 }
+const alike=(a,b)=>String(a??'').toLowerCase()===String(b??'').toLowerCase()
+/** The exceptions that count for a role in a project. general: those of roles in all projects. A project that says something of its own about a role replaces them there. */
+export const rulesOf=(p,role,general)=>{const own=(p.rules??[]).filter(r=>!r.role||alike(r.role,role));return [...(own.some(r=>r.role)?[]:(general??[]).filter(r=>r.role&&alike(r.role,role))),...own]}
 /** Whether the owner's exceptions keep a step from a computer ('' is this one): 'never' or 'only', or nothing. A rule for a role goes before one for all. */
-export function barred(p,role,id,machine){
-  const all=(p.rules??[]).filter(r=>!r.role||r.role===role),hit=r=>r.words?!lacks(r.words,machine).length:r.on.includes(id)
+export function barred(p,role,id,machine,general){
+  const all=rulesOf(p,role,general),hit=r=>r.words?!lacks(r.words,machine).length:r.on.includes(id)
   if(all.some(r=>r.kind==='never'&&hit(r)))return 'never'
+  if(all.some(r=>r.kind==='any'))return undefined
   const only=all.filter(r=>r.kind==='only'),own=only.filter(r=>r.role),use=own.length?own:only;return use.length&&!use.some(hit)?'only':undefined
 }
 /** What a session uses for each need: the agreed version, or what there is as long as that one is not installed. */

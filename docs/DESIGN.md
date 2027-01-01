@@ -309,7 +309,7 @@ One computer has the board. Others (*workers*) run sessions for it. `src/machine
 
 **Drives.** `facts.disk` and `facts.space` are the free GB and the size of the drive with the worktrees, read once a minute on each computer. The board keeps the last value it was saved with, but a change of the free space alone does not save it.
 
-**Exceptions** (`p.rules`): `{role?,kind:'never'|'only',on:[machine ids],words?}`, where `''` is this computer. `words` instead of `on` asks for a system, an amount of memory or a tag.
+**Exceptions** (`p.rules`): `{role?,kind:'never'|'only',on:[machine ids],words?}`, where `''` is this computer. `words` instead of `on` asks for a system, an amount of memory or a tag. `db.rules` holds the same for roles in all projects (`role` is required there). If a project says anything of its own about that role, its words replace the general ones there (`rulesOf` in `match.js`); `kind:'any'` exists only for that. A general exception that is added removes the same one from the projects.
 
 **Tools** (`tools.js`). `look()` finds what a computer has, without running anything unknown. **Install** takes only fixed sources of the makers over HTTPS, compares the checksum they publish, unpacks into a hidden folder and renames it when it is complete. All .NET versions share one folder, since a project may need two at once. Its first run happens outside the sandbox, which could not do it.
 

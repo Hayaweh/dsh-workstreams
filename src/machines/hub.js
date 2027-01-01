@@ -8,7 +8,7 @@ import {facts,room,words,lacks} from './facts.js'
 import {screens,chosen,windowsOn} from './screens.js'
 import {lender} from './models.js'
 import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
-import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
+import {needsOf,hints,shortOf,barred as barredBy,rulesOf,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
 import {able,command} from './tools.js'
 import {viewer,offered} from './clips.js'
 import {scan} from './needs.js'
@@ -37,7 +37,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const call=(id,...a)=>{try{return at(id).line.call(...a)}catch(e){return Promise.reject(e)}}
   const steps=()=>db().projects.flatMap(p=>squads(p).map(o=>({p,o})))
   const place=()=>db().home||dir,self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list(),toolsAt:join(place(),'tools'),...(kit.folders?{folders:kit.folders()}:{})},tags:db().hereTags}),everyone=()=>[self(),...list().map(m=>({...m,facts:lines.get(m.id)?.hello?.facts??m.facts}))],may=(m,p)=>!m.only||m.only.includes(p.id)
-  const because=(p,role,m)=>{const no=barred(p,role,m.id,m);if(no!=='only')return no&&'you decided against it';const asked=(p.rules??[]).filter(r=>r.kind==='only'&&r.words&&(!r.role||r.role===role)).map(r=>r.words);return asked.length?'it is not '+asked.join(' or '):'you chose other computers for it'}
+  const barred=(p,role,id,m)=>barredBy(p,role,id,m,db().rules)
+  const because=(p,role,m)=>{const no=barred(p,role,m.id,m);if(no!=='only')return no&&'you decided against it';const asked=rulesOf(p,role,db().rules).filter(r=>r.kind==='only'&&r.words).map(r=>r.words);return asked.length?'it is not '+asked.join(' or '):'you chose other computers for it'}
   // The reasons against a computer that can pass by themselves.
   function away(m,p){
     if(unread(p))return 'what the project needs is being read'
@@ -370,14 +371,17 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       // The next session starts from what is here, without what the last one changed over there.
       if(a.op==='machineRelease'){const o=project(a.project).objectives.find(x=>x.id===a.id),r=o?.runs.at(-1);ok(r?.void&&r.host&&!o.live,'Nothing waits for another computer here');await soon([mark(project(a.project),o,r)]);ok(o.runs.at(-1)===r&&!o.live,'This moved on meanwhile');r.left=true;return save()}
       if(a.op==='machineRule'){
-        const p=project(a.project),rules=p.rules??[];if(a.drop!==undefined){p.rules=rules.filter(r=>r.id!==a.drop);return save()}
-        if(a.lift!==undefined){p.rules=rules.map(r=>r.kind==='never'&&!r.role&&!r.words?{...r,on:r.on.filter(x=>x!==a.lift)}:r).filter(r=>r.words||r.on.length);return save()}
-        ok(['never','only'].includes(a.kind),'Choose never or only');ok(!a.role||typeof a.role==='string'&&a.role.length<=80,'Choose a role');const on=[...new Set(a.on??[])],text=words(a.words).join(', ')
-        ok(on.every(x=>x===''||find(x)),'Unknown computer');ok(!!on.length!==!!text,'Choose a computer, or say what it has to have');ok(rules.length<60,'There are too many exceptions already')
-        const same=r=>(r.role??'')===(a.role??'')&&r.kind===a.kind
-        // A second computer joins the sentence that is there, and the opposite word about the same computer goes.
-        const kept=rules.map(r=>(r.role??'')===(a.role??'')&&r.kind!==a.kind&&!r.words?{...r,on:r.on.filter(x=>!on.includes(x))}:r).filter(r=>r.words||r.on.length),old=!text&&kept.find(r=>same(r)&&!r.words)
-        p.rules=old?kept.map(r=>r===old?{...r,on:[...new Set([...r.on,...on])],at:now()}:r):kept.some(r=>same(r)&&r.words===text&&text)?kept:[...kept,{id:uid(),...(a.role?{role:a.role}:{}),kind:a.kind,on,...(text?{words:text}:{}),at:now()}]
+        // Of a project, or without one of a role in all projects.
+        const p=a.project?project(a.project):db(),rules=p.rules??[];if(a.drop!==undefined){p.rules=rules.filter(r=>r.id!==a.drop);return save()}
+        if(a.lift!==undefined){p.rules=rules.map(r=>r.kind==='never'&&!r.role&&!r.words?{...r,on:r.on.filter(x=>x!==a.lift)}:r).filter(r=>r.words||r.kind==='any'||r.on.length);return save()}
+        const any=a.kind==='any',role=String(a.role??'').trim();ok(['never','only'].includes(a.kind)||any&&a.project&&role,'Choose never or only');ok(role.length<=80&&(a.project||role),'Choose a role');const on=any?[]:[...new Set(a.on??[])],text=any?'':words(a.words).join(', ')
+        ok(on.every(x=>x===''||find(x)),'Unknown computer');ok(any||!!on.length!==!!text,'Choose a computer, or say what it has to have');ok(rules.length<60,'There are too many exceptions already')
+        const of=r=>(r.role??'').toLowerCase()===role.toLowerCase(),same=r=>of(r)&&r.kind===a.kind,put={id:uid(),...(role?{role}:{}),kind:a.kind,on,...(text?{words:text}:{}),at:now()}
+        // A second computer joins the sentence that is there, and the opposite word about the same computer goes. "Any computer" stands alone.
+        const kept=rules.filter(r=>!of(r)||!any&&r.kind!=='any').map(r=>of(r)&&r.kind!==a.kind&&!r.words?{...r,on:r.on.filter(x=>!on.includes(x))}:r).filter(r=>r.words||r.kind==='any'||r.on.length),old=!text&&!any&&kept.find(r=>same(r)&&!r.words)
+        p.rules=old?kept.map(r=>r===old?{...r,on:[...new Set([...r.on,...on])],at:now()}:r):kept.some(r=>same(r)&&r.words===text&&text)?kept:[...kept,put]
+        // What projects say in the same words comes from here now. What they say differently stays, and goes before.
+        if(!a.project){const say=l=>l.filter(of).map(r=>[r.kind,r.words??'',[...r.on].sort().join()].join()).sort().join('|'),here=say(p.rules);for(const q of db().projects)if(q.rules?.some(of)&&say(q.rules)===here)q.rules=q.rules.filter(r=>!of(r))}
         return save()
       }
       if(a.op==='machineNeeds'){
@@ -431,7 +435,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       }
       ok(a.op==='machineRemove','Unknown action');ok(!lines.get(m.id)?.hello||old(lines.get(m.id))||!wanted(m.id).sids.length,'Sessions still run on '+m.name+'. Stop them or let them finish first.')
       await soon(steps().filter(({o})=>o.runs.at(-1)?.host===m.id&&o.runs.at(-1).void).map(({p,o})=>mark(p,o)));if(!find(m.id))return
-      delete keys[m.id];await secrets.set(JSON.stringify(keys));db().machines=list().filter(x=>x!==m);for(const p of db().projects)if(p.rules)p.rules=p.rules.map(r=>r.words?r:{...r,on:r.on.filter(x=>x!==m.id)}).filter(r=>r.words||r.on.length);lines.get(m.id)?.line.close();save();if(!list().length&&!pairs.size)stop()
+      delete keys[m.id];await secrets.set(JSON.stringify(keys));db().machines=list().filter(x=>x!==m);for(const p of [db(),...db().projects])if(p.rules)p.rules=p.rules.map(r=>r.words?r:{...r,on:r.on.filter(x=>x!==m.id)}).filter(r=>r.words||r.kind==='any'||r.on.length);lines.get(m.id)?.line.close();save();if(!list().length&&!pairs.size)stop()
     },
     close(){closed=true;clearInterval(timer);stop();for(const l of lines.values())l.line.close()}
   }

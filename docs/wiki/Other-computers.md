@@ -16,7 +16,7 @@ The other computer must be able to reach the main one, for example in your home 
 
 - **Workstreams checks what a project needs,** such as Node, .NET, Python, Godot or Blender, and gives a computer only work it has the tools for.
 - **Install** puts a missing tool on that computer, into the folder `tools` beside the worktrees. For others you get the command.
-- **Exceptions** are yours: a project or role never runs on a computer, or only on one.
+- **Exceptions** are yours: a project or role never runs on a computer, or only on one. Under **Roles** you set them for a role in every project. What a project says about the same role goes before, and is marked **overrides**.
 - **One step** can be bound to a computer under **Runs on**, for example a test that only makes sense on the laptop.
 
 **Files for later steps travel along.** What a session keeps for the next ones, such as recordings, logs or pictures, is copied to the computer that takes the next step, up to 200 MB for each objective. Programs and files that look like keys or passwords are left out.
