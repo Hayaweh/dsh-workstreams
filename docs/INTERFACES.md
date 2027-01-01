@@ -45,7 +45,8 @@ Both return the same object, or the same as a JSON string:
 | `active` | no | `false`: no active plan. Its models are never used. |
 | `stale`, `error` | no | Anything truthy: the reading is not used. |
 | `measuredMinutesAgo` | yes | Age of the reading. Older than 15 minutes is not used. The Quota page shows it, and asks your source again every 15 seconds while it is open, elsewhere every minute. So your source should keep its last answer and decide when to ask the provider. |
-| `windows[].window` | yes | Name of the limit. Names that start with days, such as `7d`, take part in pacing. |
+| `tools` | no | For a subscription that sessions use through tools instead of models: how the names of those tools begin, for example `["mcp__my-images__"]`. See [below](#subscriptions-for-tools). |
+| `windows[].window` | yes | Name of the limit. Names that start with days, such as `7d`, take part in pacing. For a subscription for tools, `month` does too. |
 | `windows[].leftPct` | yes | What is left, 0 to 100. |
 | `windows[].resetsAt` | yes | When it refills, as an ISO date in the future. |
 | `windows[].projectedLeftAtResetPct` | no | What will be left at the reset if use goes on like now. Can be negative. Shown from the second day of a week on, until Workstreams has measured the speed itself. |
@@ -68,6 +69,15 @@ export function apply(ctx){
 ```
 
 This also works for money. For a monthly budget, return the share that is left as `leftPct` and the first of the next month as `resetsAt`.
+
+### Subscriptions for tools
+
+A provider with `tools` that has no models in DSH is a subscription for tools, such as credits for pictures. `higgsfield` is known already and needs no `tools`. `resetsAt` may be left out for these; then there is no pacing.
+
+- Before a session of Workstreams calls such a tool, `src/quota/paid.js` checks what is left above **Always keep free** and, with **Continuous**, above an even line to the reset. What calls since the last reading took is estimated from the last 20.
+- Without room, or without a fresh reading, the call waits for the owner (`spend` in `src/engine/asks.js`). DSH's own request for permission is not used, because it refuses by itself in sessions with full access.
+- Tools whose names say that they only look something up (`get_…`, `…_status`, `balance`) are free.
+- For `higgsfield`, commands of its program that generate something count as well. A script that starts the program is not recognised.
 
 ### Without a quota source
 

@@ -9,6 +9,7 @@ export const plain={mode:'off',keep:5,last:0,every:24,at:'08:00'}
 export const everies=[1,2,3,4,6,8,12,24]
 const sum=x=>Object.values(x).reduce((a,b)=>a+b,0),dollars=n=>'$'+(n<10?Math.max(0,n).toFixed(1):Math.round(n).toLocaleString('en-US'))
 
+const soon=at=>{const d=new Date(Math.ceil(at/600000)*600000);return d.toLocaleString('en-GB',{weekday:'short',...(at-Date.now()>6*24*hour?{day:'numeric',month:'short'}:{}),hour:'2-digit',minute:'2-digit'})}
 /** Spend between two moments, from sums per quarter of an hour. until: how far the logs were read; that quarter is still filling. */
 export function between(sums,from,to,until=Infinity){
   let n=0
@@ -154,7 +155,13 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     if(after-more>=line)return {}
     if(row.week.left-more<c.keep)return {never:true,why:`this step would leave ${row.plan} below ${c.keep}%. It can start after the reset.`}
     if(after-more<c.keep)return {why:`${row.plan} has ${row.week.left}% left, and the running steps are expected to need it.`}
-    return {why:`an even pace until the reset has room for this step on ${row.plan} around ${new Date(Math.ceil(when(after-more)/600000)*600000).toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit'})}.`}
+    return {why:`an even pace until the reset has room for this step on ${row.plan} around ${soon(when(after-more))}.`}
+  }
+  /** Why a use of a subscription without models is ahead of its pace, or ''. more: what it takes, in percent. See paid.js. */
+  function room(id,row,more){
+    const c=cfg(id),now=clock(),{week}=row;if(c.mode!=='steady'||!week||lifted(c,week,now))return ''
+    const {line,after,when}=even(id,week,c.keep,now);if(after-more>=line)return ''
+    return week.left-more<c.keep?`This would leave ${row.plan} below its target of ${c.keep}% at the reset.`:`${row.plan} has ${+week.left.toFixed(1)}% left. That is ahead of an even pace until the reset, which has room for this around ${soon(when(after-more))}.`
   }
   function dear(id,p,item,row,c,now){
     const {led}=facts();if(!led||now-led.through>30*60000)return {why:'reading what was spent so far.'}
@@ -226,9 +233,9 @@ export function pacer({db,commit,running,reads,money,clock=Date.now}){
     const now=clock(),{led}=facts(),w=shares()
     return [...new Set([...rows.map(r=>r.account),...Object.keys(db.pacing??{})])].map(id=>{
       const row=rowOf(rows,id),week=row?.week,c=cfg(id),v=c.mode==='budget'&&tally(id,now),run=week&&even(id,week,c.keep,now)
-      return {id,plan:row?.plan,...c,...(week?{left:week.left,resetsAt:week.resetsAt,line:run.line,spare:run.after-run.line,ahead:outlook(facts().marks[id]??[],week,now),perHour:usedSince(facts().marks[id]??[],now-24*hour,week.left)/Math.max(1,Math.min(24,(week.days??7)*24-(Date.parse(week.resetsAt)-now)/hour,(now-(facts().marks[id]?.[0]?.[0]??now))/hour))}:{}),price:price(id),steps:stepsOf(id),lifted:lifted(c,week,now),read:led?.through,
+      return {id,plan:row?.plan,...(row?.tools?{tools:true,left:row.left,age:row.age}:{}),...c,...(week?{left:week.left,resetsAt:week.resetsAt,line:run.line,spare:run.after-run.line,ahead:outlook(facts().marks[id]??[],week,now),perHour:usedSince(facts().marks[id]??[],now-24*hour,week.left)/Math.max(1,Math.min(24,(week.days??7)*24-(Date.parse(week.resetsAt)-now)/hour,(now-(facts().marks[id]?.[0]?.[0]??now))/hour))}:{}),price:price(id),steps:stepsOf(id),lifted:lifted(c,week,now),read:led?.through,
         ...(v?{budget:{from:v.pool.from,to:v.pool.to,total:v.total,other:v.pool.auto?v.other:0,debt:v.pool.debt||0,spent:sum(v.spent),soon:sum(v.soon),last:v.pool.log?.[0],projects:projects().filter(p=>w?.[p.id]||v.spent[p.id]>.005||v.soon[p.id]).map(p=>({id:p.id,name:p.name,cap:v.cap?.[p.id],spent:v.spent[p.id]||0,soon:v.soon[p.id]||0,owes:v.pool.owed?.[p.id]||0}))}}:{})}
     })
   }
-  return {short,order,gauge,change,view,on,note(yes){noting=yes;if(yes)line.clear()}}
+  return {short,room,order,gauge,change,view,on,note(yes){noting=yes;if(yes)line.clear()}}
 }

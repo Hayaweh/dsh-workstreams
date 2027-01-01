@@ -71,7 +71,8 @@ export function apply(ctx){
     const hosts=hub({ctx,kit,bind:own.listen,dir,db:()=>app.db,save:()=>app.save(),version,secrets:vault('WORKSTREAMS_MACHINES'),prompts:asked,over:(sid,id)=>app.over(sid,id),sha:()=>fresh.sha()})
     const commands=jobsOf(ctx),app=engine(ctx,join(dir,'board.json'),own.worktrees??join(homedir(),'dsh-worktrees'),{settle:20000,chase:true,equip:sid=>gates?.look(sid),tests:{of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner paused all work.')}},money:()=>spend.ledger(),hosts})
     const spend=budget(join(homedir(),'.dsh','sessions'),join(dir,'usage.json'),()=>app.db.projects.map(p=>({...p,objectives:p.objectives.map(facing)})),own.shared)
-    const prompts=asks({live:sid=>{if(app.db.projects.some(p=>p.lead?.sid===sid))return {role:'Lead'};for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid)return o.live;return far.live(sid)},hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts);app.ran(version)
+    const atWork=sid=>{if(app.db.projects.some(p=>p.lead?.sid===sid))return {role:'Lead'};for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid)return o.live;return far.live(sid)}
+    const prompts=asks({live:atWork,hand:(sid,list)=>app.hand(sid,list),over:(sid,id)=>app.over(sid,id)});app.recall(prompts);app.ran(version)
     far=worker(ctx,{kit,dir,home:()=>app.db.home,version,secrets:vault('WORKSTREAMS_WORKER'),prompts:asked,tests:{most:()=>app.db.suites??1,of:sid=>slots.testing(sid),job:sid=>commands.of(sid),stop:sid=>slots.drop(sid),quiet:sid=>{slots.drop(sid);commands.all(sid,'The owner stopped this work.')}},update:{pick:sha=>fresh.pick(sha),async install(sha){await outside(await fresh.prepare(false,sha))},failed:()=>{const {last}=fresh.state;return last?.state==='failed'?String(last.problem??'It did not start.'):undefined}},log:x=>ctx.logger.warn(x)})
     const whose=s=>app.find(s)||far.find(s)
     // Every command of a session finds the tools of its project. DSH puts these on top of what the computer itself sets, only for that command.
@@ -98,6 +99,16 @@ export function apply(ctx){
     const unguard=ctx.on('tools/pre-execute',async(exec,next)=>{
       const reason=await refuse(ctx,whose,exec)
       return reason?{kind:'deny',reason}:next()
+    })
+    // Tools and commands that spend a subscription, such as Higgsfield. A helper of a session counts as that session.
+    const payer=s=>{for(let i=0;s&&i<5;i++){if(atWork(s.id))return s.id;s=ctx.agents.get(s.header?.parentSession)?.session}}
+    const unspend=ctx.on('tools/pre-execute',async(exec,next)=>{
+      const sid=payer(exec.agent?.session),x=sid&&await app.charge(exec,!!far.live(sid))
+      if(x){
+        if(!await prompts.spend(sid,exec,x))return {kind:'deny',reason:`The owner did not allow this use of ${x.plan}. ${x.why} Nothing was spent. Do not get the same in another way. Go on without it, or say in your report what is missing.`}
+        x.note()
+      }
+      return next()
     })
     const unstay=ctx.on('working-directory/access',async({agent,path},next)=>{stay(whose,agent.session,path);return next()})
     const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>far.suites()??app.db.suites??1,jobs:commands}),maySuite=s=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===s.id)return !o.live.vets&&!o.pair&&suiteBy(o,o.items[o.live.index]);return far.live(s.id)?.suite??true},name=s=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return far.live(s.id)?.role??'Another session'}
@@ -180,6 +191,6 @@ export function apply(ctx){
     const meter=setInterval(()=>{spend.scan();sounds()},3600000)
     // Once a day, which models can hear.
     const sounds=()=>{if(Date.now()-(app.db.hear?.at??0)>86400000)audible().then(app.hear).catch(()=>{})},soon=setTimeout(sounds,60000)
-    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();gates.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unstay();for(const x of unasks)x();hatch();off()}
+    return ()=>{if(plain&&bare.collect===suited)delete bare.collect;kit.close();clearInterval(heart);alive.beat();clearInterval(watch);clearInterval(timer);clearInterval(meter);clearTimeout(soon);clearInterval(herald);hosts.close();far.close();discord.close();lead.close();gates.close();spend.close();fresh.close();app.close();slots.close();untool?.();unslot();unguard();unspend();unstay();for(const x of unasks)x();hatch();off()}
   },'Workstreams board')
 }

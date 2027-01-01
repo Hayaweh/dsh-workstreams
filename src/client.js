@@ -904,7 +904,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   // Cents only where they matter.
   const money=n=>!n?'–':n>=100?'$'+Math.round(n).toLocaleString('en-US'):usd(n)
   // Each provider has its own colour on the whole page.
-  const brand=x=>/anthropic|claude/i.test(x)?'#dd7c5a':/openai|chatgpt|gpt|codex/i.test(x)?'#45b0dc':/kimi|moonshot/i.test(x)?'#8d7be8':'#8796b7'
+  const brand=x=>/anthropic|claude/i.test(x)?'#dd7c5a':/openai|chatgpt|gpt|codex/i.test(x)?'#45b0dc':/kimi|moonshot/i.test(x)?'#8d7be8':/higgsfield/i.test(x)?'#c9b36b':'#8796b7'
   const dab=tone=>h('i',{className:'spot',style:{'--tone':tone},'aria-hidden':true})
   // A number with a thin bar below it, so that a column can be compared at a glance.
   const level=(v,max,tone,said)=>h('span',{className:'level'+(v>0?'':' none'),style:{'--tone':tone}},said,v>0&&h('i',{'aria-hidden':true},h('i',{style:{width:Math.max(3,v/max*100)+'%'}})))
@@ -1728,7 +1728,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const parts=permit?(whole&&!whole.failed?[whole.command,whole.details]:[permit.command?.text,permit.details?.text]).filter(Boolean):[],waiting=long&&(!whole||whole.failed)
     if(permit)return h('section',{className:'decide ask',role:'alert'},h('h2',null,x.role+' asks for permission'),
       h('p',{className:'todo'},h('strong',null,'What to do: '),'allow this one action, or refuse it. The session waits until you do, and goes on by itself.'),
-      h('p',{className:'question'},`It wants to use ${permit.tool}${wider[permit.rights]?' '+wider[permit.rights]:''}.`,(permit.why||permit.reason)&&h('span',null,'\nReason given: '+(permit.why||permit.reason))),permit.about&&h('small',null,permit.about),
+      h('p',{className:'question'},permit.paid?`It wants to use ${permit.paid} with ${permit.tool}.`:`It wants to use ${permit.tool}${wider[permit.rights]?' '+wider[permit.rights]:''}.`,(permit.why||permit.reason)&&h('span',null,'\n'+(permit.paid?'':'Reason given: ')+(permit.why||permit.reason))),permit.about&&h('small',null,permit.about),
       ...parts.map((y,i)=>h('pre',{key:i},y)),waiting&&h('p',{className:'warn'},whole?.failed?'This is only the start, because the rest could not be loaded. Open the session to read all of it.':'Loading the rest…'),
       !permit.command&&!permit.details&&h('p',{className:'warn'},'What exactly it wants to do is not known here. Open the session to see it.'),
       row(h('button',{className:'primary',disabled:waiting,onClick:()=>send({allow:true})},'Allow once'),btn('Do not allow',()=>send({allow:false})),(!permit.command&&!permit.details||whole?.failed)&&toSession(x)))
@@ -2124,7 +2124,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     if(db.metered)for(const o of db.projects.flatMap(p=>p.objectives))for(const s of [o.live?.selection,o.items[o.index]?.selection,o.planner])if(s&&(!db.providers||db.providers.includes(s.provider))){const id=accountOf(s.provider);if(!names.has(id))names.set(id,plans[id]||id)}
     // Used lately, but not offered now
     if(db.metered&&models.length)for(const r of db.projects.flatMap(p=>p.objectives).flatMap(o=>o.runs))if(r.at>Date.now()-7*day&&(!db.providers||db.providers.includes(r.selection?.provider))){const id=accountOf(r.selection?.provider);if(id&&!names.has(id)&&!models.some(m=>m.account===id))names.set(id,plans[id]||id)}
-    for(const k of [db.pacing,db.floors,db.reserves].flatMap(x=>Object.keys(x||{})).map(k=>k.split('/')[0]))if(!names.has(k))names.set(k,plans[k]||k)
+    // Used through tools instead of models. They have cards of their own.
+    const tools=(paces||[]).filter(v=>v.tools)
+    for(const k of [db.pacing,db.floors,db.reserves].flatMap(x=>Object.keys(x||{})).map(k=>k.split('/')[0]))if(!names.has(k)&&!Object.hasOwn(db.uses||{},k))names.set(k,plans[k]||k)
     const now=id=>{const n=onQuota(db,id),free=freeOf(db,id),kept=db.reserves?.[id]||0,more=free?n*each:0,most=Math.max(free,kept)+more,least=free+more;return (n?plural(n,'session')+' running now: ':'Nothing running now: ')+(most>least?`planning and building start above ${most}%, reviews above ${least}%`:`a new session starts above ${least}%`)+'.'}
     const reserve=(key,label)=>h(NumberField,{key:key+(db.reserves?.[key]||0),label:'Keep for reviews: '+label,value:db.reserves?.[key]||0,min:0,max:90,unit:'%',save:n=>run('settings',{reserve:{key,keep:n}})})
     // A lower limit for one model of a subscription
@@ -2178,10 +2180,26 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         c.mode==='budget'&&!b&&!v?.lifted&&h('small',null,paces?(v?.price||c.amount?'The first budget is set within a minute.':'Not enough use yet to know what 1% is worth. A fixed amount works right away.'):'Loading…'),
         single(id))
     }
+    // No model runs on these, so there is nothing to keep for reviews and nothing to divide into steps.
+    const card2=v=>{
+      const id=v.id,label=v.plan||id,c={mode:'off',keep:5,last:0,...db.pacing?.[id]},save=x=>run('settings',{pacing:{account:id,...x}}),known=v.left!==undefined,left=Math.round(v.left),live=c.mode==='steady'&&v.line!==undefined&&!v.lifted,x=!live&&v.ahead,date=at=>new Date(at).toLocaleString([],{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}),room=v.spare>=v.each
+      const number=(name,key,unit,max)=>field(name,h(NumberField,{key:key+c[key],label:name+': '+label,value:c[key],min:0,max,unit,save:n=>save({[key]:n})}),h('small',null,key==='keep'?'What should be left at the reset.':note[key])),facts=[live&&['Even pace now',Math.round(v.line)+'%'],['Always kept free',freeOf(db,id)+'%'],v.resetsAt&&['Resets',date(Date.parse(v.resetsAt))],Number.isFinite(v.age)&&['Last read',v.age<1?'just now':Math.round(v.age)+' min ago'],['One use takes about',+v.each.toFixed(1)+'%']].filter(Boolean)
+      return h('section',{key:id,className:'pace1 plan',style:{'--tone':brand(id+' '+label)}},
+        h('div',{className:'gauge',style:{'--tone':!known||left<=10?hue.bad:left<=25?hue.back:hue.good}},h('div',{className:'top'},h('h2',null,dab(brand(id+' '+label)),label),known&&h('strong',null,left+'%',h('small',null,' left'))),
+          known&&h('div',{className:'tank',role:'img','aria-label':left+'% left'},h('i',{style:{width:left+'%'}})),
+          !known?h('p',{className:'low'},'No fresh reading',h('small',null,'Until there is one, sessions ask you before every use.')):live?h('p',{className:room?'ahead':'low'},room?(v.spare>=1?Math.floor(v.spare)+'%':'A little')+' to spare':'Nothing to spare',h('small',null,room?'Compared with an even pace. Sessions may use it without asking.':'Sessions ask you first until time has passed.')):x&&h('p',{className:x.left<0?'low':''},x.left<0?'Runs out before the reset':`On course for ${Math.round(x.left)}% left at the reset`),
+          h('div',{className:'facts'},...facts.map(([k,n])=>h('div',{key:k},h('span',null,k),h('b',null,n))))),
+        h('p',null,'Sessions use this through tools, for example for pictures or sound. If there is no room for a use, it waits and you are asked. Looking things up never asks.'),
+        h('div',{className:'top pacer'},h('strong',null,'Limits')),
+        h('div',{className:'picks'},field('Always keep free',h(NumberField,{key:'free'+freeOf(db,id),label:'Always keep free: '+label,value:freeOf(db,id),min:0,max:90,unit:'%',save:n=>run('settings',{free:{key:id,keep:n}})}),h('small',null,'Below this, you are asked before every use.'))),
+        h('div',{className:'top pacer'},h('strong',null,'Pacing'),h('div',{className:'segments',role:'group','aria-label':'Pacing: '+label},...ways.slice(0,2).map(([k,name])=>h('button',{key:k,'aria-pressed':c.mode===k,className:c.mode===k?'on':'',onClick:()=>c.mode!==k&&save({mode:k})},name)))),
+        h('p',null,c.mode==='steady'?'Spreads it evenly up to the reset. If a use would be ahead of that, you are asked first.':'No pacing: sessions may use it until the limit above is reached.'),
+        c.mode==='steady'&&h('div',{className:'picks'},number('Target at the reset','keep','%',90),number('Free use before the reset','last','hours',72)))
+    }
     // Which projects may use paced subscriptions, and how much of them. Without a share a project gets nothing.
     const mine=p=>db.shares?.[p.id]||0,on=db.projects.filter(p=>mine(p)>0),total=on.reduce((n,p)=>n+mine(p),0),share=list=>run('settings',{shares:list&&Object.fromEntries(list)}),busy1=db.projects.filter(p=>p.objectives.some(o=>o.state!=='accepted'))
     const begin=()=>{const list=busy1.length?busy1:db.projects;share(list.map(p=>[p.id,Math.max(1,Math.round(100/list.length))]))},turn=p=>{const rest=on.filter(x=>x!==p).map(x=>[x.id,mine(x)]);if(!mine(p))share([...rest,[p.id,Math.max(1,Math.round(total/(on.length||1)))]]);else if(rest.length)share(rest)}
-    return h('div',null,h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},h('div',{className:'paces'},...(names.size?[...names].map(card1):[empty(models.length?'No subscription with quota data.':'No eligible models right now.')]),
+    return h('div',null,h('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0,minWidth:0}},h('div',{className:'paces'},...(names.size?[...names].map(card1):tools.length?[]:[empty(models.length?'No subscription with quota data.':'No eligible models right now.')]),...tools.map(card2),
       db.projects.length>1&&h('section',{key:'shares',className:'pace1 wide'},h('div',{className:'autos'},flip('shares','Share between projects','Choose which projects may use paced subscriptions, and how much of them.',on.length>0,()=>on.length?share(null):begin()),
           on.length>0&&h('div',{className:'sharers'},...db.projects.map(p=>h('div',{key:p.id,className:'sharer'},flip(p.id,p.name,!mine(p)?'Starts nothing on paced subscriptions':p.rest&&on.some(x=>!x.rest)?'Paused, so its share goes to the others':on.length>1?'Takes part':'Gets everything. At least one project stays on.',mine(p)>0,()=>turn(p)),
             mine(p)>0&&h(NumberField,{key:p.id+mine(p),label:'Share of '+p.name,value:mine(p),min:1,max:1000,unit:'= '+Math.round(mine(p)/total*100)+'%',save:n=>share(on.map(x=>[x.id,x===p?n:mine(x)]))}))))),

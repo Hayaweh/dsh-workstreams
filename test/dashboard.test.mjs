@@ -748,6 +748,11 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     // Only the projects that are on share. The last one stays on; a new one gets an average share
     {db.projects.push({id:'try',name:'Trial',objectives:[],presets:[]});state.length=2;const look=()=>words(render().find(x=>x.props?.className==='usage'));assert.match(look(),/Trial\s*Starts nothing on paced subscriptions/);assert.equal(control('Trial').props['aria-checked'],false);assert.ok(!control('Share of Trial'))
       const n=sent.length;control(db.projects[0].name).props.onClick();assert.equal(sent.length,n,'the last one stays on');control('Trial').props.onClick();assert.deepEqual(sent.at(-1).shares,{[id]:1,try:1});db.shares={[id]:70,try:30};state.length=2;assert.match(look(),/= 70%/);control('Trial').props.onClick();assert.deepEqual(sent.at(-1).shares,{[id]:70});db.projects.pop()}
+    // A subscription that tools use has a card of its own, without steps, reviews or a budget
+    {const kept=window.dshWorkstreams.get('paces'),card=more=>{window.dshWorkstreams.set('paces',[...kept,{id:'higgsfield',plan:'Higgsfield',tools:true,each:.4,age:3,left:71,mode:'steady',keep:5,last:0,resetsAt:new Date(Date.now()+9e8).toISOString(),line:61.7,spare:9.3,read:1,steps:[],...more}]);state.length=2;return words(render().find(x=>x.props?.className==='usage'))},was=db.pacing
+      db.uses={higgsfield:[]};db.pacing={...was,higgsfield:{mode:'steady'}};const list=()=>all().filter(x=>/^Pacing: Higgsfield/.test(x.props?.['aria-label']||''))
+      assert.match(card(),/Higgsfield71% left9% to spareCompared with an even pace\. Sessions may use it without asking\./);assert.match(card(),/One use takes about0\.4%/);assert.match(card({spare:.1}),/Nothing to spareSessions ask you first/);assert.match(card({left:undefined,line:undefined}),/No fresh reading/)
+      assert.ok(!control('Keep for reviews: Higgsfield'));card();control('Always keep free: Higgsfield').props.save?.(10);db.pacing=was;delete db.uses;window.dshWorkstreams.set('paces',kept);state.length=2}
     control('Share between projects').props.onClick();assert.equal(sent.at(-1).shares,null);delete db.shares;delete db.pacing;window.dshWorkstreams.delete('paces');state[1]=old
   }
   global.fetch=was

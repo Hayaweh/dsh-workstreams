@@ -29,7 +29,7 @@ export function covered(e){
 
 export function permissionCard({role,permission:x}){
   const shell=/^(pwsh|powershell)$/i.test(x.tool)?'powershell':/^(bash|sh)$/i.test(x.tool)?'bash':'',whole=[x.command,x.details].filter(Boolean).join('\n\n')
-  const top=`**${role}** wants to use \`${x.tool}\`${wider[x.rights]??''}.${x.why||x.reason?`\n\n**Why**\n${cut(x.why||x.reason,900)}`:''}${x.about?`\n\n**What it does, in its own words**\n${cut(x.about,300)}`:''}`
+  const top=`**${role}** wants to use ${x.paid?'**'+x.paid+'** with ':''}\`${x.tool}\`${wider[x.rights]??''}.${x.why||x.reason?`\n\n**${x.paid?'Why you are asked':'Why'}**\n${cut(x.why||x.reason,900)}`:''}${x.about?`\n\n**What it does, in its own words**\n${cut(x.about,300)}`:''}`
   if(!whole)return {text:top+'\n\nWhat exactly it wants to do is not known here. Open the session in DSH to see it.',blind:true}
   // A code block ends at the first fence, so a command that has one goes into the file.
   const short=whole.length<=2400&&!whole.includes(fence)

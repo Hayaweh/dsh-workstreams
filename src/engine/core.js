@@ -7,8 +7,9 @@ import {scan,context,sameNotes} from './memory.js'
 import {workspace,aside,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,touched,since as changedSince,tipOf,link,fetchRemote,pull,push,controllable,git} from './isolation.js'
 import {library,grown,teamPrompt,milestonePrompt,staffing,proposal,overlong,slow,usualMost,approved,regroup,regroupPrompt} from './milestone.js'
 import {kindOf,dress,starters,jobOf,isKind,areas,inArea,special,endings,job as newJob} from './jobs.js'
-import {account,catalog,supplier} from '../quota/quota.js'
+import {account,catalog,paid,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
+import {purse} from '../quota/paid.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {suggest,wished,pending as awaited,settle as decided,hindered,carry,head as cardHead} from './proposals.js'
 import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fixPrompt,answerForm} from './vet.js'
@@ -633,6 +634,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // What the page needs to explain and change the choices above.
   const supply=async()=>({sound:{known:!!db.hear,tool:player(ctx)},able:await able(),source:supplier(ctx)?.kind??'none',unmetered:unmetered(),providers:ctx.llm.listProviders().map(x=>x.id)})
   const pace=pacer({db,commit,money,running:()=>working(),reads:x=>judging(x)&&!x.plan})
+  // Subscriptions that sessions use through tools, such as Higgsfield
+  const wallet=purse({read:()=>paid(ctx),db,commit,floor:keepFree,pace})
   // Why a session cannot start now because of quota, or '' when it can. item: the assignment, or undefined for planning.
   // Quota readings lag, so every session already on the same subscription raises the bar. In 59 runs one session used 1% at most.
   function shortage(p,s,item,rows,o){
@@ -2415,7 +2418,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     for(const o of db.projects.flatMap(p=>p.objectives))if(half(o))try{await joinUp(homeOf(o),o)}catch(e){if(closed)throw e;mark(o,'blocked',e instanceof RangeError?e.message:'The reports of the tests could not be put together.')}
     if(Date.now()<calm)return
     if(Date.now()>=sweepAt){sweepAt=Date.now()+60000;await sweep();if(closed)return}
-    if(Date.now()>=gaugeAt&&(pace.on()||live().length)){gaugeAt=Date.now()+60000;const rows=await route(true);if(closed)return;pace.gauge(rows)}
+    if(Date.now()>=gaugeAt&&(pace.on()||live().length)){gaugeAt=Date.now()+60000;const rows=[...await route(true),...await wallet.rows()];if(closed)return;pace.gauge(rows)}
     if(db.rest)return
     if(Date.now()>=pilotAt){pilotAt=Date.now()+10000;await pilot();if(closed)return}
     for(const p of db.projects)for(const o of p.objectives)if(o.gates||o.side)try{await tend(p,o)}catch(e){if(closed)throw e;fail(o,e);commit()}
@@ -2489,5 +2492,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
   // Which version ran since when, for the charts on the page Costs.
   const ran=version=>{if(db.versions?.at(-1)?.version===version)return;db.versions=[...(db.versions??[]),{at:Date.now(),version}].slice(-200);commit()}
-  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view(await route(true)),hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view([...await route(true),...await wallet.rows()]).map(v=>wallet.has(v.id)?{...v,tools:true,each:wallet.each(v.id)}:v),charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }

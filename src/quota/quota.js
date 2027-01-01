@@ -1,3 +1,5 @@
+import {accounts} from './paid.js'
+
 // Which models can start now, and what is left of each subscription. Only this file knows where the numbers come from.
 // docs/INTERFACES.md describes how to supply them.
 
@@ -39,6 +41,8 @@ async function read(ctx){
   if(!Array.isArray(providers))throw Error('The quota source did not return a list of providers')
   return providers
 }
+/** Subscriptions that are used through tools, see paid.js. */
+export const paid=async ctx=>accounts(await read(ctx),ctx.llm.listProviders().map(x=>x.id))
 // allowed: the only providers to use, or undefined for all of them. unmetered: whether to offer models without a reading;
 // those have left:null.
 // floor: how much of an account has to be left before anything starts on it.

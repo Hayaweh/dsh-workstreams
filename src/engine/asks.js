@@ -60,6 +60,17 @@ export function asks({live,hand=()=>[],over=()=>{},open=shared(),now=Date.now}){
     restore(sid,role,x,done){if(!open.has(x.id))open.set(x.id,{...x,sid,role,kept:true,answer(v){if(!open.delete(x.id))return false;done(v);return true}})},
     drop(id){if(open.get(id)?.kept)open.delete(id)},
     question:(request,next)=>hold(request,next,()=>({questions:request.questions,...(request.questions.some(q=>q.intent)?{guarded:true}:{})})),
+    // Something that spends a subscription without room for it, see quota/paid.js. DSH knows nothing of this question, so its session shows no
+    // card. Gives whether the owner allows it. sid: the session that waits. x: {plan, why}.
+    spend(sid,exec,x){
+      const step=live(sid),signal=exec.signal;if(!step||signal?.aborted)return Promise.resolve(false)
+      const {rights,why,about,...what}=action(exec.name,exec.arguments),id=randomUUID()
+      return new Promise(resolve=>{
+        const end=()=>{if(open.delete(id))resolve(false)}
+        open.set(id,{id,sid,role:step.role,at:now(),guarded:true,permission:{...what,paid:x.plan,reason:x.why,...(why||about?{about:why||about}:{})},answer(v){if(!open.delete(id))return false;signal?.removeEventListener('abort',end);over(sid,id);resolve(v==='allowed-once');return true}})
+        signal?.addEventListener('abort',end,{once:true})
+      })
+    },
     permission(request,next){
       const c=calls.get(request.callId),x={reason:String(request.reason??'').slice(0,2000),...action(request.toolName,c?.name===request.toolName?c.args:undefined)}
       return atHome(live(String(request.agent?.id??'')),x)?Promise.resolve('allowed-once'):hold(request,next,()=>({guarded:true,permission:x}))

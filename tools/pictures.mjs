@@ -32,6 +32,7 @@ const pictures={
   jobs:[sample.board,async v=>{await tab(v,'Teams');await view(v,'Jobs')},{from:'.segments',height:900}],
   statistics:[sample.history,async v=>{await tab(v,'Teams');await view(v,'Role statistics')},{from:'.segments',to:'.roles'}],
   quota:[sample.board,v=>tab(v,'Quota'),{from:'.paces',to:'.paces>*:nth-child(2)'}],
+  credits:[sample.board,v=>tab(v,'Quota'),{from:'.paces>*:nth-child(3)',to:'.paces>*:nth-child(3)',width:900}],
   fits:[sample.board,v=>tab(v,'Quota'),{from:'.fitting',to:'.fitting'}],
   efficiency:[sample.board,async v=>{await tab(v,'Costs');await v.press('button','Efficiency');await wait(1200)},{height:1400}],
   machines:[sample.computers,v=>tab(v,'Machines'),{height:1060,width:1400}],

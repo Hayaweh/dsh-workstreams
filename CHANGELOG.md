@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.16.0 - 2027-01-01
+
+### New
+
+- **Credits that tools use, such as Higgsfield for pictures, video and sound.** Quota shows what is left of them. Sessions may use them while there is enough, and if you like, only at an even pace until the reset. Otherwise the call waits, and you are asked on the board and in Discord. Your quota source has to report them.
+
 ## 0.15.0 - 2026-12-31
 
 ### New

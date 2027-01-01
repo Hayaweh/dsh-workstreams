@@ -26,6 +26,21 @@ Running steps are never stopped for a limit.
 - **Target at the reset:** what should be left at the end.
 - **Free use before the reset:** for the last hours, the rest may be used up.
 
+## Credits that tools use
+
+Some subscriptions are not for models. Sessions spend them through tools, for example [Higgsfield](https://higgsfield.ai) for pictures, video and sound. If your quota source reports one, it gets a card of its own.
+
+![Credits with what is left, what one use takes, the limit and pacing](../images/credits.webp)
+
+- **Enough left:** sessions may use it without asking.
+- **Below "Always keep free", or ahead of an even pace:** the call waits and you are asked, on the board and in Discord. Allow it once, or not. If you refuse, the session goes on without it and is told not to get it another way.
+- **No fresh reading:** you are asked each time.
+- Looking up prices, results and what is left never asks.
+
+**To use Higgsfield:** open **Plugins** in DeepSeek Harness, switch on **Connectors** under **Experimental plugins**, press **+** and **Add MCP server**. Name it `higgsfield`, with the address `https://mcp.higgsfield.ai/mcp`, sign in, and let its tools load on demand, because there are over 200. Commands of the `higgsfield` program are counted too.
+
+Use shortly after another counts before the next reading shows it. Pacing is **Off** or **Continuous** here. Shares between projects do not count. On [another computer](Other-computers.md) your limits are not known, so sessions there ask each time unless that computer has a quota source too.
+
 ## Share between projects
 
 Turn on **Share between projects** to give each project a part, for example 70% and 30%. What one does not need goes to the others. A new project gets nothing until you give it a share.
