@@ -34,7 +34,8 @@ export function purse({read,db,commit,floor,pace,clock=Date.now}){
   }
   /** The subscription that a call spends, if any. */
   function which({name='',arguments:a}){
-    for(const [id,{tools}] of names)for(const t of tools)if(name.startsWith(t))return free(name.slice(t.length))?undefined:id
+    // The owner names the server, so it can have capitals.
+    for(const [id,{tools}] of names)for(const t of tools)if(name.toLowerCase().startsWith(t.toLowerCase()))return free(name.slice(t.length))?undefined:id
     if(/^(pwsh|powershell|bash|sh)$/i.test(name)&&typeof a?.command==='string')for(const [id,x] of Object.entries(known))if(x.command.test(a.command))return id
   }
   const round=n=>+n.toFixed(1)

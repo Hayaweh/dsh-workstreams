@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.16.1 - 2027-01-01
+
+### Fixed
+
+- A Higgsfield server whose name has capitals is recognised too. The wiki says how to sign in.
+
 ## 0.16.0 - 2027-01-01
 
 ### New

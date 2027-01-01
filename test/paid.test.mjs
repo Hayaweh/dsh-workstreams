@@ -55,6 +55,8 @@ function setup(plans,pacing){
   x.db.pacing.higgsfield.last=72;x.plans=[reading(40,{windows:[{window:'month',leftPct:40,resetsAt:at(2)}]})];assert.equal(await x.purse.charge(tool('generate_video')),undefined,'free use before the reset')
   x.pace.gauge(await x.purse.rows());assert.equal(x.db.marks.higgsfield.at(-1)[1],40,'readings are noted');const v=x.pace.view(await x.purse.rows())[0];assert.deepEqual([v.id,v.tools,v.left,v.lifted],['higgsfield',true,40,true])
 }
+// A server that the owner gave a name with capitals
+{const x=setup([reading(4)]);assert.ok(await x.purse.charge({name:'mcp__Higgsfield__generate_image',arguments:{}}));assert.equal(await x.purse.charge({name:'mcp__Higgsfield__balance',arguments:{}}),undefined)}
 // Commands of its program
 {
   const x=setup([reading(4)]),asked=async c=>!!await x.purse.charge(shell(c))
