@@ -120,7 +120,7 @@ try{
   await act('decide',a,{then:'team',items:team(a).steps,text:'Keep the 3 mm margin'});await ticks()
   assert.deepEqual(get(a).items.map(x=>x.role+(x.result?':'+x.result:'')),['Engineer:regrouped','3D Artist','Look reviewer','Engineer','Reviewer','QA'])
   assert.equal(get(a).live.role,'3D Artist');assert.match(git(get(a).tree.cwd,'log','-1','--format=%s'),/^Engineer: build/,'finished work is committed under its own role');assert.equal(git(get(a).tree.cwd,'status','--porcelain'),'')
-  assert.match(last(),/Only perform: Rebuild both models/);assert.match(last(),/Stopped to ask for a different team, which the owner approved\] Code is done, 12 tests pass/);assert.match(last(),/- Keep the 3 mm margin\n- The owner approved this team from here on: 3D Artist.*Nobody here may rebuild the models\..*the assignment counts\./)
+  assert.match(last(),/Only perform: Rebuild both models/);assert.match(last(),/stopped to ask for a different team, which the owner approved">\nCode is done, 12 tests pass/);assert.match(last(),/- Keep the 3 mm margin\n- The owner approved this team from here on: 3D Artist.*Nobody here may rebuild the models\..*the assignment counts\./)
   put(a,'model.txt');await turn(a,'Rebuilt\nWORK_DONE');assert.equal(get(a).live.role,'Look reviewer')
   await turn(a,'Too flat\nCHANGES_NEEDED');assert.equal(get(a).live.role,'3D Artist','findings go to the artist, not to the engineer');put(a,'model2.txt');await turn(a,'Fixed\nWORK_DONE');await turn(a,'Good\nWORK_DONE')
   assert.match(last(),/Only perform: Measure again/);put(a,'pins.txt');for(const x of ['Pinned','Fine','Works'])await turn(a,x+'\nWORK_DONE');assert.equal(get(a).state,'verification',get(a).note)
@@ -139,7 +139,7 @@ try{
   assert.match(needs(get(b)).text,/Who paints\?\nIt also suggests a different team, but its team block could not be read/);assert.match(hint(get(b)),/Choose the team in Workstreams/)
   // The owner can choose the team himself in the same place, also when a reviewer asked for changes
   const c=await begin('Third');put(c,'c.txt');await turn(c,'Built\nWORK_DONE');await turn(c,'Bad\n'+block('just words')+'\nCHANGES_NEEDED');assert.equal(get(c).state,'blocked','not sent back to a role that cannot fix it');assert.equal(get(c).asks.changes,true)
-  await act('decide',c,{then:'team',items:[{...art.roles[0],task:'Paint'},...feature.slice(1)]});await ticks();assert.equal(get(c).live.role,'3D Artist');assert.match(last(),/The owner approved this team from here on: 3D Artist, Reviewer, QA\. Where an/);assert.match(last(),/approved\] Bad/)
+  await act('decide',c,{then:'team',items:[{...art.roles[0],task:'Paint'},...feature.slice(1)]});await ticks();assert.equal(get(c).live.role,'3D Artist');assert.match(last(),/The owner approved this team from here on: 3D Artist, Reviewer, QA\. Where an/);assert.match(last(),/approved">\nBad/)
   // The owner can have the same step done again on another model, also without words and on one that has to wait for quota
   {
     const d=await begin('Fourth');put(d,'d.txt');await turn(d,'Built\nWORK_DONE');const on=()=>get(d).live?.selection.model,was=on(),other=was==='opus'?gpt:claude;await turn(d,'I cannot hear this\nOWNER DECISION\nWho listens?\nBLOCKED');assert.equal(get(d).state,'blocked')
