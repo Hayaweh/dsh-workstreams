@@ -1,4 +1,4 @@
-import {pick,needsOf,hints,shortOf,barred,parts,tidy,label,meets,surroundings,said} from '../src/machines/match.js'
+import {pick,needsOf,hints,shortOf,barred,parts,tidy,label,meets,surroundings,said,fixed,versionsOf,strays,shelf} from '../src/machines/match.js'
 import {toolbox,able,command,widen} from '../src/machines/tools.js'
 import {scan} from '../src/machines/needs.js'
 import {hub} from '../src/machines/hub.js'
@@ -26,6 +26,20 @@ try{
   p.needs.add=['node 24','headset'];p.needs.no=['dotnet 8','python 3.13'];assert.deepEqual(needsOf(p),['node 24','headset']);assert.deepEqual(hints(p).map(x=>x.need),['python'])
   assert.deepEqual(shortOf(p,{name:'A',facts:{tools:[node]}}),['headset']);assert.deepEqual(shortOf(p,{name:'A',tags:['headset'],facts:{tools:[]}}),['node 24']);assert.deepEqual(shortOf(p,{name:'A',tags:['headset'],facts:{}}),[],'an older version does not say what it has')
   console.log('PASS needs are matched with what a computer has')
+
+  // The same version everywhere: only the one from the folder for tools counts, with its packages.
+  {
+    const kit={blender:'5.3.1','dotnet 10':'10.0.405',python:'3.14.11','#packages':{pillow:'13.0.0',numpy:'2.5.1'}},b=(version,own)=>({name:'blender',version,at:'/b'+version+(own?'/own':''),...(own?{own}:{first:true})}),sys='windows'
+    assert.deepEqual(fixed(['blender','git-lfs','python','node 24'],kit,sys),['blender =5.3.1','git-lfs','python =3.14.11 +numpy==2.5.1,pillow==13.0.0','node 24']);assert.deepEqual(fixed(['blender'],kit,'macos'),['blender'],'not where it cannot be installed')
+    assert.deepEqual(parts('python =3.14.11 +numpy==2.5.1'),{tool:'python',version:'3.14.11',exact:true,packs:{numpy:'2.5.1'}});assert.equal(label('blender =5.3.1'),'Blender 5.3.1');assert.equal(tidy('blender =5.3.1'),'blender 5.3.1')
+    const p={needs:{sure:['blender']}},M=(...tools)=>({facts:{system:sys,tools}});assert.deepEqual(shortOf(p,M(b('5.3.1')),kit),['blender =5.3.1'],'installed elsewhere does not count');assert.deepEqual(shortOf(p,M(b('5.4.0',true)),kit),['blender =5.3.1']);assert.deepEqual(shortOf(p,M(b('5.4.0'),b('5.3.1',true)),kit),[])
+    assert.equal(surroundings(['blender'],[b('5.4.0'),b('5.3.1',true)],true,kit).BLENDER,'/b5.3.1/own');assert.match(said(['blender'],[b('5.2')],kit),/Blender 5\.2: \/b5\.2/,'until then what there is');assert.deepEqual(strays(['blender'],[b('5.2')],kit),[{want:'Blender 5.3.1',has:'5.2'}]);assert.deepEqual(strays(['blender','node 24'],[b('5.3.1',true)],kit),[])
+    const py=(packs,own=true)=>({name:'python',version:'3.14.11',own,packs,at:'/p'});assert.equal(pick(fixed(['python'],kit,sys),[py({numpy:'2.5.1'})]).missing.length,1);assert.equal(pick(fixed(['python'],kit,sys),[py({numpy:'2.5.1',pillow:'13.0.0',tqdm:'1'})]).missing.length,0)
+    const sdk={name:'dotnet',version:'10.0.405',all:['8.0.428','10.0.405'],sdks:[8,10],runs:[8,10],own:true,at:'/d'};assert.equal(pick(fixed(['dotnet 10','dotnet 8'],kit,sys),[sdk]).missing.length,0);assert.deepEqual(pick(fixed(['dotnet 10'],{'dotnet 10':'10.0.500'},sys),[sdk]).missing,['dotnet =10.0.500']);assert.deepEqual(versionsOf('dotnet 8',[sdk]),['8.0.428'])
+    assert.deepEqual(versionsOf('blender',[b('5.4.0'),b('5.2.0',true),b('5.3.1',true)]),['5.3.1','5.2.0','5.4.0'],'the folder for tools goes first')
+    const f={toolsAt:'/w/tools',tools:[{name:'comfyui',version:'1',other:true,about:'Pictures',at:'/w/tools/comfyui/start'}]};assert.equal(shelf({}),'');assert.match(shelf(f),/comfyui 1: \/w\/tools\/comfyui\/start \(Pictures\).*\n.*goes into \/w\/tools/);assert.ok(!/tool\.json|in a plan/.test(shelf(f)));assert.match(shelf(f,{installs:true}),/tool\.json/);assert.match(shelf(f,{plans:true,others:[{name:'Laptop',facts:{toolsAt:'/l/tools',tools:[]}}]}),/\/l\/tools on Laptop/)
+    console.log('PASS all computers use one version, and big tools have one place')
+  }
 
   // Exceptions. A rule for one role goes before one for all.
   const A={name:'A',facts:{system:'linux',memory:32}},q={rules:[{id:'1',kind:'only',on:['a']},{id:'2',role:'QA',kind:'only',on:['']},{id:'3',role:'3D Artist',kind:'never',on:['a']}]}
@@ -66,7 +80,11 @@ try{
     const dir=join(temp,'tools'),box=toolbox({dir:()=>dir,get,changed:()=>{for(const j of box?.jobs()??[])states.add(j.state)}}),need='node '+process.versions.node.split('.')[0];assert.equal(box.list(),undefined)
     await box.install([need]);assert.deepEqual(box.jobs(),[]);const t=box.list().find(x=>x.own);assert.equal(t.name,'node');assert.equal(t.version,process.versions.node);assert.equal(t.at,join(dir,'node-'+process.versions.node,'node.exe'));assert.deepEqual(readdirSync(dir),['node-'+process.versions.node]);assert.ok(states.has('loading'))
     assert.ok(asked.every(u=>u.startsWith('https://nodejs.org/')));rmSync(join(dir,'node-'+process.versions.node),{recursive:true});sum='0'.repeat(64);await box.install([need]);assert.match(box.jobs()[0].why,/checksum/);assert.deepEqual(readdirSync(dir),[],'nothing stays of a wrong download')
-    box.forget(need);assert.deepEqual(box.jobs(),[]);assert.throws(()=>box.install(['git-lfs']),/cannot install/);assert.throws(()=>box.install(['../x']),/cannot install/);box.close()
+    box.forget(need);assert.deepEqual(box.jobs(),[]);assert.equal(await box.resolve('node 1',process.versions.node),process.versions.node);assert.equal(await box.resolve('node','9.9.9'),undefined);sum=createHash('sha256').update(zip).digest('hex')
+    // Exactly this one, and a big tool that describes itself. What it says about a place outside of its folder is not believed.
+    await box.install(['node ='+process.versions.node]);assert.deepEqual(box.jobs(),[]);assert.ok(box.list().some(t=>t.own&&t.version===process.versions.node))
+    put('tools/comfyui/tool.json','\uFEFF{"name":"ComfyUI","version":"0.50.0","start":"start.cmd","about":"Pictures"}');put('tools/comfyui/start.cmd');put('tools/evil/tool.json','{"name":"evil","start":"../../x"}');put('tools/node-fake/tool.json','{"name":"node"}');await box.refresh();const big=box.list().filter(t=>t.other).sort((a,b)=>a.name<b.name?-1:1)
+    assert.deepEqual(big.map(t=>[t.name,t.version,t.own,t.at]),[['comfyui','0.50.0',true,join(dir,'comfyui','start.cmd')],['evil','',true,join(dir,'evil')]]);assert.ok(!shortOf({needs:{add:['comfyui']}},{name:'A',facts:{tools:big}}).length,'its name works like a tag');assert.throws(()=>box.install(['git-lfs']),/cannot install/);assert.throws(()=>box.install(['../x']),/cannot install/);box.close()
   }
   console.log('PASS a missing tool is installed beside the worktrees')
 
@@ -81,6 +99,14 @@ try{
   const need=x=>h.action({op:'machineNeeds',project:'p1',...x});await need({add:['Blender 5.2']});assert.ok(needsOf(one).includes('blender 5.2'));assert.deepEqual(h.view().needs.p1.hints,[]);await need({add:['blender 5.3']});assert.deepEqual(one.needs.add,['blender 5.3']);await need({no:['blender 5.3','godot 4.8 .net']});assert.ok(!needsOf(one).some(x=>/blender|godot/.test(x)));await need({add:['godot 4.8 .net']});assert.ok(needsOf(one).includes('godot 4.8 .net'))
   await h.action({op:'machineTools',id:'',project:'p1'});assert.ok(installed.includes('dotnet 10')&&installed.includes('dotnet 8')&&installed.includes('godot 4.8 .net')&&!installed.includes('git-lfs'),installed.join());await assert.rejects(h.action({op:'machineTools',id:'m',project:'p1'}),/not connected/)
   const {room}=await import('../src/machines/facts.js'),d=await room(join(temp,'not','there','yet'));assert.ok(d.space>=d.disk&&d.space>0,'a folder that does not exist yet has a drive already')
+  {// One button: what a folder for tools has decides, then what is here. Nobody gets what has no source.
+    const asked=[];installed.length=0;db.machines[0].facts.tools=[node,{name:'blender',version:'5.3.1',own:true,at:'/b'}];one.needs.add=[...one.needs.add??[],'blender'];one.needs.packs=['numpy','scipy'];delete one.needs.modules
+    const h2=hub({ctx:{},dir:temp,db:()=>db,save(){},version:'1',secrets:{get:async()=>'{"m":"x"}'},network:()=>[],bind:'127.0.0.1',kit:{list:()=>[{...node,own:undefined},{name:'python',version:'3.14.6',packs:{numpy:'2.5.1'},first:true,at:'/p'}],jobs:()=>[],refresh:async()=>{},install:x=>installed.push(...x),forget(){},resolve:async(n,v)=>{asked.push([n,v]);return v&&!/^9/.test(v)?v:{python:'3.14.11'}[n]}}});await h2.begun;one.rules=[];if(!needsOf(one).includes('python'))one.needs.add.push('python')
+    await h2.action({op:'machineKit'});assert.equal(db.kit.blender,'5.3.1');assert.equal(db.kit.python,'3.14.6');assert.deepEqual(db.kit['#packages'],{numpy:'2.5.1'},'only what is in use somewhere');assert.ok(installed.includes('blender =5.3.1')&&(process.platform!=='win32'||installed.includes('python =3.14.6 +numpy==2.5.1'))&&!installed.some(x=>/git-lfs/.test(x)),installed.join())
+    const row=h2.view().kit.rows.find(r=>r.need==='blender');assert.equal(row.want,'5.3.1');assert.deepEqual(row.on.map(x=>[x.id,!!x.same]),[['',false],['m',true]])
+    await h2.action({op:'machineKit',need:'blender',version:'v5.4.0'});assert.equal(db.kit.blender,'5.4.0');assert.ok(installed.includes('blender =5.4.0'),'installed at once');await assert.rejects(h2.action({op:'machineKit',need:'blender',version:'9.0'}),/no Blender in version 9\.0/);await assert.rejects(h2.action({op:'machineKit',need:'blender',version:'latest'}),/Write a version/);await assert.rejects(h2.action({op:'machineKit',need:'ruby',version:'3'}),/No project/);delete db.kit;h2.close()
+    console.log('PASS one button agrees on versions and installs them')
+  }
   await h.action({op:'machineEdit',id:'m',projects:null});assert.equal(db.machines[0].only,undefined);h.close()
   console.log('PASS settings of 0.4 are carried over')
 }finally{rmSync(temp,{recursive:true,force:true})}

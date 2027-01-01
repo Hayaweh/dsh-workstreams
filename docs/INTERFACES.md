@@ -243,6 +243,14 @@ Folders with samples, docs, add-ons and other people's code are left out.
 [{"need":"python 3.13","why":"The asset checks are Python scripts"}]
 ```
 
+## The folder for tools
+
+`tools` beside the worktrees, on every computer. Commands of a session find it in `WORKSTREAMS_TOOLS`.
+
+- `kit` of the board: `{"blender": "5.3.1", "#packages": {"numpy": "2.5.1"}}`, by need. The action `machineKit` without more agrees on all versions and installs them; with `{need, version}` it only sets one.
+- A tool that Workstreams does not know describes itself in `<tools>/<name>/tool.json`: `{"name": "comfyui", "version": "0.50.0", "start": "start.cmd", "about": "one line"}`. Only `name` has to be there. `start` is a path inside the folder. The name can be used as a need, like a tag.
+- `set.shelf` of a run: `{at, off: [{want, has}]}`, where tools belong on its computer, and which ones were not the agreed version.
+
 ## Computer of a step
 
 If other computers work on the project, a planner may add `places` to its reply, next to `tasks` and with one entry per role: `"places":["","Laptop",""]`. In the plan of a milestone it belongs into the objective. An empty entry means any computer, and that is the usual case. On the board it is `on` of the step (`places` of an objective in a proposal): the ID of the computer, `""` for the main one, missing for any.

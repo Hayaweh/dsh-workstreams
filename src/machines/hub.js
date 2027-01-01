@@ -8,7 +8,7 @@ import {facts,room,words,lacks} from './facts.js'
 import {screens,chosen,windowsOn} from './screens.js'
 import {lender} from './models.js'
 import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
-import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said} from './match.js'
+import {needsOf,hints,shortOf,barred,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf} from './match.js'
 import {able,command} from './tools.js'
 import {viewer,offered} from './clips.js'
 import {scan} from './needs.js'
@@ -29,14 +29,14 @@ export function addresses(all=os.networkInterfaces()){
   const list=Object.values(all).flat().filter(x=>x&&x.family==='IPv4'&&!x.internal&&!x.address.startsWith('169.254.')).map(x=>x.address),tail=a=>{const [x,y]=a.split('.').map(Number);return x===100&&y>=64&&y<128}
   return [...list.filter(tail),...list.filter(a=>!tail(a))].slice(0,8)
 }
-export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=()=>{},sha=async()=>{throw new RangeError('This copy cannot tell its version')},papers=join(dir,'files'),network=addresses,bind,every=60000,now=Date.now,kit={list:()=>undefined,jobs:()=>[],refresh:async()=>{},install(){},forget(){}}}){
+export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=()=>{},sha=async()=>{throw new RangeError('This copy cannot tell its version')},papers=join(dir,'files'),network=addresses,bind,every=60000,now=Date.now,kit={list:()=>undefined,jobs:()=>[],refresh:async()=>{},install(){},forget(){},resolve:async()=>undefined}}){
   const lines=new Map(),pairs=new Map(),kits=new Map(),homeward=new Map(),sending=new Map();let keys,server,trouble='',closed=false,mine,changed=()=>{}
   const list=()=>db().machines??[],find=id=>list().find(m=>m.id===id),name=id=>id===''?self().name:find(id)?.name??'the other computer'
   const project=id=>{const p=db().projects.find(x=>x.id===id);ok(p,'Unknown project');return p}
   const at=id=>{const l=lines.get(id);if(old(l))throw new Away(`Workstreams on ${name(id)} does not fit the version here.`);if(!l?.hello){if(!find(id)){const e=Error('This computer was removed');e.code='session/not-found';throw e}throw new Away('No contact with '+name(id)+'.')}return l}
   const call=(id,...a)=>{try{return at(id).line.call(...a)}catch(e){return Promise.reject(e)}}
   const steps=()=>db().projects.flatMap(p=>squads(p).map(o=>({p,o})))
-  const place=()=>db().home||dir,self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list()},tags:db().hereTags}),may=(m,p)=>!m.only||m.only.includes(p.id)
+  const place=()=>db().home||dir,self=()=>({id:'',name:os.hostname(),facts:{...mine,tools:kit.list(),toolsAt:join(place(),'tools')},tags:db().hereTags}),everyone=()=>[self(),...list().map(m=>({...m,facts:lines.get(m.id)?.hello?.facts??m.facts}))],may=(m,p)=>!m.only||m.only.includes(p.id)
   const because=(p,role,m)=>{const no=barred(p,role,m.id,m);if(no!=='only')return no&&'you decided against it';const asked=(p.rules??[]).filter(r=>r.kind==='only'&&r.words&&(!r.role||r.role===role)).map(r=>r.words);return asked.length?'it is not '+asked.join(' or '):'you chose other computers for it'}
   // The reasons against a computer that can pass by themselves.
   function away(m,p){
@@ -45,7 +45,37 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
   const lost=(need,m)=>({need,label:label(need),...(able(need,m.facts?.system)?{able:true}:{}),...(command(need,m.facts?.system)?{command:command(need,m.facts?.system)}:{})})
   // All versions of .NET go into one folder, so a missing one brings the others along.
-  const wanting=(p,m)=>{const short=shortOf(p,m),own=(m.facts?.tools??[]).filter(t=>t.own);return [...new Set(short.flatMap(n=>parts(n).tool==='dotnet'?needsOf(p).filter(x=>parts(x).tool==='dotnet'&&(x===n||pick([x],own).missing.length)):[n]))].filter(n=>able(n,m.facts?.system))}
+  const wanting=(p,m)=>{const short=shortOf(p,m,db().kit),own=(m.facts?.tools??[]).filter(t=>t.own);return [...new Set(short.flatMap(n=>parts(n).tool==='dotnet'?fixed(needsOf(p),db().kit,m.facts?.system).filter(x=>parts(x).tool==='dotnet'&&(x===n||pick([x],own).missing.length)):[n]))].filter(n=>able(n,m.facts?.system))}
+  // Whether a project may run on a computer at all, whatever tools are there.
+  const welcome=(p,m)=>(!m.id||may(m,p)&&!p.needs?.modules)&&!barred(p,'',m.id,m)
+  // One version of each tool for all computers. What is in a folder for tools already decides, then what is installed, then the newest one.
+  async function settle(need){
+    for(const v of [...versionsOf(need,everyone().flatMap(m=>m.facts?.tools??[])).slice(0,4),undefined]){const got=await kit.resolve(need,v);if(got)return got}
+  }
+  // Installs the agreed versions wherever they are missing. Without all only what was not tried yet: a computer that was off, or a tool a project needs only now.
+  const sent=new Set()
+  async function spread(all){
+    if(!db().kit)return 0;let n=0
+    for(const m of everyone()){
+      const l=m.id&&lines.get(m.id);if(!m.facts?.tools||m.id&&!(l?.hello?.tools&&l.hello.exact&&!old(l)))continue
+      const needs=[...new Set(db().projects.filter(p=>welcome(p,m)).flatMap(p=>wanting(p,m)).filter(x=>parts(x).exact&&(all||!sent.has(m.id+x))))];if(!needs.length)continue
+      for(const x of needs)sent.add(m.id+x);n+=needs.length;if(m.id)await call(m.id,'tools',{needs}).catch(()=>{for(const x of needs)sent.delete(m.id+x)});else kit.install(needs)
+    }
+    return n
+  }
+  const wishes=()=>[...new Set(db().projects.flatMap(needsOf))]
+  function shelfView(){
+    const all=everyone(),rows=wishes().filter(n=>parts(n).tool).map(need=>{
+      const of=db().projects.filter(p=>needsOf(p).includes(need)),want=able(need)?db().kit?.[need]:undefined
+      return {need,label:label(need),...(want?{want}:{}),...(able(need)?{able:true}:{}),projects:of.map(p=>p.id),on:all.filter(m=>of.some(p=>welcome(p,m))).map(m=>{
+        const tools=m.facts?.tools;if(!tools)return {id:m.id,unknown:true};if(able(need)&&!able(need,m.facts.system))return {id:m.id,hand:true,version:versionsOf(need,tools)[0]??'',...(versionsOf(need,tools).length?{same:true}:{})}
+        const [exact]=want?pick(fixed([need],db().kit,m.facts.system),tools).found:[];if(exact)return {id:m.id,version:want,own:true,same:true}
+        const {found}=pick([need],tools),t=found[0]?.tool;return t?{id:m.id,version:versionsOf(need,tools)[0]??t.version??'',...(t.own?{own:true}:{}),...(able(need)?{}:{same:true})}:{id:m.id}
+      })}
+    })
+    const others=new Map();for(const m of all)for(const t of m.facts?.tools??[])if(t.other){const k=t.name+' '+t.version;if(!others.has(k))others.set(k,{name:t.name,version:t.version,about:t.about,on:[]});others.get(k).on.push(m.id)}
+    return {at:self().facts.toolsAt,rows:rows.sort((a,b)=>!!b.able-!!a.able||a.label.localeCompare(b.label)),others:[...others.values()]}
+  }
   // Until 0.4 every project named its computers, and roles had rules of their own.
   function carry(){
     if(db().matched)return;for(const m of list())m.only??=db().projects.filter(p=>p.machines?.includes(m.id)).map(p=>p.id)
@@ -59,7 +89,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   // One that was never read is read at once, and gets no other computer before that.
   const read=new Set(),unread=p=>{if(p.needs||read.has(p.id))return false;study();return true}
   let reading;const study=()=>reading??=(async()=>{for(const p of db().projects)try{
-    const head=await tip(p.cwd,'HEAD');if(closed||!head||p.needs?.head===head)continue;const was=JSON.stringify(p.needs),x=await scan(p.cwd);if(closed)return
+    const head=await tip(p.cwd,'HEAD');if(closed||!head||p.needs?.head===head&&p.needs.packs)continue;const was=JSON.stringify(p.needs),x=await scan(p.cwd);if(closed)return
     p.needs={...p.needs,...x,modules:x.modules,head};if(JSON.stringify(p.needs)!==was)save()
   }catch{ /* Its folder may be gone for now. */ }finally{read.add(p.id)}})().finally(()=>{reading=undefined})
   // What a computer still has to know: its live sessions, the objectives whose copy may be needed again, and how many full test runs may go at once.
@@ -221,13 +251,13 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     const all=[self(),...list().map(m=>({...m,facts:lines.get(m.id)?.hello?.facts??m.facts}))],fit={},needs={},waits=[]
     if(list().length||kit.list())for(const p of db().projects){
       needs[p.id]={list:needsOf(p).map(n=>({need:n,label:label(n)})),hints:hints(p).map(x=>({...x,label:label(x.need)}))}
-      fit[p.id]=Object.fromEntries(all.map(m=>{const no=m.id&&!may(m,p)?'project':m.id&&p.needs?.modules?'modules':barred(p,'',m.id,m),short=shortOf(p,m);return [m.id,{...(no?{no}:{}),...(short.length?{missing:short.map(n=>lost(n,m))}:{}),...(m.id&&!m.facts?.tools?{unknown:true}:{})}]}))
+      fit[p.id]=Object.fromEntries(all.map(m=>{const no=m.id&&!may(m,p)?'project':m.id&&p.needs?.modules?'modules':barred(p,'',m.id,m),short=shortOf(p,m,db().kit);return [m.id,{...(no?{no}:{}),...(short.length?{missing:short.map(n=>lost(n,m))}:{}),...(m.id&&!m.facts?.tools?{unknown:true}:{})}]}))
       // Work that waits while a computer is idle only because it lacks a tool.
       const stuck=p.rest?[]:p.objectives.filter(o=>!o.live&&/^Waiting for a (free session|computer)/.test(o.note??'')&&!o.items[o.index]?.merge);if(!stuck.length)continue
       const idle=list().filter(m=>{const h=lines.get(m.id)?.hello;return h&&!old(lines.get(m.id))&&!m.off&&!h.paused&&!h.updating&&steps().filter(({o})=>o.live?.host===m.id&&!o.dry&&!o.live.rested).length<m.limit&&!fit[p.id][m.id].no&&fit[p.id][m.id].missing&&stuck.some(o=>{const on=o.items[o.index]?.on;return on===undefined?!barred(p,o.items[o.index]?.role??'Orchestrator',m.id,m):on===m.id})})
       if(idle.length)waits.push({project:p.id,keys:stuck.map(o=>o.key).filter(Boolean),count:stuck.length,machines:idle.map(m=>m.id),missing:[...new Set(idle.flatMap(m=>fit[p.id][m.id].missing.map(x=>x.label)))]})
     }
-    return {fit,needs,waits,here:{name:os.hostname(),facts:self().facts,tags:db().hereTags??[],jobs:kit.jobs(),looked:kit.looked?.()},network:{port:db().network?.port??usualPort,address:db().network?.address,addresses:network(),trouble},
+    return {fit,needs,waits,kit:shelfView(),here:{name:os.hostname(),facts:self().facts,tags:db().hereTags??[],jobs:kit.jobs(),looked:kit.looked?.()},network:{port:db().network?.port??usualPort,address:db().network?.address,addresses:network(),trouble},
       list:list().map(m=>{const l=lines.get(m.id),h=l?.hello,gap=h&&compare(h.version,version);return {id:m.id,on:!!h,...(h?{facts:h.facts,paused:h.paused,full:h.full,since:l.since,version:h.version,...(old(l)?{old:h.version}:{}),...(gap<0?{behind:h.updates?'can':'alone'}:gap>0?{ahead:true}:{}),...(h.updating?{updating:h.updating}:{}),...(h.tools?{tools:true}:{}),...(h.suites?{suites:h.suites}:{}),...(h.looked?{looked:h.looked}:{}),jobs:h.jobs??[],...(h.trouble?{trouble:h.trouble}:{})}:{gone:gone.get(m.id)??0,facts:seen.get(m.id)})}}),
       pair:[...pairs.values()].filter(x=>!x.used).map(({code,until,only})=>({code,until,...(only?{only}:{})}))[0]}
   }
@@ -242,7 +272,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   const about=s=>ctx.llm.resolveModelInfo(s.provider,s.model,AbortSignal.timeout(15000))
   let round=0;const timer=setInterval(()=>{
     room(place()).then(x=>{if(mine)mine={...mine,...x}})
-    if(round%5===4){study();for(const {p,o} of steps())if(o.live?.host||o.runs.at(-1)?.void)mark(p,o)}if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
+    spread().catch(()=>{});if(round%5===4){study();for(const {p,o} of steps())if(o.live?.host||o.runs.at(-1)?.void)mark(p,o)}if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
     for(const [id,x] of pairs)if(x.until<now())pairs.delete(id)
     for(const [id,l] of lines)if(l.hello&&!old(l))l.line.call('keep',wanted(id),60000).catch(()=>{})
   },every);timer.unref?.()
@@ -265,7 +295,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       if(on!==undefined&&on!==m.id)return 'this step is meant for '+name(on)
       const l=lines.get(m.id),x={...m,facts:l?.hello?.facts??m.facts},no=on===undefined&&because(p,role,x);if(no)return no;if(p.needs?.modules)return 'its Git submodules cannot go there yet'
       if(unread(p))return away(m,p)
-      const short=shortOf(p,x);if(short.length)return short.map(label).join(' and ')+(short.length>1?' are':' is')+' missing there'
+      const short=shortOf(p,x,db().kit);if(short.length)return short.map(label).join(' and ')+(short.length>1?' are':' is')+' missing there'
       return away(m,p)??(scope==='full access'&&!l.hello.full?'it does not allow full access':undefined)
     },
     away,
@@ -289,8 +319,10 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     /** Where its windows may open. Looks again first when it matters. */
     look:async id=>{if(!id&&db().screen)await view1(60000)},
     window:id=>id?windowsOn(lines.get(id)?.hello?.facts?.screens??find(id)?.facts?.screens,find(id)?.screen):windowsOn(mine?.screens,db().screen),
-    tools:(p,id)=>said(needsOf(p),(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)?.tools??[]),
-    begin:async(id,x)=>call(id,'begin',{...x,needs:needsOf(steps().find(({o})=>o.id===x.oid).p),info:await about(x.selection)},30000),
+    tools(p,id,how={}){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{};return said(needsOf(p),f.tools??[],db().kit)+shelf(f,{...how,others:how.plans?everyone().filter(m=>m.id&&may(m,p)&&m.facts?.toolsAt).map(m=>({name:m.name,facts:m.facts})):[]})},
+    /** For the audit: where tools belong there, and which ones of the project are not the agreed version. */
+    shelf(p,id){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{},off=strays(needsOf(p),f.tools??[],db().kit);return f.toolsAt?{at:f.toolsAt,...(off.length?{off}:{})}:undefined},
+    begin:async(id,x)=>call(id,'begin',{...x,needs:needsOf(steps().find(({o})=>o.id===x.oid).p),agreed:db().kit,info:await about(x.selection)},30000),
     async api(id,method,args,ms=method==='events'?8000:3500){
       const l=at(id),out=await l.line.call('api',{name:method,args,ms},ms+500),sid=args.sessionId??args.address?.sessionId
       if('testing' in out||'job' in out||method==='state'||method==='wait')l.info.set(sid,{testing:out.testing,job:out.job});return out.v
@@ -341,6 +373,20 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         for(const x of a.no??[]){ok(typeof x==='string'&&x.length<=60,'Name one tool');off('add',x);if([...(n.sure??[]),...hints(p).map(y=>y.need)].includes(x))put('no',x)}
         return save()
       }
+      // The same version of a tool on every computer: a version the owner typed, or all of them at once, installed wherever it is missing.
+      if(a.op==='machineKit'){
+        if(a.need!==undefined){
+          ok(wishes().includes(a.need)&&able(a.need),'No project needs this tool');const v=String(a.version??'').trim().replace(/^v/i,'');ok(/^\d+(\.\d+){0,3}$/.test(v),'Write a version, such as 5.3.1')
+          const x=parts(a.need);ok(versionsOf(a.need,[{name:x.tool,version:v,all:[v],net:x.net}]).length,label(a.need)+' is what the projects need. Change it there first')
+          const got=await kit.resolve(a.need,v);ok(got,'Its makers have no '+label(a.need)+' in version '+v);db().kit={...db().kit,[a.need]:got};save();await spread(true);return
+        }
+        const open=wishes().filter(n=>able(n)&&!db().kit?.[n]),got=await Promise.all(open.map(n=>settle(n).catch(()=>undefined)))
+        const packs={...db().kit?.['#packages']},have=everyone().flatMap(m=>m.facts?.tools??[]).filter(t=>t.name==='python'&&t.packs)
+        // What the scripts of the projects import, in the version that is in use here. One that is on no computer is not missed.
+        for(const k of new Set(db().projects.filter(p=>needsOf(p).some(n=>parts(n).tool==='python')).flatMap(p=>p.needs?.packs??[])))if(!packs[k]){const v=(have.find(t=>t.first&&t.packs[k])??have.find(t=>t.packs[k]))?.packs[k];if(v)packs[k]=v}
+        db().kit={...db().kit,...Object.fromEntries(open.flatMap((n,i)=>got[i]?[[n,got[i]]]:[])),...(Object.keys(packs).length?{'#packages':packs}:{})};save()
+        ok(await spread(true)||!got.some(x=>!x),'The pages of the makers could not be reached. Try again later');return
+      }
       if(a.op==='machineTools'){
         const p=a.project?project(a.project):undefined,m=a.id?find(a.id):self();ok(m,'This computer is no longer in the list');const l=a.id&&lines.get(a.id),x=a.id?{...m,facts:l?.hello?.facts??m.facts}:m
         ok(!a.id||l?.hello,m.name+' is not connected');ok(!a.id||l.hello.tools,m.name+' has a version that cannot install tools yet. Update it first.')
@@ -373,4 +419,4 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */
-export const alone={keeps:()=>false,sounds:id=>!id,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',look:async()=>{},window:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({})}
+export const alone={keeps:()=>false,sounds:id=>!id,has:()=>false,find:()=>undefined,name:()=>'the other computer',busy:()=>false,tests:()=>({}),stop(){},archive(){},mark:async()=>{},claim:async()=>{},open:()=>false,here:()=>undefined,tools:()=>'',look:async()=>{},window:()=>'',unfit:()=>'it is not connected',spots:()=>'',spot:()=>({}),shelf:()=>undefined}

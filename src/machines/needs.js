@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {git} from '../engine/isolation.js'
-import {parts,tidy,needsOf,hints,label} from './match.js'
+import {parts,tidy,needsOf,hints,label,packages} from './match.js'
 
 // What a project says about the tools it needs, read from its files. sure: a file names the tool. maybe: it only looks like it.
 const text=(cwd,f)=>readFile(join(cwd,f),'utf8').then(s=>s.length<2e6?s.replace(/^\uFEFF/,''):'',()=>''),depth=f=>f.split('/').length
@@ -37,12 +37,13 @@ export async function scan(cwd){
   const line=named(/(^|\/)\.python-version$/)[0],project=named(/(^|\/)pyproject\.toml$/)[0],scripts=files.filter(f=>f.endsWith('.py'))
   const py=/^\s*(3\.\d+)/.exec(line?await text(cwd,line):'')?.[1]??/requires-python\s*=\s*["'][^"'\d]*(3\.\d+)/.exec(project?await text(cwd,project):'')?.[1]
   if(py||project&&depth(project)===1||files.some(f=>/^requirements[^/]*\.txt$/.test(f)))sure.add('python'+(py?' '+py:''));else if(scripts.length)maybe.push({need:'python',why:scripts.length===1?'There is a Python script':`There are ${scripts.length} Python scripts`})
-  let art=files.filter(f=>f.endsWith('.blend')).length,uses=0;for(const f of scripts.slice(0,400))if(/^\s*(import|from) bpy\b/m.test(await text(cwd,f)))uses++
+  let art=files.filter(f=>f.endsWith('.blend')).length,uses=0;const packs=new Set()
+  for(const f of scripts.slice(0,400)){const s=await text(cwd,f);if(/^\s*(import|from) bpy\b/m.test(s)){uses++;continue}for(const m of s.matchAll(/^\s*(?:import|from) ([A-Za-z]\w*)/gm)){const k=m[1].toLowerCase();if(Object.hasOwn(packages,k))packs.add(packages[k])}}
   if(uses||art)maybe.push({need:'blender',why:[uses&&(uses===1?'A script uses it':uses+' scripts use it'),art&&(art===1?'there is a .blend file':`there are ${art} .blend files`)].filter(Boolean).join(', ').replace(/^./,c=>c.toUpperCase())})
   if(named(/(^|\/)Cargo\.toml$/).length)sure.add('cargo')
   const mod=named(/(^|\/)go\.mod$/)[0];if(mod){const v=/^go (\d+\.\d+)/m.exec(await text(cwd,mod))?.[1];sure.add('go'+(v?' '+v:''))}
   if(files.some(f=>f==='CMakeLists.txt'))sure.add('cmake')
   // All of them, wherever they are: Git reads every one.
   for(const f of all.filter(f=>/(^|\/)\.gitattributes$/.test(f)).slice(0,50))if(/filter=lfs/.test(await text(cwd,f))){sure.add('git-lfs');break}
-  return {sure:[...sure],maybe,...(all.includes('.gitmodules')?{modules:true}:{})}
+  return {sure:[...sure],maybe,packs:[...packs].sort(),...(all.includes('.gitmodules')?{modules:true}:{})}
 }

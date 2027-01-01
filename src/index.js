@@ -89,7 +89,7 @@ export function apply(ctx){
     // Every command of a session finds the tools of its project. DSH puts these on top of what the computer itself sets, only for that command.
     const shell=ctx.get('shellEnv'),bare=shell?.[Symbol.for('cordis.original')]??shell,plain=bare?.collect
     const suited=function(exec){const v=plain.call(this,exec);try{const s=exec.agent?.session,more=s&&equipment(s.id);return more&&Object.keys(more).length?Object.freeze({...v,...more}):v}catch{return v}}
-    const equipment=sid=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid)return surroundings(needsOf(p),kit.list()??[],true);return far.env(sid)}
+    const equipment=sid=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===sid)return {...surroundings(needsOf(p),kit.list()??[],true,app.db.kit),WORKSTREAMS_TOOLS:join(app.db.home,'tools')};return far.env(sid)}
     if(plain)bare.collect=suited
     const discord=notifier({asked:prompts.open,give:prompts.give,attach:app.attach,offer:o=>app.offer(o),file:join(dir,'discord.json'),board:()=>app.db,credentials:()=>ctx.get('credentials'),run:serial,action:a=>app.action(a),off:()=>alive.off,spent:spend.spent,tests:()=>spend.testing().sessions,quotas:()=>app.route(true)})
     const alive=pulse(join(dir,'pulse.json')),board=()=>({...app.db,projects:app.db.projects.map(p=>p.cards?{...p,cards:shown(p)}:p),off:alive.off,update:fresh.state,prompts:prompts.list(),hosts:hosts.view(),works:far.view()??null,picks:picks(app.db.projects)}),heart=setInterval(alive.beat,30000),since=changes()

@@ -3,7 +3,9 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
-import {existsSync} from 'node:fs'
+import {existsSync,statSync} from 'node:fs'
+import {homedir,tmpdir} from 'node:os'
+import {isAbsolute,relative} from 'node:path'
 import {plain} from './isolation.js'
 import {along} from './gates.js'
 
@@ -18,6 +20,7 @@ export const checks=[
   {id:'models',name:'Models',help:'Each session ran on the model and with the effort that was set for its step, or a fallback took over.'},
   {id:'rights',name:'Rights',help:'No session had more rights than its role allows. Single commands you allowed do not count.'},
   {id:'reviews',name:'Reviews and self-checks',help:'The plan check, the checks while building and the self-check happened where they are switched on.'},
+  {id:'tools',name:'Tools',help:'Sessions used the versions that all computers agreed on, and put new tools into the folder for tools.'},
   {id:'work',name:'Nothing lost',help:'All committed work is still in its branch, and in the project after merging. What reviewers wrote was taken over.'},
   {id:'clean',name:'Clean branches',help:'No logs, throwaway files or files over 20 MB without Git LFS became part of the work.'},
 ]
@@ -28,7 +31,7 @@ const ended=r=>!!r.endedAt&&!r.void
 
 /** Everything the board and the logs say about one objective: facts for the page, and findings. git: what gitFacts() found, if it did. */
 export function look(p,o,git){
-  const facts=[],found=[],done=new Set(['models','rights','reviews']),add=(check,key,expected,happened,more={})=>found.push({id:[check,o.id,key].join(':'),check,expected,happened,...more}),say=(check,state,text)=>facts.push({check,state,text})
+  const facts=[],found=[],done=new Set(['models','rights','reviews','tools']),add=(check,key,expected,happened,more={})=>found.push({id:[check,o.id,key].join(':'),check,expected,happened,...more}),say=(check,state,text)=>facts.push({check,state,text})
   const runs=o.runs.filter(ended),saw=runs.filter(r=>r.saw),steps=runs.filter(r=>r.index>=0)
   // Models. The log is what DSH sent to the provider.
   const other=saw.filter(r=>r.saw.models.some(x=>x!==idOf(r.selection))),swaps=runs.filter(r=>r.instead)
@@ -58,6 +61,11 @@ export function look(p,o,git){
   const own=steps.filter(r=>r.set?.self&&r.passed),had=steps.filter(r=>r.nudges?.some(x=>x.why==='self')),missed=own.filter(r=>!had.includes(r))
   for(const r of missed)add('reviews','self '+r.sid,`${r.role} checks its own work before the review`,'Its step ended without that.',{at:r.endedAt,sid:r.sid})
   if(missed.length)say('reviews','bad',`${many(missed.length,'step')} ended without the self-check`);else if(had.length)say('reviews','ok',`${many(had.length,'self-check')} before a review`)
+  // Tools. The last session on each computer counts: what was installed meanwhile is as it should be.
+  const kit=steps.filter(r=>r.set?.shelf),latest=[...new Map(kit.map(r=>[r.host||'',r])).values()],off=latest.flatMap(r=>(r.set.shelf.off??[]).map(x=>({r,x}))),put=kit.filter(r=>!r.host&&r.set.scope==='full access').flatMap(r=>outside(r,p).map(at=>({r,at})))
+  for(const {r,x} of off)add('tools','version '+x.want+' '+(r.host||'here'),`${x.want} from the folder for tools, as on every computer`,`${r.role} had ${x.has||'none there'}${r.host?' on another computer':' on this PC'}. Machines → Install the same everywhere solves it.`,{at:r.endedAt,sid:r.sid})
+  for(const {r,at} of put)add('tools','place '+at.toLowerCase(),`New tools go into ${r.set.shelf.at}`,`${r.role} put something into ${at}.`,{at:r.endedAt,sid:r.sid})
+  if(kit.length)say('tools',off.length||put.length?'bad':'ok',off.length||put.length?[off.length&&`${many(off.length,'tool')} not in the agreed version`,put.length&&`${many(put.length,'folder')} outside the one for tools`].filter(Boolean).join(', '):'Tools as agreed')
   // What a reviewer wrote beside the work.
   for(const r of steps){const m=/^\[Files that this review wrote could not be taken over into the work\.?(?: They are in (\S+\.patch))?/.exec(r.reply||'');if(m)add('work','files '+r.sid,`What ${r.role} wrote becomes part of the work`,m[1]?`It could not be taken over. It is kept as a patch in the worktree: ${m[1]}`:'It could not be taken over, and its copy was removed afterwards. Ask the next step whether something is missing.',{at:r.endedAt,sid:r.sid,lost:m[1]?'kept':'maybe'})}
   if(git){
@@ -69,6 +77,15 @@ export function look(p,o,git){
     const n=git.waste.length+git.big.length;say('clean',n?'bad':'ok',n?`${many(n,'file')} that should not be in the branch`:'Branch is clean')
   }else if(o.tree)say('work','wait','Branch not looked at yet')
   return {facts,found,done}
+}
+/** Folders that a session with full access made on this computer, outside of everything that is its own: as named in its report, and as old as its work. */
+function outside(r,p){
+  const inside=(at,dir)=>{const x=relative(dir,at);return !x||!x.startsWith('..')&&!isAbsolute(x)},own=[p.cwd,r.cwd,r.set.shelf.at.replace(/[\\/][^\\/]+$/,''),homedir(),tmpdir()].filter(Boolean),out=new Set()
+  for(const m of ((r.said||'')+'\n'+(r.reply||'')).matchAll(/(?<![\w\\/])[a-z]:[\\/](?:Program Files(?: \(x86\))?|[^\s\\/:*?"<>|`,;()[\]']+)(?:[\\/][^\s\\/:*?"<>|`,;()[\]']+){0,2}/gi)){
+    const at=m[0].replace(/\//g,'\\').replace(/\.+$/,''),parts=at.split('\\');if(own.some(d=>inside(at,d)))continue
+    const made=parts.slice(1).map((_,i)=>parts.slice(0,i+2).join('\\')).find(x=>{try{const s=statSync(x);return s.isDirectory()&&s.birthtimeMs>r.at-60000&&s.birthtimeMs<r.endedAt+60000}catch{return false}});if(made)out.add(made)
+  }
+  return [...out].slice(0,5)
 }
 const ask=async(cwd,ok,...args)=>plain(['-C',cwd,...args],'Git could not be asked',60000,ok),has=async(cwd,a,b)=>(await ask(cwd,[0,1,128],'merge-base','--is-ancestor',a,b)).code===0
 const there=async(cwd,ref)=>(await ask(cwd,[0,1,128],'rev-parse','--verify','--quiet','--end-of-options',ref+'^{commit}')).out

@@ -43,7 +43,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   }})
   const take=(sid,{provider,model},info)=>{cfg.models[provider+'/'+model]=info;cfg.jobs[sid].model={provider,model};save();offer()}
   let renewing='',flaw=''
-  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,keeps:true,clips:true,updates:!!update,suites:cfg.suites??tests.most?.()??1,facts:{...own??=await facts(home()),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
+  const about=async()=>({name:os.hostname(),version,...talk,marks:true,files:true,keeps:true,clips:true,updates:!!update,suites:cfg.suites??tests.most?.()??1,exact:true,facts:{...own??=await facts(home()),toolsAt:join(home(),'tools'),...(kit?.list()?{tools:kit.list()}:{})},...(kit?{tools:true,jobs:kit.jobs(),...(kit.looked?.()?{looked:kit.looked()}:{})}:{}),paused:!!cfg.paused,full:!!cfg.full,...(renewing?{updating:renewing}:{}),...(flaw||update?.failed()?{trouble:flaw||update.failed()}:{})})
   const tell=async()=>{if(state==='on'||state==='old')await about().then(me=>link.call('about',me)).catch(()=>{})}
   // The main computer asks for its own version here. Sessions end first, but not those that wait because the versions do not fit.
   async function renew(sha){
@@ -111,10 +111,10 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
       }
       t.got=head;save();await tidyIn(at);return {cwd:t.tree.cwd}
     },
-    async begin({oid,scope,selection,info,title,role,suite,needs}){
+    async begin({oid,scope,selection,info,title,role,suite,needs,agreed}){
       const t=tree(oid);ok(!cfg.paused,os.hostname()+' is paused');ok(!renewing,os.hostname()+' is being updated');ok(scope!=='full access'||cfg.full,os.hostname()+' does not allow full access');ok(!await used(oid),'A session still works on this here')
       const at=await ctx.workspaceRegistry.create(repo(t.project),t.name),{sessionId:sid}=await api.create({workspaceId:at.id})
-      cfg.jobs[sid]={oid,role:String(role).slice(0,80),cwd:t.tree.cwd,suite:!!suite,...(scope==='full access'?{free:true}:{}),needs:(Array.isArray(needs)?needs:[]).filter(x=>typeof x==='string').slice(0,60),at:Date.now()};take(sid,selection,info)
+      cfg.jobs[sid]={oid,role:String(role).slice(0,80),cwd:t.tree.cwd,suite:!!suite,...(scope==='full access'?{free:true}:{}),needs:(Array.isArray(needs)?needs:[]).filter(x=>typeof x==='string').slice(0,60),...(agreed&&typeof agreed==='object'?{agreed}:{}),at:Date.now()};take(sid,selection,info)
       const agent=await open(sid);if(!agent)throw Error('DSH did not open the session')
       clips.equip(agent);started(sid)
       await ctx.workingDirectory.set(agent,t.tree.cwd);try{ctx.get('sessionTitle')?.rename(agent.session,String(title).slice(0,200))}catch{ /* DSH then picks a title. */ }
@@ -205,7 +205,7 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
   return {
     tell,
     /** What the commands of a session get. */
-    env:sid=>{const j=Object.hasOwn(cfg.jobs,sid)&&cfg.jobs[sid];return j&&kit?surroundings(j.needs??[],kit.list()??[]):undefined},
+    env:sid=>{const j=Object.hasOwn(cfg.jobs,sid)&&cfg.jobs[sid];return j&&kit?{...surroundings(j.needs??[],kit.list()??[],false,j.agreed),WORKSTREAMS_TOOLS:join(home(),'tools')}:undefined},
     find:s=>{const j=Object.hasOwn(cfg.jobs,s.id)&&cfg.jobs[s.id];return j?{tree:j.cwd,worker:true}:undefined},
     live:sid=>{const j=Object.hasOwn(cfg.jobs,sid)&&cfg.jobs[sid];return j&&!j.over?j:undefined},
     /** How many full test runs the main computer allows here at once. Nothing if it never said so. */

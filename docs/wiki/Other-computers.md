@@ -15,7 +15,7 @@ The other computer must be able to reach the main one, for example in your home 
 ## Where work runs
 
 - **Workstreams checks what a project needs,** such as Node, .NET, Python, Godot or Blender, and gives a computer only work it has the tools for.
-- **Install** puts a missing tool on that computer, into a folder of its own. For others you get the command.
+- **Install** puts a missing tool on that computer, into the folder `tools` beside the worktrees. For others you get the command.
 - **Exceptions** are yours: a project or role never runs on a computer, or only on one.
 - **One step** can be bound to a computer under **Runs on**, for example a test that only makes sense on the laptop.
 
@@ -25,6 +25,21 @@ Each computer has its own number of sessions at once. On that computer itself yo
 
 - **Take new work:** turn it off when you need the computer yourself. What runs now goes on.
 - **Allow full access:** whether roles with [full access](Safety-and-data.md#full-access) may run there. Off at first.
+
+## The same tools everywhere
+
+The section **Tools** on the page **Machines** lists what your projects need, and which computer has which version.
+
+![The section Tools: each tool with its version, and the computers that have it](../images/tools.webp)
+
+- **Install the same everywhere** installs one version on all computers, into the folder `tools` beside the worktrees. One that is off now follows when it is back. What you installed elsewhere stays, but sessions no longer use it.
+- **The version** is the newest one that is in a `tools` folder already, or else the one you have. To change it, type another one.
+- **Python** gets the packages that the scripts of your projects import, in the versions you use now.
+- A computer without the agreed version gets no work of that project until it is installed. Your main computer goes on with what it has.
+
+Workstreams can do this for Node, Python, .NET, Godot and Blender. Others, such as Git LFS, you install by hand with the command it shows.
+
+**Big tools** such as ComfyUI are installed by a session. It puts them into the same folder, models included, and describes them there, so that later sessions find them.
 
 ## Test on several computers at the same time
 

@@ -2,6 +2,15 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.22.0 - 2027-01-01
+
+### New
+
+- **The same tools in the same version on every computer.** The page Machines has a new section **Tools**. It shows each tool your projects need, the version all computers agreed on, and where it differs. **Install the same everywhere** puts that version in the folder `tools` beside the worktrees, also where another one is installed already. Sessions then use the one from there.
+- **Python brings its packages along.** What your scripts import, such as NumPy or Pillow, is installed in the version you use now.
+- **One place for big tools too.** Sessions that plan or install something, for example ComfyUI with its models, are told that it belongs in that folder, under the name of the tool and not of an objective. All later sessions learn that it is there, and the page lists it.
+- **The Audit page checks it:** it tells you when a session used another version than agreed, or installed something elsewhere.
+
 ## 0.21.0 - 2027-01-01
 
 ### New

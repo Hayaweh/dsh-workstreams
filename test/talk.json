@@ -1,7 +1,8 @@
 {
- "speaks": 10,
+ "speaks": 11,
  "talk": [
   "call about asks.clips: boolean",
+  "call about asks.exact: boolean",
   "call about asks.facts.arch: string",
   "call about asks.facts.cpu: string",
   "call about asks.facts.disk: number",
@@ -21,6 +22,7 @@
   "call about asks.facts.system: string",
   "call about asks.facts.threads: number",
   "call about asks.facts.tools: list",
+  "call about asks.facts.toolsAt: string",
   "call about asks.facts.tools[].at: string",
   "call about asks.facts.tools[].name: string",
   "call about asks.facts.tools[].own: boolean",
@@ -98,6 +100,7 @@
   "call file asks.ticket: string",
   "call file gets.folder: boolean",
   "call hello asks.clips: boolean",
+  "call hello asks.exact: boolean",
   "call hello asks.facts.arch: string",
   "call hello asks.facts.cpu: string",
   "call hello asks.facts.disk: number",
@@ -117,6 +120,7 @@
   "call hello asks.facts.system: string",
   "call hello asks.facts.threads: number",
   "call hello asks.facts.tools: list",
+  "call hello asks.facts.toolsAt: string",
   "call hello asks.facts.tools[].at: string",
   "call hello asks.facts.tools[].name: string",
   "call hello asks.facts.tools[].own: boolean",

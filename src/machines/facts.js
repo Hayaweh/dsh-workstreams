@@ -25,7 +25,7 @@ export async function facts(dir){
 /** Words of a rule: "linux", a tag, "32 GB" of memory or "8 GB graphics". All of them have to be true. */
 export const words=s=>[...new Set(String(s??'').toLowerCase().split(/[,;\n]/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean))].slice(0,12)
 export function lacks(rule,machine){
-  const f=machine.facts??{},own=new Set([f.system,f.arch,machine.name,...(machine.tags??[])].filter(Boolean).map(x=>String(x).toLowerCase()))
+  const f=machine.facts??{},own=new Set([f.system,f.arch,machine.name,...(machine.tags??[]),...(f.tools??[]).filter(t=>t.other).map(t=>t.name)].filter(Boolean).map(x=>String(x).toLowerCase()))
   return words(rule).filter(w=>{
     const m=/^(?:at least )?(\d+) ?gb( (?:graphics|vram|gpu)(?: memory)?)?(?: (?:memory|ram))?$/.exec(w)
     return m?Number(m[1])>(m[2]?Math.max(0,...(f.gpus??[]).map(g=>g.memory??0)):(f.memory??0)+1):!own.has(w)

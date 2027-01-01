@@ -36,6 +36,7 @@ const pictures={
   fits:[sample.board,v=>tab(v,'Quota'),{from:'.fitting',to:'.fitting'}],
   rework:[sample.board,async v=>{await tab(v,'Costs');await v.press('button','Efficiency');await wait(1200);await v.ev("document.querySelectorAll('.pin').forEach(x=>x.disabled=false)")},{from:'.spread',to:'.spread>section:first-child',height:2300}],
   efficiency:[sample.board,async v=>{await tab(v,'Costs');await v.press('button','Efficiency');await wait(1200)},{height:1400}],
+  tools:[sample.computers,v=>tab(v,'Machines'),{from:'.kHead',to:'.kit',width:1240,height:2400}],
   machines:[sample.computers,v=>tab(v,'Machines'),{height:1060,width:1400}],
   projects:[sample.board,v=>tab(v,'Projects'),{height:900}],
   automation:[sample.board,async v=>{await tab(v,'Projects');await v.press('button','Project settings');await v.press('[role=tab]','Unattended work')},{alone:'.own .part .group'}],

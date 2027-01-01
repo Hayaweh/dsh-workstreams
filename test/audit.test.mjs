@@ -35,6 +35,8 @@ const p={id:'p',name:'Racer',pairs:true,objectives:[]},of=(o,git,q=p)=>look(q,o,
   one({checker:low},'reviews',/checked by opus low.*No plan reviewer ran/)
   one({gates:{cuts:[1,2]},runs:[run(0,'Engineer',{gates:true})]},'reviews',/2 parts checked while the work goes on.*without reporting a part/)
   one({runs:[run(0,'Engineer',{set:{scope:'workspace edits',self:true}})]},'reviews',/checks its own work/);assert.deepEqual(of(goal({runs:[run(0,'Engineer',{set:{scope:'workspace edits',self:true},nudges:[{at:1,why:'self'}]})]})).found,[])
+  one({runs:[run(0,'Engineer',{set:{scope:'workspace edits',shelf:{at:'X:\\t\\tools',off:[{want:'Blender 5.3.1',has:'5.2'}]}}})]},'tools',/Blender 5\.3\.1 from the folder.*Engineer had 5\.2 on this PC/)
+  assert.deepEqual(of(goal({runs:[run(0,'Engineer',{set:{scope:'workspace edits',shelf:{at:'X:\\t\\tools',off:[{want:'B',has:''}]}}}),run(0,'Engineer',{sid:'later',set:{scope:'workspace edits',shelf:{at:'X:\\t\\tools'}}})]})).found,[],'installed meanwhile')
   // The role can be changed in the team afterwards. What held when the session started counts.
   assert.deepEqual(of(goal({items:[{...items[0],scope:'read only'},items[1]],runs:[run(0,'Engineer',{set:{scope:'workspace edits'}})]})).found,[])
   const lost=r=>of(goal({runs:[run(0,'Engineer',{reply:r})]})).found[0];assert.equal(lost('[Files that this review wrote could not be taken over into the work]\n\nX').lost,'maybe');assert.deepEqual([lost('[Files that this review wrote could not be taken over into the work. They are in .scratch/keep/review-1.patch, for git apply.]\n\nX')].map(x=>[x.lost,/review-1\.patch/.test(x.happened)]),[['kept',true]])
@@ -58,6 +60,10 @@ try{
   git('reset','-q','--hard',c1);g=await gitFacts(q,o);assert.equal(g.gone.length,1);assert.match(g.gone[0].happened,/Git still has it/);git('reset','-q','--hard',c2)
   Object.assign(o,{state:'accepted',acceptedAt:now,merged:{into:'main',at:now}});g=await gitFacts(q,o);assert.match(g.gone[0].happened,/main does not contain it\. Its branch still has it/)
   git('checkout','-q','main');git('merge','-q','--no-ff','-m','m','workstreams/RC-1');git('branch','-q','-D','workstreams/RC-1');g=await gitFacts(q,o);assert.deepEqual([g.gone,g.where],[[],'main'],'a branch that was tidied away is no loss')
+  if(process.platform==='win32'){// A new folder somewhere else, named in the report. What was there before is no finding.
+    const spot=join(process.env.PUBLIC??'C:\\Users\\Public','workstreams-audit-'+process.pid);let may=true;try{mkdirSync(spot)}catch{may=false}
+    if(may)try{const r=run(0,'Installer',{at:Date.now()-5000,endedAt:Date.now(),reply:`Put it into ${spot}\\x and C:\\Windows\\System32.\nWORK_DONE`,set:{scope:'full access',shelf:{at:'X:\\t\\tools'}}}),got=look(p,goal({runs:[r]})).found.filter(x=>x.check==='tools');assert.deepEqual(got.map(x=>[x.expected,x.happened]),[['New tools go into X:\\t\\tools',`Installer put something into ${spot}.`]])}finally{rmSync(spot,{recursive:true,force:true})}
+  }
   // It looks by itself: logs in groups, Git once per state, and the board is saved only for news.
   let saves=0,asked=[],db={projects:[q]};for(const r of o.runs)delete r.saw;const a=auditor({db:()=>db,save:()=>saves++,version:'1',scan:async l=>{asked.push(l);return {[l[0]]:{models:['anthropic|opus|high'],access:['workspace-write']}}}})
   await a.tick();assert.deepEqual([asked[0].length,saves,db.audit.found.length],[2,1,2]);assert.equal(o.runs.filter(r=>r.saw).length,1);await a.tick();assert.deepEqual([asked.length,saves],[1,1])

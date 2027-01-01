@@ -28,6 +28,7 @@ A fallback model that took over, or a check that is switched off, is told with i
 | **Models** | The model and effort in the log of each session |
 | **Rights** | Whether a session could do more than its role allows |
 | **Reviews and self-checks** | The plan check, [review while building](Reviews.md#review-while-building) and the self-check |
+| **Tools** | The [agreed versions](Other-computers.md#the-same-tools-everywhere), and whether new tools went into the folder for them |
 | **Nothing lost** | Whether all commits are in their branch, and in the project after merging |
 | **Clean branches** | Logs, throwaway files, and files over 20 MB without Git LFS |
 
