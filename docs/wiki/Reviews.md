@@ -2,6 +2,12 @@ A reviewer names the version it checked, the tests it ran and what has to change
 
 ![A review that asks for changes, with one finding to fix, one idea, the tests and the buttons to choose from](../images/review.webp)
 
+## Before a review
+
+With **Check own work first**, the session that did the work looks at it once more before anyone else does. It goes through what counts as done, looks for what its change could break, and fixes what it finds. Its report then has a part **Self-check**.
+
+It is on for every project and takes a few more steps. Turn it off under **Project settings → How work runs** if your work is small and rarely comes back.
+
 ## What happens after a review
 
 - **Passed:** the next role starts, or the work waits for you to accept it.

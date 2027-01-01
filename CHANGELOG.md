@@ -2,6 +2,19 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.17.0 - 2027-01-01
+
+### New
+
+- **Sessions check their own work before a review.** They go through what counts as done once more, run the checks, and look for what their change could break. What they find is fixed at once instead of in another round. You can turn it off for each project under **Project settings → How work runs**.
+- **Every point of what counts as done says how to check it**, such as a test to run or a figure to measure. Planners write this for new plans, and you can change it.
+
+### Better
+
+- **Fixes look further.** A session that fixes a finding also checks who uses what it changed, and reviews name the mistake behind a finding and not only one example.
+- **Less to read, lower cost.** Sessions search before they read, open only the part they need, and send long output to a file.
+- Reviewers no longer repeat checks whose result they can see. They use the time for what those checks do not show. QA still runs all of them.
+
 ## 0.16.4 - 2027-01-01
 
 ### Fixed

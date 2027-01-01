@@ -25,7 +25,7 @@ Change anything: goals, order, teams, models, tasks. Then choose:
 - **Approve, start later**: it waits in [To do](Board.md)
 - **Revise plan**, if the whole direction is wrong
 
-**Counts as done when** is the most important part. The team works by this list, reviews judge by it, and only you can change it later.
+**Counts as done when** is the most important part. The team works by this list, reviews judge by it, and only you can change it later. Each point also says how to check it, for example which test to run. Look at that too: a good check fails when the point does not hold.
 
 ### Let a second model check the plan
 

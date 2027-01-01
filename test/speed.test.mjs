@@ -70,7 +70,7 @@ try{
   const ticks=async(k=5)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick()}}
   const turn=async(o,text)=>{const s=S(get(o).live.sid);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false;await ticks()}
   const last=()=>started.at(-1)[1],put=(o,f)=>writeFileSync(join(get(o).tree.cwd,f),f+'\n')
-  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:10});app.db.presets.unshift(...structuredClone(lib).map(t=>({...t,project:null})))
+  await app.action({op:'project',name:'Racer',cwd});app.db.projects[0].selfcheck=false;await app.action({op:'settings',limit:10});app.db.presets.unshift(...structuredClone(lib).map(t=>({...t,project:null})))
   await assert.rejects(act('fast',null,{on:'yes'}),/how plans are split/);await act('fast',null,{on:true});assert.equal(P().fast,true)
   for(const most of [1,101,2.5,'9'])await assert.rejects(act('fast',null,{on:true,most}),/2–100/);await act('fast',null,{on:true,most:40})
   // A chain comes back to the planner once, the better plan counts

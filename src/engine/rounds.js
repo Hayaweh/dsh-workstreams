@@ -3,7 +3,7 @@ import {prose,unteam} from './review.js'
 
 const plain=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim(),alike=(a,b)=>plain(a)===plain(b)
 const many=(n,one)=>n+' '+one+(n===1?'':'s'),cut=(s,n)=>s.length>n?s.slice(0,n-1).trimEnd()+'…':s
-export const mostPoints=15,longestPoint=400
+export const mostPoints=15,longestPoint=500
 
 /** The points of a list of what counts as done, cleaned up: an array of texts, which can be empty. */
 export function points(list){
@@ -76,8 +76,8 @@ export function versions(o,judging){
   return [...at.values()].map(v=>`- Round ${v.round}, commit ${v.target.slice(0,12)}. ${v.said.join('; ')}`).join('\n')
 }
 
-/** What counts as done, for a prompt. who: 'maker', 'judge' or nothing. */
-export const agreed=(o,who)=>!o.checklist?.list.length?'':`\nWhat counts as done, fixed before the work started. Only the owner changes it:\n${o.checklist.list.map((x,i)=>`${i+1}. ${x}`).join('\n')}${who==='maker'?'\nYour assignment is one part of the way there. Before you finish, go through the points that your work touches and say for each one how you know that it holds.':who==='judge'?'\nJudge the work by these points and by nothing you would merely prefer.':''}`
+/** What counts as done, for a prompt. who: 'maker', 'judge', 'tester' or nothing. */
+export const agreed=(o,who)=>!o.checklist?.list.length?'':`\nWhat counts as done, fixed before the work started. Only the owner changes it:\n${o.checklist.list.map((x,i)=>`${i+1}. ${x}`).join('\n')}${who==='maker'?'\nYour assignment is one part of the way there. Before you finish, go through the points that your work touches. Do the check that each one names, on the finished files, and give its result in your report.':who==='judge'?'\nJudge the work by these points and by nothing you would merely prefer. A check whose result the report shows needs no repeat, unless you doubt it. Use the time for what these checks do not show.':who==='tester'?'\nDo the check of every point yourself, on this version, and judge by the points and by nothing you would merely prefer.':''}`
 
 // Which round this is, and what happens at the end. Never more than is true: the work is not lost, it goes to the owner.
 const place=(n,most)=>most===undefined?`This is round ${n}. This work has no round limit, so what matters is that every round solves something for good.`:n<most?`This is round ${n} of ${most}. After round ${most} the work stops and goes to the owner.`:n===most?`This is round ${n} of ${most}, the last one. After its reviews the work goes to the owner, done or not.`:`This is round ${n}. The limit was ${most}, and the owner allowed this one more. After its reviews the work goes to him again, done or not.`
@@ -90,14 +90,14 @@ export function toFix({round,most,open,from,advised,files}){
   const list=listed(open,from),told=list.some(e=>e.key.startsWith(from.sid+'|')),last=most!==undefined&&round>=most
   return `\n${place(round,most)}${last?' Make changes that you can finish and check now, start nothing new that you cannot, and say plainly what is still open: the owner decides with your report.':''}
 ${list.length?`What still has to change, from all reviews so far:\n${spelled(list)}\n`:''}Fix these findings from ${from.role}: ${JSON.stringify((told?unteam(prose(from.reply)).trim().slice(-3000):from.reply.slice(-6000)))}${files?`\nAll earlier reports in full, if you need them: ${files}`:''}
-Fix the cause, not only the place that is named: look for every other place with the same fault and fix those too. Then try to break your own change before a reviewer does. In your report, go through the findings one by one: what you changed, and how you know that it works.
+Fix the cause, not only the place that is named: look for every other place with the same fault and fix those too. Most new findings of later rounds are in files that a fix had just changed, so look at what yours touches: who uses it, other modes, existing tests, and notes that describe the old state. Then try to break your own change before a reviewer does. In your report, go through the findings one by one: what you changed, and how you know that it works.
 Change only what the objective and your assignment require. If a finding is wrong, leave it and explain why in your report. If this approach cannot get there, do not patch it once more: say so, with what you tried and why it fails.${advised||''}`
 }
 /** What a review has to know about the rounds. from: the report that sent the work back, if this is after a fix. first: this role has not
  *  checked this work before. since: the version it checked last. mend: the round has its own list with numbers. */
 export function toCheck({round,most,open,from,first,since,mend}){
   const strict='What counts as serious: it breaks a point that counts as done or the project rules, it breaks something that worked, or it is unsafe.'
-  if(!from&&(mend||!open.length))return !first||mend?'':'\nYou check this work for the first time. Name everything that has to change now, in one go: a later round checks these points and what the fix changed, and does not start over. Before you write down a fault, look for other places with the same cause and put them all into one finding.'
+  if(!from&&(mend||!open.length))return !first||mend?'':'\nYou check this work for the first time. Name everything that has to change now, in one go: a later round checks these points and what the fix changed, and does not start over. Before you write down a fault, look for other places with the same cause and put them all into one finding. Name the mistake behind it, not only an example.'
   const list=listed(open,from)
   return `\n${place(round,most)} That is no reason to pass work that is not done, and none to look for something new.${from?`\nThe work was changed after these earlier findings from ${from.role}: ${JSON.stringify(open.some(e=>e.key.startsWith(from.sid+'|')&&e.title)?unteam(prose(from.reply)).trim().slice(-2000):from.reply.slice(-6000))}\nCheck that they are resolved.`:''}${list.length?`
 Findings of all reviews so far that nobody has confirmed as fixed:
@@ -119,4 +119,4 @@ Then name two or three really different ways to get there, with what speaks for 
 export const turned=(o,judging)=>{const {list}=unmoved(o,judging),seen=versions(o,judging);return (list.length?`\nThe findings that do not move:\n${spelled(list,true,12000)}`:'')+(seen?`\nThe versions the reviews looked at:\n${seen}`:'')}
 
 /** How a planner writes the list. of: whose. */
-export const asksPoints=of=>`"done" is the list of what counts as done for ${of}: 3 to 8 points, each one a result that somebody can see, run or measure, with the number, file or place where there is one, under 300 characters. The team and its reviews judge by this list, and only the owner can change it later, so leave nothing out that the owner asked for, and put in nothing he did not ask for: no wishes, no stretch targets, no steps of the work.`
+export const asksPoints=of=>`"done" is the list of what counts as done for ${of}: 3 to 8 points, each one a result that somebody can see, run or measure, with the number, file or place where there is one. Each ends with " Check: " and how to find out: the test or command to run, the figure to measure with its limit, or the picture or text to compare with what. Choose checks that fail when the point does not hold. If no test does that yet, name the one that has to be written. At most 400 characters for both. The team and its reviews judge by this list, and only the owner can change it later, so leave nothing out that the owner asked for, and put in nothing he did not ask for: no wishes, no stretch targets, no steps of the work.`

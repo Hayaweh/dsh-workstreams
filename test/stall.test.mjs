@@ -81,7 +81,7 @@ try{
 
   // --- The list comes with the plan, the owner can change it, and every step gets it
   const [a,asked]=await start('Door',['The door opens in 0.5 s','- It closes again']);assert.match(asked,/"done" is the list of what counts as done for the whole objective/);assert.deepEqual([get(a).checklist.by,get(a).checklist.list],['planner',['The door opens in 0.5 s','It closes again']])
-  await act('checklist',a,{list:['The door opens in 0.4 s','It closes again']});assert.equal(get(a).checklist.by,'owner');await assert.rejects(act('checklist',a,{list:Array(16).fill('x')}),/up to 15 points/);await assert.rejects(act('checklist',a,{list:['x'.repeat(401)]}),/400 characters/)
+  await act('checklist',a,{list:['The door opens in 0.4 s','It closes again']});assert.equal(get(a).checklist.by,'owner');await assert.rejects(act('checklist',a,{list:Array(16).fill('x')}),/up to 15 points/);await assert.rejects(act('checklist',a,{list:['x'.repeat(501)]}),/500 characters/)
   await approve(a);assert.match(prompt(a),/What counts as done, fixed before the work started\. Only the owner changes it:\n1\. The door opens in 0\.4 s\n2\. It closes again\nYour assignment is one part/);assert.doesNotMatch(prompt(a),/This is round/)
   await build(a);assert.match(prompt(a),/Judge the work by these points/);assert.match(prompt(a),/You check this work for the first time/);assert.match(prompt(a),/"why":"what goes wrong/)
   // --- Round 2: the fixer gets the numbered list with the reasons, the reviewer has to say what became of each

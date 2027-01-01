@@ -9,6 +9,7 @@ import {library,grown,teamPrompt,milestonePrompt,staffing,proposal,overlong,slow
 import {kindOf,dress,starters,jobOf,isKind,areas,inArea,special,endings,job as newJob} from './jobs.js'
 import {account,catalog,paid,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
+import {joined,looksAgain,parted,selfCheck} from './selfcheck.js'
 import {purse} from '../quota/paid.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {clip,handover,opening,said} from './handover.js'
@@ -221,6 +222,8 @@ const mendRule=(o,item)=>{
 }
 const elsewhere=(o,item)=>{const main=mainTester(o,item);return item.on&&(item.on||'')!==(main.on||'')?`${main.role} tests on another computer. Here, test only what can come out differently on this one, such as its hardware, its drivers and what is installed on it. What gives the same result on every computer is not repeated. `:`${main.role} tests too. Do only the part that your assignment gives to you. `}
 const slotted=' Start it with the test_slot tool, op run: it starts when it is your turn, and you are told when it has finished. You may end your turn until then; write your final report only after that.'
+// What a session reads stays in its conversation, and every step pays for all of it again.
+const frugal='Everything you read or print stays in your conversation and is read again at every step, and a long conversation leads to more mistakes. So search first, then read only the part you need (offset and limit), and whole files only when they are short or all of it matters. Do not read again what has not changed. Look at which files a change touches (git diff --stat) before you open the changes of the ones that matter. Send the output of builds, tests and scripts to a file in .scratch and print only the verdict and the lines with errors.'
 const testRule=(o,item)=>!item||item.sift?'':item.mend?mendRule(o,item):isQA(item)&&!suiteBy(o,item)&&!item.merge?`${mainTester(o,item).role} runs the full test suite, once for all computers, so do not run it too, also if your assignment, an earlier report or the project asks for it. ${elsewhere(o,item)}`:suiteBy(o,item)?(isQA(item)?'You are the one who runs the full test suite; the others ran only the tests for what they changed. Run it once on this version.':'This team has no QA. If the changes of this objective can break something elsewhere, run the full test suite once, at the end.')+slotted+' If something fails, repeat only the failed tests, here and on the base version, to see whether this work caused it. Do not run the whole suite again for that. If your rights do not allow a part of it, say which part did not run. ':
   `Do not run a full test suite, whole test lanes or gates, or smoke runs for things you did not touch. That counts even if your assignment, an earlier report, the project or the owner's general rules ask for it: ${o.items.some(isQA)?'QA does that once, when the work is finished, and failures come back':o.light?'a later checkpoint of this milestone does that, with everything together':'the last role of the team does that once'}. ${judging(item)?'Judge the change itself. Run a single test only if you doubt something, and never ask for changes because the full suite has not run.':'Run only the tests that cover what you change, while you work and once at the end, and name them in your report.'} The only exception: your assignment is to repair or change that suite itself. Such a run goes through the test_slot tool, with why. `
 // The reviews to run again. Every review counts, also when a later team only had a fix looked at. But when the owner approved another
@@ -891,7 +894,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     const p=db.projects.find(x=>x.id===a.project);check(p,'Select a project')
     // Other sessions' progress must not reject the owner's click, so only the item being changed is compared.
-    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','together','pairs','lead','direction','card','needsAsk','park','leadModel'].includes(a.op)
+    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','together','pairs','selfcheck','lead','direction','card','needsAsk','park','leadModel'].includes(a.op)
     check(onProject?a.prev===(p.rev||0):target&&a.orev===(target.rev||0),'This changed while you were looking. Check it and try again.')
     if(onProject)p.rev=(p.rev||0)+1
     // Existing IDs stay, because folders and branches carry them.
@@ -920,6 +923,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // Tests that follow each other may run at the same time, on different computers.
     if(a.op==='together'){check(typeof a.on==='boolean','Choose on or off');if(a.on)p.together=true;else delete p.together;return commit()}
     // The reviewer checks the work in parts while it is built.
+    if(a.op==='selfcheck'){check(typeof a.on==='boolean','Choose on or off');if(a.on)delete p.selfcheck;else p.selfcheck=false;return commit()}
     if(a.op==='pairs'){check(typeof a.on==='boolean','Choose on or off');if(a.on)p.pairs=true;else delete p.pairs;return commit()}
     if(a.op==='autosync'){
       if(a.on===false){p.autosync=false;delete p.push;for(const o of p.objectives)if(o.merged?.push==='pending')delete o.merged.push;await look(p,{problem:undefined,offline:undefined})}
@@ -1511,7 +1515,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // The others have what they need in their assignment. When only the objective mentions it, they are told so instead of searching for it.
     const about=x=>/\bdirection\b/i.test(x||''),works=item&&!plans&&!item.merge&&!item.sift,named2=works&&(about(item.task)||about(item.mandate))
     const course=!p.direction?'':works&&!named2?[o.goal,m?.goal].some(about)?'\nThe direction mentioned below is a text of the owner in Workstreams and no file in the project. Do not search for it: what you need of it is in your assignment.':'':named2?`\nDirection of the project, kept by the owner: goals, order and decisions. This is the text that is meant by "the direction". It is kept in Workstreams and is no file in the project. Where the objective or your assignment says something else, that counts.\n<direction>\n${p.direction.text}\n</direction>`:plans?`\nDirection of the project, kept by the owner: goals, order and decisions. The plan has to fit it. Where the ${o.milestone?'milestone':'objective'} below says something else, that counts. A role gets this text only if its own assignment mentions "the direction". It is long, so mention it only where a role has to know much of it, and otherwise put the points it needs into its assignment.\n${p.direction.text}`:''
-    const context=`Project: ${p.name}\nBrief: ${o.brief}${course}\n${o.milestone?'Milestone':'Objective'}: ${worded}${item&&!item.plan&&!item.sift&&!item.mend?agreed(o,item.merge||item.advice||research(o)?'':judging(item)?'judge':'maker'):''}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${gate?'':testRule(o,item)}${mixed?alongside(band.filter(i=>i!==o.index).map(i=>{const x=o.items[i];return x.role+(x.on===undefined?' on another computer':' on '+hosts.name(x.on))})):''}`
+    const context=`Project: ${p.name}\nBrief: ${o.brief}${course}\n${o.milestone?'Milestone':'Objective'}: ${worded}${item&&!item.plan&&!item.sift&&!item.mend?agreed(o,item.merge||item.advice||research(o)?'':isQA(item)?'tester':judging(item)?'judge':'maker'):''}${milestone}${attached}${early.length?`\nFiles the owner gave an earlier session for this same assignment, with an answer. Open the ones you need and leave them where they are:${named(early)}`:''}\nFollow project and owner rules. No delegation, pushes or merges. ${frugal} ${gate?'':testRule(o,item)}${mixed?alongside(band.filter(i=>i!==o.index).map(i=>{const x=o.items[i];return x.role+(x.on===undefined?' on another computer':' on '+hosts.name(x.on))})):''}`
     const plan=item?.plan,found=item&&o.findings&&o.runs.find(r=>r.sid===o.findings.sid)
     const advised=item&&!item.advice&&!judging(item)&&o.items[o.index-1]?.advice?'\nThe report of the Adviser is about all rounds so far. Follow it, unless it contradicts the objective.':''
     // What is still open from all rounds, and where the reports are in full: every session is new and remembers nothing.
@@ -1977,7 +1981,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   }
   // Asks the session itself before the owner has to guess: it stopped without a result, or is blocked without a question.
   async function nudge(o,r,reply,cursor,why,what,better){
-    if(!chase||why!=='hour'&&(r.nudges||[]).filter(x=>x.why!=='hour').length>=2)return false
+    if(!chase||!['hour','self'].includes(why)&&(r.nudges||[]).filter(x=>!['hour','self'].includes(x.why)).length>=2)return false
     const q=asleep.get(r.sid);if(q?.cursor!==cursor){asleep.set(r.sid,{cursor,at:Date.now()});return true}
     if(Date.now()-q.at<(why==='line'?30000:5000))return true
     try{
@@ -1985,13 +1989,14 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       const now=await api.state({sessionId:r.sid},AbortSignal.timeout(5000))
       if(now.running||now.pendingInput.length||!jammed.has(r.sid)&&now.queue?.some(x=>x.placement!=='context'))return true
       // Its report counts, so it does not have to write it again.
-      if(reply)r.said=[r.said,reply.replace(/(^|\n)[^\w\n]*BLOCKED\W*$/,'').trim()].filter(Boolean).join('\n\n').slice(-longestReply)
+      if(why==='self'){const x=parted(reply);r.said=[r.said,x.said,'## Self-check'].filter(Boolean).join('\n\n').slice(-longestReply);if(x.held)r.held=x.held}
+      else if(reply)r.said=[r.said,reply.replace(/(^|\n)[^\w\n]*BLOCKED\W*$/,'').trim()].filter(Boolean).join('\n\n').slice(-longestReply)
       const item=o.items[o.index],judges=grades(o)&&!item.advice,help='a line OWNER DECISION, then what you need from the owner (the question, the options and the one you recommend, in plain words and under 120 words), then a last line BLOCKED. '+onCard
-      const text=why==='grow'?what:better?`${what} Reply with the whole plan once more, as JSON alone and exactly in the form your assignment asks for. Keep every requirement. Nobody waits for more than that, so this is the last time you are asked.`:why==='plan'?`Your plan could not be used: ${what}. Reply with the whole plan once more, as JSON alone and exactly in the form your assignment asks for. Keep every requirement. If it broke off because it was too long for one message, say the same in fewer words.`:why==='list'?'Your report has no result block that can be read. Reply with that block only, exactly in the form your assignment asks for: valid JSON between the lines ```review and ```, with an empty list if you found nothing. The rest of your report counts already, so do not repeat it.':why==='hour'?'A background command of yours has been running for over an hour, and this objective waits for it. If you still need it, say so in one line. If it hangs, or is a program that never ends by itself, stop it and go on.':
+      const text=why==='grow'||why==='self'?what:better?`${what} Reply with the whole plan once more, as JSON alone and exactly in the form your assignment asks for. Keep every requirement. Nobody waits for more than that, so this is the last time you are asked.`:why==='plan'?`Your plan could not be used: ${what}. Reply with the whole plan once more, as JSON alone and exactly in the form your assignment asks for. Keep every requirement. If it broke off because it was too long for one message, say the same in fewer words.`:why==='list'?'Your report has no result block that can be read. Reply with that block only, exactly in the form your assignment asks for: valid JSON between the lines ```review and ```, with an empty list if you found nothing. The rest of your report counts already, so do not repeat it.':why==='hour'?'A background command of yours has been running for over an hour, and this objective waits for it. If you still need it, say so in one line. If it hangs, or is a program that never ends by itself, stop it and go on.':
         why==='question'?'You ended with BLOCKED, but did not write what the owner has to do. He cannot know. If you can go on without him, go on now. If another role has to do the work, suggest that team as your assignment describes. Otherwise reply with '+help+'. Your report counts already, so do not repeat it.':
         'Your turn ended without the last line that your assignment asks for, so nobody can tell whether you are finished. If something is left to do, do it now. If you are finished, add what is missing from your report and end with a separate line WORK_DONE'+(judges?' if the work passes, or CHANGES_NEEDED if it must change':'')+'. If you cannot go on, reply with '+help+'. Your last message counts already, so do not repeat it.'
       ;(r.nudges??=[]).push({at:Date.now(),why});r.cursor=now.cursor;r.ask={id:uid(),text};delete r.parked;asleep.delete(r.sid)
-      if(o.state==='running')o.note=r.role+(why==='grow'?' makes this a milestone, because it is more than one piece of work.':better?' was asked for a plan with more work side by side, and a review everywhere.':why==='plan'?' was asked for its plan once more, because it could not be used.':why==='list'?' was asked for its result in a form that can be read.':why==='hour'?' has waited for a command for over an hour, and was asked about it.':why==='question'?' is blocked without saying what it needs, and was asked.':' stopped without a clear result, and was asked about it.')
+      if(o.state==='running')o.note=r.role+(why==='self'?' checks its own work once more before the review.':why==='grow'?' makes this a milestone, because it is more than one piece of work.':better?' was asked for a plan with more work side by side, and a review everywhere.':why==='plan'?' was asked for its plan once more, because it could not be used.':why==='list'?' was asked for its result in a form that can be read.':why==='hour'?' has waited for a command for over an hour, and was asked about it.':why==='question'?' is blocked without saying what it needs, and was asked.':' stopped without a clear result, and was asked about it.')
       commit();await tell(r);return true
     }catch(e){if(closed)throw e;return false}
   }
@@ -2067,6 +2072,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(step&&kind==='completed'){
         const why=!ended?'line':/BLOCKED\W*$/.test(reply)&&!question(reply)&&!suggestion(reply)&&!o.pair?'question':''
         if(why&&await nudge(o,r,whole?reply:'',state.cursor,why))return
+        // Not while the owner wants it quiet: the review then finds it.
+        if(!why&&o.state==='running'&&!db.rest&&!p.rest&&done1.test(reply)&&looksAgain(p,o)&&!r.nudges?.some(x=>x.why==='self')&&await nudge(o,r,reply,state.cursor,'self',selfCheck(p,o)))return
       }
     }
     // Work from another computer comes home first. Until then the step is not over.
@@ -2074,7 +2081,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       const b=hosts.bring(r.host,p,o,r);if(!b||b.lost)return
       if(b.state==='home')r.home=true;else if((r.astray=(r.astray||0)+1)<4)return
     }
-    if(r.said){reply=(r.said+'\n\n'+reply).trim();delete r.said}
+    if(r.said){reply=joined(r.said,reply,r.held);delete r.said;delete r.held}
     if(r.host||r.copy)reply=renamed(reply,r.cwd,o.tree.cwd)
     delete o.testing;delete o.job;delete r.heard;busyAt.delete(r.sid);asleep.delete(r.sid)
     r.endedAt=Date.now();delete r.ask;later.delete(r.sid);rested(r);forget(o,r)

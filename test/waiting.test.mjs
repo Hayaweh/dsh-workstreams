@@ -51,7 +51,7 @@ try{
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id).rev||0:0,...data})
   const ticks=async(k=6)=>{for(let i=0;i<k;i++)await app.tick()},minutes=async m=>{ahead+=m*60000;await ticks()}
   const sid=o=>get(o).live.sid,later=async s=>{ahead+=s*1000;await ticks()},end=async(o,text)=>{const id=sid(o);say(id,text);stop(id);await ticks()},wake=id=>{log(S(id),'turn/start');S(id).running=true},last=()=>started.at(-1)
-  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:20})
+  await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:20});await act('selfcheck',null,{on:false})
   const roles=[{role:'Engineer',mandate:'Build',scope:'workspace edits',selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',selection:claude}]
   await app.action({op:'savePreset',name:'Pair',roles})
   const begin=async goal=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await end(id,'{"team":"Pair","tasks":["Do it","Do it"]}');await act('approve',id,{items:roles.map(x=>({...x,task:'Do it'})),preset:''});await ticks();return id}
@@ -92,6 +92,16 @@ try{
   await act('decide',o,{then:'retry',text:'Red'});await ticks();assert.equal(get(o).decisions.length,1);assert.match(last()[1],/Engineer asked: Red or blue\?\) Answer: Red/);assert.ok(!/has not answered yet/.test(last()[1]));await end(o,'Good\nOWNER DECISION\nTests too?\nWORK_DONE');assert.equal(get(o).asks.question,'Tests too?')
   await act('decide',o,{then:'next',text:''});assert.deepEqual([get(o).state,get(o).open,get(o).asks,get(o).runs.at(-1).passed],['verification',undefined,undefined,true])
   console.log('PASS questions stay open until answered')
+
+  // Before a review the same session looks at its work once more. Both answers are its report, and its question stays at the end
+  await act('selfcheck',null,{on:true});o=await begin('Looks again');get(o).checklist={at:1,by:'planner',list:['It is blue. Check: npm test colour']};id=sid(o);k=started.length;put(get(o).tree.cwd,'look.txt','red')
+  await end(o,'Built\nOWNER DECISION\nDark or light blue?\nWORK_DONE');assert.equal(started.length,k,'not at once');await later(10);assert.deepEqual([started.length,last()[0],get(o).state,get(o).note,get(o).tree.head],[k+1,id,'running','Engineer checks its own work once more before the review.',undefined])
+  assert.match(last()[1],/^Before a review[^]*1\. It is blue\. Check: npm test colour/);app.close();app=start0();put(get(o).tree.cwd,'look.txt','blue');await end(o,'It was red, now it is blue.\nWORK_DONE')
+  assert.equal(get(o).live.role,'Reviewer');assert.equal(get(o).runs.at(-2).reply,'Built\n\n## Self-check\n\nIt was red, now it is blue.\n\nOWNER DECISION\nDark or light blue?\nWORK_DONE');assert.deepEqual(get(o).open.map(x=>x.question),['Dark or light blue?']);assert.equal(git(get(o).tree.cwd,'show','HEAD:look.txt'),'blue')
+  // A review does not check itself, and the one who fixes looks again too
+  k=started.length;await end(o,'It is too dark.\nCHANGES_NEEDED');assert.equal(started.length,k+1);assert.equal(get(o).live.role,'Engineer');await end(o,'Lighter\nWORK_DONE');await later(10);assert.match(last()[1],/findings of this round/);await end(o,'The colour cannot be made here.\nBLOCKED');await later(10)
+  assert.match(last()[1],/did not write what the owner has to do/);await end(o,'OWNER DECISION\nBuy paint?\nBLOCKED');assert.equal(get(o).state,'blocked');assert.match(get(o).runs.at(-1).reply,/^Lighter\n\n## Self-check\n\nThe colour cannot be made here\.\n\nOWNER DECISION\nBuy paint\?\nBLOCKED$/);await act('selfcheck',null,{on:false})
+  console.log('PASS a session checks its own work before a review')
 
   // Given up too early, as versions before did: a result that comes later still counts, and a pause stays a pause
   for(const paused of [false,true]){

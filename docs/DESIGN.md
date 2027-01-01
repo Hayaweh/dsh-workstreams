@@ -36,6 +36,14 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - When the owner accepts the work, he ticks the gaps to fix. They become one objective in the backlog that comes after this work. Faults are ticked at first, ideas are not. Reviewers are told that this makes nothing less strict.
 - Research before any work exists is not a review. The owner's answer goes on to the next role, together with the whole report. Sending it back is a separate choice.
 
+### Checking their own work
+
+A prompt asked the one who builds to go through what counts as done, and that alone changed little: about as much came back as without a list. So two things are different now.
+
+- **Each point says how to find out.** The planner writes the check while it knows the goal, before anybody has a reason to make it easy. Who builds runs it, a reviewer looks at what the checks do not show, and QA runs all of them itself.
+- **The check is a turn of its own.** After `WORK_DONE`, and before anything is committed, the same session gets `selfCheck()` from `selfcheck.js`: the list and the owner's decisions word for word, what to look for beside them, and what reviews of that role lately found in this project. It has the work in its conversation, so this is much cheaper than a round. Its answer is added to the report.
+- It happens once for each step, only if a review or test follows, and not for merges, small fixes and work that is checked while it is built. A session that cannot be reached goes on to the review.
+
 ## Plan reviews
 
 - A plan can be checked by a second model before the owner sees it: `src/engine/vet.js`. It is off until the owner picks a **Plan reviewer**, for one plan or as the default for all (`db.checker`, next to `db.planner` for the planner, both under **Settings → Models**). A default counts for every plan where nothing else was chosen, also for those that start by themselves. Without one, the project remembers the pick for milestones (`checker`), so plans that start by themselves use it too. For a single objective it counts only for that one, including plans for later changes.

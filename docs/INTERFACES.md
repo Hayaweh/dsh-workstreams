@@ -299,6 +299,7 @@ A project with `together` (action `together{on}`) runs tests that follow each ot
 
 - A planner gives `"together": true` beside `places`, for one objective or in each entry of `objectives`. It then holds for all testing roles that follow each other. In a suggested team, a step has `"together": true`.
 - While they run, the objective does the first of them. Each other one is an entry in `twins: [{id, twin, index, state, note, live, runs, history}]`, with its own sessions only. `state` is `done` once it has reported.
+- Before a review or test, the session that made the change gets one more message, and its answer is added to its report under `## Self-check`. Its `nudges` have an entry with `why: 'self'`; `said` and `held` keep its report meanwhile. The action `selfcheck{on}` turns it off for a project: `selfcheck: false`.
 - In a project with `pairs` (action `pairs{on}`), a reviewer checks parts while they are built. A planner gives `"gates":[2,5]` beside `done`: the reviewer looks after these points. The action `gates{id,cuts}` changes them before the work starts. The objective keeps `gates: {cuts, list: [{n, at, commit, note, state, found, open}], held, copy, off}`, with the states `ready`, `joined`, `checking`, `passed`, `findings` and `unclear`. While the reviewer works beside the current step, it is `side`, in the form of a twin with `pair: true`. Its session has `copy: true`, the one that builds has `gates: true`, and a message from the reviewer in `mail` has `by`.
 - Whoever counts or shows sessions reads an objective through `facing(o)` in `src/engine/together.js`: it puts the sessions of the twins into `runs`, and `live` is one that runs. `lives` holds all of them, if there are several.
 - Such a run has `apart: true`, `where` (the name of the computer), `half: true` until all have reported, then `joint`, the same number for all that ran together. `aside: {head, files}` is what it changed in the project, kept as `refs/workstreams/aside/<session>`.
@@ -306,7 +307,7 @@ A project with `together` (action `together{on}`) runs tests that follow each ot
 
 ## What counts as done
 
-An objective can have `checklist: {at, by, list}`: up to 15 points of up to 400 characters, written by the `planner`, the `lead` or the `owner`. A milestone has none; its objectives have their own.
+An objective can have `checklist: {at, by, list}`: up to 15 points of up to 500 characters, written by the `planner`, the `lead` or the `owner`. A point can end with ` Check: ` and how to find out whether it holds; the page shows that on a line of its own. A milestone has none; its objectives have their own.
 
 - The planner gives it as `done` in its JSON: at the top level for one objective, in each entry of `objectives` for a milestone. Until the plan of a milestone is approved it is `proposal.objectives[].done`.
 - Action `checklist{id,list}` replaces it, an empty list removes it. It works for planned objectives that are not accepted, and holds from the next step on.
