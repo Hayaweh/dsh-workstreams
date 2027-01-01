@@ -64,4 +64,4 @@ Open a project, then **Project settings**:
   - **Acronym:** the start of new IDs, such as WEB
   - **Remove this project:** your folder and branches stay
 
-Next to it, **Project memory** holds the excerpts of your notes that planners get. You approve every new version.
+Next to it, **Project memory** holds the excerpts of your notes that planners get. You decide once whether they may be used, and they follow your notes from then on.

@@ -69,6 +69,14 @@ try{
   // Continue works with its own model out, and does not change the role
   await act('resume',c,{selection:claude});await ticks();assert.equal(on(c),'astra');assert.deepEqual(get(c).items[1].selection,claude);await act('cancel',c);await ticks();if(get(c).live){S(get(c).live.sid).running=false;log(S(get(c).live.sid),'turn/end',{reason:{kind:'aborted',reason:{kind:'user'}}});await ticks()}
   await act('resume',c,{selection:gpt});await ticks();assert.deepEqual(get(c).items[1].selection,claude,'the fallback that would start anyway');left.anthropic=90;await turn(c,'Good\nWORK_DONE');assert.equal(on(c),'opus')
+  // No model of a step can come back by itself: that is for the owner, not a wait for quota. It goes on with another model, or once the provider is on again
+  const wants=async(goal,item)=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await turn(id,'{}');await act('approve',id,{items:[item],preset:''});await ticks();return id}
+  await app.action({op:'settings',providers:null});left.anthropic=90;left.openai=left.kimi=3
+  const g1=await wants('No way',role('Engineer','workspace edits',gpt,kimi)),g2=await wants('Another way',role('Engineer','workspace edits',gpt));assert.ok(get(g1).thirst);assert.ok(!get(g1).lacks)
+  await app.action({op:'settings',providers:['anthropic']});left.openai=left.kimi=90;ahead+=60000;await ticks()
+  for(const id of [g1,g2]){assert.equal(get(id).state,'queued');assert.match(get(id).note,/astra cannot be used, because its provider is switched off/);assert.ok(get(id).lacks);assert.ok(!get(id).thirst)}
+  await act('remodel',g2,{steps:[{id:g2,index:0,role:'Engineer',selection:claude,fallbacks:[]}]});await ticks();assert.equal(get(g2).state,'running');assert.ok(!get(g2).lacks);await turn(g2,'Done\nWORK_DONE')
+  await app.action({op:'settings',providers:null});ahead+=60000;await ticks();assert.ok(!get(g1).lacks);assert.equal(get(g1).state,'running')
   console.log('PASS waiting, reserves, sessions that were cut off and continuing')
 
   // A reading that is missing for a moment changes nothing. After five minutes it does

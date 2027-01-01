@@ -30,7 +30,7 @@ An update runs the code of the repository it comes from with your rights. Follow
 
 | To | What |
 |---|---|
-| **Your model providers** | What sessions read and write, and the excerpts of your notes you approved |
+| **Your model providers** | What sessions read and write, and the excerpts of your notes, if you allowed them for the project |
 | **Discord**, if connected | Messages, as much as you [allow](Discord.md#what-the-channel-shows) |
 | **Your Git remotes**, if syncing is on | Your commits |
 | **The Workstreams repository** | A check for updates every two minutes, unless you turn it off |

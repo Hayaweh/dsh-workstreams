@@ -91,7 +91,7 @@ try{
     await act('decide',roof,{then:'next',text:'Approved'});await ticks();assert.deepEqual([get(roof).state,get(paint).live.role],['accepted','Engineer']);assert.ok(existsSync(join(get(paint).tree.cwd,'steep.txt')))
     // Asked by an earlier role: the review was told not to ask it again
     put(walls,'walls.txt');await turn(walls,'Built\nOWNER DECISION\nWhite walls?\nWORK_DONE');await turn(walls,'Good\nWORK_DONE');await ticks();assert.deepEqual([get(walls).state,get(walls).asks.done,get(walls).asks.question],['blocked',true,'White walls?'])
-    await act('decide',walls,{then:'retry',text:'Yes'});await ticks();assert.equal(get(walls).live.role,'Reviewer');await turn(walls,'Good\nWORK_DONE');await ticks();assert.equal(get(walls).state,'accepted')
+    await act('decide',walls,{then:'retry',text:'Yes'});await ticks();assert.equal(get(walls).live.role,'Reviewer');assert.match(last(),/What that attempt checked and passed still counts[^]*do not check it again/);await turn(walls,'Good\nWORK_DONE');await ticks();assert.equal(get(walls).state,'accepted')
     // He went on without the review, and a question from before it is still open: the milestone waits for that answer
     put(paint,'paint.txt');await turn(paint,'Painted\nOWNER DECISION\nGloss or matt?\nWORK_DONE');await turn(paint,'No light here\nOWNER DECISION\nGo on without a look?\nBLOCKED');await act('overrule',paint);await ticks()
     assert.deepEqual([get(paint).state,get(paint).open.length,get(m).state],['accepted',1,'running']);assert.match(get(m).note,new RegExp('Answer the open question in '+get(paint).key));const n=get(m).history.length;await ticks();assert.equal(get(m).history.length,n)

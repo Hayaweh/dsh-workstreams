@@ -2,6 +2,19 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.18.1 - 2027-01-01
+
+### Better
+
+- **Clearer choices when a review asks you something.** If your answer means that all is well, choose **Answer & go on** and nobody reviews again. With **Answer & back to** the reviewer looks only at what your answer changes, not at everything once more.
+- **The project memory updates itself.** You decide once per project whether planners may read excerpts of your notes. After that they follow your notes, and planning does not stop for it again. You can still switch them off.
+- **A missing model is shown.** When the provider of a step is switched off or gone, its card moves to **Needs attention** and says **Needs another model**, with a place to choose one. Before, it only said that it waits.
+- **Your decisions reach the notes.** When a session checks its own work, it also makes sure that what you decided is written down where the project keeps its decisions.
+
+### Fixed
+
+- Fixing small faults at the end no longer waits for a model whose provider you have switched off. It uses the model of another step of that round.
+
 ## 0.18.0 - 2027-01-01
 
 ### New

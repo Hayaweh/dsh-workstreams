@@ -85,10 +85,6 @@ export async function scan(p,force=false){
   return {dirs,sources,draft,reads,listings,partial:partial||!!queue.length,at:Date.now()}
 }
 
-// The same excerpts, whatever their order and wherever they stand in their files.
-const plain=s=>(s||'').split(/\n\n(?=[A-Z][a-z]+ · )/).map(x=>x.replace(/^([^\n]*?):\d+(?=\n|$)/,'$1')).sort().join('\n\n')
-export const sameNotes=(a,b)=>plain(a)===plain(b)
-
 export function context(p){
   const parts=o=>p.objectives.filter(x=>x.parent===o.id).map(x=>x.key+' '+x.goal.split('\n')[0].slice(0,80)).join('; ')
   const outcomes=p.objectives.filter(o=>o.state==='accepted'&&!o.parent).sort((a,b)=>(b.acceptedAt||0)-(a.acceptedAt||0)).slice(0,3)

@@ -29,7 +29,7 @@ The planner must reuse a saved team that can do the job. A new team is saved whe
 - What counts as done (`checklist`) is fixed with the plan. The team works by it, the reviews judge by it, and only the owner changes it. The lead can propose lists for work that was planned before.
 - If a finding is the same after two fixes, one more fix would most likely end the same way. An Adviser (`advice` with `turn`) then names other approaches, a small early test and the version to start from. If the finding is still there after that, the owner decides, also when rounds are left. `better` counts as progress. Work without a round limit gets another approach each time.
 - A reviewer may suggest another team. If that names only the author of the work and the reviews that were there already, it is a normal round of changes (`ownTeam` in `core.js`).
-- A question for the owner stops the objective until it is answered.
+- A question for the owner stops the objective until it is answered. When a review asked, its next session is told to keep what was checked already and to look only at what the answer changes. If the answer settles it, the owner goes on without that session (`next`).
 - What a review lets pass is a known gap: findings marked `should` or `idea`, and a `must` if the owner went on despite it. A newer review by the same role replaces its older one. The milestone lists the gaps of all its parts, and a separate objective lists its own.
 - Before the owner gets that list, a Gap checker compares it with the finished work (setting `sift`, on at first): a read-only step marked `sift` with the keys of the gaps, on the model of the reviewer. It runs when a milestone is finished, or when several reports of one objective left gaps, and again only after the work itself changed. It takes gaps off the list, never adds any, and every one keeps its reason in `sifted.drop`. A gap comes back when that reason no longer holds, for example when the objective that covered it is deleted. A report that cannot be read takes nothing off.
 - When only small faults (`should`) are left, a fix round can fix them before the work is finished (`mend.js`; `auto.fix`, off at first, or action `mend` for the gaps he ticked). The rule is the team, not the number: a role that did this work fixes them, and what needs a role that is missing stays on the list. The review names the role (`fixer`), the Gap checker can correct it (`sifted.needs`), and files that belong to one job always need a role with it. The steps carry `mend:{at,keys}`: first the roles that change things, then the reviews of the parts the gaps are from, which look at the fixes only and say what is fixed. By itself this happens once per plan, because reviews nearly always find something new. If nothing was changed, there is no review. Ideas are never fixed by themselves.
@@ -120,6 +120,8 @@ A prompt asked the one who builds to go through what counts as done, and that al
 - [Models and budget](INTERFACES.md#models-and-budget) describes when a session may start.
 - Work that waits for a session stands in one queue for all projects, in the order in which it was approved. An objective keeps its place for its later steps, so what runs is finished before something new begins. The owner can change the order. The top is before the next steps of running objectives too, otherwise it could wait for hours. An item that cannot start keeps its place and lets the next one go. Without quota it moves to the top, see below.
 - Sessions of accepted work are archived. Opening one from the page brings it back, because DSH takes no message in an archived session. It is archived again an hour after its last use, unless it is pinned or still working.
+
+A step whose models cannot come back by themselves, because the owner switched their providers off or their plugin has been gone for five minutes, does not wait for quota. It gets `lacks` and stands under Needs attention, where another model can be chosen. It stays queued, so it also starts by itself once the provider is on again.
 
 ### Pacing
 
@@ -324,7 +326,7 @@ The owner answers on a card, often without having read the report. So a question
 
 ## Project memory
 
-Planners get short excerpts of a project's own notes (`memory.js`): at most two of each kind, the latest first. They leave the computer with the prompt, so the owner approves each new version. The view Project memory compares it with the version he saw last, note by note and by sentence. An excerpt has a fixed length, so text that comes in moves its end. That is said in one line and not shown as a change. When only the order or the line numbers are different, he is not asked. Keeping the older version lasts until the notes change again.
+Planners get short excerpts of a project's own notes (`memory.js`): at most two of each kind, the latest first. They leave the computer with the prompt, so the owner decides once per project whether they may. After that they follow the notes by themselves: asking for every new version stopped planning again and again, while the sessions read the same notes in the project anyway. He can switch the excerpts off or on at any time under Project memory.
 
 ## Talking to a lead
 

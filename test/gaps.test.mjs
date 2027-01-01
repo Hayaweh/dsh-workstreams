@@ -127,6 +127,8 @@ try{
   await turn(q,'Already there\nWORK_DONE');assert.deepEqual([get(q).state,steps(q).length,get(q).gaps.length],['verification',7,4])
   // Left alone by the owner before anything started. A restart keeps that
   left.openai=1;left.anthropic=1;await act('mend',q,{gaps:[key(q,'Bolts')]});assert.deepEqual([get(q).state,!!get(q).live],['queued',false]);app.close();open();await act('unmend',q);assert.deepEqual([get(q).state,steps(q).length,get(q).gaps.length],['verification',7,4]);await assert.rejects(act('unmend',q),/No fixes/);left.openai=90;left.anthropic=90;await ticks()
+  // The provider of the model that did the work was switched off since: the round uses the model of its other step
+  {const maker=get(q).items[0].selection,judge=get(q).items[1].selection;assert.notEqual(maker.provider,judge.provider);const was=app.db.providers;await app.action({op:'settings',providers:[judge.provider]});await act('mend',q,{gaps:[key(q,'Bolts')]});await ticks();assert.deepEqual([get(q).live?.role,get(q).live?.selection.provider],['Engineer',judge.provider]);await app.action({op:'settings',providers:was??null});await turn(q,'Already there\nWORK_DONE');get(q).items.pop();get(q).index=get(q).items.length}
   // --- With testers: only what changed is tested, by one of them in full at most, and not at all if only text changed
   {
     const testers=[...feature,{...feature[1],role:'Far tester',job:'QA',kind:'test',on:''},{...feature[1],role:'QA',job:'QA',kind:'test'}],round=async(goal,file)=>{

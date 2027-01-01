@@ -30,6 +30,7 @@ export function needs(o,q,a,p,may){
     const back=Date.parse(o.dry.back)
     return {key:`${o.id}:quota:${o.dry.at}`,patient:!o.dry.low,head:'Waiting for quota',text:`${o.live.role} was cut off: ${o.live.selection.model} ran out of quota.${back?` It resets <t:${Math.floor(back/1000)}:f>.`:''}\nNothing to do. The same session goes on by itself when there is quota again, and other work can use its place meanwhile.`,color:orange}
   }
+  if(o.state==='queued'&&o.lacks)return {key:`${o.id}:lacks:${o.lacks}`,head:'Needs another model',text:o.note.replace(/^Waiting: /,''),color:orange}
   if(o.state==='staffing'&&a)return {key:`${o.id}:plan:${at}${mark(a)}`,head:'Plan ready to approve',color:orange,...planCard(o,a)}
   if(o.state==='staffing')return {key:`${o.id}:plan:${at}`,head:'Plan ready to approve',text:o.note,color:orange}
   if(o.state==='verification'&&may)return {key:`${o.id}:ready:${at}${mark((o.joined?.head===o.tree?.head?o.joined?.was:o.tree?.head)??'')}`,head:'Ready to accept',color:orange,...resultCard(p,o)}

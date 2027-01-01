@@ -4,6 +4,14 @@ You can leave the teams alone, but you never have to.
 
 When a session has a question, its card moves to **Needs attention**. Open it to see the question with its options, and answer there. You can add files.
 
+When a **review** asks, you choose what your answer means:
+
+| Button | When |
+|---|---|
+| **Answer & go on to …** or **Answer & finish the review** | It is fine. The reviewer does not look again. |
+| **Answer & back to …** | The reviewer still has to check what you wrote. It looks only at that and at what was open. |
+| **Send to …** | Something has to be changed first, then the reviewer looks again. |
+
 If the last step of a piece of work asks, the work is not finished or merged before you answer. **Answer & continue** sends your answer to the role that asked, **Finish as it is** takes the work as it stands. Other objectives of the milestone go on, unless they build on this one.
 
 **Permission requests** show the whole command. An answer counts for that one action only.

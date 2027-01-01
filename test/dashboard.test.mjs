@@ -421,6 +421,8 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
   const sent=[],was=global.fetch,find=label=>render().find(x=>x.type==='button'&&x.children[0]===label),box=()=>render().find(x=>x.props?.['aria-label']==='Your decision')
   const kept={...fail};delete fail.review;Object.assign(fail,{index:0,runs:[{sid:'r',role:'Engineer',index:0,selection,at:1,endedAt:180001,reply:'# Found\n\n| A | B |\n|---|---|\n| **one** | [two](<C:/x y.md>) |\n\n- <b>raw</b>\n\nOWNER DECISION\nRed or blue?\nBLOCKED'}],asks:{sid:'r',role:'Engineer',changes:false,question:'Red or blue?',next:'QA'}})
   global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
+  // A review that asks: first to take the answer as it is, then to have only the answer checked
+  fail.review={sid:'r',role:'Engineer',fixer:'Builder'};assert.ok(find('Answer & go on to QA').props.disabled);assert.ok(find('Answer & back to Engineer').props.disabled);assert.ok(!find('Go on to QA'));assert.equal(find('Answer & go on to QA').props.className,'primary');box().props.onChange({target:{value:'Fine'}});await find('Answer & go on to QA').props.onClick();assert.deepEqual([sent.at(-1).then,sent.at(-1).text],['next','Fine']);delete fail.review;sent.length=0
   assert.equal(seenIn('question'),'Red or blue?');assert.ok(find('Answer & continue').props.disabled);assert.ok(!find('Skip to QA').props.disabled);assert.ok(!find('Run one more round'))
   box().props.onChange({target:{value:'x'.repeat(50001)}});assert.ok(find('Answer & continue').props.disabled);box().props.onChange({target:{value:'Blue'}});await find('Answer & continue').props.onClick()
   const a=sent.find(x=>x.op==='decide');assert.deepEqual([a.then,a.text,a.id],['retry','Blue',fail.id]);assert.equal(box().props.value,'','the box is empty after sending');assert.equal(a.picks,undefined)
@@ -488,20 +490,26 @@ fresh();click('project')
   const says=x=>JSON.stringify(render()).includes(x);assert.ok(says('You approve it before any work starts'));db.projects[1].auto={start:true,plans:true,at:1};assert.ok(!says('You approve it before'));assert.ok(says('approved by itself'));assert.ok(says('starts by itself when it is its turn'));db.projects[1].auto.start=false;assert.ok(says('approved by itself'));assert.ok(says('No model is used'));delete db.projects[1].auto
   press('← Beta');assert.ok(render().some(x=>x.children[0]==='Nothing here yet'));assert.equal(creates(),1)
 }
-{// Project memory: its own tab, what a new version changes, and three ways to decide
-  const part=(k,f,t)=>k+' · '+f+':1\n'+t,long='The site shows recipes. It works on phones. '+'More about it here. '.repeat(20),cut=s=>s.slice(0,320)
-  const p=db.projects.find(x=>x.name==='Beta'),had={...p},dirs={'':{names:['docs/','README.md']},docs:{names:['new.md','old.md','plan.md']}}
-  p.approved=p.reviewed=[part('Overview','README.md',cut(long)),part('Decisions','docs/old.md','Use blue.'),part('Decisions','docs/gone.md','Use pink.'),part('Progress','docs/plan.md','Search is next.')].join('\n\n')
-  p.memory={at:1000,dirs,sources:[{path:'docs/new.md',time:2000}],draft:[part('Overview','README.md',cut(long.replace('phones.','phones and tablets.'))),part('Decisions','docs/new.md','Use **green**.'),part('Progress','docs/plan.md','Search is next.')].join('\n\n')}
-  const all=()=>JSON.stringify(render()),rows=()=>render().filter(x=>x.props?.className==='memo'),row=n=>JSON.stringify(rows().find(x=>JSON.stringify(x.children[0]).includes('"'+n+'"'))),sent=[],was=global.fetch;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>structuredClone(db)}}
+{// A step whose model is switched off: among what needs attention, with a place to choose another one
+  const p=db.projects.find(p=>p.objectives.some(o=>o.state==='queued'&&o.items.length&&!o.milestone))??db.projects[0],o=structuredClone(p.objectives.find(o=>o.items.length&&!o.milestone)),sent=[],was=global.fetch
+  for(const k of ['asks','review','live','aside','parent','input','open','vet'])delete o[k];Object.assign(o,{id:'lack',key:'ZZ-9',goal:'No model',state:'queued',index:0,lacks:1000,note:'Waiting: astra cannot be used, because its provider is switched off.',items:[{...o.items[0],role:'Painter'}],runs:[],history:[{at:1000,state:'queued',note:''}]});p.objectives.push(o)
+  global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>structuredClone(db)}}
+  fresh();click('board');const card=()=>render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('No model'));assert.match(JSON.stringify(card()),/Needs another model/);assert.equal(JSON.stringify(card()).split('cannot be used').length,2,'said once')
+  card().props.onClick();assert.ok(render().some(x=>x.type==='h2'&&x.children.includes('Painter needs another model')));assert.ok(render().find(x=>x.children?.[0]==='Use this model').props.disabled)
+  p.objectives.splice(p.objectives.indexOf(o),1);global.fetch=was
+}
+{// Project memory: its own tab, decided once
+  const part=(k,f,t)=>k+' · '+f+':1\n'+t
+  const p=db.projects.find(x=>x.name==='Beta'),had={...p},dirs={'':{names:['docs/','README.md']},docs:{names:['new.md','plan.md']}}
+  delete p.approved;delete p.reviewed
+  p.memory={at:1000,dirs,sources:[{path:'docs/new.md',time:2000}],draft:[part('Overview','README.md','The site shows recipes.'),part('Decisions','docs/new.md','Use **green**.'),part('Progress','docs/plan.md','Search is next.')].join('\n\n')}
+  const all=()=>JSON.stringify(render()),rows=()=>render().filter(x=>x.props?.className==='memo'),sent=[],was=global.fetch;global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>structuredClone(db)}}
   fresh();click('project');render().find(x=>x.props?.role==='tab'&&x.children[0]==='Work');window.dshWorkstreams.set('project',{v:p.id,base:'""'});state.length=2
-  assert.deepEqual(render().filter(x=>x.props?.role==='tab').map(x=>x.children[0]).slice(0,3),['Work','Project memory','Project settings']);assert.match(all(),/1 new · 1 changed · 2 left out · 1 the same/)
-  press('Open project memory');assert.match(all(),/A new version is ready/);assert.deepEqual(rows().map(x=>x.props.open),[true,true,true,true,false])
-  assert.match(row('new'),/New/);assert.match(row('old'),/still in your project/);assert.match(row('gone'),/no longer at this place/)
-  const lines=render().filter(x=>['plus','minus'].includes(x.props?.className)).map(x=>x.props.className+' '+x.children.join(''));assert.deepEqual(lines,['minus It works on phones.','plus It works on phones and tablets.'],'the end that moved is no change');assert.match(all(),/end of the excerpt moved/)
-  for(const [label,use] of [['Use new version',true],['Keep the older version','keep'],['Use no excerpts',false]]){await render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).use,sent.at(-1).draft],['memory',use,p.memory.draft])}
-  state[0]=db;p.reviewed=p.memory.draft;assert.match(all(),/You kept the older version/);p.approved=p.memory.draft;assert.match(all(),/Planners read 3 excerpts/);assert.equal(rows().length,3);p.approved='';assert.match(all(),/Planners read no excerpts/);assert.ok(render().some(x=>x.children?.[0]==='Use excerpts'))
-  delete p.reviewed;delete p.approved;assert.match(all(),/Check what planners may read/);assert.ok(!render().some(x=>/^Keep/.test(x.children?.[0])));p.memoryError=true;assert.match(all(),/folder cannot be read/);assert.ok(control('Architecture, decisions, constraints and useful paths'))
+  assert.deepEqual(render().filter(x=>x.props?.role==='tab').map(x=>x.children[0]).slice(0,3),['Work','Project memory','Project settings']);assert.match(all(),/You decide this once/)
+  press('Open project memory');assert.match(all(),/Check what planners may read/);assert.deepEqual(rows().map(x=>x.props.open),[true,true,true])
+  for(const [label,use] of [['Use excerpts',true],['Use no excerpts',false]]){await render().find(x=>x.type==='button'&&x.children[0]===label).props.onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).use,sent.at(-1).draft],['memory',use,p.memory.draft])}
+  state[0]=db;p.approved='older';p.reviewed='older';assert.match(all(),/Planners read 3 excerpts/);assert.match(all(),/follow your notes by themselves/);assert.ok(!/needs? you to decide|new version is ready/.test(all()));assert.ok(!rows().some(x=>x.props.open));p.approved='';assert.match(all(),/Planners read no excerpts/);assert.ok(render().some(x=>x.children?.[0]==='Use excerpts'))
+  p.memoryError=true;assert.match(all(),/folder cannot be read/);assert.ok(control('Architecture, decisions, constraints and useful paths'))
   global.fetch=was;for(const k of Object.keys(p))if(!(k in had))delete p[k];Object.assign(p,had)
 }
 fresh();click('project');setup('General')

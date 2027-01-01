@@ -209,7 +209,9 @@ The action `park` with `on` and `now` pauses one project; `rest` on the project 
 
 On a project, `lead` is `{sid, selection, at}` and `direction` is `{text, at}`. `picks` holds, per session that asks, what the page shows with the question: `list` and `rest` (the options), `steps` (`title`, `text`: what the owner has to do first) and `look` (the question speaks of the report, so it is opened).
 
-The action `memory` decides about the excerpts of a project: `use` is `true` for the new version, `"keep"` for the one before and `false` for none, and `draft` is the text he saw. `approved` is what planners read, `reviewed` the last version he decided about, at `decided`.
+The action `memory` decides about the excerpts of a project: `use` is `true` or `false`, and `draft` is the text he saw. `reviewed` is missing until the first decision, made at `decided`. `approved` is what planners read, `''` for nothing; after the decision both follow `memory.draft`.
+
+`lacks` on an objective is the time since when no model of its next step can come back by itself (provider off or gone). Its state stays `queued`. The action `remodel` with another model, or the provider being back, removes it.
 
 `lead.files` are the files the owner sent to it. `leadTalk` with `most` (up to 200) reads the last lines of the chat. `leadSay` with `text`, `files` and `n`, a name for the message, writes to it and answers `{sent:true}`, or `{gone:true}` if DSH no longer has the chat. `leadStop` ends its turn. The action `lead` with a `selection` starts a new chat, and `direction` with a `text` saves it, or deletes it if the text is empty.
 

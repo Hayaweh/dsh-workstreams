@@ -9,7 +9,8 @@ Open the card first. It says why it waits and what you can do.
 | **No model can start work now** | Check your quota source, and under **Settings → Models** which providers are on. |
 | **Nothing new starts: 3 are waiting for you** | Decide at least one of them. This is about automatic starts only. |
 | **To do**, and it stays there | Press **Start**, or turn on [auto-start](Automation.md). |
-| The planner does not begin | Decide about the excerpts under **Project memory**. |
+| The planner does not begin | Decide about the excerpts under **Project memory**, once per project. |
+| **Needs another model** | The provider of this step is off under **Settings → Models**, or its plugin is gone. Open the card and choose another model, or switch the provider on. |
 | **No session can start in** a folder | Windows does not give you full control of the worktree folder. Run the line shown, or choose another folder. |
 
 ## Work stopped
