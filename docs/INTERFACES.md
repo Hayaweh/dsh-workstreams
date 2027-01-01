@@ -199,9 +199,10 @@ The chat in `lead.sid` of a project has the tool `workstreams`. All of its calls
 - `report`: `key`, and `session` for another one than the latest. `from` goes on with a long report.
 - `search`: `text`, words that all occur in one goal, decision or report.
 - `history`: `hours` back, 24 if left out.
+- `gaps`: the known gaps of all finished work with their numbers. With `key` only that one, and what the review said about each. `from` goes on with a long list.
 - `proposals`: what waits for the owner, and what he decided.
 
-Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `edit`, `unplan`, `direction`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs. `files` names files of `lead.files` by path or name, for `add`, `edit` and `message`; the card keeps copies as `{id, name, size}`. An `edit` with `files` alone works until the objective is accepted.
+Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `edit`, `unplan`, `direction`, `done`, `gaps`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs. `files` names files of `lead.files` by path or name, for `add`, `edit` and `message`; the card keeps copies as `{id, name, size}`. An `edit` with `files` alone works until the objective is accepted.
 
 The action `leadModel` with `selection` moves the chat of the lead to another model or effort.
 
@@ -381,6 +382,7 @@ Each finding of a review can have `fixer`: the role that can fix it. A review of
 
 - `gaps` of a finished objective has `by` (a role of the team) or `needs` (a missing role) for each gap.
 - Action `mend{gaps}` starts a fix round for the picked gaps while the work waits to be accepted. Those that need another role are left out.
+- Action `closeGaps{gaps,why?}` takes the picked gaps of finished work off the list (`o.closed`: `{key:{at,why?}}`), and `reopenGaps{gaps}` puts them back. The lead proposes this with the kind `gaps` and `close: [{key, gaps: [numbers], why}]`; the action `card` can name the `gaps` that the owner left ticked.
 - Action `unmend` drops the round before its first session has started.
 - Its steps have `mend:{at,keys}`, the same for all of one round.
 

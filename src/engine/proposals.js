@@ -2,6 +2,7 @@
 // engine does it with the same action, and the same checks, as the button he would press himself.
 import {points,listable} from './rounds.js'
 import {revocable,unstarted} from './unplan.js'
+import {gaps,numbered} from './gaps.js'
 const check=(ok,msg)=>{if(!ok)throw new RangeError(msg)}
 const cut=(s,n)=>s.length>n?s.slice(0,n-1).trimEnd()+'…':s,name=o=>o.key+' '+cut(o.goal.trim().split('\n')[0],90)
 const words=(s,n,what)=>{s=typeof s==='string'?s.trim():'';check(s&&s.length<=n,`Give ${what} with 1 to ${n} characters`);return s}
@@ -21,10 +22,16 @@ function picked(p,list,old){
 }
 const refs=(p,x)=>(x.after||[]).filter(r=>r[0]==='#'||find(p,r)),called=(p,x)=>and(refs(p,x).map(r=>r[0]==='#'?r:find(p,r).key))
 
+/** The gaps of a card that are still on the list of their finished work. */
+export function closable(p,x){
+  const open=new Map([...new Set(x.gaps.map(g=>g.id))].map(id=>{const o=find(p,id);return [id,new Set(o&&['verification','accepted'].includes(o.state)?gaps(p,o).filter(g=>!g.in).map(g=>g.key):[])]}))
+  return x.gaps.filter(g=>open.get(g.id).has(g.gap))
+}
 /** Why a proposal cannot be carried out as the board is now, or nothing. */
 export function hindered(p,x){
   const o=x.id&&find(p,x.id);if(x.id&&!o)return 'This objective was deleted.'
   if(x.kind==='done')return x.lists.some(y=>{const o=find(p,y.id);return o&&listable(o)})?undefined:'This work is finished or deleted.'
+  if(x.kind==='gaps')return closable(p,x).length?undefined:'These gaps are off the list already.'
   if(x.kind==='message')return !o.live||x.sid&&o.live.sid!==x.sid||o.state==='stopping'?(x.sid?'The session it was meant for has ended.':'No session works on '+o.key+' now.'):undefined
   if(x.kind==='order')return !queued(o)?o.key+' is not in the queue.':x.top||queued(find(p,x.before??x.behind))?undefined:'The objective it should be next to is not in the queue.'
   if(x.kind==='next')return o.state!=='backlog'?o.key+' has started already.':p.auto?.start&&(p.auto.plans||o.ready)?undefined:'This project does not start '+o.key+' by itself, so nothing can come next. The owner starts it with a plan.'
@@ -53,6 +60,15 @@ export function suggest(p,a,now=Date.now(),keep=list=>list){
     x.lists=a.lists.map(y=>{const o=at(y?.key,'lists');check(listable(o),o.key+(o.milestone?' is a milestone: name its objectives, or leave it to its planner.':o.state==='accepted'?' is finished.':' has no plan yet. Its planner writes the list.'));const done=points(y.done);check(done.length,'Give the points for '+o.key+' in "done"');return {id:o.id,done}})
     check(new Set(x.lists.map(y=>y.id)).size===x.lists.length,'Name each objective once')
   }
+  else if(a.kind==='gaps'){
+    check(Array.isArray(a.close)&&a.close.length&&a.close.length<=100,'Give "close" with 1 to 100 entries');const seen=new Map();x.gaps=[]
+    for(const y of a.close){
+      let o=at(y?.key,'close');if(o.parent)o=find(p,o.parent);check(['verification','accepted'].includes(o.state),o.key+' is not finished, so it has no list of known gaps yet')
+      const why=words(y.why,400,'"why" for the gaps of '+o.key),list=numbered(p,o);check(Array.isArray(y.gaps)&&y.gaps.length,'Give the numbers of the gaps of '+o.key+' in "gaps"')
+      for(const n of y.gaps){const g=list.find(g=>g.n===n);check(g,o.key+' has no gap '+n+' on its list. Read the numbers with the operation gaps.');if(!seen.has(g.key)){seen.set(g.key,1);x.gaps.push({id:o.id,gap:g.key,why})}}
+    }
+    check(x.gaps.length<=300,'Close at most 300 gaps with one card')
+  }
   else if(a.kind==='direction')x.text=words(a.text,12000,'"text", the whole new direction,')
   else{
     check(['message','order','next','after','edit','unplan','pause','resume','drop'].includes(a.kind),'Unknown kind')
@@ -70,7 +86,7 @@ export function suggest(p,a,now=Date.now(),keep=list=>list){
   check(!only(x)||x.files,'Nothing would change')
   // A card can wait for another card, so that alone does not stop it.
   const no=hindered(p,x.after?{...x,after:x.after.filter(r=>r[0]!=='#')}:x);check(!no,no)
-  const same=x.kind!=='add'&&x.kind!=='message'&&opens(p).find(y=>y!==old&&y.kind===x.kind&&(x.lists?y.lists.some(z=>x.lists.some(w=>w.id===z.id)):y.id===x.id));check(!same,same&&`Proposal #${same.n} is about the same. Replace it with "replaces".`)
+  const same=x.kind!=='add'&&x.kind!=='message'&&opens(p).find(y=>y!==old&&y.kind===x.kind&&(x.gaps?y.gaps.some(z=>x.gaps.some(w=>w.gap===z.gap)):x.lists?y.lists.some(z=>x.lists.some(w=>w.id===z.id)):y.id===x.id));check(!same,same&&`Proposal #${same.n} is about the same. Replace it with "replaces".`)
   check(opens(p).length-(old?1:0)<12,'12 proposals wait already. The owner should decide on those first, or you withdraw some.')
   if(x.files)x.files=keep(x.files)
   // The owner sees what he asked for, and what became different.
@@ -101,16 +117,17 @@ export function carry(p,x,a){
   if(x.kind==='drop'){check(bare(find(p,x.id)),'Open it and delete it there, so that you see what would be lost');return {op:'delete',id:x.id,keep:true}}
   return {op:{next:'first',unplan:'unplan',pause:'pause',resume:'resume'}[x.kind],id:x.id}
 }
+const several=(p,x)=>[...new Set(x.gaps.map(g=>g.id))].map(id=>find(p,id))
 /** In a few words, what is done. */
 export function head(p,x){
   const o=x.id&&find(p,x.id),k=o?name(o):'a deleted objective',by=id=>find(p,id)?.key??'a deleted objective'
-  return {add:()=>`Add ${x.milestone?'a milestone':'an objective'}: ${cut((x.goal||'').split('\n')[0],90)}`,direction:()=>'Change the direction',done:()=>x.lists.length===1?`Say what counts as done for ${find(p,x.lists[0].id)?name(find(p,x.lists[0].id)):'a deleted objective'}`:`Say what counts as done for ${x.lists.length} objectives`,message:()=>`Send a message to ${x.role} of ${k}`,order:()=>`Move ${k} ${x.top?'to the top of the queue':(x.before?'before ':'behind ')+by(x.before??x.behind)+' in the queue'}`,
+  return {add:()=>`Add ${x.milestone?'a milestone':'an objective'}: ${cut((x.goal||'').split('\n')[0],90)}`,direction:()=>'Change the direction',done:()=>x.lists.length===1?`Say what counts as done for ${find(p,x.lists[0].id)?name(find(p,x.lists[0].id)):'a deleted objective'}`:`Say what counts as done for ${x.lists.length} objectives`,gaps:()=>{const l=several(p,x),n=x.gaps.length;return `Close ${n===1?'a known gap':n+' known gaps'} of ${l.length===1?l[0]?name(l[0]):'a deleted objective':l.length<4?and(l.map(o=>o?.key??'a deleted objective')):l.length+' objectives'}`},message:()=>`Send a message to ${x.role} of ${k}`,order:()=>`Move ${k} ${x.top?'to the top of the queue':(x.before?'before ':'behind ')+by(x.before??x.behind)+' in the queue'}`,
     after:()=>called(p,x)?`Let ${k} wait for ${called(p,x)}`:`Let ${k} wait for nothing`,edit:()=>{if(only(x))return `Attach ${x.files.length===1?'a file':x.files.length+' files'} to ${k}`;const kind=x.milestone===undefined?'':x.milestone?'a milestone':'one objective';return x.goal===x.was?`Make ${k} ${kind}`:`Change what ${k} should do`+(kind&&', and make it '+kind)},next:()=>'Do next: '+k,unplan:()=>o&&revocable(p,o)==='rest'?`Plan the objectives of ${k} again that have not started`:'Take back the plan of '+k,pause:()=>'Pause '+k,resume:()=>'Go on with '+k,drop:()=>'Give up '+k}[x.kind]()
 }
 // What happens then, as far as the first line does not say it.
 function effect(p,x){
   const o=x.id&&find(p,x.id);if(x.id&&!o)return ''
-  return {add:()=>(p.auto?.start&&p.auto.plans?'It goes to the backlog, and starts by itself when it is its turn':'It goes to the backlog. Nothing starts before you plan it')+(called(p,x)?`. It waits for ${called(p,x)}.`:'.'),direction:()=>'Planners, plan reviewers and roles that are told to follow it get the new text from their next session on. Green lines are new, red ones go.',done:()=>'From the next step on, the team works by these points and its reviews judge by them. Goals and assignments stay as they are, and a session that works now keeps its text.',message:()=>'The session gets it with its next step, as a message from you. Later steps know it too.',
+  return {add:()=>(p.auto?.start&&p.auto.plans?'It goes to the backlog, and starts by itself when it is its turn':'It goes to the backlog. Nothing starts before you plan it')+(called(p,x)?`. It waits for ${called(p,x)}.`:'.'),direction:()=>'Planners, plan reviewers and roles that are told to follow it get the new text from their next session on. Green lines are new, red ones go.',done:()=>'From the next step on, the team works by these points and its reviews judge by them. Goals and assignments stay as they are, and a session that works now keeps its text.',gaps:()=>'They come off the lists of known gaps, and nothing is made for them. Untick what should stay. Each one can be put back in its objective.',message:()=>'The session gets it with its next step, as a message from you. Later steps know it too.',
     order:()=>x.top?'It gets the next free session, before the work of other projects too.':'',after:()=>called(p,x)?'It cannot start before that is accepted.':'It can start at any time.',next:()=>'It starts before the rest of the backlog.',edit:()=>only(x)?'Its text and its other files stay.'+(o.state==='backlog'&&!o.ready?'':o.milestone?' Only its planner opens them, when you ask for changes.':' Every step that starts from now on can open them.'):x.goal===x.was?'Its text stays as it is.':'Its ID, its files and what it waits for stay. Green lines are new, red ones go.',
     unplan:()=>revocable(p,o)==='rest'?`This is about ${and(unstarted(p,o).map(y=>y.key))}. Each gets a new plan when it is its turn. What they should do and their order stay.`:(o.milestone&&parts(p,o).length?`Its ${parts(p,o).length} objectives are removed, none has started. `:'')+'It goes back to the backlog with its text and files. There you can change it and request a new plan.',
     pause:()=>o.live?'Its session finishes this step first.':o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'It keeps everything that was done.',resume:()=>o.still?'What was stopped goes on where it was.':o.live?'Its session just goes on after this step.':'It goes back to the queue, on the model it had.',
@@ -119,7 +136,7 @@ function effect(p,x){
 /** For the page: every open proposal, and what became of the last ones. */
 export function shown(p,now=Date.now()){
   const closed=(p.cards||[]).filter(x=>['done','refused'].includes(x.state)&&x.done>now-864e5).sort((a,b)=>b.done-a.done).slice(0,5)
-  return [...opens(p).map(x=>{const {sid,role,after,before,behind,top,wish:w,lists,...y}=x,no=hindered(p,x),o=x.id&&find(p,x.id);return {...y,...(lists?{lists:lists.map(z=>{const o=find(p,z.id);return {...z,key:o?.key??'',name:o?o.goal.trim().split('\n')[0].slice(0,120):'Deleted',...(o?.checklist?{was:o.checklist.list}:{}),...(o&&listable(o)?{}:{gone:true})}})}:{}),head:head(p,x),what:effect(p,x),...(w?{wish:{text:w.text,at:w.at,...(w.back?{back:w.back,reply:w.reply,failed:w.failed}:{})}}:{}),...(no?{no}:{}),...(o?{key:o.key}:{}),...(x.kind==='drop'&&o&&!bare(o)?{open:true}:{})}}),
+  return [...opens(p).map(x=>{const {sid,role,after,before,behind,top,wish:w,lists,gaps:shut,...y}=x,no=hindered(p,x),o=x.id&&find(p,x.id);return {...y,...(lists?{lists:lists.map(z=>{const o=find(p,z.id);return {...z,key:o?.key??'',name:o?o.goal.trim().split('\n')[0].slice(0,120):'Deleted',...(o?.checklist?{was:o.checklist.list}:{}),...(o&&listable(o)?{}:{gone:true})}})}:{}),...(shut?{gaps:several(p,x).filter(Boolean).map(o=>{const all=new Map(gaps(p,o,true).map(g=>[g.key,g])),on=new Set(closable(p,x).map(g=>g.gap));return {id:o.id,key:o.key,name:o.goal.trim().split('\n')[0].slice(0,120),list:shut.filter(g=>g.id===o.id).map(g=>{const f=all.get(g.gap);return {gap:g.gap,why:g.why,title:f?.title??'A gap that is not there any more',severity:f?.severity,where:f?.where,...(on.has(g.gap)?{}:{gone:true})}})}})}:{}),head:head(p,x),what:effect(p,x),...(w?{wish:{text:w.text,at:w.at,...(w.back?{back:w.back,reply:w.reply,failed:w.failed}:{})}}:{}),...(no?{no}:{}),...(o?{key:o.key}:{}),...(x.kind==='drop'&&o&&!bare(o)?{open:true}:{})}}),
     ...closed.map(({n,state,done,id,result})=>({n,state,done,...(id&&find(p,id)?{id,key:find(p,id).key}:{}),result:result||'Turned down'}))]
 }
 /** For the lead: what waits, and what the owner said about the last ones. */

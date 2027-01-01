@@ -90,6 +90,14 @@ try{
   // Later, from the accepted work. What has an objective cannot be picked twice, until that is deleted
   await assert.rejects(act('gaps',a,{gaps:[drips]}),/changed/);await act('gaps',a,{gaps:[dull,gold]});assert.equal(mended().length,2);assert.match(mended()[0].goal,/^Fix 2 known gaps/);await act('gaps',a,{gaps:[]});assert.equal(mended().length,2)
   await act('preview',fix.id);await act('delete',fix.id);assert.deepEqual(get(a).gaps[0],{key:drips})
+  // Closed by the owner: off the list, nothing is made for it, and each can be put back. The lead proposes the same as a card, and he leaves out what should stay
+  {const keys=()=>(get(a).gaps||[]).map(g=>g.key),had=keys(),n=mended().length,number=k=>gaps(P(),get(a),true).findIndex(g=>g.key===k)+1;await assert.rejects(act('closeGaps',a,{gaps:[]}),/Choose/);await assert.rejects(act('closeGaps',a,{gaps:['x']}),/changed/);await act('closeGaps',a,{gaps:[drips]})
+    assert.ok(!keys().includes(drips)&&keys().length===had.length-1);assert.equal(mended().length,n);app.close();open();assert.ok(!keys().includes(drips),'it stays closed');await act('reopenGaps',a,{gaps:[drips]});assert.deepEqual(keys(),had);assert.equal(get(a).closed,undefined);await assert.rejects(act('reopenGaps',a,{gaps:[drips]}),/already/)
+    await act('delete',mended()[0].id,{}).catch(()=>{});for(const x of mended()){await act('preview',x.id);await act('delete',x.id)}assert.equal(get(a).gaps.filter(g=>!g.in).length,3)
+    const key=get(a).key,say=close=>app.suggest(P().id,{kind:'gaps',why:'They are overtaken.',close});assert.throws(()=>say([{key,gaps:[99],why:'x'}]),/has no gap 99/);assert.throws(()=>say([{key:mended()[0]?.key??by('Older idea').key,gaps:[1],why:'x'}]),/not finished/);assert.throws(()=>say([{key,gaps:[1]}]),/"why"/)
+    assert.match(say([{key,gaps:[number(drips)],why:'Repainted since'},{key,gaps:[number(dull),number(gold)],why:'Not worth it'}]),/Close 3 known gaps of/);assert.throws(()=>say([{key,gaps:[1],why:'x'}]),/is about the same/);const card=P().cards.at(-1)
+    await act('closeGaps',a,{gaps:[dull]});await act('card',null,{n:card.n,yes:true,gaps:[drips,dull]});assert.deepEqual(keys(),[gold]);assert.deepEqual([get(a).closed[drips].why,get(a).closed[dull].why],['Repainted since',undefined]);assert.match(card.result,/^Closed a known gap of/);assert.equal(card.edited,true)
+    await act('reopenGaps',a,{gaps:[drips,dull]});await act('backlog',null,{goal:'Later'})}
   console.log('PASS picked gaps become one objective in the backlog')
 
   // --- A milestone collects the gaps of its parts. Accepted without the list in view, it says so

@@ -281,6 +281,8 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   function learn(){let any=false;for(const m of list()){const h=lines.get(m.id)?.hello;if(h&&lasting(m.facts)!==lasting(h.facts)){m.facts=h.facts;any=true}}if(any)save()}
   changed=()=>{if(!closed)learn()}
   const about=s=>ctx.llm.resolveModelInfo(s.provider,s.model,AbortSignal.timeout(15000))
+  // A session may have put a tool into the folder. The other computers look for that by themselves too.
+  const tooled=setInterval(()=>{kit.refresh().catch?.(()=>{})},every*10);tooled.unref?.()
   let round=0;const timer=setInterval(()=>{
     room(place()).then(x=>{if(mine)mine={...mine,...x}})
     spread().catch(()=>{});if(round%5===4){study();for(const {p,o} of steps())if(o.live?.host||o.runs.at(-1)?.void)mark(p,o)}if(++round%10===0)for(const {o} of steps())if(o.live?.host&&!old(lines.get(o.live.host))&&lines.get(o.live.host)?.hello)log(o.live.host,o.live.sid)
@@ -437,7 +439,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       await soon(steps().filter(({o})=>o.runs.at(-1)?.host===m.id&&o.runs.at(-1).void).map(({p,o})=>mark(p,o)));if(!find(m.id))return
       delete keys[m.id];await secrets.set(JSON.stringify(keys));db().machines=list().filter(x=>x!==m);for(const p of [db(),...db().projects])if(p.rules)p.rules=p.rules.map(r=>r.words?r:{...r,on:r.on.filter(x=>x!==m.id)}).filter(r=>r.words||r.kind==='any'||r.on.length);lines.get(m.id)?.line.close();save();if(!list().length&&!pairs.size)stop()
     },
-    close(){closed=true;clearInterval(timer);stop();for(const l of lines.values())l.line.close()}
+    close(){closed=true;clearInterval(timer);clearInterval(tooled);stop();for(const l of lines.values())l.line.close()}
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */

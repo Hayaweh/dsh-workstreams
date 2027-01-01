@@ -52,6 +52,8 @@ What a review lets pass is not lost. You get it as a list when the work is finis
 
 - **Fix gaps now:** the same team fixes what it is able to, and the reviews check it.
 - **Accept:** the gaps you ticked become one objective in the backlog.
+- **Close:** the gaps you ticked come off the list, and nothing is made for them. This also works long after the work was accepted. **Put it back** is under **Taken off the list**.
+- **Ask the lead to clean up:** it compares the gaps of all finished work with the project as it is now, and proposes which ones to close, with a reason for each.
 - Before you see the list, one session removes what is already fixed or named twice. You can turn this off under **Settings → Work**.
 
 To have small faults fixed without asking, see [Automation](Automation.md).

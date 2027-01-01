@@ -14,7 +14,7 @@ import {joined,looksAgain,parted,selfCheck} from './selfcheck.js'
 import {purse} from '../quota/paid.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
 import {clip,handover,opening,said} from './handover.js'
-import {suggest,wished,pending as awaited,settle as decided,hindered,carry,head as cardHead} from './proposals.js'
+import {suggest,wished,pending as awaited,settle as decided,hindered,carry,head as cardHead,closable} from './proposals.js'
 import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fixPrompt,answerForm} from './vet.js'
 import {aids,aidStep} from './aids.js'
 import {plain as bare,player,sonic,listens,hearingNote,hearers} from './hearing.js'
@@ -972,6 +972,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         for(const y of put)await action({op:'checklist',project:p.id,id:y.o.id,orev:y.o.rev||0,by:'lead',list:y.list})
         decided(p,x,'done',{result:`Said what counts as done for ${put.map(y=>y.o.key).join(', ')}`,...(own&&put.some(y=>y.list.join('\n')!==x.lists.find(z=>z.id===y.o.id).done.join('\n'))?{edited:true}:{})});return commit()
       }
+      if(x.kind==='gaps'){
+        const open=closable(p,x),pick=Array.isArray(a.gaps)?open.filter(g=>a.gaps.includes(g.gap)):open;check(pick.length,'Tick at least one gap')
+        const head=cardHead(p,{...x,gaps:pick});for(const id of new Set(pick.map(g=>g.id))){const own=pick.filter(g=>g.id===id);await action({op:'closeGaps',project:p.id,id,orev:p.objectives.find(o=>o.id===id).rev||0,gaps:own.map(g=>g.gap),why:Object.fromEntries(own.map(g=>[g.gap,g.why]))})}
+        decided(p,x,'done',{result:head.replace(/^Close/,'Closed'),...(pick.length<open.length?{edited:true}:{})});return commit()
+      }
       const o=p.objectives.find(o=>o.id===x.id),said=cardHead(p,x),edited=['goal','text'].some(k=>a[k]!==undefined&&a[k].trim()!==x[k])||x.kind==='add'&&a.milestone!==undefined&&a.milestone!==!!x.milestone
       let next=carry(p,x,a);const go=y=>action({...y,project:p.id,prev:p.rev,orev:o?.rev||0})
       if(next.op==='resume')next=o.live?{op:'unpause',id:o.id}:o.milestone&&o.index>=0&&!o.items[o.index]?{op:'continue',id:o.id}:{...next,selection:nextUp(o)?.selection??o.planner}
@@ -1401,6 +1406,16 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='gaps'){
       check(o.state==='accepted'&&!o.parent,'Action no longer available');const list=pickGaps(p,o,a.gaps);delete o.unsifted
       return list.length?mendLater(p,o,list):commit()
+    }
+    // Not worth fixing, or not true any more: off the list for good, and nothing is made for it. why: the reason of the lead, by key.
+    if(a.op==='closeGaps'){
+      check(['verification','accepted'].includes(o.state)&&!o.parent,'Action no longer available');const list=pickGaps(p,o,a.gaps),at=Date.now();check(list.length,'Choose which gaps to close')
+      o.closed={...o.closed,...Object.fromEntries(list.map(g=>[g.key,{at,...(a.why?.[g.key]?{why:String(a.why[g.key]).slice(0,400)}:{})}]))};if(!worth(gaps(p,o)).length)delete o.unsifted
+      o.rev=(o.rev||0)+1;return commit()
+    }
+    if(a.op==='reopenGaps'){
+      check(Array.isArray(a.gaps)&&a.gaps.length&&a.gaps.every(k=>o.closed&&Object.hasOwn(o.closed,k)),'This gap is on the list already');for(const k of a.gaps)delete o.closed[k]
+      if(!Object.keys(o.closed).length)delete o.closed;o.rev=(o.rev||0)+1;return commit()
     }
     // Changes to finished work, before it is accepted. Everything that was done stays.
     if(a.op==='revise'){

@@ -2,6 +2,17 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.25.0 - 2027-01-01
+
+### New
+
+- **Close known gaps that do not matter any more.** In finished work, tick them and press **Close**. They come off the list and nothing is made for them. Under **Taken off the list** you can put each one back.
+- **The lead can clean up for you.** Ask it to go through the known gaps. It reads those of all finished work, compares them with the project as it is now, and proposes one card with a reason for each gap. Untick what should stay, then press **Close**.
+
+### Fixed
+
+- Your main computer now notices a new tool in the folder `tools` within ten minutes, as the other computers do. Before, it took a restart or **Check again**.
+
 ## 0.24.0 - 2027-01-01
 
 ### New

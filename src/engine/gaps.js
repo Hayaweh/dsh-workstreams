@@ -20,10 +20,13 @@ export function gaps(p,o,all=false){
     if(old){if(!old.in&&made.has(g.key))old.in=made.get(g.key);continue}
     seen.set(name,{...g,...(made.has(g.key)?{in:made.get(g.key)}:{})})
   }
-  const list=[...seen.values()],drop=o.sifted?.drop
+  const list=[...seen.values()],drop=o.sifted?.drop,shut=o.closed
   // Off the list only while the reason holds: the line that stays, or the objective that covers it, still exists.
-  return all||!drop?list:list.filter(g=>{const d=drop[g.key];return !d||d.same&&!list.some(x=>x.key===d.same)||d.in&&!p.objectives.some(x=>x.id===d.in)})
+  // What the owner closed stays closed until he puts it back.
+  return all||!drop&&!shut?list:list.filter(g=>{if(shut?.[g.key])return false;const d=drop?.[g.key];return !d||d.same&&!list.some(x=>x.key===d.same)||d.in&&!p.objectives.some(x=>x.id===d.in)})
 }
+/** The gaps that are left, each with a number. It counts those off the list too, so it stays the same when one is closed. */
+export const numbered=(p,o)=>{const n=new Map(gaps(p,o,true).map((g,i)=>[g.key,i+1]));return gaps(p,o).filter(g=>!g.in).map(g=>({...g,n:n.get(g.key)}))}
 /** What is picked unless the owner says otherwise: faults, not ideas. */
 export const worth=list=>list.filter(g=>!g.in&&g.severity!=='idea').map(g=>g.key)
 /** The goal of the objective that fixes them. */
