@@ -13,7 +13,7 @@ What each version brings, newest first. Workstreams shows these points after an 
 ### Fixed
 
 - **The answers to a question stand below each other in wide windows too.** They were in two columns, and the note that you can choose more than one pushed them out of line.
-- **Settings use the whole width of a wide window.** They were squeezed into the left half.
+- **Settings have more room in a wide window.** They were squeezed into the left half.
 
 ## 0.18.1 - 2027-01-01
 

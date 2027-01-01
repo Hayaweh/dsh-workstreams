@@ -138,7 +138,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   @container(min-width:700px){.wsb .planGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:0 16px;align-items:start}}
   @container(min-width:1400px){
     .wsb.wsb .asks2{margin:0;font-size:12.5px;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);border-color:color-mix(in srgb,#dd962f 60%,transparent);background:color-mix(in srgb,#dd962f 13%,var(--surface))}
-    .wsb .spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;align-items:start}.wsb .spread>:is(h2,aside,.empty,.total){grid-column:1/-1}}
+    .wsb .spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;align-items:start}.wsb .spread>:is(h2,aside,.empty,.total){grid-column:1/-1}.wsb .options>.settings{max-width:1400px}}
   `
   const timeCSS=`
   .wsb .tlBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:14px 0 10px}.wsb .tlBar strong{margin-right:auto;font-size:14px;font-variant-numeric:tabular-nums}.wsb .tlBar button{margin:0;padding:6px 11px;font-size:13px}.wsb .tlBar button.on{border-color:#568ee9}
