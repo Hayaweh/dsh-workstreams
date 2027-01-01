@@ -1,5 +1,5 @@
 import {randomUUID as uid} from 'node:crypto'
-import {mkdirSync,writeFileSync,readdirSync,statSync,rmSync} from 'node:fs'
+import {copyFileSync,mkdirSync,writeFileSync,readdirSync,statSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 
 // Files the owner gives to an objective, and goals that are too long for a prompt. They stay on this computer, next to the
@@ -28,6 +28,8 @@ export function shelf(dir){
       })
     },
     path:x=>join(at(x.id),x.name),
+    // Work that gets a file of the lead has its own copy, so deleting one leaves the other.
+    copy(x){const id=uid();mkdirSync(at(id),{recursive:true,mode:0o700});copyFileSync(join(at(x.id),x.name),join(at(id),x.name));return {...x,id}},
     // Tools show only part of a very long line, so lines are kept short. No word is lost.
     text:(id,text)=>put(id,'description.txt',text.split('\n').map(l=>l.length>160?l.replace(/(.{1,160})(\s+|$)/g,'$1\n').trimEnd():l).join('\n')+'\n'),
     drop(ids){for(const id of ids)try{rmSync(at(id),{recursive:true,force:true})}catch{ /* Open in another program. sweep() removes it later. */ }},

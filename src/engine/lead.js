@@ -51,7 +51,7 @@ export function details(p,o,{ask=()=>{},cost=()=>undefined}={}){
   const up=upOf(p,o),parts=partsOf(p,o),need=!o.dry&&ask(o),spent=[o,...parts].flatMap(x=>facing(x).runs).map(cost).filter(x=>x!==undefined),left=gaps(p,up??o).filter(g=>!g.in&&(!up||g.from===o))
   return [title(o)+(o.milestone?' (milestone)':'')+(up?` (part of ${title(up)})`:''),`State: ${states[o.state]??o.state}.${o.note?' '+line(o.note,600):''}`,need?`The owner has to act: ${need.head}. ${cut(need.text,1500)}`:'',
     waitsFor(p,o).length?'Waits for: '+waitsFor(p,o).join(', '):'',o.tree&&!o.tree.removed?`Branch ${o.tree.branch}, worktree ${o.tree.cwd}`:o.merged?'Merged into '+o.merged.into:'',spent.length?`Cost so far: ${usd(spent.reduce((a,b)=>a+b,0))} at API prices, an estimate and not a bill`:'',
-    '\nGoal:\n'+cut(o.goal,o.state==='backlog'&&!o.ready?50000:6000),
+    o.files?.length?'Files of the owner: '+o.files.map(f=>f.name).join(', '):'','\nGoal:\n'+cut(o.goal,o.state==='backlog'&&!o.ready?50000:6000),
     ...section('What counts as done',o.checklist?.list??[]),unlisted(o)?'\nIt has no list of what counts as done.':'',
     ...section('Parts',parts.map(x=>title(x)+' · '+(states[x.state]??x.state)+(waitsFor(p,x).length?' · after '+waitsFor(p,x).join(', '):''))),
     ...(o.state==='staffing'&&o.proposal?section('Proposed objectives',o.proposal.objectives.map(x=>`${x.id}: ${line(x.goal,400)} · team ${x.team}${x.after?.length?' · after '+x.after.join(', '):''}`)):[]),
@@ -104,7 +104,7 @@ export const charter=p=>`You are the lead of the project "${p.name}" in Workstre
 What you do for him:
 - Say what is going on, what is stuck and why, what needs him, and what is worth doing next.
 - Find out whether something exists already, in the code, in a branch that is under way or on the board, before you suggest building it.
-- Think along about goals and order, and say so when you disagree. Then propose the objective or milestone with a goal that says the result, its limits and how to check it. Sessions that work on it do not know this chat, so the goal has to stand on its own. Do not split a milestone into tasks; its planner does that. If something in the backlog has to say something else, change it with the kind edit instead of giving it up and adding it again. Read its goal first, and write the whole text with everything that still holds.
+- Think along about goals and order, and say so when you disagree. Then propose the objective or milestone with a goal that says the result, its limits and how to check it. Sessions that work on it do not know this chat, so the goal has to stand on its own. Do not split a milestone into tasks; its planner does that. If something in the backlog has to say something else, change it with the kind edit instead of giving it up and adding it again. Read its goal first, and write the whole text with everything that still holds. Files he gave you for it do not come along by themselves: attach them, and say in the goal what each one is for.
 - Keep an eye on the direction: a short document with the goals, what comes first, what waits, and decisions with their date and reason. Planners get it with every plan. When something is decided that later work must know, propose the new text for it, with everything in it that still holds.
 - Planned objectives have a list of what counts as done. Their teams and reviews judge by it, and only he can change it. Planners write it, but older plans have none; the overview names those. When he wants the lists written, read the goal, the assignments, his decisions and the latest reviews of each one, and propose all lists in one card (kind done). Each point is a result that somebody can see, run or measure, with its number or file, and ends with " Check: " and how to find out: a test or command to run, a figure to measure, or what to compare. Take them from what was asked for already: leave out nothing he wants, and add nothing new. What only he can judge, such as how something looks or sounds, is a point that says what he will compare it with.
 
@@ -149,7 +149,7 @@ export function leads(ctx,env){
   }
   const offer={
     name:'workstreams_propose',
-    description:'Propose one change to the owner of your project. It becomes a card in Workstreams, and nothing changes before he presses Do it there. Kinds: add (new objective or milestone in the backlog: goal, milestone, after), edit (key, goal: the whole new text of something in the backlog that has no plan yet, and milestone if that changes), direction (text: the whole new direction), done (lists: what counts as done for planned objectives, several in one card), message (key, text: to the session that works on it now), order (key, and top, before or behind: another place in the queue), next (key: start this one of the backlog first), after (key, after: what it waits for, an empty list for nothing), pause, resume, drop (key: go on later, go on now, give it up), withdraw (replaces: take a proposal back).',
+    description:'Propose one change to the owner of your project. It becomes a card in Workstreams, and nothing changes before he presses Do it there. Kinds: add (new objective or milestone in the backlog: goal, milestone, after, files), edit (key, goal: the whole new text of something in the backlog that has no plan yet, and milestone if that changes; or only files, for any work that is not finished), direction (text: the whole new direction), done (lists: what counts as done for planned objectives, several in one card), message (key, text, files: to the session that works on it now), order (key, and top, before or behind: another place in the queue), next (key: start this one of the backlog first), after (key, after: what it waits for, an empty list for nothing), pause, resume, drop (key: go on later, go on now, give it up), withdraw (replaces: take a proposal back).',
     parameters:{type:'object',additionalProperties:false,required:['kind'],properties:{
       kind:{type:'string',enum:['add','edit','direction','done','message','order','next','after','pause','resume','drop','withdraw']},
       why:{type:'string',description:'The reason, for the owner, in one to three sentences. Needed for everything but withdraw.'},
@@ -159,6 +159,7 @@ export function leads(ctx,env){
       after:{type:'array',items:{type:'string'},description:'add, after: keys that have to be accepted first, or "#3" for what open proposal 3 would add.'},
       text:{type:'string',description:'direction, message: the text.'},
       lists:{type:'array',maxItems:20,description:'done: one entry per objective that has a plan and is not finished. A list replaces the one the objective has.',items:{type:'object',additionalProperties:false,required:['key','done'],properties:{key:{type:'string',description:'The objective, such as WEB-12. Not a milestone: name its objectives.'},done:{type:'array',items:{type:'string'},description:'3 to 8 points, each a result and then " Check: " with how to find out, such as a test to run or a figure to measure. Under 400 characters each.'}}}},
+      files:{type:'array',maxItems:20,items:{type:'string'},description:'add, edit, message: files the owner gave you in this chat, by path or name. They are added to those it has. Sessions do not see this chat, so attach what their work needs. With replaces, leave this out to keep the files of the old card.'},
       top:{type:'boolean',description:'order: to the top of the queue.'},
       before:{type:'string',description:'order: key of the queued objective it goes before.'},
       behind:{type:'string',description:'order: key of the queued objective it goes behind.'},
@@ -180,7 +181,12 @@ export function leads(ctx,env){
   const said=new Map()
   function heard(session,{type,data}={}){
     if(!['user/message','assistant/message','turn/end'].includes(type))return
-    const p=of(session);if(!p?.cards)return
+    const p=of(session);if(!p)return
+    if(type==='user/message'&&data?.source?.kind==='user'){
+      const box=ctx.get?.('attachments'),files=(data.content||[]).flatMap(b=>{try{return b.attachment&&box?[{name:b.attachment.name||'file',path:b.type==='image'?box.imageHostPath(b.attachment):box.fileHostPath(b.attachment)}]:[]}catch{return []}})
+      if(files.length)env.gave?.(p,files)
+    }
+    if(!p.cards)return
     if(type==='assistant/message'){const words=(data?.message?.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n').trim();if(words)said.set(session.id,words);return}
     const open=p.cards.filter(pending)
     if(type==='user/message'){const x=data?.source?.rpcId&&open.find(x=>x.wish.id===data.source.rpcId);if(!x)return;x.wish.heard=true;said.delete(session.id)}

@@ -283,7 +283,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     db.metered=true;if(used.length)db.providers=[...new Set(used)].flatMap(x=>account(x)==='openai'?['openai','codex-runtime']:[x]).filter((x,i,l)=>l.indexOf(x)===i)
   }
   const desk=shelf(join(dirname(file),'files')),holds=list=>list.flatMap(o=>[o.id,...[o,...(o.decisions||[]),...o.runs].flatMap(x=>x.files||[]).map(x=>x.id)])
-  const told1=p=>(p.lead?.files||[]).map(x=>x.id)
+  const told1=p=>[...(p.lead?.files||[]),...(p.cards||[]).filter(x=>x.state==='open').flatMap(x=>x.files||[])].map(x=>x.id)
   desk.sweep(new Set([...holds(db.projects.flatMap(p=>p.objectives)),...db.projects.flatMap(told1)]))
   // Unattended work was one setting with levels before.
   // Conflicts were one setting for all projects.
@@ -2510,8 +2510,15 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     }
     const wish=o.state==='blocked'&&stuck(o)?.team;if(wish)return where({op:'decide',then:'team',items:wish.steps.map(full)},wish.steps.map(x=>x.on))
   }
-  function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
+  function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a,Date.now(),list=>desk.take(list).map(desk.copy));commit();return said}
+  // What the owner attached in the chat of DSH itself. Pasted pictures all have the same name there, so here each gets its own.
+  function gave(p,list){
+    for(const {name,path} of list)try{
+      const had=new Set((p.lead.files||[]).map(x=>x.name.toLowerCase())),cut=name.lastIndexOf('.')>0?name.lastIndexOf('.'):name.length;let as=name;for(let i=2;had.has(as.toLowerCase());i++)as=name.slice(0,cut)+'-'+i+name.slice(cut)
+      keepFor(p.lead,[desk.add(as,readFileSync(path))])
+    }catch(e){ctx.logger?.warn('A file of the chat with the lead cannot be attached to work: '+(e?.message??e))}
+  }
   // Which version ran since when, for the charts on the page Costs.
   const ran=version=>{if(db.versions?.at(-1)?.version===version)return;db.versions=[...(db.versions??[]),{at:Date.now(),version}].slice(-200);commit()}
-  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view([...await route(true),...await wallet.rows()]).map(v=>wallet.has(v.id)?{...v,tools:true,each:wallet.each(v.id)}:v),charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,mains,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,gave,save:commit,offer,recall,over,paces:async()=>pace.view([...await route(true),...await wallet.rows()]).map(v=>wallet.has(v.id)?{...v,tools:true,each:wallet.each(v.id)}:v),charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,mains,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }

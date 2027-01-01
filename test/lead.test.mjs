@@ -3,7 +3,7 @@ import {talk,calling,enclosed,spoken,queued} from '../src/engine/talk.js'
 import {engine} from '../src/engine/core.js'
 import {leads,overview,details,report,search,happened,money,charter} from '../src/engine/lead.js'
 import {suggest,shown,told,hindered} from '../src/engine/proposals.js'
-import {existsSync,mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdtempSync,realpathSync,rmSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -62,7 +62,7 @@ console.log('PASS what its card shows')
   const p=board(),db={projects:[p]},on={},section=[],names=['read','pwsh','write','subagent','mcp__x__do'],warned=[]
   const agent=id=>{const a={session:{id},tools:[],deny:[]};a.ctx={tools:{register:t=>{a.tools.push(t);return ()=>a.tools.splice(a.tools.indexOf(t),1)},restrict:({deny})=>{a.deny.push(deny);return ()=>a.deny.splice(a.deny.indexOf(deny),1)}}};return a},one=agent('one'),two=agent('two'),list=[one,two]
   const ctx={tools:{getAll:()=>names.map(name=>({name}))},agents:{list:()=>list},on:(k,f)=>{on[k]=f;return ()=>delete on[k]},systemPrompt:{getSectionOrder:()=>1,section:s=>{section.push(s);return ()=>section.pop()}},logger:{warn:x=>warned.push(x)}}
-  p.lead={sid:'one',selection:sel,at};const kit=leads(ctx,{db:()=>db,ask:()=>{},paces:async()=>[],costs:()=>({}),cost:()=>{},suggest:(id,a)=>id+a.kind,save(){}}),call=(a,by=one)=>one.tools[0].execute(a,{agent:by})
+  const got=[];p.lead={sid:'one',selection:sel,at};const kit=leads(ctx,{db:()=>db,ask:()=>{},paces:async()=>[],costs:()=>({}),cost:()=>{},suggest:(id,a)=>id+a.kind,save(){},gave:(q,list)=>got.push([q.id,...list])}),call=(a,by=one)=>one.tools[0].execute(a,{agent:by})
   assert.equal(await one.tools[1].execute({kind:'add'},{agent:one}),'padd');await assert.rejects(one.tools[1].execute({kind:'add'},{agent:two}),/not the lead/)
   assert.deepEqual([one.tools.length,one.deny,two.tools.length,two.deny],[2,[['mcp__x__do','subagent','write']],0,[]]);assert.equal(section[0].text({agent:one}),charter(p));assert.equal(section[0].text({agent:two}),'');assert.equal(section[0].text({}),'')
   assert.match(await call({op:'overview'}),/^Racer \(RC\)/);assert.match(await call({op:'objective',key:'rc-1'}),/Harbour/);await assert.rejects(call({op:'objective',key:'XX-1'}),/no XX-1/);await assert.rejects(call({op:'report'}),/Give its key/);assert.match(await call({op:'direction'}),/no direction yet/);await assert.rejects(call({op:'overview'},two),/not the lead of a project any more/)
@@ -70,6 +70,8 @@ console.log('PASS what its card shows')
   p.lead={...p.lead,sid:'two'};kit.look();assert.deepEqual([one.tools.length,one.deny.length,two.tools.length],[0,0,2],'a new chat takes over')
   // What the owner asks for on a card: only the turn that answers it settles it
   let saves=0;const at2=p.cards;p.cards=[{n:1,kind:'pause',id:'RC-3',state:'open',why:'W',at,wish:{id:'w1',text:'Not now',at}}];const ev=(type,data,id='two')=>on['session/event']({id},{type,data}),w=()=>shown(p)[0].wish;kit.saved=()=>saves
+  {const was=ctx.get;ctx.get=k=>k==='attachments'?{imageHostPath:x=>'i/'+x.name,fileHostPath:x=>'f/'+x.name}:was?.(k);const content=[{type:'image',attachment:{name:'image.png'}},{type:'file',attachment:{name:'b.txt'}},{type:'text',text:'T'}]
+  ev('user/message',{source:{kind:'tool'},content});ev('user/message',{source:{kind:'user'},content},'other');assert.equal(got.length,0);ev('user/message',{source:{kind:'user'},content});assert.deepEqual(got,[[p.id,{name:'image.png',path:'i/image.png'},{name:'b.txt',path:'f/b.txt'}]]);ctx.get=was}
   ev('assistant/message',{message:{content:[{type:'text',text:'Older'}]}});ev('turn/end',{reason:{kind:'completed'}});assert.equal(w().back,undefined,'an earlier turn is not the answer');ev('user/message',{source:{rpcId:'w1'}});ev('turn/end',{reason:{kind:'completed'}},'one');assert.equal(w().back,undefined);assert.match(told(p),/he wants it different: Not now/)
   ev('assistant/message',{message:{content:[{type:'tool-call'},{type:'text',text:'Which one?'}]}});ev('turn/end',{reason:{kind:'completed'}});assert.deepEqual([w().reply,w().failed,w().id],['Which one?',undefined,undefined]);p.cards[0].wish={id:'w2',text:'Again',at};ev('user/message',{source:{rpcId:'w2'}});ev('turn/end',{reason:{kind:'error'}});assert.deepEqual([w().reply,w().failed],[undefined,true]);p.cards=at2
   const late=agent('two');on['agent/disposed']({agent:two});on['agent/created']({agent:late});assert.equal(late.tools.length,2);kit.close();assert.deepEqual([late.tools.length,late.deny.length,section.length,Object.keys(on).length,warned.length],[0,0,0,0,0])
@@ -146,6 +148,17 @@ try{
   await card(n,{goal:'Big boats',milestone:true});const boats=by('Big boats');assert.deepEqual([boats.state,boats.milestone,state(n).state,state(n).edited,state(n).id],['backlog',true,'done',true,boats.id]);await assert.rejects(card(n),/replaced or settled/)
   await card(m);assert.deepEqual(by('Sails').after,[boats.id]);assert.match(told(P()),/Added as RACE?-?\w*-?\d+: Sails · done/)
   n=offer({kind:'after',key:by('Sails').key,after:[]});await card(n);assert.equal(by('Sails').after,null);n=offer({kind:'drop',key:by('Sails').key});await card(n);assert.equal(by('Sails'),undefined);assert.equal(state(n).state,'done')
+  {// Files of the owner go along, as a copy of their own, and nothing else can be attached
+    await act('backlog',null,{goal:'Map'});const r=by('Map');P().lead.files=[app.attach('a.png',Buffer.from('old')),app.attach('plan.pdf',Buffer.from('p')),app.attach('a.png',Buffer.from('new'))];const [old,pdf]=P().lead.files,at=f=>join(file,'..','files',f.id,f.name)
+    assert.throws(()=>offer({kind:'edit',key:r.key,files:['C:\\secret.txt']}),/gave you no file "secret.txt".*a\.png, plan\.pdf/);assert.throws(()=>offer({kind:'pause',key:r.key,files:['a.png']}),/Files go with/);assert.throws(()=>offer({kind:'edit',key:r.key}),/Nothing would change/);assert.throws(()=>offer({kind:'edit',key:r.key,files:[]}),/Nothing would change/)
+    n=offer({kind:'edit',key:r.key,files:['A.PNG']});assert.match(cardOf(n).head,/^Attach a file to \S+ Map$/);assert.equal(readFileSync(at(state(n).files[0]),'utf8'),'new','the latest of that name');assert.ok(!P().lead.files.some(f=>f.id===state(n).files[0].id));assert.match(told(P()),/with a\.png[^]*Files the owner gave you.*a\.png, plan\.pdf, a\.png/)
+    await card(n);assert.deepEqual([get(r.id).files.map(f=>f.name),get(r.id).goal],[['a.png'],'Map']);assert.match(details(P(),r),/Files of the owner: a\.png/)
+    n=offer({kind:'edit',key:r.key,goal:'Map\nAs in the plan.',files:['/x/'+pdf.id+'/plan.pdf','x/'+old.id+'/a.png']});m=offer({kind:'edit',key:r.key,goal:'Map\nAs in plan.pdf.',replaces:n});assert.equal(state(m).files.length,2,'a new version keeps them');await card(m);assert.deepEqual([get(r.id).files.map(f=>f.name),get(r.id).goal],[['a.png','plan.pdf','a.png'],'Map\nAs in plan.pdf.'])
+    get(r.id).state='paused';n=offer({kind:'edit',key:r.key,files:['plan.pdf']});assert.match(cardOf(n).what,/from now on/);await card(n);assert.equal(get(r.id).files.length,4);get(r.id).state='accepted';assert.throws(()=>offer({kind:'edit',key:r.key,files:['plan.pdf']}),/finished/)
+    n=offer({kind:'add',goal:'Atlas',files:['plan.pdf']});await card(n);assert.equal(readFileSync(at(by('Atlas').files[0]),'utf8'),'p')
+    // Attached in the chat of DSH, where every pasted picture has the same name
+    const src=join(cwd,'..','pasted.bin');writeFileSync(src,'x');app.gave(P(),[{name:'image.png',path:src},{name:'image.png',path:src},{name:'gone.png',path:src+'1'}]);assert.deepEqual(P().lead.files.slice(-2).map(f=>f.name),['image.png','image-2.png']);rmSync(src)
+    P().objectives=P().objectives.filter(x=>x.id!==r.id&&x.goal!=='Atlas');delete P().lead.files}
   // What an objective in the backlog should do: all of it, from the text as it is now
   {const r=await (async()=>{await act('backlog',null,{goal:'Raft\n'+'It is made of wood. '.repeat(500)});return by('Raft')})();assert.ok(details(P(),r).includes(r.goal.trimEnd()),'the lead reads all of a text that it can change');const was=r.goal
   n=offer({kind:'edit',key:r.key,goal:'Raft\nIt is made of steel.'});assert.equal(get(r.id).goal,was);assert.match(cardOf(n).head,/^Change what \S+ Raft should do$/);assert.throws(()=>offer({kind:'edit',key:r.key}),/Nothing would change/)

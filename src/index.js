@@ -124,7 +124,7 @@ export function apply(ctx){
     const slots=slot({max:()=>(app.db.slot??60)*60000,count:()=>far.suites()??app.db.suites??1,jobs:commands}),maySuite=s=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===s.id)return !o.live.vets&&!o.pair&&suiteBy(o,o.items[o.live.index]);return far.live(s.id)?.suite??true},name=s=>{for(const p of app.db.projects)for(const o of squads(p))if(o.live?.sid===s.id)return `${o.key} ${o.live.role}`;return far.live(s.id)?.role??'Another session'}
     const untool=ctx.tools?.register(slotTool(slots,name,maySuite)),unslot=ctx.on('session/event',(session,event)=>{if(event?.type==='turn/end'){slots.ended(session.id,event.data?.reason?.kind==='aborted');app.used(session.id)}})
     const watch=setInterval(()=>slots.look(),3000)
-    const lead=leads(ctx,{db:()=>app.db,suggest:app.suggest,save:app.save,ask:o=>needs(o,facing(o).live&&[...prompts.open.values()].find(x=>x.sid===facing(o).live.sid)),paces:app.paces,costs:spend.read,cost:r=>spend.ledger()?.sessions.get(r.sid)})
+    const lead=leads(ctx,{db:()=>app.db,suggest:app.suggest,gave:app.gave,save:app.save,ask:o=>needs(o,facing(o).live&&[...prompts.open.values()].find(x=>x.sid===facing(o).live.sid)),paces:app.paces,costs:spend.read,cost:r=>spend.ledger()?.sessions.get(r.sid)})
     // Reviewed while building: the session that builds has a tool to say so. What it built is copied beside everything else.
     gates=gatekeeper(ctx,{of:sid=>app.gated(sid),async report(sid,n,note){const job=await serial(()=>app.reach(sid,n,note));await job.fill();return serial(()=>job.done())}})
     // First in line, so they see a request before DSH's own card does. DSH 0.4 ignores the short form, which was true.

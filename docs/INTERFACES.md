@@ -199,7 +199,7 @@ The chat in `lead.sid` of a project has the tool `workstreams`. All of its calls
 - `history`: `hours` back, 24 if left out.
 - `proposals`: what waits for the owner, and what he decided.
 
-Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `edit`, `direction`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs.
+Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `edit`, `direction`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs. `files` names files of `lead.files` by path or name, for `add`, `edit` and `message`; the card keeps copies as `{id, name, size}`. An `edit` with `files` alone works until the objective is accepted.
 
 The action `leadModel` with `selection` moves the chat of the lead to another model or effort.
 

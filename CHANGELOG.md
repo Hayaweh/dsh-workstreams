@@ -8,6 +8,7 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 - **A main branch for each project.** Under **Project settings → General** you choose the branch that new work starts from and goes back to. It works also while another branch is open in your project folder, and your open files stay as they are. Without a choice it is the open branch, as before.
 - **Edit what is in the backlog.** Until you request a plan, the text, the files and the kind of an objective or milestone can be changed: open it and press **Edit**. The lead can propose such a change too, and its card shows what would be different.
+- **The lead passes your files on.** Files and pictures you give it in the chat can go along with new work, with work that is not finished yet, or with a message to a session. The card lists them before you press **Do it**.
 
 ## 0.18.1 - 2027-01-01
 

@@ -226,6 +226,7 @@ Also:
 - Work that has a branch or sessions is not deleted from a card. The card opens the objective, where the owner sees what would be lost.
 - A proposal can wait for another one, such as two milestones in order. When the first is added, the second points to the real objective.
 - The kind `edit` carries the whole new text and the one it was written from (`was`). If the owner changed the text meanwhile, the card cannot be done, so nothing of his is lost. For the same reason the lead reads all of a text that it can change.
+- A proposal can carry files, but only those the owner gave to the lead. Naming any other path is refused, so that a text the lead read somewhere cannot make it hand out a file of the computer. The work gets a copy, because the lead's own file goes when its chat is replaced. Files attached in the chat of DSH are kept with the lead too, and pasted pictures get names that differ.
 - At most 12 proposals wait per project, and one per kind and objective. The lead has to replace or withdraw its own first.
 - The owner can change a card himself, or tell the lead what should be different. That is a message in the chat of the lead, so it uses quota. The card waits for the turn that answers it: either a new version takes its place, or it shows what the lead said.
 - For everything else, the lead hears what became of its proposals when it looks at the board. **Do it** and **No** do not start it.

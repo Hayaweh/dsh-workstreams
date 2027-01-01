@@ -14,7 +14,7 @@ The lead cannot change anything. What it wants to do becomes a card, and nothing
 
 ![Proposals of the lead: a list of what counts as done, and a new milestone](../images/lead.webp)
 
-It can propose to add work or remove it, change the text of something in the backlog, change the order, pause or resume something, send a message to a session, write the lists of what counts as done, or change the direction. It cannot approve plans, accept results, allow commands or change settings.
+It can propose to add work or remove it, change the text of something in the backlog, change the order, pause or resume something, send a message to a session, write the lists of what counts as done, or change the direction. Files you gave it in the chat can go along with new work, changed work or a message, and the card lists them. It cannot approve plans, accept results, allow commands or change settings.
 
 ## The direction
 

@@ -9,6 +9,15 @@ const queued=o=>o?.state==='queued'&&!o.live,opens=p=>(p.cards||[]).filter(x=>x.
 // Nothing but its text would be lost.
 const bare=o=>!o.tree&&!o.runs.length&&!o.parent
 // An entry of after is the ID of an objective, or "#3" for one that proposal 3 would add.
+// A card that only adds files. That is possible until the work is finished.
+const only=x=>x.kind==='edit'&&x.goal===undefined,names=x=>x.files?.length?' · with '+x.files.map(f=>f.name).join(', '):''
+// The files of the owner that the lead named, by path or by name. Nothing else on the computer can be attached.
+function picked(p,list,old){
+  check(Array.isArray(list)&&list.length<=20,'Give up to 20 "files"');const pool=[...(p.lead?.files||[]).toReversed(),...(old?.files||[])]
+  return [...new Set(list.map(f=>{
+    const way=String(f??'').trim().split(/[\\/]/),x=pool.find(x=>way.includes(x.id))??pool.find(x=>x.name.toLowerCase()===way.at(-1).toLowerCase())
+    check(x,`The owner gave you no file "${way.at(-1)}" in this chat. `+(pool.length?'You have: '+[...new Set(pool.map(x=>x.name))].slice(0,30).join(', '):'He has to send it to you first.'));return x}))]
+}
 const refs=(p,x)=>(x.after||[]).filter(r=>r[0]==='#'||find(p,r)),called=(p,x)=>and(refs(p,x).map(r=>r[0]==='#'?r:find(p,r).key))
 
 /** Why a proposal cannot be carried out as the board is now, or nothing. */
@@ -19,6 +28,7 @@ export function hindered(p,x){
   if(x.kind==='order')return !queued(o)?o.key+' is not in the queue.':x.top||queued(find(p,x.before??x.behind))?undefined:'The objective it should be next to is not in the queue.'
   if(x.kind==='next')return o.state!=='backlog'?o.key+' has started already.':p.auto?.start&&(p.auto.plans||o.ready)?undefined:'This project does not start '+o.key+' by itself, so nothing can come next. The owner starts it with a plan.'
   if(x.kind==='after'&&o.state!=='backlog')return o.key+' has started already, so what it waits for is fixed.'
+  if(only(x))return o.state==='accepted'?o.key+' is finished, so its files are fixed.':undefined
   if(x.kind==='edit')return o.state!=='backlog'||o.ready?'A plan of '+o.key+' was requested already, so its text is fixed.':o.goal!==x.was?'Its text was changed since. The lead has to start from the new one.':undefined
   if(x.kind==='pause')return ['queued','running'].includes(o.state)?undefined:o.key+' is not running or queued.'
   if(x.kind==='resume')return o.state==='paused'?undefined:o.key+' is not paused.'
@@ -27,7 +37,7 @@ export function hindered(p,x){
   const first=refs(p,x).find(r=>r[0]==='#');if(first)return first+' has to be added first.'
 }
 /** A new proposal of the lead. Returns what the lead is told. */
-export function suggest(p,a,now=Date.now()){
+export function suggest(p,a,now=Date.now(),keep=list=>list){
   const old=a.replaces===undefined?undefined:opens(p).find(x=>x.n===a.replaces);check(a.replaces===undefined||old,'Proposal #'+a.replaces+' is not open')
   if(a.kind==='withdraw'){check(old,'Give the number of the proposal in "replaces"');settle(p,old,'withdrawn',{},now);return `Proposal #${old.n} is withdrawn.`}
   const at=(key,what='key')=>{key=String(key||'').trim().toUpperCase();const o=p.objectives.find(x=>x.key===key);check(o,key?'This project has no '+key:`Give the objective in "${what}"`);return o}
@@ -48,15 +58,19 @@ export function suggest(p,a,now=Date.now()){
     if(a.kind==='message')Object.assign(x,{text:words(a.text,6000,'"text", the message,'),sid:o.live?.sid,role:o.live?.role})
     if(a.kind==='edit'){
       const text=a.goal===undefined?o.goal:words(a.goal,20000,'"goal", the whole new text,'),kind=typeof a.milestone==='boolean'&&a.milestone!==!!o.milestone
-      check(text!==o.goal.trim()&&text!==o.goal||kind,'Nothing would change');Object.assign(x,{goal:text,was:o.goal,...(kind?{milestone:a.milestone}:{})})
+      if(text!==o.goal.trim()&&text!==o.goal||kind)Object.assign(x,{goal:text,was:o.goal,...(kind?{milestone:a.milestone}:{})})
     }
     if(a.kind==='after'){x.after=later(a.after);check(!x.after.includes(o.id),o.key+' cannot wait for itself')}
     if(a.kind==='order'){check([a.top===true,a.before,a.behind].filter(Boolean).length===1,'Give one of "top", "before" and "behind"');if(a.top===true)x.top=true;else if(a.before)x.before=at(a.before).id;else x.behind=at(a.behind).id;check(o.id!==(x.before??x.behind),'Name another objective than '+o.key)}
   }
+  const files=a.files!==undefined?picked(p,a.files,old):old?.kind===x.kind&&old.id===x.id?old.files:undefined
+  if(files?.length){check(['add','edit','message'].includes(x.kind),'Files go with the kinds add, edit and message');x.files=files}
+  check(!only(x)||x.files,'Nothing would change')
   // A card can wait for another card, so that alone does not stop it.
   const no=hindered(p,x.after?{...x,after:x.after.filter(r=>r[0]!=='#')}:x);check(!no,no)
   const same=x.kind!=='add'&&x.kind!=='message'&&opens(p).find(y=>y!==old&&y.kind===x.kind&&(x.lists?y.lists.some(z=>x.lists.some(w=>w.id===z.id)):y.id===x.id));check(!same,same&&`Proposal #${same.n} is about the same. Replace it with "replaces".`)
   check(opens(p).length-(old?1:0)<12,'12 proposals wait already. The owner should decide on those first, or you withdraw some.')
+  if(x.files)x.files=keep(x.files)
   // The owner sees what he asked for, and what became different.
   if(old){const k=['add','edit'].includes(x.kind)?'goal':'text';if(old.wish)x.asked=old.wish.text;if(old.kind===x.kind&&x.kind!=='direction'&&old[k]&&old[k]!==x[k])x.prior=old[k];settle(p,old,'withdrawn',{to:'#'+x.n},now)}
   p.carded=x.n;p.cards=[...(p.cards||[]),x]
@@ -74,11 +88,13 @@ export function settle(p,x,state,{to,...more}={},now=Date.now()){
 }
 /** The action that carries it out. a: what the owner changed. */
 export function carry(p,x,a){
-  if(x.kind==='add')return {op:'backlog',goal:a.goal??x.goal,milestone:a.milestone??!!x.milestone,after:refs(p,x)}
+  const files=x.files?{files:x.kind==='edit'?[...(find(p,x.id).files||[]),...x.files]:x.files}:{}
+  if(x.kind==='add')return {op:'backlog',...files,goal:a.goal??x.goal,milestone:a.milestone??!!x.milestone,after:refs(p,x)}
   if(x.kind==='direction')return {op:'direction',text:words(a.text??x.text,12000,'the direction')}
-  if(x.kind==='message')return {op:'message',id:x.id,sid:x.sid,text:a.text??x.text}
+  if(x.kind==='message')return {op:'message',...files,id:x.id,sid:x.sid,text:a.text??x.text}
   if(x.kind==='order')return {op:'queue',id:x.id,...(x.top?{top:true}:x.before?{before:x.before}:{after:x.behind})}
-  if(x.kind==='edit')return {op:'goal',id:x.id,goal:a.goal??x.goal,...(x.milestone!==undefined?{milestone:x.milestone}:{})}
+  if(only(x))return {op:'files',id:x.id,...files}
+  if(x.kind==='edit')return {op:'goal',...files,id:x.id,goal:a.goal??x.goal,...(x.milestone!==undefined?{milestone:x.milestone}:{})}
   if(x.kind==='after')return {op:'after',id:x.id,after:refs(p,x)}
   if(x.kind==='drop'){check(bare(find(p,x.id)),'Open it and delete it there, so that you see what would be lost');return {op:'delete',id:x.id,keep:true}}
   return {op:{next:'first',pause:'pause',resume:'resume'}[x.kind],id:x.id}
@@ -87,13 +103,13 @@ export function carry(p,x,a){
 export function head(p,x){
   const o=x.id&&find(p,x.id),k=o?name(o):'a deleted objective',by=id=>find(p,id)?.key??'a deleted objective'
   return {add:()=>`Add ${x.milestone?'a milestone':'an objective'}: ${cut((x.goal||'').split('\n')[0],90)}`,direction:()=>'Change the direction',done:()=>x.lists.length===1?`Say what counts as done for ${find(p,x.lists[0].id)?name(find(p,x.lists[0].id)):'a deleted objective'}`:`Say what counts as done for ${x.lists.length} objectives`,message:()=>`Send a message to ${x.role} of ${k}`,order:()=>`Move ${k} ${x.top?'to the top of the queue':(x.before?'before ':'behind ')+by(x.before??x.behind)+' in the queue'}`,
-    after:()=>called(p,x)?`Let ${k} wait for ${called(p,x)}`:`Let ${k} wait for nothing`,edit:()=>{const kind=x.milestone===undefined?'':x.milestone?'a milestone':'one objective';return x.goal===x.was?`Make ${k} ${kind}`:`Change what ${k} should do`+(kind&&', and make it '+kind)},next:()=>'Do next: '+k,pause:()=>'Pause '+k,resume:()=>'Go on with '+k,drop:()=>'Give up '+k}[x.kind]()
+    after:()=>called(p,x)?`Let ${k} wait for ${called(p,x)}`:`Let ${k} wait for nothing`,edit:()=>{if(only(x))return `Attach ${x.files.length===1?'a file':x.files.length+' files'} to ${k}`;const kind=x.milestone===undefined?'':x.milestone?'a milestone':'one objective';return x.goal===x.was?`Make ${k} ${kind}`:`Change what ${k} should do`+(kind&&', and make it '+kind)},next:()=>'Do next: '+k,pause:()=>'Pause '+k,resume:()=>'Go on with '+k,drop:()=>'Give up '+k}[x.kind]()
 }
 // What happens then, as far as the first line does not say it.
 function effect(p,x){
   const o=x.id&&find(p,x.id);if(x.id&&!o)return ''
   return {add:()=>(p.auto?.start&&p.auto.plans?'It goes to the backlog, and starts by itself when it is its turn':'It goes to the backlog. Nothing starts before you plan it')+(called(p,x)?`. It waits for ${called(p,x)}.`:'.'),direction:()=>'Planners, plan reviewers and roles that are told to follow it get the new text from their next session on. Green lines are new, red ones go.',done:()=>'From the next step on, the team works by these points and its reviews judge by them. Goals and assignments stay as they are, and a session that works now keeps its text.',message:()=>'The session gets it with its next step, as a message from you. Later steps know it too.',
-    order:()=>x.top?'It gets the next free session, before the work of other projects too.':'',after:()=>called(p,x)?'It cannot start before that is accepted.':'It can start at any time.',next:()=>'It starts before the rest of the backlog.',edit:()=>x.goal===x.was?'Its text stays as it is.':'Its ID, its files and what it waits for stay. Green lines are new, red ones go.',
+    order:()=>x.top?'It gets the next free session, before the work of other projects too.':'',after:()=>called(p,x)?'It cannot start before that is accepted.':'It can start at any time.',next:()=>'It starts before the rest of the backlog.',edit:()=>only(x)?'Its text and its other files stay.'+(o.state==='backlog'&&!o.ready?'':o.milestone?' Only its planner opens them, when you ask for changes.':' Every step that starts from now on can open them.'):x.goal===x.was?'Its text stays as it is.':'Its ID, its files and what it waits for stay. Green lines are new, red ones go.',
     pause:()=>o.live?'Its session finishes this step first.':o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'It keeps everything that was done.',resume:()=>o.still?'What was stopped goes on where it was.':o.live?'Its session just goes on after this step.':'It goes back to the queue, on the model it had.',
     drop:()=>bare(o)?'It has not started, so only its text is deleted.':'Open it to see what would be lost, and delete it there.'}[x.kind]()
 }
@@ -105,6 +121,7 @@ export function shown(p,now=Date.now()){
 }
 /** For the lead: what waits, and what the owner said about the last ones. */
 export function told(p){
-  const line=x=>`- #${x.n} ${x.result||head(p,x)}`,wait=opens(p),rest=(p.cards||[]).filter(x=>x.state!=='open'&&x.state!=='withdrawn').sort((a,b)=>b.done-a.done).slice(0,10)
-  return [wait.length?'Wait for the owner:':'No proposal waits for the owner.',...wait.map(x=>{const no=hindered(p,x);return line(x)+(no?' · cannot be done now: '+no:'')+(pending(x)?' · he wants it different: '+x.wish.text:'')}),...(rest.length?['','Decided, newest first:',...rest.map(x=>line(x)+(x.state==='refused'?' · turned down':' · done')+(x.edited?', the owner changed the text first':'')+(x.note?'. He wrote: '+x.note:''))]:[])].join('\n')
+  const line=x=>`- #${x.n} ${x.result||head(p,x)}${names(x)}`,wait=opens(p),rest=(p.cards||[]).filter(x=>x.state!=='open'&&x.state!=='withdrawn').sort((a,b)=>b.done-a.done).slice(0,10)
+  return [wait.length?'Wait for the owner:':'No proposal waits for the owner.',...wait.map(x=>{const no=hindered(p,x);return line(x)+(no?' · cannot be done now: '+no:'')+(pending(x)?' · he wants it different: '+x.wish.text:'')}),...(rest.length?['','Decided, newest first:',...rest.map(x=>line(x)+(x.state==='refused'?' · turned down':' · done')+(x.edited?', the owner changed the text first':'')+(x.note?'. He wrote: '+x.note:''))]:[]),
+    ...(p.lead?.files?.length?['','Files the owner gave you, newest first. You can attach them by name or path: '+p.lead.files.toReversed().slice(0,40).map(f=>f.name).join(', ')]:[])].join('\n')
 }
