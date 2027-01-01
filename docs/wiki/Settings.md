@@ -59,6 +59,7 @@ Open a project, then **Project settings**:
 - **Unattended work:** what happens [without a click](Automation.md)
 - **Roles:** the roles planners can choose from
 - **General**
+  - **Main branch:** where new work [starts and goes back to](Git.md#the-main-branch)
   - **Sync with the remote:** whether the project matches GitHub or another remote, and **Sync now**
   - **Sync by itself:** [pulls and pushes](Git.md#syncing) without a click
   - **Acronym:** the start of new IDs, such as WEB

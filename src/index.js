@@ -159,6 +159,7 @@ export function apply(ctx){
         if(a.op==='leadSay'){fresh.touch();return reply(await app.speak(a.project,a))}
         if(a.op==='leadStop')return reply(await app.hush(a.project))
         if(a.op==='branches')return reply(await app.sources(a.project))
+        if(a.op==='trunks')return reply(await app.mains(a.project))
         if(a.op==='paces')return reply(await app.paces())
         if(a.op==='usage')return reply(spend.read())
         if(a.op==='efficiency')return reply(spend.look(usage=>{const project=a.project||undefined,e=efficiency(usage,app.db,{by:a.by,project,model:a.model||undefined});return {...e,warm:warm.sums(usage.prices),ideas:ideas(usage,app.db,{project,model:e.model})}}))

@@ -490,6 +490,13 @@ fresh();click('project')
   const says=x=>JSON.stringify(render()).includes(x);assert.ok(says('You approve it before any work starts'));db.projects[1].auto={start:true,plans:true,at:1};assert.ok(!says('You approve it before'));assert.ok(says('approved by itself'));assert.ok(says('starts by itself when it is its turn'));db.projects[1].auto.start=false;assert.ok(says('approved by itself'));assert.ok(says('No model is used'));delete db.projects[1].auto
   press('← Beta');assert.ok(render().some(x=>x.children[0]==='Nothing here yet'));assert.equal(creates(),1)
 }
+{// A saved objective: its text, kind and files can be changed before a plan is requested
+  const p=db.projects[0],o={id:'word',key:'ZZ-8',goal:'Old words\nMore',state:'backlog',index:-1,items:[],runs:[],history:[{at:1000,state:'backlog',note:''}]},sent=[],was=global.fetch;p.objectives.push(o)
+  global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>structuredClone(db)}}
+  const only=v=>render().filter(x=>x.type==='button'&&x.children?.[0]===v);fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Old words')).props.onClick();only('Edit')[0].props.onClick();state.length=2
+  assert.equal(control('What should it do?').props.value,o.goal);control('What should it do?').props.onChange({target:{value:'New words'}});only('Milestone').at(-1).props.onClick();await only('Save changes')[0].props.onClick()
+  assert.deepEqual([sent.at(-1).op,sent.at(-1).goal,sent.at(-1).milestone,sent.at(-1).files],['goal','New words',true,[]]);state[0]=db;p.objectives.splice(p.objectives.indexOf(o),1);global.fetch=was
+}
 {// A step whose model is switched off: among what needs attention, with a place to choose another one
   const p=db.projects.find(p=>p.objectives.some(o=>o.state==='queued'&&o.items.length&&!o.milestone))??db.projects[0],o=structuredClone(p.objectives.find(o=>o.items.length&&!o.milestone)),sent=[],was=global.fetch
   for(const k of ['asks','review','live','aside','parent','input','open','vet'])delete o[k];Object.assign(o,{id:'lack',key:'ZZ-9',goal:'No model',state:'queued',index:0,lacks:1000,note:'Waiting: astra cannot be used, because its provider is switched off.',items:[{...o.items[0],role:'Painter'}],runs:[],history:[{at:1000,state:'queued',note:''}]});p.objectives.push(o)
@@ -722,6 +729,7 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
     project.auto={start:true,plans:true,teams:true,results:true,gaps:true,fix:true,at:3};assert.equal(state()[0],true);assert.ok(has('"All"'));await flip('All automations').props.onClick();assert.deepEqual(last(),['auto',false,false,false,false,false,3])
     project.pilot='Nothing new starts: 3 are waiting for you.';fresh();click('project');assert.ok(has('3 are waiting for you'));assert.ok(has('No new work starts by itself'));fresh();click('board');{const sign=()=>render().find(x=>x.props?.className==='asks2'&&/no new work/.test(x.children.join('')));assert.equal(sign().props.title,project.pilot);const said=project.pilot;delete project.pilot;assert.ok(!sign());project.pilot=said}delete project.auto;delete project.pilot;fresh();click('project');setup('General')
   }
+  assert.ok(control('Main branch'));await control('Main branch').props.onChange({target:{value:'main'}});assert.deepEqual([sent.at(-1).op,sent.at(-1).branch],['trunk','main'])
   const sync1=()=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']==='Sync by itself').props;assert.equal(sync1()['aria-checked'],true);await sync1().onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['autosync',false])
   // Review while building.
   {click('project');setup('How work runs');const pairs=()=>render().find(x=>x.props?.role==='switch'&&x.props['aria-label']==='Review while building').props;assert.equal(pairs()['aria-checked'],false);await pairs().onClick();assert.deepEqual([sent.at(-1).op,sent.at(-1).on],['pairs',true])}

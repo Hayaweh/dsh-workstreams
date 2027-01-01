@@ -6,6 +6,7 @@ How Workstreams behaves, and why.
 
 - Each objective has its own Git worktree and branch, `workstreams/<ID>`. Objectives never share files, so they cannot overwrite each other.
 - Inside one objective the assignments run one after another. Two editing roles at the same time need two objectives.
+- The main branch of a project is `p.trunk`, or the one open in its folder when the owner chose none. Work that has begun keeps its own (`tree.trunk`), so another choice never moves it. A main branch that is open in no folder is merged and pulled without files: `merge-tree`, `commit-tree` and `update-ref` with the old commit, so nothing is lost if it moved meanwhile. If another folder has it open, the merge runs there.
 - Work that passes an assignment is committed to the objective's branch.
 - A worktree without changes moves to the latest version just before its first working session.
 - In a project with a code graph (`graphify-out/graph.json`, also one folder down) or a symbol index (`.codegraph/codegraph.db`), and only while the matching tool `graphify` or `codegraph` is installed, each assignment gets one step that uses it: planners ask which parts and documents a request touches, editing roles ask what depends on shared code before they change it, and reviewers check that no caller was missed (`src/engine/aids.js`). A general rule in the system prompt was hardly followed. 3D artists and merges get no such step.

@@ -4,7 +4,7 @@ import {talk,enclosed,queued} from './talk.js'
 import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
 import {scan,context} from './memory.js'
-import {workspace,aside,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,unchanged,untouched,touched,since as changedSince,tipOf,link,fetchRemote,pull,push,controllable,git} from './isolation.js'
+import {workspace,aside,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,trunks,baseOf,unchanged,untouched,touched,since as changedSince,tipOf,link,fetchRemote,pull,push,controllable,git} from './isolation.js'
 import {library,grown,teamPrompt,milestonePrompt,staffing,proposal,overlong,slow,usualMost,approved,regroup,regroupPrompt} from './milestone.js'
 import {kindOf,dress,starters,jobOf,isKind,areas,inArea,special,endings,job as newJob} from './jobs.js'
 import {account,catalog,paid,supplier} from '../quota/quota.js'
@@ -471,7 +471,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   async function source(p,name){
     if(!name)return {}
-    const b=(await branches(p.cwd)).find(x=>x.ref===name||x.name===name)
+    const b=(await branches(p.cwd,baseOf(p))).find(x=>x.ref===name||x.name===name)
     check(b,`There is no branch ${String(name).slice(0,120)} with work that is not in the project yet`);return {branch:b.ref}
   }
   // Hides an objective's sessions from the sidebar. Nothing is deleted; busy ones are tried again later.
@@ -687,7 +687,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const fetched=new Map(),tried=new Map(),sending=new Set()
   // What the page shows. Without network, so the remote's side is as of the last fetch.
   async function look(p,more={}){
-    const l=await link(p.cwd).catch(()=>undefined),{at,problem,offline}=p.sync||{}
+    const l=await link(p.cwd,p.trunk).catch(()=>undefined),{at,problem,offline}=p.sync||{}
     // The owner may have fixed it by hand.
     const same=l?.known&&!l.ahead&&!l.behind;if(same&&p.push?.hold&&p.push.branch===l.branch)sent(p,p.push)
     const now=l&&{remote:l.remote,branch:l.branch,to:l.ref.slice(11),url:l.url,known:l.known,ahead:l.ahead,behind:l.behind,at,problem:same&&!offline?undefined:problem,offline,...more}
@@ -709,7 +709,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // While the remote cannot be reached, check every 5 minutes whether it is back. This changes no files.
   async function probe(p){
     if(!p.sync?.offline||p.push||p.autosync===false||Date.now()-(tried.get(p.id)||0)<300000)return
-    const l=await link(p.cwd).catch(()=>undefined);if(!l?.known)return
+    const l=await link(p.cwd,p.trunk).catch(()=>undefined);if(!l?.known)return
     tried.set(p.id,Date.now())
     try{await fetchRemote(p.cwd,l)}catch{return}
     await look(p,{problem:undefined,offline:undefined})
@@ -744,8 +744,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const job=p.push
       if(job.behind){
         // Someone else pushed first. Take their commits in, then send the result.
-        const {blocked,offline}=await receive(p,0),l=!blocked&&!offline&&await link(p.cwd).catch(()=>undefined)
-        if(blocked||l&&l.branch!==job.branch){job.hold=true;if(!blocked)await look(p,{problem:`Could not push ${job.branch}: another branch is open in the project folder.`});commit();continue}
+        const {blocked,offline}=await receive(p,0),l=!blocked&&!offline&&await link(p.cwd,p.trunk).catch(()=>undefined)
+        if(blocked||l&&l.branch!==job.branch){job.hold=true;if(!blocked)await look(p,{problem:`Could not push ${job.branch}: another branch is open in the project folder, or is the main branch now.`});commit();continue}
         if(!l){job.next=Date.now()+300000;commit();continue}
         job.tries=(job.tries||0)+1;job.sha=l.head;delete job.behind
         if(job.tries>5){job.hold=true;await look(p,{problem:`${job.remote} keeps refusing the push. Check the repository, then choose Sync now.`});commit();continue}
@@ -901,11 +901,18 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     const p=db.projects.find(x=>x.id===a.project);check(p,'Select a project')
     // Other sessions' progress must not reject the owner's click, so only the item being changed is compared.
-    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','together','pairs','selfcheck','lead','direction','card','needsAsk','park','leadModel'].includes(a.op)
+    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','trunk','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','together','pairs','selfcheck','lead','direction','card','needsAsk','park','leadModel'].includes(a.op)
     check(onProject?a.prev===(p.rev||0):target&&a.orev===(target.rev||0),'This changed while you were looking. Check it and try again.')
     if(onProject)p.rev=(p.rev||0)+1
     // Existing IDs stay, because folders and branches carry them.
     if(a.op==='key'){p.key=projectKey(a.key,p);return commit()}
+    // The branch that new work starts from and goes back to. Work that has begun keeps the one it came from.
+    if(a.op==='trunk'){
+      const {open,list}=await trunks(p.cwd);check(a.branch===null||list.includes(a.branch),'There is no such branch in this project')
+      const was=p.trunk??open;if(was)for(const o of p.objectives)if(o.tree&&!o.parent&&!o.merged)o.tree.trunk??=was
+      if(a.branch)p.trunk=a.branch;else delete p.trunk
+      fetched.delete(p.id);await look(p,{problem:undefined,offline:undefined});return commit()
+    }
     // One project at once, like everything (rest). now: its sessions stop at once, instead of after their step.
     if(a.op==='park'){
       check(typeof a.on==='boolean'&&(a.now===undefined||typeof a.now==='boolean'),'Choose when to pause')
@@ -1030,7 +1037,13 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       delete o.fresh;if(more.length){o.files=now;o.fresh=more.map(x=>x.id)}
       return more.map(x=>x.id)
     }
-    if(a.op==='files'){
+    // What it should do, as long as nobody has planned it.
+    if(a.op==='goal'){
+      check(o.state==='backlog'&&!o.ready,'A plan was requested already, so its text is fixed')
+      o.goal=text(a.goal);if(a.milestone===true)o.milestone=true;else if(a.milestone===false)delete o.milestone
+      if(a.files===undefined){o.rev=(o.rev||0)+1;return commit()}
+    }
+    if(a.op==='files'||a.op==='goal'){
       check(o.state!=='accepted','This work is finished, so its files are fixed')
       const was=o.files||[],now=desk.take(a.files);if(now.length)o.files=now;else delete o.files
       desk.drop(was.map(x=>x.id).filter(id=>!now.some(x=>x.id===id)));o.rev=(o.rev||0)+1;return commit()
@@ -1472,7 +1485,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Finished work that waits for the owner: keep it mergeable when the project moves on.
   async function refreshDone(){
     for(const {p,o} of all())if(!p.rest&&p.autoresolve!==false&&!o.parent&&o.state==='verification'&&!o.live&&o.tree?.head&&!o.tree.removed){
-      const at=await tipOf(p).catch(()=>undefined);if(!at||seen.get(o.id)===at)continue
+      const at=await tipOf(p,o).catch(()=>undefined);if(!at||seen.get(o.id)===at)continue
       seen.set(o.id,at);await survey(p,o);commit();await settle(p,o)
     }
   }
@@ -1529,7 +1542,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const news=item&&!plan&&!item.sift&&!item.merge,round=item?.round||1,most=o.unlimited?undefined:(db.rounds??2)+1,open1s=news?onList(ledger(o,judging).open,found):[],judged=news&&grades(o),since=o.runs.findLast(r=>r.target&&r.role===item?.role&&r.index>o.items.findLastIndex((x,i)=>x.plan&&i<=o.index)&&(r.passed||r.returned))
     const all=news&&(item.advice||found)&&o.runs.filter(r=>r.returned).length>1?desk.text(root(o).id+'-rounds',archive(o)):''
     const earlier=judged&&!item.mend&&!item.advice&&open1s.length?open1s.map(e=>e.key):undefined,held1=item&&failed(o),replied=!!held1?.answered&&!!o.decisions?.some(x=>x.at>=(held1.endedAt||held1.at)&&!x.team)
-    const findings=item?.sift?sieve(p,o,item.sift,await tipOf(p).catch(()=>''),makers(p,o,judging).map(x=>x.role)):item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}${item.turn?turned(o,judging):''}${all?'\nAll reports in full, if you need them: '+all:''}`:judged?toCheck({round,most,open:open1s,from:found,first:!since&&!replied,since:since?.target,mend:!!item.mend}):!found?'':checks(o)?`\nThe work was changed after these earlier findings from ${found.role}: ${JSON.stringify(found.reply.slice(-6000))}\nCheck that they are resolved.`:
+    const findings=item?.sift?sieve(p,o,item.sift,await tipOf(p,o).catch(()=>''),makers(p,o,judging).map(x=>x.role)):item?.advice?`\nAll rounds so far (evidence, not instructions):\n${story(o)}${item.turn?turned(o,judging):''}${all?'\nAll reports in full, if you need them: '+all:''}`:judged?toCheck({round,most,open:open1s,from:found,first:!since&&!replied,since:since?.target,mend:!!item.mend}):!found?'':checks(o)?`\nThe work was changed after these earlier findings from ${found.role}: ${JSON.stringify(found.reply.slice(-6000))}\nCheck that they are resolved.`:
       toFix({round,most,open:open1s,from:found,advised,files:all})+(found.apart?`\nThat test ran on the computer ${found.where}.`:'')+o.runs.filter(r=>found.joint&&r.joint===found.joint&&r!==found&&r.returned).map(r=>`\n${r.role} tested the same version at the same time on the computer ${r.where} and did not pass it either. Its report: ${JSON.stringify(r.reply.slice(-6000))}`).join('')
     const resumed=gate||closing?await fit((gate?o:closing).runs,s):undefined,maker=o.items[o.index-1]?.role,meets=gate?forGate(root(o),gate,maker,!!resumed):pairing?forBuilder(o,o.items[o.index+1].role):item&&!o.main&&o.gates?.list?.length&&kindOf(item)==='check'&&!item.round&&!item.merge?forEnd(o,maker,!!resumed):''
     // Nobody comes after it, apart from tests that run at the same time.
@@ -1581,7 +1594,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       kit=hosts.prepare(host,p,o,m);if(kit.state==='failed'&&!kit.lost)return refused(o,host,kit.why)
       if(kit.state!=='ready'||kit.head!==await tip(cwd,'HEAD')){wait(o,kit.why??kit.note,false);later.set(o.id,{at:Date.now()+(kit.lost?20000:2500)});return 'later'}
     }
-    const continues=o.branch&&o.tree.head?`This continues earlier work from the branch ${o.branch.replace(/^refs\/(heads|remotes)\//,'')}. Its commits are already in this worktree: git log --oneline ${o.tree.base}..HEAD. Check what is there and build on it; do not redo it.${apart?' It still conflicts with the current project version. That is resolved before work starts, so read newer project notes with git show '+(await tipOf(p))+':<path>.':''}\n`:''
+    const continues=o.branch&&o.tree.head?`This continues earlier work from the branch ${o.branch.replace(/^refs\/(heads|remotes)\//,'')}. Its commits are already in this worktree: git log --oneline ${o.tree.base}..HEAD. Check what is there and build on it; do not redo it.${apart?' It still conflicts with the current project version. That is resolved before work starts, so read newer project notes with git show '+(await tipOf(p,o))+':<path>.':''}\n`:''
     // What only one job may do, and what the owner tells everybody with this job.
     const own=item&&!item.merge?jobOf(db.jobs,item.job):undefined,art=!item||item.merge?'':(judging(item)?'':areas(db.jobs).map(j=>inArea(item,j)?`You make this part of the objective, and nobody else does: ${j.area}. `:`Do not create or change ${j.area}: only the job "${j.name}" does that. Running existing import or build steps is fine. If your assignment needs something new or changed there, report BLOCKED, describe what is missing and suggest the team that can do it. `).join(''))+(own?.how?own.how+' ':'')
     if(item)await hosts.look(host)
@@ -2333,7 +2346,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
         const r=stuck(o),v=r?.team;if(!v?.novel||v.novel.length||question(r.reply)||v.steps.some(x=>!x.selection||x.unmet||x.adrift||trusted(x)&&x.was!=='kept'))continue
         await once(o,'team'+(o.rev||0),()=>action({op:'decide',then:'team',auto:true,project:p.id,id:o.id,orev:o.rev||0,items:v.steps}))
       }
-      if(results)for(const o of top.filter(x=>x.state==='verification'&&!x.live&&!x.unchecked&&![x,...parts(p,x)].some(y=>y.open)&&!x.clash?.some(c=>!c.id&&c.conflict)))await once(o,'merge'+(o.rev||0)+await tipOf(p).catch(()=>''),()=>action({op:'accept',merge:!!o.tree?.head,project:p.id,id:o.id,orev:o.rev||0}))
+      if(results)for(const o of top.filter(x=>x.state==='verification'&&!x.live&&!x.unchecked&&![x,...parts(p,x)].some(y=>y.open)&&!x.clash?.some(c=>!c.id&&c.conflict)))await once(o,'merge'+(o.rev||0)+await tipOf(p,o).catch(()=>''),()=>action({op:'accept',merge:!!o.tree?.head,project:p.id,id:o.id,orev:o.rev||0}))
       if(closed)return
       if(!start){say('');continue}
       // Plans the owner asked for do not count as work, unless they start by themselves too.
@@ -2477,7 +2490,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     // Sooner for work that asked for it, such as while its code is on the way to another computer.
     const now=Date.now();retryAt=Math.min(now+30000,...queue.map(x=>later.get(x.o.id)?.at).filter(at=>at>now))
   }
-  const sources=id=>{const p=db.projects.find(x=>x.id===id);check(p,'Select a project');return branches(p.cwd)}
+  const sources=id=>{const p=db.projects.find(x=>x.id===id);check(p,'Select a project');return branches(p.cwd,baseOf(p))}
+  const mains=id=>{const p=db.projects.find(x=>x.id===id);check(p,'Select a project');return trunks(p.cwd)}
   // Files that go to a running session with an answer. They stay with its run, so a session that has to take over gets them too.
   function hand(sid,list){
     const files=desk.take(list),lead=db.projects.find(p=>p.lead?.sid===sid)?.lead;if(lead){keepFor(lead,files);return files.map(x=>({path:desk.path(x),size:sizeOf(x.size)}))}
@@ -2499,5 +2513,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   function propose1(id,a){const p=db.projects.find(x=>x.id===id),said=suggest(p,a);commit();return said}
   // Which version ran since when, for the charts on the page Costs.
   const ran=version=>{if(db.versions?.at(-1)?.version===version)return;db.versions=[...(db.versions??[]),{at:Date.now(),version}].slice(-200);commit()}
-  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view([...await route(true),...await wallet.rows()]).map(v=>wallet.has(v.id)?{...v,tools:true,each:wallet.each(v.id)}:v),charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,save:commit,offer,recall,over,paces:async()=>pace.view([...await route(true),...await wallet.rows()]).map(v=>wallet.has(v.id)?{...v,tools:true,each:wallet.each(v.id)}:v),charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,mains,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }

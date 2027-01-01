@@ -13,7 +13,7 @@ import {able,command} from './tools.js'
 import {viewer,offered} from './clips.js'
 import {scan} from './needs.js'
 import {readFileSync} from 'node:fs'
-import {git} from '../engine/isolation.js'
+import {git,baseOf} from '../engine/isolation.js'
 import {squads,root} from '../engine/together.js'
 import {atHome} from '../engine/asks.js'
 import {renamed} from '../open.js'
@@ -156,7 +156,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     if(same)return was
     const kit={id,line:l,state:'busy',note:`Checking what ${name(id)} needs.`};kits.set(o.id,kit)
     ;(async()=>{
-      const mineRef='refs/heads/'+o.tree.branch,refs={[mineRef]:await tip(o.tree.cwd,'HEAD')},project=await tip(p.cwd,'HEAD');if(project)refs.HEAD=project
+      const mineRef='refs/heads/'+o.tree.branch,refs={[mineRef]:await tip(o.tree.cwd,'HEAD')},project=await tip(p.cwd,baseOf(p,m??o));if(project)refs.HEAD=project
       ok(!await tip(o.tree.cwd,'HEAD:.gitmodules','blob'),'This project has Git submodules, which cannot go to another computer yet. Turn the other computers off for it on the Machines page.')
       if(m?.tree?.branch)refs['refs/heads/'+m.tree.branch]=await tip(p.cwd,'refs/heads/'+m.tree.branch)
       const want=await l.line.call('want',{project:p.id,refs,lfs:await large(p.cwd,refs[mineRef]),setup:await setupOf(p.cwd)},120000)

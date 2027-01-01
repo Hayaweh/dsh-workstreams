@@ -16,6 +16,10 @@ If the last step of a piece of work asks, the work is not finished or merged bef
 
 **Permission requests** show the whole command. An answer counts for that one action only.
 
+## Change what should be done
+
+An objective or milestone in the backlog can be changed until you request its plan. Open it and press **Edit** to change the text, the files, or whether it is a milestone.
+
 ## Send a message
 
 Open the running step and press **Send a message**. The session reads it before its next step, without being interrupted. It is kept with your decisions, so later roles know it too.

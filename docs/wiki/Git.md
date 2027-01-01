@@ -13,10 +13,20 @@ C:\Users\you\dsh-worktrees
 1. **Start.** The worktree starts from the latest commit of your project or its milestone. Edits you have not committed are not in it.
 2. **Work.** When a role finishes, its changes are committed to the branch.
 3. **Check.** After each commit, Workstreams tests whether the branch still merges.
-4. **Merge.** Parts go into the branch of their milestone. When you accept, the result goes into the branch that is open in your project folder.
+4. **Merge.** Parts go into the branch of their milestone. When you accept, the result goes into the [main branch](#the-main-branch) of your project.
 5. **Clean up.** A day later the worktree is removed. The branch stays.
 
 Files that Git ignores, such as build output, are deleted with the worktree. One with uncommitted changes is kept.
+
+## The main branch
+
+New work starts from the main branch and goes back to it. Unless you choose one, that is the branch open in your project folder. If you switch branches there now and then, choose one under **Project settings → General → Main branch**:
+
+- Your open files stay as they are when another branch is open. The result is merged without them.
+- If the main branch is open in another folder of yours, that folder gets the files.
+- Work that has begun still goes to the branch it came from. Only the main branch is synced, so push an older one yourself.
+
+The excerpts for planners and the chat with the lead read your project folder as it is.
 
 ## Conflicts
 

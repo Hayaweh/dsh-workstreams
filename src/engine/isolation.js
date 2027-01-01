@@ -36,6 +36,29 @@ async function checkout(cwd,...more){
 const root=async cwd=>(await checkout(cwd))[0]
 // A worktree: the repository it belongs to, its own folder in there, and the branch that is open.
 const seat=async cwd=>{const [common,admin,ref]=await checkout(cwd,'--absolute-git-dir','--symbolic-full-name','HEAD');return {common,admin:real(admin),ref}}
+// The branch that finished work goes to, if the owner chose one: p.trunk. Without it, it is the one open in the project folder.
+// Work that has begun stays with the branch it came from (tree.trunk), also when he chooses another one later.
+const trunkOf=(p,o)=>(p.objectives?.find(x=>x.id===o?.parent)??o)?.tree?.trunk??p.trunk
+/** The newest version of the project, for an objective or for new work, as a name that Git knows. */
+export const baseOf=(p,o)=>{const t=trunkOf(p,o);return t?'refs/heads/'+t:'HEAD'}
+const openIn=async cwd=>(await call(['-C',cwd,'symbolic-ref','--short','-q','HEAD'],'Could not read the open branch.',30000,[0,1])).out
+// The folder that has a branch open: the project folder, or another worktree of the owner. Nothing if none has.
+async function seatOf(cwd,branch){
+  if(await openIn(cwd)===branch)return cwd
+  for(const x of (await git(cwd,'worktree','list','--porcelain','-z')).split('\0\0')){const l=x.split('\0'),at=l.find(y=>y.startsWith('worktree '))?.slice(9);if(at&&l.includes('branch refs/heads/'+branch)&&existsSync(at))return real(at)}
+}
+// Merges into a branch that no folder has open. No files change. Git refuses if the branch moved meanwhile.
+async function mergeAway(cwd,ref,head,target,message){
+  const failed='Git could not merge into '+ref.slice(11)+'. Check Git identity and disk space.',tree=(await run(['-C',cwd,'merge-tree','--write-tree','--no-messages',head,target],failed,60000)).trim()
+  requireSafe(/^[0-9a-f]{40,64}$/.test(tree),failed)
+  await moveTo(cwd,ref,head,(await run(['-C',cwd,'-c','commit.gpgSign=false','commit-tree',tree,'-p',head,'-p',target,'-m',message],failed,60000)).trim(),message)
+}
+const moveTo=(cwd,ref,head,to,why)=>run(['-C',cwd,'update-ref','-m',why,ref,to,head],'The branch '+ref.slice(11)+' changed just now. Try again.',60000)
+/** The branches a project can have as its main branch, and the one open in its folder. */
+export async function trunks(cwd){
+  const open=await openIn(cwd),list=(await git(cwd,'for-each-ref','--sort=-committerdate','--format=%(refname:lstrip=2)','refs/heads/')).split('\n').filter(x=>x&&!x.startsWith('workstreams/')),top=[open,'main','master'].filter(x=>list.includes(x))
+  return {open,list:[...new Set([...top,...list])].slice(0,500)}
+}
 /** Creates the shared worktree folder if needed and returns its real path. */
 export async function folder(path){
   let near=path;while(!existsSync(near)&&dirname(near)!==near)near=dirname(near)
@@ -84,7 +107,8 @@ export async function workspace(p,o,commit,home,m){
   const {cwd,branch}=place(p,o,home),common=await root(p.cwd)
   if(!o.tree){
     requireSafe(!o.runs.length,'Legacy objective: start a new isolated objective.')
-    let base=await git(p.cwd,'rev-parse','--verify',(m?branchOf(m):'HEAD')+'^{commit}'),head
+    requireSafe(m||!p.trunk||await tip(p.cwd,baseOf(p)),`The main branch ${p.trunk} is not there any more. Choose another one under Project settings → General.`)
+    let base=await git(p.cwd,'rev-parse','--verify',(m?branchOf(m):baseOf(p))+'^{commit}'),head
     if(o.branch){
       // Continue earlier work: start at its last commit and count everything since it left the project as this objective's.
       const last=await tip(p.cwd,o.branch);requireSafe(last,'The branch to continue no longer exists: '+short1(o.branch))
@@ -93,7 +117,7 @@ export async function workspace(p,o,commit,home,m){
     }
     requireSafe(/^[a-f0-9]{40,64}$/.test(base),'Missing base commit')
     requireSafe(!lstatSync(cwd,{throwIfNoEntry:false}),'Worktree destination already exists')
-    o.tree={cwd,home,branch,base,...(head?{head}:{}),common,preparing:true};commit()
+    o.tree={cwd,home,branch,base,...(head?{head}:{}),common,...(p.trunk&&!m?{trunk:p.trunk}:{}),preparing:true};commit()
     await run(['-C',p.cwd,'worktree','add','--no-track','-b',branch,cwd,head??base],'Git could not create the worktree. Check disk space and '+cwd,600000)
   }
   const tree=o.tree
@@ -110,8 +134,8 @@ export async function workspace(p,o,commit,home,m){
 const status=cwd=>git(cwd,'status','--porcelain','--ignored','--untracked-files=all','--ignore-submodules=none')
 const short1=ref=>ref.replace(/^refs\/(heads|remotes)\//,'')
 /** Branches with commits the project does not have yet, newest first. A remote copy of a local branch is left out. */
-export async function branches(cwd){
-  const out=await git(cwd,'for-each-ref','--no-merged=HEAD','--sort=-committerdate','--format=%(refname) %(objectname) %(committerdate:short) %(symref)','refs/heads/','refs/remotes/')
+export async function branches(cwd,base='HEAD'){
+  const out=await git(cwd,'for-each-ref','--no-merged='+base,'--sort=-committerdate','--format=%(refname) %(objectname) %(committerdate:short) %(symref)','refs/heads/','refs/remotes/')
   const all=out.split('\n').filter(Boolean).map(l=>l.split(' ')).filter(x=>!x[3]&&!x[0].startsWith('refs/heads/workstreams/')).map(([ref,sha,date])=>({ref,sha,date,name:short1(ref)}))
   return all.filter(x=>x.ref.startsWith('refs/heads/')||!all.some(y=>y.ref.startsWith('refs/heads/')&&y.sha===x.sha)).slice(0,300).map(({ref,name,date})=>({ref,name,date}))
 }
@@ -339,7 +363,7 @@ export function unchanged(ctx,r){
 export const untouched=async(p,o)=>!await changes(await workspace(p,o))
 
 const tip=async(cwd,ref)=>(await call(['-C',cwd,'rev-parse','--verify','--quiet','--end-of-options',ref+'^{commit}'],'Could not read '+ref,30000,[0,1])).out
-export const tipOf=async p=>(await tip(p.cwd,'HEAD')).slice(0,10)
+export const tipOf=async(p,o)=>(await tip(p.cwd,baseOf(p,o))).slice(0,10)
 const branchOf=o=>'refs/heads/'+o.tree.branch
 const within=async(cwd,a,b)=>(await call(['-C',cwd,'merge-base','--is-ancestor',a,b],'Could not compare branches',30000,[0,1])).code===0
 // Trial merge in memory: writes no files and moves no branches.
@@ -357,7 +381,7 @@ const changes=cwd=>git(cwd,'status','--porcelain','--untracked-files=all','--ign
 const clean=async cwd=>requireSafe(!await changes(cwd),'Changes that are not committed in '+cwd+'. Commit or discard them first.')
 /** Moves a worktree without any work in it to the latest version. Returns the version it had, if it moved. */
 export async function update(p,o,m,commit){
-  const cwd=await workspace(p,o),tree=o.tree,was=tree.base,target=await tip(p.cwd,m?branchOf(m):'HEAD')
+  const cwd=await workspace(p,o),tree=o.tree,was=tree.base,target=await tip(p.cwd,m?branchOf(m):baseOf(p,o))
   if(!target||target===was||tree.head||await git(cwd,'rev-parse','HEAD')!==was||await changes(cwd))return
   await run(['-C',cwd,'reset','-q','--hard',target],'Could not update the worktree to the latest version. Close programs using '+cwd,600000)
   tree.base=target;commit()
@@ -377,7 +401,7 @@ async function mergeInto(m,cwd,target,message,...flags){
 /** Brings an objective up to date with the project, or with the milestone it belongs to. Returns false if that
  *  conflicts, which is left for the owner. */
 export async function sync(p,m,commit,up){
-  const cwd=await workspace(p,m),target=await tip(p.cwd,up?branchOf(up):'HEAD')
+  const cwd=await workspace(p,m),target=await tip(p.cwd,up?branchOf(up):baseOf(p,m))
   if(!target||await within(cwd,target,'HEAD'))return true
   if(!await mergeInto(m,cwd,target,`Update ${m.key} to ${up?up.key:'the latest project version'}`))return false
   const at=await git(cwd,'rev-parse','HEAD');m.tree.base=target
@@ -392,27 +416,30 @@ export async function land(p,m,o,commit){
   const at=await git(cwd,'rev-parse','HEAD');if(at!==m.tree.base)m.tree.head=at
   commit()
 }
-/** Merges accepted work into the branch open in the project folder and returns its name, or nothing if it conflicts.
- *  Git refuses, changing nothing, when local edits are in the way. Never pushes.
+/** Merges accepted work into the project's main branch and returns its name, or nothing if it conflicts. If no folder has
+ *  that branch open, no files change. Git refuses, changing nothing, when local edits are in the way. Never pushes.
  *  approved: the commit whose changed hook files the owner accepted. */
 export async function deliver(p,o,approved){
-  const cwd=p.cwd,common=await root(cwd),into=await git(cwd,'symbolic-ref','--short','HEAD'),target=await tip(cwd,branchOf(o))
+  const trunk=trunkOf(p,o),seat1=trunk?await seatOf(p.cwd,trunk):p.cwd,message=`${o.key??'Workstreams'}: ${o.goal.trim().split('\n')[0].slice(0,60)}`
+  const cwd=seat1??p.cwd,common=await root(cwd),into=trunk||await git(cwd,'symbolic-ref','--short','HEAD'),target=await tip(cwd,branchOf(o)),ref=seat1?'HEAD':'refs/heads/'+trunk,head=await tip(cwd,ref)
+  requireSafe(head,`The main branch ${trunk} is not there any more. Choose another one under Project settings → General.`)
   const pending=join(real(await git(cwd,'rev-parse','--absolute-git-dir')),'MERGE_HEAD')
   requireSafe(target,'The branch '+o.tree.branch+' no longer exists')
-  requireSafe(!existsSync(pending),'A merge is already in progress in the project folder. Finish it first.')
-  if(await within(cwd,target,'HEAD'))return into
-  if((await compare(cwd,'HEAD',target)).conflict)return
+  requireSafe(!seat1||!existsSync(pending),'A merge is already in progress in the project folder. Finish it first.')
+  if(await within(cwd,target,head))return into
+  if((await compare(cwd,head,target)).conflict)return
   const own=await hooked(cwd,common),merge=(...args)=>[...own,'merge',...args]
-  const files=approved===target?[]:await selfRunning(cwd,own,target)
+  const files=approved===target?[]:await selfRunning(cwd,own,target,head)
   if(files.length)throw Object.assign(new RangeError(`This changes files that Git hooks run by themselves, outside the sandbox and with your full rights: ${files.slice(0,5).join(', ')}${files.length>5?` and ${files.length-5} more`:''}. Check them, then merge from the objective's page.`),{files,target})
-  try{await run(merge('-q','--no-ff','--no-edit','-m',`${o.key??'Workstreams'}: ${o.goal.trim().split('\n')[0].slice(0,60)}`,target),'Git could not merge into the project folder. Commit or discard local changes to the same files, then try again.',600000)}
+  if(!seat1){await mergeAway(cwd,ref,head,target,message);return into}
+  try{await run(merge('-q','--no-ff','--no-edit','-m',message,target),'Git could not merge into the project folder. Commit or discard local changes to the same files, then try again.',600000)}
   catch(e){if(existsSync(pending))await call(merge('--abort'),'The merge stopped halfway. Check the project folder.',120000);throw e}
   return into
 }
-// Compares an objective with the place where it will be merged: the project's HEAD (id null), or its milestone.
+// Compares an objective with the place where it will be merged: the project's main branch (id null), or its milestone.
 // Other unfinished work is left out. It may still change, and what is merged first is part of that place afterwards.
 export async function clashes(p,o){
-  const cwd=p.cwd,up=o.parent&&p.objectives.find(x=>x.id===o.parent),head=await tip(cwd,up?branchOf(up):'HEAD'),mine=await tip(cwd,branchOf(o))
+  const cwd=p.cwd,up=o.parent&&p.objectives.find(x=>x.id===o.parent),head=await tip(cwd,up?branchOf(up):baseOf(p,o)),mine=await tip(cwd,branchOf(o))
   if(!mine||await within(cwd,mine,head))return []
   const r=await compare(cwd,mine,head);return r.conflict||r.files.length?[{id:up?up.id:null,...r}]:[]
 }
@@ -422,7 +449,7 @@ export async function beginMerge(p,o,other,commit){
   // Only Workstreams can start a merge here, and it does so in a clean worktree. This one was cut off before its session got it.
   if(existsSync(join(o.tree.admin,'MERGE_HEAD')))await cancelMerge(p,o)
   await clean(cwd)
-  const target=await tip(p.cwd,other?branchOf(other):'HEAD')
+  const target=await tip(p.cwd,other?branchOf(other):baseOf(p,o))
   requireSafe(target,'The other branch no longer exists')
   await call(['-C',cwd,'-c','merge.conflictStyle=zdiff3','merge','--no-commit','--no-ff',target],'Git could not start the merge.',120000,[0,1])
   requireSafe(existsSync(join(o.tree.admin,'MERGE_HEAD')),'Git could not start the merge. Check for files in use in '+cwd)
@@ -477,10 +504,10 @@ const runners=[[/\b(npm|npx|pnpm|pnpx|yarn|bunx?|husky|node_modules)\b/,/^packag
 // Files this merge would change that the project's Git hooks run: the hooks themselves when they are kept among the project
 // files, scripts that a hook names, and the setup of hook tools. Hooks run outside DSH's sandbox, so an agent's change to
 // one needs the owner. What those scripts load in turn is not followed.
-async function selfRunning(cwd,own,target){
-  const failed='Could not check the Git hooks. Nothing was merged.',tree=(await run(['-C',cwd,'merge-tree','--write-tree','--no-messages','HEAD',target],failed,60000)).trim()
+async function selfRunning(cwd,own,target,head){
+  const failed='Could not check the Git hooks. Nothing was merged.',tree=(await run(['-C',cwd,'merge-tree','--write-tree','--no-messages',head,target],failed,60000)).trim()
   requireSafe(/^[0-9a-f]{40,64}$/.test(tree),failed)
-  const changed=(await run(['-C',cwd,'diff-tree','-r','--name-only','--no-renames','-z','HEAD',tree],failed,60000)).split('\0').filter(Boolean)
+  const changed=(await run(['-C',cwd,'diff-tree','-r','--name-only','--no-renames','-z',head,tree],failed,60000)).split('\0').filter(Boolean)
   const dir=await run([...own,'rev-parse','--path-format=absolute','--git-path','hooks'],failed)
   // Relative to the project, or undefined when outside it or in .git.
   const inside=path=>{const r=relative(cwd,path).replaceAll('\\','/').toLowerCase();return isAbsolute(r)||r==='..'||r.startsWith('../')||/^\.git(\/|$)/.test(r)?undefined:r}
@@ -503,11 +530,12 @@ async function selfRunning(cwd,own,target){
     return linked.has(path)||kept.some(k=>!k||path===k||path.startsWith(k+'/'))||texts.length>0&&(setups.test(name)||named(name)||runners.some(([tool,file])=>file.test(name)&&tool.test(text)))
   })
 }
-/** Where the branch open in the project folder is kept online, or undefined if nowhere. No network. */
-export async function link(cwd){
+/** Where the main branch is kept online, or undefined if nowhere. Without a choice it is the one open in the folder. No network. */
+export async function link(cwd,trunk){
   const ask=async(...args)=>(await call(['-C',cwd,...args],'Could not read the Git settings.',30000,[0,1])).out
   await root(cwd)
-  const branch=await ask('symbolic-ref','--short','-q','HEAD');if(!branch)return
+  const branch=trunk||await ask('symbolic-ref','--short','-q','HEAD');if(!branch)return
+  const mine=trunk?'refs/heads/'+trunk:'HEAD',head=await tip(cwd,mine);if(trunk&&!head)return
   // The last value of a setting counts, as it does for Git itself.
   const all=new Map((await ask('config','-z','--get-regexp','^(branch|remote)\\.')).split('\0').filter(Boolean).map(x=>{const i=x.indexOf('\n');return i<0?[x,'']:[x.slice(0,i),x.slice(i+1)]})),config=k=>all.get(k)||''
   const set=config(`branch.${branch}.remote`),remote=set||'origin',url=config(`remote.${remote}.url`)
@@ -516,19 +544,21 @@ export async function link(cwd){
   if(!url||other&&other!==remote||!/^[\w.-]+$/.test(remote))return
   const ref=set&&config(`branch.${branch}.merge`)||'refs/heads/'+branch;if(!ref.startsWith('refs/heads/'))return
   const track=`refs/remotes/${remote}/${ref.slice(11)}`,known=await tip(cwd,track)
-  const [ahead,behind]=known?(await git(cwd,'rev-list','--left-right','--count','HEAD...'+track)).split('\t').map(Number):[0,0]
-  return {branch,remote,ref,track,known:!!known,ahead,behind,head:await tip(cwd,'HEAD'),url:url.replace(/\/\/[^/@]*@/,'//')}
+  const [ahead,behind]=known?(await git(cwd,'rev-list','--left-right','--count',mine+'...'+track)).split('\t').map(Number):[0,0]
+  return {branch,remote,ref,track,known:!!known,ahead,behind,head,url:url.replace(/\/\/[^/@]*@/,'//')}
 }
 export const fetchRemote=(cwd,l)=>run(['-C',cwd,'fetch','-q','--no-tags','--recurse-submodules=no',l.remote,`+${l.ref}:${l.track}`],`Could not reach ${l.remote} or sign in.`,30000)
 /** Brings the fetched commits into the project folder. Local edits stay; if they are in the way, nothing changes. */
-export async function pull(cwd,l){
-  const target=await tip(cwd,l.track),common=await root(cwd),name=l.remote+'/'+l.ref.slice(11)
-  if(!target||await within(cwd,target,'HEAD'))return
+export async function pull(at,l){
+  const seat1=await seatOf(at,l.branch),cwd=seat1??at,ref='refs/heads/'+l.branch,head=await tip(cwd,ref),target=await tip(cwd,l.track),common=await root(cwd),name=l.remote+'/'+l.ref.slice(11)
+  if(!target||await within(cwd,target,head))return
   const pending=join(real(await git(cwd,'rev-parse','--absolute-git-dir')),'MERGE_HEAD')
-  requireSafe(!existsSync(pending),'A merge is already in progress in the project folder. Finish it first.')
-  requireSafe(await within(cwd,'HEAD',target)||!(await compare(cwd,'HEAD',target)).conflict,`Your local commits conflict with newer ones on ${name}. Merge them yourself first.`)
+  requireSafe(!seat1||!existsSync(pending),'A merge is already in progress in the project folder. Finish it first.')
+  const ahead=!await within(cwd,head,target),message=`Merge ${name} into ${l.branch}`
+  requireSafe(!ahead||!(await compare(cwd,head,target)).conflict,`Your local commits conflict with newer ones on ${name}. Merge them yourself first.`)
+  if(!seat1)return ahead?mergeAway(cwd,ref,head,target,message):moveTo(cwd,ref,head,target,message)
   const own=await hooked(cwd,common)
-  try{await run([...own,'merge','-q','--ff','--no-edit','-m',`Merge ${name} into ${l.branch}`,target],`There are newer commits on ${name}, but local edits in the project folder are in the way. Commit or discard those edits first.`,600000)}
+  try{await run([...own,'merge','-q','--ff','--no-edit','-m',message,target],`There are newer commits on ${name}, but local edits in the project folder are in the way. Commit or discard those edits first.`,600000)}
   catch(e){if(existsSync(pending))await call([...own,'merge','--abort'],'The merge stopped halfway. Check the project folder.',120000);throw e}
 }
 /** Sends one commit, never by force. Returns false if the remote has newer commits. */

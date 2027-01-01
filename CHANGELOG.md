@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.19.0 - 2027-01-01
+
+### New
+
+- **A main branch for each project.** Under **Project settings → General** you choose the branch that new work starts from and goes back to. It works also while another branch is open in your project folder, and your open files stay as they are. Without a choice it is the open branch, as before.
+- **Edit what is in the backlog.** Until you request a plan, the text, the files and the kind of an objective or milestone can be changed: open it and press **Edit**.
+
 ## 0.18.1 - 2027-01-01
 
 ### Better
