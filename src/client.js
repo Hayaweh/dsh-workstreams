@@ -1746,8 +1746,8 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     return h('section',{className:'decide',role:'alert'},h('h2',null,(item?.role||'The planner')+' needs another model'),able1?row(picker(models,to,choose),h('button',{className:'primary',disabled:!to,onClick:()=>act('remodel',{steps:[{id:o.id,index:o.index,role:item.role,selection:to,fallbacks:[]}]})},'Use this model')):null,h('small',null,able1?'It then starts by itself. Under Team or Teams you can change the models of the later steps too.':'To plan with another model, pause this and continue it with the model you want.'))
   }
   // The same rules as in engine/unplan.js.
-  const unbegun=o=>!o.live&&!o.twins&&!o.runs.some(r=>r.index>=0)&&!['accepted','merging','verification','stopping'].includes(o.state)&&!o.items[o.index]?.plan,unstarted=(p,m)=>parts(p,m).filter(x=>unbegun(x)&&x.state!=='backlog'&&x.index>=0)
-  const revocable=(p,o)=>!unbegun(o)||o.state==='backlog'&&!o.ready?'':!o.milestone||o.index<0?'all':o.items[o.index]?'':parts(p,o).every(x=>unbegun(x)&&!x.tree)?'all':unstarted(p,o).length?'rest':''
+  const resting1=o=>!o.live&&!o.twins&&!['accepted','merging','verification','stopping'].includes(o.state)&&!o.items[o.index]?.plan,unbegun=o=>resting1(o)&&!o.runs.some(r=>r.index>=0),unstarted=(p,m)=>parts(p,m).filter(x=>unbegun(x)&&x.state!=='backlog'&&x.index>=0)
+  const revocable=(p,o)=>!resting1(o)||o.state==='backlog'&&!o.ready?'':!o.milestone||o.index<0?unbegun(o)?'all':'':o.items[o.index]?'':unbegun(o)&&parts(p,o).every(x=>unbegun(x)&&!x.tree)?'all':unstarted(p,o).length?'rest':''
   // Takes a plan back whose work has not started. Objectives that a milestone already has go with it, so that is asked once more.
   function Unplan({p,o,act}){
     const [sure,ask]=S(false),n=parts(p,o).length

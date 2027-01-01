@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {revocable} from '../src/engine/unplan.js'
 import {talk,calling,enclosed,spoken,queued} from '../src/engine/talk.js'
 import {engine} from '../src/engine/core.js'
 import {leads,overview,details,report,search,happened,money,charter,known} from '../src/engine/lead.js'
@@ -44,6 +45,10 @@ const board=()=>({id:'p',name:'Racer',key:'RC',cwd:'C',brief:'',objectives:[
   assert.deepEqual(queued([{id:'1',placement:'context',content:[]},{id:'2',placement:'steering',content:[{type:'text',text:'Wait'}]}]),[{id:'2',text:'Wait'}])
 }
 console.log('PASS what its card shows')
+}
+{// A milestone that merged two of its parts itself can still have the rest planned again
+  const part=(id,more)=>({id,parent:'m',state:'waiting',index:0,items:[{role:'Engineer'}],runs:[{index:-1}],...more}),m={id:'m',milestone:true,state:'paused',index:1,items:[{role:'Integrator',merge:true}],runs:[{index:-1},{index:0}]},q={objectives:[m,part('a',{state:'accepted'}),part('b')]}
+  assert.equal(revocable(q,m),'rest');m.live={};assert.equal(revocable(q,m),undefined);delete m.live;m.index=0;assert.equal(revocable(q,m),undefined,'its own step comes first');m.index=1;q.objectives.pop();assert.equal(revocable(q,m),undefined);q.objectives.pop();assert.equal(revocable(q,m),undefined,'its own work is never taken back')
 }
 {// What the lead can propose, and what it is told when it cannot
   const p=board(),say=a=>suggest(p,{why:'Because',...a}),no=(a,why)=>assert.throws(()=>say(a),why)

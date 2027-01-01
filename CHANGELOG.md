@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.25.3 - 2027-01-02
+
+### Fixed
+
+- **Plan the rest again** is there for every milestone with objectives that have not started. It was missing once an Integrator had merged two of its objectives. The lead can propose it there too.
+
 ## 0.25.2 - 2027-01-02
 
 ### Fixed
