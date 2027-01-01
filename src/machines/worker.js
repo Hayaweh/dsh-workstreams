@@ -19,7 +19,7 @@ export const readCode=s=>{
   try{const x=JSON.parse(Buffer.from(String(s).trim().replace(/^ws1\./,''),'base64url').toString('utf8'));if(Array.isArray(x.a)&&x.a.length&&x.a.length<=12&&x.a.every(y=>/^[\w.:-]{1,253}$/.test(y))&&Number.isInteger(x.p)&&/^[\w-]{8,64}$/.test(x.i)&&/^[\w-]{43}$/.test(x.k))return x}catch{}
   throw new RangeError('This is not a code from Workstreams. Copy all of it from the main computer.')
 }
-export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests={of(){},job(){},stop(){},quiet(){}},sessions=join(os.homedir(),'.dsh','sessions'),step=2000,look=1000,talk={speaks,hears},update,kit,log=()=>{}}){
+export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests={of(){},job(){},stop(){},quiet(){}},sessions=join(os.homedir(),'.dsh','sessions'),step=2000,look=1000,talk={speaks,hears},update,kit,started=()=>{},log=()=>{}}){
   const file=join(dir,'worker.json'),into=join(dir,'worker-files'),api=ctx.sessionController
   let cfg={},closed=false,link,state='off',error='',since=0,turn=0,own,asked=''
   try{cfg=JSON.parse(readFileSync(file,'utf8'))}catch(e){if(e.code!=='ENOENT')log('The worker settings could not be read')}
@@ -114,9 +114,9 @@ export function worker(ctx,{dir,home,version,secrets,prompts=()=>new Map(),tests
     async begin({oid,scope,selection,info,title,role,suite,needs}){
       const t=tree(oid);ok(!cfg.paused,os.hostname()+' is paused');ok(!renewing,os.hostname()+' is being updated');ok(scope!=='full access'||cfg.full,os.hostname()+' does not allow full access');ok(!await used(oid),'A session still works on this here')
       const at=await ctx.workspaceRegistry.create(repo(t.project),t.name),{sessionId:sid}=await api.create({workspaceId:at.id})
-      cfg.jobs[sid]={oid,role:String(role).slice(0,80),cwd:t.tree.cwd,suite:!!suite,needs:(Array.isArray(needs)?needs:[]).filter(x=>typeof x==='string').slice(0,60),at:Date.now()};take(sid,selection,info)
+      cfg.jobs[sid]={oid,role:String(role).slice(0,80),cwd:t.tree.cwd,suite:!!suite,...(scope==='full access'?{free:true}:{}),needs:(Array.isArray(needs)?needs:[]).filter(x=>typeof x==='string').slice(0,60),at:Date.now()};take(sid,selection,info)
       const agent=await open(sid);if(!agent)throw Error('DSH did not open the session')
-      clips.equip(agent)
+      clips.equip(agent);started(sid)
       await ctx.workingDirectory.set(agent,t.tree.cwd);try{ctx.get('sessionTitle')?.rename(agent.session,String(title).slice(0,200))}catch{ /* DSH then picks a title. */ }
       await agent.model.select(via(selection));return {sid,cwd:t.tree.cwd,...await preflight(ctx,sid,scope,t.tree.cwd)}
     },

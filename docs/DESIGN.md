@@ -147,6 +147,13 @@ The page Costs shows under Efficiency whether a change to the way of working mad
 - Cheaper is not better when more work comes back. So the share of reviews that sent work back, and of the cost that came after the first of them, are always on the same page. In hours these two still go by days.
 - Sessions that helped in the worktree of an objective count for it. Objectives with missing logs are left out, and the page says how many.
 
+## What a session has to read
+
+Everything that is fixed is read again at every step, so its size counts as often as a session takes steps.
+
+- **Earlier reports** (`handover.js`): the beginning with the summary, the checks that were run and the points left open, without the data blocks. When a role did the same assignment again later, its older reports are short. The full texts are in a file.
+- **Tools** (`guards/spare.js`): a session of an objective starts without those it may not use. The list never changes while it runs, because then everything would have to be read again at full price.
+
 ## Ideas for saving
 
 Above the changes, the page suggests what would make the work cheaper (`ideas.js`). No model is asked: fixed rules look at what the session logs say. `habits.mjs` keeps a few sums per session in the usage index: summaries, pauses, and which tools and skills a session had and used.

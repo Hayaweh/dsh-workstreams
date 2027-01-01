@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.16.3 - 2027-01-01
+
+### Better
+
+- **Shorter and clearer handovers.** A session now gets the summary of each earlier report, the checks that were run and the points that were left open. Before, long reports lost their beginning, and raw data took the room. The full texts are in a file it can search.
+- **Fewer tools to read.** New sessions no longer get DSH's tools for starting helpers, schedules, goals, plugins and other worktrees, which they may not use anyway. Roles with full access keep them.
+- What a session hears about work that is already finished starts with the summary too, and no longer in the middle of a sentence.
+
 ## 0.16.2 - 2027-01-01
 
 ### Better

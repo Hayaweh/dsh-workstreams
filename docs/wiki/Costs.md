@@ -34,4 +34,5 @@ Above the changes you may find ideas that would save tokens, such as tools no se
 
 - **Work that comes back.** A clear goal and a good list of what counts as done save more than a cheaper model.
 - **Large teams for small jobs.** Every role reads the project again.
+- **Long tool lists.** Every session reads the descriptions of all its tools at every step. For an MCP server with many tools, set `toolLoading: on-demand` in DSH: then a session sees one line for each and loads what it needs.
 - **High effort everywhere.** Use it where the thinking happens.

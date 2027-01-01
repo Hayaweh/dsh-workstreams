@@ -52,7 +52,7 @@ try{
   await assert.rejects(act('revise',a,{text:' '}));assert.equal(get(a).state,'verification');const tree=get(a).tree.cwd,head=get(a).tree.head
   await act('revise',a,{text:'Make it red, not blue.',selection:gpt});assert.equal(get(a).state,'queued');await ticks()
   assert.deepEqual([get(a).live.role,get(a).live.cwd,get(a).live.access.sandbox,get(a).live.selection.model,get(a).live.target],['Orchestrator',tree,'read-only','astra',undefined])
-  assert.match(last(),/asks for changes:\nMake it red, not blue\./);assert.match(last(),/Plan only what these changes need/);assert.match(last(),/Built\\nWORK_DONE/);assert.match(last(),/Reply ONLY with JSON: \{"team"/);assert.ok(!/OWNER DECISION/.test(last()))
+  assert.match(last(),/asks for changes:\nMake it red, not blue\./);assert.match(last(),/Plan only what these changes need/);assert.match(last(),/<report from=.Engineer.>\nBuilt\n/);assert.match(last(),/Reply ONLY with JSON: \{"team"/);assert.ok(!/OWNER DECISION/.test(last()))
   await turn(a,plan('Paint it','Check the colour'));assert.deepEqual([get(a).state,get(a).index,roles(a)],['staffing',2,['Engineer','Reviewer','Orchestrator','Engineer','Reviewer']]);assert.match(get(a).note,/for your changes.*Uses Pair/);assert.equal(get(a).tree.head,head);assert.equal(get(a).asks,undefined)
   assert.match(hint(get(a)),/revised/)
   // Another plan for the same request

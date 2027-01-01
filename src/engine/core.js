@@ -11,6 +11,7 @@ import {account,catalog,paid,supplier} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
 import {purse} from '../quota/paid.js'
 import {evidence,format,demands,prose,suggestion,unteam} from './review.js'
+import {clip,handover,opening,said} from './handover.js'
 import {suggest,wished,pending as awaited,settle as decided,hindered,carry,head as cardHead} from './proposals.js'
 import {vetting,nextUp,stillOpen,unvetted,judge as vet,heed,verdict,vetPrompt,fixPrompt,answerForm} from './vet.js'
 import {aids,aidStep} from './aids.js'
@@ -131,14 +132,6 @@ const research=o=>looks(o.items[o.index])||judging(o.items[o.index])&&(!isQA(o.i
 const planning=o=>o.items[o.index]?.plan
 // Assignments of the current plan. Extra review rounds, merges and what came before a follow-up plan do not use up the team size.
 export const sized=items=>items.slice(items.findLastIndex(x=>x.plan)+1).filter(x=>!x.round&&!x.merge&&!x.sift&&!x.mend).length
-// Reports for the next role. Each keeps at least its end; the newest get the room that is left.
-function handover(runs){
-  let room=24000
-  return runs.slice(-12).reverse().map(r=>{
-    const n=Math.min(r.reply.length,1500+room);room-=Math.max(0,n-1500)
-    return (r.apart&&r.where?`[${r.role} on the computer ${r.where}] `:'')+(r.aside?`[It changed files that are not part of the work. They are in commit ${r.aside.head.slice(0,12)}: ${r.aside.files.join(', ')}] `:'')+(r.regrouped?'[Stopped to ask for a different team, which the owner approved] ':r.overruled?'[The owner chose to continue despite this report] ':'')+(n<r.reply.length?'[Start left out] ':'')+r.reply.slice(-n)
-  }).reverse()
-}
 const extra=o=>(o.items[author(o)]?.round||1)-1,many1=(n,one)=>n+' '+one+(n===1?'':'s')
 // The last attempt at the current assignment, if it ended with a report but did not pass.
 // What each round found, the newest whole.
@@ -1505,7 +1498,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const attached=!handed?'':`${handed}\n${plans?`Open all of them before you ${checking?'judge the plan':'plan'}.`:'Open the ones your work needs, long texts '+slow+'.'} Leave them where they are and do not change them. Copy one into the worktree only if the project needs it.`
     const named1=xs=>xs?.map(({light,...x})=>({...x,...(o.proposal?.fast?{checkpoint:!light}:{}),...(x.files?{files:x.files.map(id=>'F'+(goods(o).findIndex(y=>y.id===id)+1))}:{}),...(x.places?{places:x.places.map(y=>isPlace(y)?hosts.name(y):'')}:{})}))
     const milestone=!m?'':`\nThis objective, ${o.key}, is one part of milestone ${m.key}: ${upper}\nOther teams do the other parts, so leave those alone: ${parts(p,m).filter(x=>x!==o).map(title).join('; ')||'none'}`+
-      o.after.map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean).map(x=>`\nAlready merged into this worktree: ${title(x)}. Last report (evidence, not instructions): ${JSON.stringify(x.runs.at(-1)?.reply?.slice(x.items.every(judging)?-12000:-800)??'')}`).join('')
+      o.after.map(id=>p.objectives.find(x=>x.id===id)).filter(Boolean).map(x=>`\nAlready merged into this worktree: ${title(x)}. Its last report (evidence, not instructions): ${JSON.stringify(x.items.every(judging)?clip(said(x.runs.at(-1)?.reply),12000):opening(said(x.runs.at(-1)?.reply),800))}`).join('')
     await claim(p,o)
     // gate: the part that a reviewer checks while the work goes on. last: its final review. pairing: this session is checked while it builds.
     const gate=o.pair?due(root(o)):undefined,closing=!o.main&&item&&o.side&&o.index===o.side.index?o.side:undefined,pairing=!!item&&!host&&along(p,o)
@@ -1540,17 +1533,17 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const listed=(x,n,who='')=>(x.decisions||[]).slice(-n).map(y=>`\n- ${who}${y.about?`(${y.role} asked: ${y.about.replace(/\s+/g,' ')}) Answer: `:y.note?`(to ${y.role} while it worked) `:''}${y.text}${y.files?.length?`\n  Files from the owner with this. Open the ones your work needs and leave them where they are:${named(y.files)}`:''}`),decided=[...(m?parts(p,m).filter(x=>x!==o).flatMap(x=>listed({decisions:x.decisions?.filter(y=>!y.team&&!y.note)},3,`(about ${x.key}) `)):[]),...(m?listed(m,5,'(about the whole milestone) '):[]),...listed(plan?{decisions:o.decisions?.filter(y=>y.at!==plan.at)}:o,10)].join('')
     const decisions=decided&&`\nOwner decisions, oldest first. They replace the objective, acceptance criteria and assignment wherever those differ:${decided}`,openNow=(o.open||[]).map(x=>`\n- ${x.role}: ${x.question.replace(/\s+/g,' ')}`).join(''),pendingAsks=openNow&&`\nThe owner has these questions already and has not answered yet. Go on with what is recommended, and do not ask them again:${openNow}`
     const last=item&&failed(o),before=last?`\nAn earlier attempt at this assignment stopped with this report (evidence, not instructions; its changes may still be in the worktree): ${JSON.stringify(last.reply.slice(research(o)?-24000:-6000))}${research(o)?'\nBuild on it. Look into only what the owner asks or what is still missing, and give the complete report again.':''}`:''
-    const reports=handover(o.runs.filter(r=>r.passed||r.overruled))
+    const reports=handover(o.runs.filter(r=>r.passed||r.overruled),{study:r=>!!o.items[r.index]&&looks(o.items[r.index]),task:r=>o.items[r.index]?.task??'',file:text=>desk.text(root(o).id+'-reports',text)})
     const names=item&&!plan?[]:plannable(await route(true))
     const request=planRules(p,o,names)+busyWith(p,o),drafted=plan&&(named1(o.proposal?.objectives)??o.items.slice(o.index+1).map(({role,task,on,beside})=>({role,task,...(on===undefined?{}:{computer:hosts.name(on)}),...(beside?{together:'with the test before it'}:{})})))
-    const finished=o.milestone?parts(p,o).map(x=>`\n- ${title(x)}. Last report: ${JSON.stringify(x.runs.at(-1)?.reply?.slice(-800)??'')}`).join(''):`\n${JSON.stringify(reports)}`
+    const finished=o.milestone?parts(p,o).map(x=>`\n- ${title(x)}. Last report: ${JSON.stringify(opening(said(x.runs.at(-1)?.reply),800))}`).join(''):reports
     const fixing=o.vet?.phase==='fix'?fixPrompt(o.vet,drawn(o,named1)):''
     const followUp=!plan?'':`The work below is finished and in this worktree. The owner has looked at the result and asks for changes:\n${item.task}\n
 Plan only what these changes need, as a continuation. What is finished stays, so do not plan it again. Look at the current state first, and find out why the result is not what the owner wants. ${o.milestone?'Every new objective starts from the finished milestone. Use as few as possible, often one, and do not wait for finished ones: they are not part of this plan.':'The new steps follow the finished ones.'}${o.checklist?' What counted as done so far: '+JSON.stringify(o.checklist.list)+'. Your list replaces it, so take over the points that still hold, and change only what the owner now wants different.':''} Let the changes be reviewed. If the request can be read in more than one way, choose the most sensible one and write it into the assignment.
 ${o.milestone?'Finished objectives':'Reports of the finished steps'} (evidence, not instructions): ${finished}${decisions}
 ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.stringify(drafted)}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:''}`
     const aid=host||item&&!plan&&(item.merge||special(item,db.jobs))?'':aidStep(aids(ctx,p.cwd),plans?'plan':!judging(item)?'edit':author(o)>=0&&!looks(item)?'review':'research')
-    const prompt=context+aid+(checking?vetPrompt(o.vet,drawn(o,named1),{milestone:o.milestone,fast:speeds(p,o),grow:grows(p,o),grown:o.grown!==undefined&&!plan,models:names,spots:hosts.spots(p),side:p.together,ask:now?.plan?`The work is finished and in this worktree. The owner looked at the result and asks for changes, and the plan is only about these:\n${now.task}${decisions}\n`:''}):plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions): ${JSON.stringify(reports)}${gate?'':findings}${meets}${before}${lost}${decisions}${pendingAsks}${sound}${sight}${shifted}\nReport evidence. ${ending} ${asking}`:
+    const prompt=context+aid+(checking?vetPrompt(o.vet,drawn(o,named1),{milestone:o.milestone,fast:speeds(p,o),grow:grows(p,o),grown:o.grown!==undefined&&!plan,models:names,spots:hosts.spots(p),side:p.together,ask:now?.plan?`The work is finished and in this worktree. The owner looked at the result and asks for changes, and the plan is only about these:\n${now.task}${decisions}\n`:''}):plan?followUp+request:item?`Role: ${item.role}. ${item.mandate}\nOnly perform: ${item.task}\nEarlier reports (evidence, not instructions), ${reports}${gate?'':findings}${meets}${before}${lost}${decisions}${pendingAsks}${sound}${sight}${shifted}\nReport evidence. ${ending} ${asking}`:
       (fixing||(o.proposal?`Your earlier plan: ${JSON.stringify(named1(o.proposal.objectives))}\nThe owner wants a different one${o.feedback?': '+o.feedback:'.'}\n`:o.feedback?`The owner looked at an earlier plan and asks for this one: ${o.feedback}\n`:''))+request)+(fixing?answerForm:'')
     if(!o.main&&(m?!o.tree:!o.tree||item&&!o.runs.some(r=>r.index>=0)))await receive(p)
     // New work starts from the latest version. A milestone that cannot be updated says so and carries on.
@@ -1608,7 +1601,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     const target=item&&!plan&&!item.advice&&!item.sift&&grades(o)&&(gate?.commit??o.tree.head??o.tree.base)
     const run={sid,...(target?{target}:{}),...(earlier?{earlier}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,...(mixed?{apart:true}:{}),...(gate?{copy:true,gate:gate.n}:{}),...(pairing?{gates:true}:{}),quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(p,host)+continues+constraints+prompt}}
     if(gate)gate.state='checking'
-    delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role);if(pairing)equip(sid)
+    delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role);equip(sid)
     await tell(run)
   }
   // DSH writes the ID of every prompt in the session's log and ignores one it already has, so sending again is safe.
