@@ -20,6 +20,19 @@ If the last step of a piece of work asks, the work is not finished or merged bef
 
 An objective or milestone in the backlog can be changed until you request its plan. Open it and press **Edit** to change the text, the files, or whether it is a milestone.
 
+### When there is a plan already
+
+As long as no work has started, press **Take plan back**. It returns to the backlog with its ID, text and files. Edit it there, or just request a new plan, for example because your teams or settings have changed.
+
+| | What happens |
+|---|---|
+| **An objective** | Its team and its list of what counts as done are planned anew |
+| **A milestone of which nothing has started** | Its planned objectives go too, so you are asked once more |
+| **A milestone under way** | **Plan the rest again** is for all its objectives that have not started. Each gets a new plan when it is its turn, and you approve it as usual. |
+| **One objective of a milestone** | Open it. The milestone goes on with the others, but is not finished before this one is. |
+
+Every new plan is a session of the planner, so it uses quota.
+
 ## Send a message
 
 Open the running step and press **Send a message**. The session reads it before its next step, without being interrupted. It is kept with your decisions, so later roles know it too.

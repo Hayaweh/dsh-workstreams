@@ -199,7 +199,7 @@ The chat in `lead.sid` of a project has the tool `workstreams`. All of its calls
 - `history`: `hours` back, 24 if left out.
 - `proposals`: what waits for the owner, and what he decided.
 
-Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `edit`, `direction`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs. `files` names files of `lead.files` by path or name, for `add`, `edit` and `message`; the card keeps copies as `{id, name, size}`. An `edit` with `files` alone works until the objective is accepted.
+Its other tool, `workstreams_propose`, makes a card and changes nothing else. `kind` is `add`, `edit`, `unplan`, `direction`, `message`, `order`, `next`, `after`, `pause`, `resume`, `drop` or `withdraw`, and `why` is the reason. The description of the tool lists what each kind needs. `files` names files of `lead.files` by path or name, for `add`, `edit` and `message`; the card keeps copies as `{id, name, size}`. An `edit` with `files` alone works until the objective is accepted.
 
 The action `leadModel` with `selection` moves the chat of the lead to another model or effort.
 
@@ -297,7 +297,7 @@ The planner adds an answer to each point to its plan: `"answers":[{"point":1,"fi
 
 Its sessions are runs with `vets`, and `asked` is how many points were open after it. The action `unvet` shows the plan without waiting. `plan`, `startDraft`, `replan` and `revise` take `checker`: a model, or `null` for none. Without it the default counts. The action `settings` takes `planner` and `checker` as these defaults, and `null` removes one.
 
-The planner of a single objective may reply `{"milestone":true,"why":"…"}`. It then gets the rules for a milestone in the same session. The objective gets `milestone` and `grown` (the reason, empty if the owner asked). `replan` takes `milestone`, `true` or `false`, to plan it the other way before it starts, and `whole` marks one that the owner wants as one objective.
+The planner of a single objective may reply `{"milestone":true,"why":"…"}`. It then gets the rules for a milestone in the same session. The objective gets `milestone` and `grown` (the reason, empty if the owner asked). The action `unplan` takes a plan back while none of its steps had a session; with `selection` and `checker`, the parts of a milestone under way that have not started are planned again. `replan` takes `milestone`, `true` or `false`, to plan it the other way before it starts, and `whole` marks one that the owner wants as one objective.
 
 ## Tests at the same time
 

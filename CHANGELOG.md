@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.20.0 - 2027-01-01
+
+### New
+
+- **Take a plan back before its work starts.** Press **Take plan back** on an objective or milestone that is planned, approved or in the queue. It goes back to the backlog with its ID, text and files, where you can edit it and request a new plan. You no longer have to delete it and write it again.
+- **Plan the rest of a milestone again.** In a milestone under way, the objectives that have not started can get new plans with one button. Each is planned when it is its turn, from the code as it is then and your teams as they are now. What they should do and their order stay. You can also take back a single one to change its text.
+- **The lead can propose both**, and you decide on its card.
+
 ## 0.19.0 - 2027-01-01
 
 ### New

@@ -4,6 +4,7 @@ import {talk,enclosed,queued} from './talk.js'
 import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
 import {fault} from './fault.js'
 import {scan,context} from './memory.js'
+import {revocable,unstarted} from './unplan.js'
 import {workspace,aside,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,trunks,baseOf,unchanged,untouched,touched,since as changedSince,tipOf,link,fetchRemote,pull,push,controllable,git} from './isolation.js'
 import {library,grown,teamPrompt,milestonePrompt,staffing,proposal,overlong,slow,usualMost,approved,regroup,regroupPrompt} from './milestone.js'
 import {kindOf,dress,starters,jobOf,isKind,areas,inArea,special,endings,job as newJob} from './jobs.js'
@@ -974,6 +975,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const o=p.objectives.find(o=>o.id===x.id),said=cardHead(p,x),edited=['goal','text'].some(k=>a[k]!==undefined&&a[k].trim()!==x[k])||x.kind==='add'&&a.milestone!==undefined&&a.milestone!==!!x.milestone
       let next=carry(p,x,a);const go=y=>action({...y,project:p.id,prev:p.rev,orev:o?.rev||0})
       if(next.op==='resume')next=o.live?{op:'unpause',id:o.id}:o.milestone&&o.index>=0&&!o.items[o.index]?{op:'continue',id:o.id}:{...next,selection:nextUp(o)?.selection??o.planner}
+      if(next.op==='unplan'&&o.milestone)next.selection=db.planner??o.planner
       if(next.op==='delete')await go({...next,op:'preview'})
       await go(next)
       const made=x.kind==='add'?p.objectives[0]:null;if(x.state==='open')decided(p,x,'done',{result:made?`Added as ${made.key}: ${made.goal.split('\n')[0].slice(0,90)}`:said,...(made?{id:made.id,to:made.id}:{}),...(edited?{edited}:{})})
@@ -1012,6 +1014,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       const s=a.checker&&named(a.checker);o.checker=s||null;if(o.milestone){if(s)p.checker=s;else delete p.checker}
     }
     const given=a=>a.files?.length?{files:desk.take(a.files)}:{}
+    // A part is planned when it is its turn, so that its planner sees what the parts before it have made.
+    const planAgain=(x,planner,a)=>{
+      x.planner=planner;vetter(x,a);x.brief=context(p)
+      return x.after.every(id=>p.objectives.find(y=>y.id===id)?.state==='accepted')?enqueue(x,'Planning approved'):mark(x,'waiting','It gets a new plan when it is its turn.')
+    }
     if(a.op==='backlog'){
       const after=prerequisites(p,a.after)
       const goal=text(a.goal),from=await source(p,a.branch),draft={id:uid(),key:await number(p),goal,after,...given(a),...from,...(a.milestone===true?{milestone:true}:{}),history:[],runs:[],items:[],index:-1}
@@ -1020,11 +1027,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='plan'||a.op==='startDraft'){
       const draft=a.op==='startDraft'?p.objectives.find(x=>x.id===a.id&&x.state==='backlog'&&!x.ready):null
       check(a.op==='plan'||draft,'Draft no longer available')
-      if(draft)cleared(p,draft)
+      if(draft&&!draft.parent)cleared(p,draft)
       await refresh(p)
       if(p.memoryError||p.memory.draft&&p.reviewed===undefined){
         commit();throw new RangeError(p.memoryError?'Cannot check project memory. Verify folder access.':'Decide once whether planners may read excerpts of the notes in this project: open the project, then Project memory. Then request the plan again.')
       }
+      if(draft?.parent)return planAgain(draft,selection(a.selection,await route(true)),a)
       const planner=selection(a.selection,await route())
       if(draft){draft.planner=planner;vetter(draft,a);draft.brief=context(p);return enqueue(draft,'Planning approved')}
       const goal=text(a.goal),from=await source(p,a.branch),o={id:uid(),key:await number(p),goal,brief:context(p),planner,...given(a),...from,...(a.milestone===true?{milestone:true}:{}),history:[],runs:[],items:[],index:-1}
@@ -1040,6 +1048,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // What it should do, as long as nobody has planned it.
     if(a.op==='goal'){
       check(o.state==='backlog'&&!o.ready,'A plan was requested already, so its text is fixed')
+      check(!(a.milestone===true&&o.parent),'A part of a milestone cannot be a milestone itself')
       o.goal=text(a.goal);if(a.milestone===true)o.milestone=true;else if(a.milestone===false)delete o.milestone
       if(a.files===undefined){o.rev=(o.rev||0)+1;return commit()}
     }
@@ -1055,7 +1064,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       o.rev=(o.rev||0)+1;return commit()
     }
     if(a.op==='after'){
-      check(o.state==='backlog','This has started already, so its prerequisites are fixed')
+      check(o.state==='backlog'&&!o.parent,o.parent?'The order inside a milestone is part of its plan':'This has started already, so its prerequisites are fixed')
       const after=prerequisites(p,a.after)
       for(const x of needs(p,{after})){
         const seen=new Set([x])
@@ -1203,6 +1212,26 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       desk.drop(holds(list));p.objectives=p.objectives.filter(x=>!gone.has(x.id))
       for(const x of [...(p.cards||[])])if(x.kind==='drop'&&x.state==='open'&&gone.has(x.id))decided(p,x,'done',{result:`Deleted ${o.key}`})
       return commit()
+    }
+    // The owner takes a plan back before its work starts. What it should do, its files, its ID and its place in the order stay.
+    if(a.op==='unplan'){
+      const what=revocable(p,o);check(what,'Its work has started already, or it has no plan')
+      const planner=a.selection?selection(a.selection,await route(true)):undefined,list=what==='rest'?unstarted(p,o):[o]
+      if(what==='all'&&o.milestone){const old=parts(p,o);desk.drop(holds(old));p.objectives=p.objectives.filter(x=>x.parent!==o.id)}
+      for(const x of list){
+        const sid=x.preflight?.sid
+        // It became a milestone only because its last planner said so.
+        if(x.grown)delete x.milestone
+        for(const k of ['proposal','ready','mine','first','hold','from','checklist','gates','vet','novel','unmet','adrift','feedback','grown','preflight','unsaved','thirst','lacks','raised','limit','stale','moved','fresh'])delete x[k]
+        x.items=[];x.index=-1;if(sid)await tidy(x,[sid])
+        // Without any work in it, the worktree moves to the newest version, and to another main branch, before the next planner looks.
+        if(x.tree){x.anew=true;if(!x.parent&&!x.tree.head&&!x.branch){if(p.trunk)x.tree.trunk=p.trunk;else delete x.tree.trunk}}
+        // Otherwise it would be planned again at once, before he could change its text.
+        if(!x.parent&&p.auto?.start)x.hold=true
+        mark(x,'backlog','You took its plan back. Change the text if you like, then request a new plan.')
+        if(planner&&x.parent)planAgain(x,planner,a)
+      }
+      if(what==='rest')amend(o,`The plans of ${list.map(x=>x.key).join(', ')} were taken back`);return commit()
     }
     // o.ready: the plan is approved, but its work has not started. The plan itself stays in o.proposal or o.items.
     if(a.op==='change'){check(o.ready&&o.state==='backlog','Action no longer available');delete o.ready;o.mine=true;return mark(o,'staffing','Change the plan, then approve it again')}
@@ -1416,7 +1445,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       keepRoles(items)
       delete o.preflight;delete o.unsaved;delete o.from;delete o.mine;delete o.unmet;delete o.novel;delete o.adrift;delete o.feedback
       if(more)prefix.at(-1).result='done'
-      if(a.later===true&&!revise){o.items=items;o.ready=true;return mark(o,'backlog','Plan approved. Its work has not started.')}
+      if(a.later===true&&!revise&&!o.parent){o.items=items;o.ready=true;return mark(o,'backlog','Plan approved. Its work has not started.')}
       delete o.hold;delete o.first
       o.items=[...prefix,...items];o.index=prefix.length;return enqueue(o,more?(a.auto?'Steps for your changes approved automatically: ':'Owner approved the steps for the changes: ')+items.map(x=>x.role).join(', '):revise?'Owner approved revised staffing: '+items.map(x=>x.role).join(', '):'Staffing approved')
     }
@@ -1578,6 +1607,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(m.branch&&same===false&&!parts(p,m).some(x=>x.tree))return mark(m,'paused','The branch it continues conflicts with the current project version. Resolve that first, then the objectives start.')
     }
     const place1=await workspace(p,root(o),commit,db.home,m),cwd=gate?root(o).gates.copy.cwd:place1
+    if(!item&&!o.main&&o.anew){if(o.tree.head)await sync(p,o,commit,m);else await update(p,o,m,commit);delete o.anew;commit()}
     let apart=false
     if(o.branch&&!o.main&&!item?.merge&&!o.runs.some(r=>r.index>=0)&&!await sync(p,o,commit,m)){
       apart=true;await survey(p,o)
@@ -2325,7 +2355,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       const list=parts(p,o);if(!list.length||o.live||o.items[o.index])return starved(p,o)
       let dry=false
       for(const x of list){if(x.dry){dry=true;continue}if(x.live||['running','stopping','merging'].includes(x.state))return false;if(x.state==='queued'){if(!await starved(p,x))return false;dry=true}}
-      return dry
+      // Parts whose plan was taken back wait for the owner, and hold up nothing else.
+      return dry||list.some(x=>x.state==='backlog')
     }
     for(const p of db.projects.filter(x=>x.auto&&!x.rest)){
       const {start,plans,teams,results,at}=p.auto,top=p.objectives.filter(o=>!o.parent),say=note=>{if((p.pilot||'')!==note){if(note)p.pilot=note;else delete p.pilot;commit()}}
@@ -2335,7 +2366,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
         handled.set(o.id,version);try{await fn()}catch(e){if(closed)throw e;const note=(o.note||'').split(' Not done automatically')[0];wait(o,(note?note+' ':'')+'Not done automatically: '+(e instanceof RangeError?e.message:'something failed.'))}
       }
       // A role the owner has not seen yet needs his approval, with its responsibilities and model.
-      if(plans)for(const o of top.filter(x=>x.state==='staffing'&&!x.hold&&!x.mine&&!x.unmet&&!x.novel&&!x.adrift&&!armed(x).length&&!stillOpen(x.vet).length))await once(o,'plan'+(o.rev||0),async()=>{
+      if(plans)for(const o of p.objectives.filter(x=>x.state==='staffing'&&!held(p,x)&&!x.hold&&!x.mine&&!x.unmet&&!x.novel&&!x.adrift&&!armed(x).length&&!stillOpen(x.vet).length))await once(o,'plan'+(o.rev||0),async()=>{
         const full=x=>({...x,selection:x.selection??usual(x)??o.planner}),later=!start&&!planning(o),items=planning(o)?o.items.slice(o.index+1):o.items
         if(o.milestone)return action({op:'approveMilestone',auto:true,later,project:p.id,id:o.id,orev:o.rev||0,teams:o.proposal.teams.map(t=>({...t,roles:t.roles.map(full)})),objectives:o.proposal.objectives})
         check(items.length,'The plan has no usable team.')

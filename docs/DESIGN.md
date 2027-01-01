@@ -20,6 +20,16 @@ How Workstreams behaves, and why.
 
 The planner must reuse a saved team that can do the job. A new team is saved when the plan is approved.
 
+### Taking a plan back
+
+Work that was planned some time ago does not know newer teams, rules and code. `src/engine/unplan.js` says what can be taken back: everything whose steps have no session yet.
+
+- The objective keeps its ID, text, files, decisions and place in the order. What a planner made goes: steps, list of what counts as done, gates, review of the plan.
+- A worktree that was made for planning stays and moves to the newest version before the next planner looks (`anew`). If another main branch was chosen meanwhile, it follows that one.
+- With automatic starts it goes on hold. Otherwise it would be planned again before the owner could change its text.
+- A milestone of which nothing has started loses its objectives, because the next planner cuts it anew. Once one has started, the milestone stays as it is cut, and only the plans of the others are made anew. Cutting half a milestone again would leave open who does what.
+- A part without a plan waits as `waiting` with `index` -1 and is planned after its prerequisites are merged. So its planner sees what they have made. Nobody else plans parts one by one, so it cannot become a milestone itself.
+
 ## Reviews
 
 - Reviewers cannot edit files. They get the exact version under review and report in a [fixed form](INTERFACES.md#review-evidence).

@@ -35,6 +35,8 @@ function render(){
     // And what counts as done, which comes and goes with the plan.
     if(x.type.name==='Grow'){const at=offset;offset=8200;walk(x.type(x.props));offset=at;return}
     if(x.type.name==='Counts'){const at=offset;offset=8100;walk(x.type(x.props));offset=at;return}
+    if(x.type.name==='Unplan'){const at=offset;offset=8300;walk(x.type(x.props));offset=at;return}
+    if(x.type.name==='Replan'){const at=offset;offset=8320;walk(x.type(x.props));offset=at;return}
     // And the lists that draw only what is near the screen.
     if(x.type.name==='Rolls'){const at=offset;offset=6000+4*rolls++;Object.assign(x,x.type(x.props));offset=at}
     if(typeof x.type==='function')return walk(x.type(x.props))
@@ -497,6 +499,17 @@ fresh();click('project')
   const only=v=>render().filter(x=>x.type==='button'&&x.children?.[0]===v);fresh();click('board');render().find(x=>x.props?.className==='tile'&&JSON.stringify(x).includes('Old words')).props.onClick();only('Edit')[0].props.onClick();state.length=2
   assert.equal(control('What should it do?').props.value,o.goal);control('What should it do?').props.onChange({target:{value:'New words'}});only('Milestone').at(-1).props.onClick();await only('Save changes')[0].props.onClick()
   assert.deepEqual([sent.at(-1).op,sent.at(-1).goal,sent.at(-1).milestone,sent.at(-1).files],['goal','New words',true,[]]);state[0]=db;p.objectives.splice(p.objectives.indexOf(o),1);global.fetch=was
+}
+{// A plan is taken back before the work starts: of one objective, of a whole milestone after a second look, and of the rest of one
+  const p=db.projects[0],kept=p.objectives,sent=[],was=global.fetch,item={role:'Engineer',task:'T',scope:'workspace edits',selection},o=(id,more={})=>({id,key:id.toUpperCase(),goal:'Goal '+id,state:'queued',index:0,items:[item],runs:[],history:[{at:1,state:'queued'}],...more}),run={sid:'r',index:0,role:'Engineer',at:1,endedAt:2,selection,reply:'Done'}
+  global.fetch=async(u,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>structuredClone(db)}}
+  const open=name=>{fresh();state[0]=db;click('board');render().find(x=>/^tile/.test(x.props?.className||'')&&JSON.stringify(x).includes(name)).props.onClick();state.length=2},one=name=>render().filter(x=>x.type==='button'&&x.children.flat().join('')===name)
+  p.objectives=[o('zq1')];open('ZQ1');await one('Take plan back')[0].props.onClick();assert.deepEqual([sent.at(-1).id,sent.at(-1).selection],['zq1',undefined])
+  p.objectives=[o('zq1',{runs:[run]})];open('ZQ1');assert.equal(one('Take plan back').length,0,'its work has started')
+  p.objectives=[o('zqm',{milestone:true,state:'running',items:[]}),o('zq2',{parent:'zqm',state:'waiting',after:[]}),o('zq3',{parent:'zqm',state:'waiting',after:['zq2']})];open('ZQM');const n=sent.length;await one('Take plan back')[0].props.onClick();assert.equal(sent.length,n,'asked first');assert.match(JSON.stringify(render()),/2 planned objectives/);await one('Take the plan back')[0].props.onClick();assert.equal(sent.at(-1).id,'zqm')
+  Object.assign(p.objectives[1],{runs:[run],state:'accepted',index:1});open('ZQM');assert.equal(one('Take plan back').length,0);assert.equal(one('Plan 1 objective again').length,1)
+  Object.assign(p.objectives[2],{state:'backlog',index:-1,items:[]});open('ZQM');assert.equal(one('Plan 1 objective again').length,0);assert.match(JSON.stringify(render()),/Needs a plan/)
+  p.objectives=kept;global.fetch=was;fresh()
 }
 {// A step whose model is switched off: among what needs attention, with a place to choose another one
   const p=db.projects.find(p=>p.objectives.some(o=>o.state==='queued'&&o.items.length&&!o.milestone))??db.projects[0],o=structuredClone(p.objectives.find(o=>o.items.length&&!o.milestone)),sent=[],was=global.fetch

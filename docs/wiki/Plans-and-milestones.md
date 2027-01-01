@@ -24,6 +24,7 @@ Change anything: goals, order, teams, models, tasks. Then choose:
 - **Approve plan & start**
 - **Approve, start later**: it waits in [To do](Board.md)
 - **Revise plan**, if the whole direction is wrong
+- **Take plan back**, to change the text first or [to plan it later](Step-in.md#when-there-is-a-plan-already)
 
 **Counts as done when** is the most important part. The team works by this list, reviews judge by it, and only you can change it later. Each point also says how to check it, for example which test to run. Look at that too: a good check fails when the point does not hold.
 

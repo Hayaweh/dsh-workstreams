@@ -1,6 +1,7 @@
 // What the lead of a project proposes. Each proposal is a card on the page Lead. Only the owner can carry it out, and then the
 // engine does it with the same action, and the same checks, as the button he would press himself.
 import {points,listable} from './rounds.js'
+import {revocable,unstarted} from './unplan.js'
 const check=(ok,msg)=>{if(!ok)throw new RangeError(msg)}
 const cut=(s,n)=>s.length>n?s.slice(0,n-1).trimEnd()+'…':s,name=o=>o.key+' '+cut(o.goal.trim().split('\n')[0],90)
 const words=(s,n,what)=>{s=typeof s==='string'?s.trim():'';check(s&&s.length<=n,`Give ${what} with 1 to ${n} characters`);return s}
@@ -29,7 +30,8 @@ export function hindered(p,x){
   if(x.kind==='next')return o.state!=='backlog'?o.key+' has started already.':p.auto?.start&&(p.auto.plans||o.ready)?undefined:'This project does not start '+o.key+' by itself, so nothing can come next. The owner starts it with a plan.'
   if(x.kind==='after'&&o.state!=='backlog')return o.key+' has started already, so what it waits for is fixed.'
   if(only(x))return o.state==='accepted'?o.key+' is finished, so its files are fixed.':undefined
-  if(x.kind==='edit')return o.state!=='backlog'||o.ready?'A plan of '+o.key+' was requested already, so its text is fixed.':o.goal!==x.was?'Its text was changed since. The lead has to start from the new one.':undefined
+  if(x.kind==='edit')return o.state!=='backlog'||o.ready?'A plan of '+o.key+' was requested already, so its text is fixed. If no work has started, propose the kind unplan first.':o.goal!==x.was?'Its text was changed since. The lead has to start from the new one.':undefined
+  if(x.kind==='unplan')return revocable(p,o)?undefined:o.state==='backlog'?o.key+' has no plan to take back.':o.live?o.key+' has a running session. Pause or stop it first.':'The work of '+o.key+' has started already.'
   if(x.kind==='pause')return ['queued','running'].includes(o.state)?undefined:o.key+' is not running or queued.'
   if(x.kind==='resume')return o.state==='paused'?undefined:o.key+' is not paused.'
   if(x.kind==='drop')return o.state==='accepted'?o.key+' is finished already.':[o,...parts(p,o)].some(y=>y.live)?o.key+' has a running session. Pause or stop it first.':undefined
@@ -53,7 +55,7 @@ export function suggest(p,a,now=Date.now(),keep=list=>list){
   }
   else if(a.kind==='direction')x.text=words(a.text,12000,'"text", the whole new direction,')
   else{
-    check(['message','order','next','after','edit','pause','resume','drop'].includes(a.kind),'Unknown kind')
+    check(['message','order','next','after','edit','unplan','pause','resume','drop'].includes(a.kind),'Unknown kind')
     const o=at(a.key);x.id=o.id
     if(a.kind==='message')Object.assign(x,{text:words(a.text,6000,'"text", the message,'),sid:o.live?.sid,role:o.live?.role})
     if(a.kind==='edit'){
@@ -97,19 +99,20 @@ export function carry(p,x,a){
   if(x.kind==='edit')return {op:'goal',...files,id:x.id,goal:a.goal??x.goal,...(x.milestone!==undefined?{milestone:x.milestone}:{})}
   if(x.kind==='after')return {op:'after',id:x.id,after:refs(p,x)}
   if(x.kind==='drop'){check(bare(find(p,x.id)),'Open it and delete it there, so that you see what would be lost');return {op:'delete',id:x.id,keep:true}}
-  return {op:{next:'first',pause:'pause',resume:'resume'}[x.kind],id:x.id}
+  return {op:{next:'first',unplan:'unplan',pause:'pause',resume:'resume'}[x.kind],id:x.id}
 }
 /** In a few words, what is done. */
 export function head(p,x){
   const o=x.id&&find(p,x.id),k=o?name(o):'a deleted objective',by=id=>find(p,id)?.key??'a deleted objective'
   return {add:()=>`Add ${x.milestone?'a milestone':'an objective'}: ${cut((x.goal||'').split('\n')[0],90)}`,direction:()=>'Change the direction',done:()=>x.lists.length===1?`Say what counts as done for ${find(p,x.lists[0].id)?name(find(p,x.lists[0].id)):'a deleted objective'}`:`Say what counts as done for ${x.lists.length} objectives`,message:()=>`Send a message to ${x.role} of ${k}`,order:()=>`Move ${k} ${x.top?'to the top of the queue':(x.before?'before ':'behind ')+by(x.before??x.behind)+' in the queue'}`,
-    after:()=>called(p,x)?`Let ${k} wait for ${called(p,x)}`:`Let ${k} wait for nothing`,edit:()=>{if(only(x))return `Attach ${x.files.length===1?'a file':x.files.length+' files'} to ${k}`;const kind=x.milestone===undefined?'':x.milestone?'a milestone':'one objective';return x.goal===x.was?`Make ${k} ${kind}`:`Change what ${k} should do`+(kind&&', and make it '+kind)},next:()=>'Do next: '+k,pause:()=>'Pause '+k,resume:()=>'Go on with '+k,drop:()=>'Give up '+k}[x.kind]()
+    after:()=>called(p,x)?`Let ${k} wait for ${called(p,x)}`:`Let ${k} wait for nothing`,edit:()=>{if(only(x))return `Attach ${x.files.length===1?'a file':x.files.length+' files'} to ${k}`;const kind=x.milestone===undefined?'':x.milestone?'a milestone':'one objective';return x.goal===x.was?`Make ${k} ${kind}`:`Change what ${k} should do`+(kind&&', and make it '+kind)},next:()=>'Do next: '+k,unplan:()=>o&&revocable(p,o)==='rest'?`Plan the objectives of ${k} again that have not started`:'Take back the plan of '+k,pause:()=>'Pause '+k,resume:()=>'Go on with '+k,drop:()=>'Give up '+k}[x.kind]()
 }
 // What happens then, as far as the first line does not say it.
 function effect(p,x){
   const o=x.id&&find(p,x.id);if(x.id&&!o)return ''
   return {add:()=>(p.auto?.start&&p.auto.plans?'It goes to the backlog, and starts by itself when it is its turn':'It goes to the backlog. Nothing starts before you plan it')+(called(p,x)?`. It waits for ${called(p,x)}.`:'.'),direction:()=>'Planners, plan reviewers and roles that are told to follow it get the new text from their next session on. Green lines are new, red ones go.',done:()=>'From the next step on, the team works by these points and its reviews judge by them. Goals and assignments stay as they are, and a session that works now keeps its text.',message:()=>'The session gets it with its next step, as a message from you. Later steps know it too.',
     order:()=>x.top?'It gets the next free session, before the work of other projects too.':'',after:()=>called(p,x)?'It cannot start before that is accepted.':'It can start at any time.',next:()=>'It starts before the rest of the backlog.',edit:()=>only(x)?'Its text and its other files stay.'+(o.state==='backlog'&&!o.ready?'':o.milestone?' Only its planner opens them, when you ask for changes.':' Every step that starts from now on can open them.'):x.goal===x.was?'Its text stays as it is.':'Its ID, its files and what it waits for stay. Green lines are new, red ones go.',
+    unplan:()=>revocable(p,o)==='rest'?`This is about ${and(unstarted(p,o).map(y=>y.key))}. Each gets a new plan when it is its turn. What they should do and their order stay.`:(o.milestone&&parts(p,o).length?`Its ${parts(p,o).length} objectives are removed, none has started. `:'')+'It goes back to the backlog with its text and files. There you can change it and request a new plan.',
     pause:()=>o.live?'Its session finishes this step first.':o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'It keeps everything that was done.',resume:()=>o.still?'What was stopped goes on where it was.':o.live?'Its session just goes on after this step.':'It goes back to the queue, on the model it had.',
     drop:()=>bare(o)?'It has not started, so only its text is deleted.':'Open it to see what would be lost, and delete it there.'}[x.kind]()
 }
