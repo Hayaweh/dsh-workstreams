@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.16.4 - 2027-01-01
+
+### Fixed
+
+- **Better advice on when to summarise.** Since version 0.4, DeepSeek Harness summarises long sessions later than before. The idea under **Costs → Efficiency** now uses the new limit, so it can also suggest larger ones.
+
 ## 0.16.3 - 2027-01-01
 
 ### Better

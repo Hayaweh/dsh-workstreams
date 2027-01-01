@@ -58,8 +58,9 @@ try{
   for(const s of Object.values(usage.files))s.habits.window=2000000;assert.ok(find().limit.to>=400000);for(const s of Object.values(usage.files))s.habits.window=1000000
   // Trimmed results make a session grow slower than its steps say. The real number of summaries counts
   {const high=find().limit.high;for(const s of Object.values(usage.files))s.habits.grown*=2;assert.ok(Math.abs(find().limit.high/high-1)<.01);for(const s of Object.values(usage.files))s.habits.grown/=2}
-  // Nor one that is above what is left for the longest answer
-  for(const s of Object.values(usage.files))Object.assign(s.habits,{window:400000,cap:128000});assert.ok((find().limit.to??0)<=206464);for(const s of Object.values(usage.files)){s.habits.window=1000000;delete s.habits.cap}
+  // Nor one above what DSH keeps free: a tenth of the window, 32,768 tokens at least. The longest answer does not count
+  for(const [window,most] of [[400000,360000],[300000,267232]]){for(const s of Object.values(usage.files))Object.assign(s.habits,{window,cap:128000});const {to}=find().limit;assert.ok(to>200000&&to<=most,window+': '+to)}
+  for(const s of Object.values(usage.files)){s.habits.window=1000000;delete s.habits.cap}
   // Models that hold different amounts
   usage.files['g/s1'].habits.window=200000;assert.equal(find().limit.mixed,true);usage.files['g/s1'].habits.window=1000000;assert.equal(find().limit.mixed,undefined)
   // A price step just above the limit is not crossed

@@ -7,8 +7,10 @@ const worth=.03,sessions=20
 // Checked against a step by step replay of 355 real sessions. The short way below promised up to a quarter too much, and up to a
 // third for another limit, because a summary also has to read what is not in the cache any more. So each idea is a range.
 const careful=[.75,1],summing=[.65,.9]
-// DSH keeps the last 16% of the window word for word, and refuses to start with a limit that is not above it.
-const lowest=.2 // At the other end it leaves room for the longest answer and 65,536 tokens, whatever the limit says.
+// DSH can keep the last 16% of the window word for word (retainTail), and then refuses to start with a limit that is not above it.
+const lowest=.2
+// Where DSH summarises by itself since 0.4, and the highest limit worth trying: a tenth of the window stays free, and 32,768 tokens at least.
+const top=window=>Math.min(window*.9,window-32768)
 const limits=[100,150,200,250,300,350,400,500,600,700,800].map(x=>x*1000)
 // Tools of one plugin share the start of their names. Only such groups can be turned off together.
 const family=name=>/^mcp__(.+?)__/.exec(name)?.[1]??(name.includes('_')?name.slice(0,name.indexOf('_')):name)
@@ -58,7 +60,7 @@ function work(usage,board,project,model,now){
   const early={state:'early',steps,...(since?{hours:(now-since)/3600000}:{})},out=checks=>({since:since||undefined,sessions:list.length,checks:checks.map(x=>({...x,...(board.passed?.[x.id]?{passed:board.passed[x.id]}:{})}))})
   if(!list.length)return out(['limit','tools','skills','waits'].map(id=>({id,...early})))
   // How summaries went. Without any, with the usual sizes.
-  const cut=list.filter(x=>x.h.sums[0]),times=sum(cut,x=>x.h.sums[0]),window=Math.max(0,...list.map(x=>x.h.window??0)),highest=Math.min(window*.8,...list.filter(x=>x.h.window===window).map(x=>window-(x.h.cap??0)-65536)),limit=times>4?middle(cut.map(x=>x.h.sums[1]/x.h.sums[0])):Math.max(highest,...list.map(x=>x.h.start+x.h.grown))
+  const cut=list.filter(x=>x.h.sums[0]),times=sum(cut,x=>x.h.sums[0]),window=Math.max(0,...list.map(x=>x.h.window??0)),highest=top(window),limit=times>4?middle(cut.map(x=>x.h.sums[1]/x.h.sums[0])):Math.max(highest,...list.map(x=>x.h.start+x.h.grown))
   const kept=times?sum(cut,x=>x.h.sums[2]-x.h.sums[0]*x.h.start)/times:60000,said=times?sum(cut,x=>x.h.sums[4])/times:9000,cold=times?Math.min(1,Math.max(0,sum(cut,x=>x.h.sums[6]||x.h.sums[3])/Math.max(1,sum(cut,x=>x.h.sums[1]-x.h.sums[0]*x.front)))):.4
   for(const x of list)Object.assign(x,{kept:x.h.sums[0]?Math.max(0,x.h.sums[2]/x.h.sums[0]-x.h.start):kept,said,cold,each:x.h.grown/Math.max(1,x.h.steps-1-x.h.sums[0])})
   // Trimmed results let a session grow slower than its steps say. The real number of summaries shows by how much.
