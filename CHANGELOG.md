@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.20.1 - 2027-01-01
+
+### Fixed
+
+- **What a reviewer writes while it checks beside the work is no longer lost.** Its files could not be taken over when a session had cleared its scratch folder before. If they ever cannot be taken over, they are now kept as a patch, and the next step is told where.
+- **Logs of sessions stay out of your project.** After a session cleared its scratch folder, its logs could become part of the work. They are hidden again, and those that got in leave it with the next step.
+
 ## 0.20.0 - 2027-01-01
 
 ### New

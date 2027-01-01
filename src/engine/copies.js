@@ -5,7 +5,7 @@ import {promisify} from 'node:util'
 import {existsSync,lstatSync,realpathSync} from 'node:fs'
 import {cp,copyFile,mkdir,readdir,readFile,rm,stat,statfs} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
-import {git,plain,mostKept} from './isolation.js'
+import {git,plain,mostKept,veil} from './isolation.js'
 
 const run=promisify(execFile),win=process.platform==='win32'
 export const copyOf=o=>o.tree.cwd+'-check'
@@ -74,12 +74,21 @@ async function keep(from,to){
   await walk(a);if(size>mostKept*2)return
   for(const f of files){const b=join(to,'.scratch','keep',f.slice(a.length+1));await mkdir(dirname(b),{recursive:true});await copyFile(f,b)}
 }
-/** What the final review wrote in its copy goes into the worktree of the objective, not committed yet, as if it had worked there. */
+/** What the final review wrote in its copy goes into the worktree of the objective, not committed yet, as if it had worked there. If that is not
+ *  possible, it stays there as a patch, because the copy is removed afterwards. */
 export async function bring(o){
   const copy=o.gates.copy,tree=o.tree,main=(...a)=>git(tree.cwd,'--git-dir='+tree.admin,'--work-tree='+tree.cwd,...a)
-  await keep(copy.cwd,tree.cwd).catch(()=>{})
-  if(!await inside(copy,'status','--porcelain','--untracked-files=all'))return false
-  if(await main('rev-parse','HEAD')!==copy.at||await main('status','--porcelain','--untracked-files=all'))throw new RangeError('What the reviewer wrote could not be taken over from '+copy.cwd)
-  await inside(copy,'add','-A');const made=await inside(copy,'write-tree')
-  await main('read-tree','-m','-u','HEAD',made);return true
+  // Its logs come last: they would count as changes here when a project has a scratch folder of its own.
+  const logs=()=>keep(copy.cwd,tree.cwd).catch(()=>{})
+  await veil((...a)=>inside(copy,...a),copy.cwd)
+  if(!await inside(copy,'status','--porcelain','--untracked-files=all')){await logs();return false}
+  await inside(copy,'add','-A')
+  try{
+    if(await main('rev-parse','HEAD')!==copy.at||await main('status','--porcelain','--untracked-files=all'))throw new RangeError('What the reviewer wrote could not be taken over from '+copy.cwd)
+    await main('read-tree','-m','-u','HEAD',await inside(copy,'write-tree'))
+  }catch(e){
+    const name='.scratch/keep/review-'+copy.at.slice(0,10)+'.patch',at=join(tree.cwd,name);await mkdir(dirname(at),{recursive:true})
+    await inside(copy,'diff','--cached','--binary','--output='+at,copy.at);await logs();throw Object.assign(e,{patch:name})
+  }
+  await logs();return true
 }

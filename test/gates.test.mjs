@@ -46,13 +46,15 @@ try{
   const e=o().live.sid,tree=o().tree.cwd,copy=tree+'-check';assert.ok(app.gated(e));assert.match(last(e),/never take his screen, keyboard or mouse/);assert.match(last(e),/- Gate 1: point 1\n- Gate 2: points 2 to 3\n- End: point 4/)
   await assert.rejects(gate(e,3),/The end needs no call/);await assert.rejects(gate(e,1),/Nothing was changed/);assert.equal(o().side,undefined)
   writeFileSync(join(tree,'a.txt'),'one\n');mkdirSync(join(tree,'build','deep'),{recursive:true});writeFileSync(join(tree,'build','deep','game.exe'),'v1');writeFileSync(join(tree,'x.log'),'1');writeFileSync(join(tree,'.scratch','mine'),'trial');writeFileSync(join(tree,'.scratch','keep','n.txt'),'kept')
+  rmSync(join(tree,'.scratch','.gitignore')) // A session cleared its scratch folder away, and what hides it from Git with it.
   assert.match(await gate(e,1),/Gate 1 is recorded as commit/);assert.equal(readFileSync(join(tree,'.scratch','mine'),'utf8'),'trial','what the session tries out stays');assert.equal(git(tree,'log','-1','--format=%s'),'Engineer: Gate 1: Loads'.replace('Engineer: ','Engineer: '))
   assert.deepEqual(['a.txt','build/deep/game.exe','x.log','.scratch/keep/n.txt'].map(f=>readFileSync(join(copy,f),'utf8').trim()),['one','v1','1','kept']);assert.ok(!existsSync(join(copy,'.scratch','mine')))
   await till(()=>o().side?.live,'the reviewer');const v=o().side.live.sid;assert.equal(o().live.sid,e,'the engineer goes on');assert.equal(here.S(v).cwd,copy);assert.deepEqual(app.find({id:v}),{tree:copy,worker:true})
   for(const x of [/has reached gate 1/,/Check only point 1 of what counts/,/run them instead of building/,/Look at a\.txt/,/"points":\[/])assert.match(last(v),x);assert.doesNotMatch(last(v),/You are the one who runs the full/)
   assert.deepEqual(facing(o()).lives.map(r=>r.role),['Engineer','Reviewer']);assert.deepEqual(facing(o()).runs.map(r=>r.role),['Orchestrator','Reviewer','Engineer'])
+  assert.equal(git(tree,'ls-files','.scratch'),'','logs never become part of the work');git(tree,'add','-f','.scratch/keep/n.txt')
   // The next part is ready while the first is still checked: its files wait beside the copy.
-  writeFileSync(join(tree,'a.txt'),'two\n');writeFileSync(join(tree,'b.txt'),'b\n');writeFileSync(join(tree,'build','deep','game.exe'),'version 2');await gate(e,2,'Now b.txt');await tick(3)
+  writeFileSync(join(tree,'a.txt'),'two\n');writeFileSync(join(tree,'b.txt'),'b\n');writeFileSync(join(tree,'build','deep','game.exe'),'version 2');await gate(e,2,'Now b.txt');assert.equal(git(tree,'ls-files','.scratch'),'','nor do they stay in it');assert.ok(existsSync(join(tree,'.scratch','keep','n.txt')));await tick(3)
   assert.equal(readFileSync(join(copy,'build','deep','game.exe'),'utf8'),'v1');assert.ok(!existsSync(join(copy,'b.txt')));assert.equal(o().side.live.gate,1);writeFileSync(join(tree,'build','deep','game.exe'),'half');writeFileSync(join(copy,'junk.txt'),'x')
   console.log('PASS a part is recorded and checked in a copy while the work goes on')
 
@@ -74,7 +76,11 @@ try{
   // The engineer finishes while a part is still checked, and the final review sends the work back: then everything is as in any other work.
   const c=await begin('Car',[2]);await c.go();const e2=c.o().live.sid,t2=c.o().tree.cwd;writeFileSync(join(t2,'c.txt'),'c\n');await gate(e2,1);await till(()=>c.o().side?.live,'reviewer 2');const v2=c.o().side.live.sid
   say(e2,'Built.\nWORK_DONE');await till(()=>/finishes the check of gate 1 first/.test(c.o().note),'waits');await tick(3);assert.equal(c.o().live,null);say(v2,review([[1,false,[]]],['Too slow']));await till(()=>c.o().live?.sid===v2,'final review 2');assert.match(last(v2),/Too slow/)
-  say(v2,review([],['Still slow']));await till(()=>c.o().live?.role==='Engineer','the fix round');assert.notEqual(c.o().live.sid,e2);assert.equal(app.gated(c.o().live.sid),false);assert.doesNotMatch(last(c.o().live.sid),/gate_ready/);assert.match(last(c.o().live.sid),/Still slow/)
+  // What it wrote cannot be taken over, because something changed here meanwhile. It is kept.
+  writeFileSync(join(t2,'stray.txt'),'s\n');writeFileSync(join(t2+'-check','judged.md'),'by reviewer\n');
+  say(v2,review([],['Still slow']));await till(()=>c.o().live?.role==='Engineer','the fix round');
+  {const name=/They are in (\S+\.patch), for git apply/.exec(c.o().runs.find(r=>r.sid===v2).reply)[1];assert.match(readFileSync(join(t2,name),'utf8'),/judged\.md[\s\S]*\+by reviewer/);assert.ok(!existsSync(join(t2,'judged.md')))}
+  assert.notEqual(c.o().live.sid,e2);assert.equal(app.gated(c.o().live.sid),false);assert.doesNotMatch(last(c.o().live.sid),/gate_ready/);assert.match(last(c.o().live.sid),/Still slow/)
   writeFileSync(join(t2,'c.txt'),'cc\n');say(c.o().live.sid,'Fixed.\nWORK_DONE');await till(()=>c.o().live?.role==='Reviewer','review 2');assert.notEqual(c.o().live.sid,v2);assert.equal(here.S(c.o().live.sid).cwd,t2);assert.ok(!existsSync(t2+'-check'));say(c.o().live.sid,review([]));await till(()=>c.o().live?.role==='QA','QA 2');say(c.o().live.sid,'WORK_DONE');await till(()=>c.o().state==='verification','finished 2')
   console.log('PASS findings at the end start an ordinary round')
 

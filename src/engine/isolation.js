@@ -167,6 +167,14 @@ export async function scratch(cwd,most=mostKept){
     rm(to,{recursive:true,force:true,maxRetries:3,retryDelay:500}).catch(()=>{});return true
   }catch{return false}
 }
+/** Hides the scratch folder from Git again when a session cleared it away with everything in it. What was recorded from it meanwhile leaves the work, but
+ *  stays on the disk. base: the version the work started from; a folder that is in there belongs to the project. at: runs Git in cwd. */
+export async function veil(at,cwd,base){
+  const dir=join(cwd,'.scratch');if(!lstatSync(dir,{throwIfNoEntry:false})?.isDirectory())return
+  const tracked=await at('ls-files','-z','--','.scratch');if(tracked&&(!base||await at('ls-tree','-r','--name-only',base,'--','.scratch')))return
+  if(!lstatSync(join(dir,'.gitignore'),{throwIfNoEntry:false}))writeFileSync(join(dir,'.gitignore'),'*\n',{flag:'wx'})
+  if(tracked)await at('rm','-r','-q','--cached','--force','--','.scratch')
+}
 // Workers cannot write the shared .git directory, so the Host records their work.
 // Returns the new commit, or nothing when the assignment changed no files. Safe to repeat.
 // gate: only recorded in between, see gates.js. Then the session goes on, so nothing of it is cleared away.
@@ -174,7 +182,7 @@ export async function save(p,o,r,gate){
   const cwd=await workspace(p,o),tree=o.tree,merge=o.items[r.index]?.merge
   // Name the verified Git directory: the worktree's own .git file is writable by the worker.
   const at=(...args)=>run(['-C',cwd,'--git-dir='+tree.admin,'--work-tree='+cwd,...args],'Could not commit the changes. Check Git identity, file locks and disk space.',120000)
-  if(!gate)await scratch(cwd);await at('add','-A')
+  await veil(at,cwd,tree.base);if(!gate)await scratch(cwd);await at('add','-A')
   const staged=await at('diff','--cached','--raw','--no-renames','--ignore-submodules=none')
   requireSafe(!/^:\d+ 160000 /m.test(staged),'A nested Git repository or submodule changed. Resolve it before committing.')
   const merging=existsSync(join(tree.admin,'MERGE_HEAD'))

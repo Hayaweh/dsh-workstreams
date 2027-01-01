@@ -2154,7 +2154,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     if(r.target){const found=evidence(r.reply);if(found)r.review=found}
     if(o.pair)return gateDone(p,o,r)
     // What it wrote in its copy belongs into the worktree, as from any other step.
-    if(r.copy)try{await bring(o)}catch(e){if(closed)throw e;r.reply='[Files that this review wrote could not be taken over into the work]\n\n'+r.reply}
+    if(r.copy)try{await bring(o)}catch(e){if(closed)throw e;r.reply=`[Files that this review wrote could not be taken over into the work.${e.patch?` They are in ${e.patch}, for git apply.`:''}]\n\n`+r.reply}
     if(r.apart)return shelve(p,o,r)
     return settleRun(p,o,r)
   }
