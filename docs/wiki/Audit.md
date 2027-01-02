@@ -19,7 +19,7 @@ One line for every open objective, and for those accepted in the last seven days
 - **Something off:** there is, or was, a finding.
 - **Not finished yet:** something is still to come or was not looked at yet.
 
-A fallback model that took over, a check that is switched off, or a self-check that was left out because the team was changed, is told with its reason. That is no finding.
+A fallback model that took over, a check that is switched off, or a self-check that was left out because the team was changed or you went on with the next role, is told with its reason. That is no finding.
 
 ## What is checked
 
