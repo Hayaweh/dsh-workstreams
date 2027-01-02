@@ -64,9 +64,11 @@ export function look(p,o,git,open=new Set()){
     else say('reviews','note',p.pairs?'Not checked while building: its plan has no parts for that':'Not checked while building: switched off for this project')
   }
   // The self-check. Only sessions that were started with it in mind count.
-  const own=steps.filter(r=>r.set?.self&&r.passed),had=steps.filter(r=>r.nudges?.some(x=>x.why==='self')),missed=own.filter(r=>!had.includes(r))
+  const own=steps.filter(r=>r.set?.self&&r.passed),had=steps.filter(r=>r.nudges?.some(x=>x.why==='self')),skipped=own.filter(r=>!had.includes(r)),handed=skipped.filter(r=>r.regrouped),missed=skipped.filter(r=>!r.regrouped)
   for(const r of missed)add('reviews','self '+r.sid,`${r.role} checks its own work before the review`,'Its step ended without that.',{at:r.endedAt,sid:r.sid})
   if(missed.length)say('reviews','bad',`${many(missed.length,'step')} ended without the self-check`);else if(had.length)say('reviews','ok',`${many(had.length,'self-check')} before a review`)
+  // It is asked for when the work is done. A step that ends with another team from there on stops before that.
+  for(const r of handed)say('reviews','note',`${r.role} did not check its own work, because the team was changed before that`)
   // Tools. The last session on each computer counts: what was installed meanwhile is as it should be.
   // Who tests makes folders for its results, so only roles that make something are asked where they put it.
   const kit=steps.filter(r=>r.set?.shelf),latest=[...new Map(kit.map(r=>[r.host||'',r])).values()],off=latest.flatMap(r=>(r.set.shelf.off??[]).map(x=>({r,x}))),put=kit.filter(r=>!r.host&&r.set.scope==='full access'&&kindOf(o.items[r.index]?.role===r.role?o.items[r.index]:{role:r.role,scope:r.set.scope})==='make').flatMap(r=>outside(r,p).map(at=>({r,at})))

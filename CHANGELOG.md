@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.28.4 - 2027-01-02
+
+### Fixed
+
+- **Audit no longer warns about a missing self-check when the team was changed.** A session that stops and suggests another team is not asked to check its own work first. The page now says so as a note. Warnings like this go away by themselves.
+
 ## 0.28.3 - 2027-01-02
 
 ### Fixed

@@ -39,6 +39,7 @@ const p={id:'p',name:'Racer',pairs:true,objectives:[]},of=(o,git,q=p)=>look(q,o,
   one({checker:low},'reviews',/checked by opus low.*No plan reviewer ran/)
   one({gates:{cuts:[1,2]},runs:[run(0,'Engineer',{gates:true})]},'reviews',/2 parts checked while the work goes on.*without reporting a part/)
   one({runs:[run(0,'Engineer',{set:{scope:'workspace edits',self:true}})]},'reviews',/checks its own work/);assert.deepEqual(of(goal({runs:[run(0,'Engineer',{set:{scope:'workspace edits',self:true},nudges:[{at:1,why:'self'}]})]})).found,[])
+  {const x=of(goal({runs:[run(0,'Engineer',{set:{scope:'workspace edits',self:true},regrouped:true})]}));assert.deepEqual(x.found,[],'another team took over');assert.ok(x.facts.some(f=>f.state==='note'&&/the team was changed/.test(f.text)))}
   one({runs:[run(0,'Engineer',{set:{scope:'workspace edits',shelf:{at:'X:\\t\\tools',off:[{want:'Blender 5.3.1',has:'5.2'}]}}})]},'tools',/Blender 5\.3\.1 from the folder.*Engineer had 5\.2 on this PC/)
   assert.deepEqual(of(goal({runs:[run(0,'Engineer',{set:{scope:'workspace edits',shelf:{at:'X:\\t\\tools',off:[{want:'B',has:''}]}}}),run(0,'Engineer',{sid:'later',set:{scope:'workspace edits',shelf:{at:'X:\\t\\tools'}}})]})).found,[],'installed meanwhile')
   // The role can be changed in the team afterwards. What held when the session started counts.
