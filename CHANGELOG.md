@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.25.5 - 2027-01-02
+
+### Fixed
+
+- **Check what … needs** now shows everything the session found. Before, tools that Workstreams does not know, such as an SDK or a compiler, were left out without a word. They stand under **Also needed** with the reason and stop nothing, because Workstreams cannot check or install them. Run the check once more for projects you checked before.
+
 ## 0.25.4 - 2027-01-02
 
 ### Fixed

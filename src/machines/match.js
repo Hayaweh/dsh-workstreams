@@ -53,10 +53,14 @@ export function needsOf(p){
   const n=p.needs??{},add=n.add??[],no=new Set(n.no??[]),named=new Set(add.map(x=>parts(x).tool).filter(x=>x&&x!=='dotnet'))
   return [...new Set([...(n.sure??[]).filter(x=>!named.has(parts(x).tool)),...add])].filter(x=>!no.has(x))
 }
+/** Whether Workstreams can tell by itself if a computer has it: a tool it knows, or an amount of memory. */
+export const known=need=>!!parts(need).tool||/^\d+ gb( graphics)?$/.test(need)
+/** What a session found beyond that. There are more tools than any list could hold, so each is shown, and none stops anything: [{need,name,why}]. */
+export function extras(p){const no=new Set(p.needs?.no??[]),have=new Set(needsOf(p));return (p.needs?.found??[]).filter(x=>!known(x.need)&&!no.has(x.need)&&!have.has(x.need))}
 /** What the files or a session suggest, and the owner has not decided yet: [{need,why}]. */
 export function hints(p){
   const n=p.needs??{},have=needsOf(p),no=new Set(n.no??[]),seen=new Set(),out=[]
-  for(const x of [...(n.found??[]),...(n.maybe??[])]){const {tool,version}=parts(x.need);if(no.has(x.need)||have.some(y=>y===x.need||tool&&parts(y).tool===tool&&(tool!=='dotnet'||!version))||seen.has(tool||x.need))continue;seen.add(tool||x.need);out.push(x)}
+  for(const x of [...(n.found??[]).filter(x=>known(x.need)),...(n.maybe??[])]){const {tool,version}=parts(x.need);if(no.has(x.need)||have.some(y=>y===x.need||tool&&parts(y).tool===tool&&(tool!=='dotnet'||!version))||seen.has(tool||x.need))continue;seen.add(tool||x.need);out.push(x)}
   return out
 }
 /** What a computer lacks for a project. One with an older Workstreams does not tell its tools, so there nothing is known to be missing. */

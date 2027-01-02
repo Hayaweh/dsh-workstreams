@@ -240,7 +240,7 @@ A need is a tool, with a version where the project says one: `godot 4.8 .net`, `
 
 Folders with samples, docs, add-ons and other people's code are left out.
 
-**Check what it needs** starts one session that only reads. It ends with this list; anything that is not in this form is ignored:
+**Check what it needs** starts one session that only reads. It ends with this list. A tool that Workstreams does not know keeps the name it has there, is shown under **Also needed** and stops nothing (`extras()` in `match.js`):
 
 ```needs
 [{"need":"python 3.13","why":"The asset checks are Python scripts"}]

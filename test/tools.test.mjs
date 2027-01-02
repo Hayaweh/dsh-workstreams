@@ -1,7 +1,7 @@
-import {pick,needsOf,hints,shortOf,barred,parts,tidy,label,meets,surroundings,said,fixed,versionsOf,strays,shelf} from '../src/machines/match.js'
+import {pick,needsOf,hints,extras,shortOf,barred,parts,tidy,label,meets,surroundings,said,fixed,versionsOf,strays,shelf} from '../src/machines/match.js'
 import {made,within,asks,fitting} from '../src/machines/wheels.js'
 import {toolbox,able,command,widen} from '../src/machines/tools.js'
-import {scan} from '../src/machines/needs.js'
+import {scan,answer,question} from '../src/machines/needs.js'
 import {hub} from '../src/machines/hub.js'
 import {copyFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,rmSync,realpathSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -26,6 +26,11 @@ try{
   assert.deepEqual(needsOf(p),['node 22','dotnet 8']);assert.deepEqual(hints(p).map(x=>x.need),['python 3.13'],'one line for one tool')
   p.needs.add=['node 24','headset'];p.needs.no=['dotnet 8','python 3.13'];assert.deepEqual(needsOf(p),['node 24','headset']);assert.deepEqual(hints(p).map(x=>x.need),['python'])
   assert.deepEqual(shortOf(p,{name:'A',facts:{tools:[node]}}),['headset']);assert.deepEqual(shortOf(p,{name:'A',tags:['headset'],facts:{tools:[]}}),['node 24']);assert.deepEqual(shortOf(p,{name:'A',tags:['headset'],facts:{}}),[],'an older version does not say what it has')
+  // No list knows every tool: what a session found is shown under the name it gave, stops nothing, and the owner can take it away
+  {const list=answer('Text\n```needs\n'+JSON.stringify([{need:'Python 3.13',why:'Scripts'},{need:'Vulkan  SDK 1.4.370',why:'Shaders'},{need:'vulkan sdk 1.4.370',why:'Twice'},{need:'32 GB',why:'Big'},{need:'comfyui',why:'Pictures'},{need:'x'.repeat(90),why:'Long'},{why:'none'}])+'\n```')
+    assert.deepEqual(list.map(x=>[x.need,x.name]),[['python 3.13',undefined],['vulkan sdk 1.4.370','Vulkan SDK 1.4.370'],['32 gb',undefined],['comfyui','comfyui'],['x'.repeat(60),'x'.repeat(60)]])
+    const q={needs:{sure:['python 3.13'],found:list}};assert.deepEqual(hints(q).map(x=>x.need),['32 gb']);assert.deepEqual(extras(q).map(x=>x.name).slice(0,2),['Vulkan SDK 1.4.370','comfyui']);assert.deepEqual(shortOf(q,{name:'A',facts:{tools:[{name:'python',version:'3.13.1'}]}}),[])
+    assert.match(question(q),/earlier check also found: Vulkan SDK 1\.4\.370, comfyui/);q.needs.no=['comfyui'];assert.ok(!extras(q).some(x=>x.need==='comfyui'))}
   console.log('PASS needs are matched with what a computer has')
 
   // The same version everywhere: only the one from the folder for tools counts, with its packages.
@@ -133,7 +138,7 @@ try{
     await assert.rejects(every({kind:'only',on:['m']}),/Choose a role/);await assert.rejects(every({role:'QA',kind:'any'}),/Choose/);await every({drop:db.rules[0].id});assert.equal(db.rules.length,0);one.rules=was;two.rules=before
   }
   {let n=0;const g=hub({ctx:{},dir:temp,db:()=>({machines:[],projects:[]}),save(){},version:'1',secrets:{get:async()=>'{}'},network:()=>[],bind:'127.0.0.1',every:5,kit:{list:()=>[],jobs:()=>[],refresh:async()=>{n++},install(){},forget(){}}});await g.begun;await new Promise(r=>setTimeout(r,250));g.close();assert.ok(n>=2,'looks for new tools by itself');const was=n;await new Promise(r=>setTimeout(r,120));assert.equal(n,was)}
-  const need=x=>h.action({op:'machineNeeds',project:'p1',...x});await need({add:['Blender 5.2']});assert.ok(needsOf(one).includes('blender 5.2'));assert.deepEqual(h.view().needs.p1.hints,[]);await need({add:['blender 5.3']});assert.deepEqual(one.needs.add,['blender 5.3']);await need({no:['blender 5.3','godot 4.8 .net']});assert.ok(!needsOf(one).some(x=>/blender|godot/.test(x)));await need({add:['godot 4.8 .net']});assert.ok(needsOf(one).includes('godot 4.8 .net'))
+  const need=x=>h.action({op:'machineNeeds',project:'p1',...x});one.needs.found=[...(one.needs.found??[]),{need:'vulkan sdk 1.4',name:'Vulkan SDK 1.4',why:'Shaders'}];assert.deepEqual(h.view().needs.p1.more,[{need:'vulkan sdk 1.4',label:'Vulkan SDK 1.4',why:'Shaders'}]);await need({no:['vulkan sdk 1.4']});assert.deepEqual(h.view().needs.p1.more,[]);await need({add:['Blender 5.2']});assert.ok(needsOf(one).includes('blender 5.2'));assert.deepEqual(h.view().needs.p1.hints,[]);await need({add:['blender 5.3']});assert.deepEqual(one.needs.add,['blender 5.3']);await need({no:['blender 5.3','godot 4.8 .net']});assert.ok(!needsOf(one).some(x=>/blender|godot/.test(x)));await need({add:['godot 4.8 .net']});assert.ok(needsOf(one).includes('godot 4.8 .net'))
   await h.action({op:'machineTools',id:'',project:'p1'});assert.ok(installed.includes('dotnet 10')&&installed.includes('dotnet 8')&&installed.includes('godot 4.8 .net')&&!installed.includes('git-lfs'),installed.join());await assert.rejects(h.action({op:'machineTools',id:'m',project:'p1'}),/not connected/)
   const {room}=await import('../src/machines/facts.js'),d=await room(join(temp,'not','there','yet'));assert.ok(d.space>=d.disk&&d.space>0,'a folder that does not exist yet has a drive already')
   {// One button: what a folder for tools has decides, then what is here. Nobody gets what has no source.

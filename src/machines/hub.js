@@ -8,7 +8,7 @@ import {facts,room,words,lacks} from './facts.js'
 import {screens,chosen,windowsOn} from './screens.js'
 import {lender} from './models.js'
 import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
-import {needsOf,hints,shortOf,barred as barredBy,rulesOf,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
+import {needsOf,hints,extras,shortOf,barred as barredBy,rulesOf,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
 import {able,command} from './tools.js'
 import {viewer,offered} from './clips.js'
 import {scan} from './needs.js'
@@ -276,7 +276,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     db().projects.some(unread)
     const all=[self(),...list().map(m=>({...m,facts:lines.get(m.id)?.hello?.facts??m.facts}))],fit={},needs={},waits=[]
     if(list().length||kit.list())for(const p of db().projects){
-      needs[p.id]={list:needsOf(p).map(n=>({need:n,label:label(n)})),hints:hints(p).map(x=>({...x,label:label(x.need)}))}
+      needs[p.id]={list:needsOf(p).map(n=>({need:n,label:label(n)})),hints:hints(p).map(x=>({...x,label:label(x.need)})),more:extras(p).map(x=>{const on=everyone().filter(m=>(m.facts?.tools??[]).some(t=>t.other&&(x.need+' ').startsWith(String(t.name).toLowerCase()+' '))).map(m=>m.id);return {need:x.need,label:x.name,why:x.why,...(on.length?{on}:{})}})}
       fit[p.id]=Object.fromEntries(all.map(m=>{const no=m.id&&!may(m,p)?'project':m.id&&p.needs?.modules?'modules':barred(p,'',m.id,m),short=shortOf(p,m,db().kit);return [m.id,{...(no?{no}:{}),...(short.length?{missing:short.map(n=>lost(n,m))}:{}),...(m.id&&!m.facts?.tools?{unknown:true}:{})}]}))
       // Work that waits while a computer is idle only because it lacks a tool.
       const stuck=p.rest?[]:p.objectives.filter(o=>!o.live&&/^Waiting for a (free session|computer)/.test(o.note??'')&&!o.items[o.index]?.merge);if(!stuck.length)continue
@@ -404,7 +404,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       if(a.op==='machineNeeds'){
         const p=project(a.project),n=p.needs??={},put=(k,x)=>{n[k]=[...new Set([...(n[k]??[]),x])]},off=(k,x)=>{n[k]=(n[k]??[]).filter(y=>y!==x)}
         for(const x of a.add??[]){ok(typeof x==='string'&&x.trim()&&x.length<=60,'Name one tool');const need=tidy(x),{tool}=parts(need);ok((n.add??[]).length<40,'There are too many already');off('no',need);if(tool&&tool!=='dotnet')n.add=(n.add??[]).filter(y=>parts(y).tool!==tool);if(!(n.sure??[]).includes(need)||tool&&needsOf(p).every(y=>y!==need))put('add',need)}
-        for(const x of a.no??[]){ok(typeof x==='string'&&x.length<=60,'Name one tool');off('add',x);if([...(n.sure??[]),...hints(p).map(y=>y.need)].includes(x))put('no',x)}
+        for(const x of a.no??[]){ok(typeof x==='string'&&x.length<=60,'Name one tool');off('add',x);if([...(n.sure??[]),...hints(p).map(y=>y.need),...extras(p).map(y=>y.need)].includes(x))put('no',x)}
         return save()
       }
       // The same version of a tool on every computer: a version the owner typed, or all of them at once, installed wherever it is missing.
