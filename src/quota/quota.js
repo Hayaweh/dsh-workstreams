@@ -41,6 +41,12 @@ async function read(ctx){
   if(!Array.isArray(providers))throw Error('The quota source did not return a list of providers')
   return providers
 }
+/** Which of these accounts nobody can use now: their source says that there is no active plan, or no provider that is on belongs to them.
+ *  viaTools(id): it is used through tools, so it needs no provider. Without an answer of the source, an account is not judged by its plan. */
+export async function unusable(ctx,ids,{allowed,viaTools=()=>false}={}){
+  const plans=await read(ctx).catch(()=>undefined)??[],on=new Set(ctx.llm.listProviders().map(x=>x.id).filter(x=>!allowed||allowed.includes(x)).map(account))
+  return ids.filter(id=>{const own=plans.filter(p=>p&&account(p.provider)===id);return own.length>0&&own.every(p=>p.active===false)||!viaTools(id)&&!on.has(id)})
+}
 /** Subscriptions that are used through tools, see paid.js. */
 export const paid=async ctx=>accounts(await read(ctx),ctx.llm.listProviders().map(x=>x.id))
 // allowed: the only providers to use, or undefined for all of them. unmetered: whether to offer models without a reading;

@@ -9,7 +9,7 @@ import {revocable,unstarted} from './unplan.js'
 import {workspace,aside,update,sync,land,deliver,removable,discard,losses,deleteBranch,preflight,save,gather,folder,nextNumber,clashes,beginMerge,ease,endMerge,cancelMerge,branches,trunks,baseOf,unchanged,untouched,touched,since as changedSince,tipOf,link,fetchRemote,pull,push,controllable,git} from './isolation.js'
 import {library,grown,teamPrompt,milestonePrompt,staffing,proposal,overlong,slow,usualMost,approved,regroup,regroupPrompt} from './milestone.js'
 import {kindOf,dress,starters,jobOf,isKind,areas,inArea,special,endings,job as newJob} from './jobs.js'
-import {account,catalog,paid,supplier} from '../quota/quota.js'
+import {account,catalog,paid,supplier,unusable} from '../quota/quota.js'
 import {pacer,plain,everies} from '../quota/pace.js'
 import {joined,looksAgain,parted,selfCheck} from './selfcheck.js'
 import {purse} from '../quota/paid.js'
@@ -633,6 +633,12 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // unused: switched off by the owner. It is not offered for new work, but steps that have it still start.
     for(const x of rows){if(x.sees!==undefined)eyes.set(x.provider+'/'+x.model,x.sees);if(barred(db,'use',x))x.unused=true}
     return rows
+  }
+  // How every subscription stands. gone: nobody can use it now, so the page leaves it out. What the owner set for it stays saved.
+  async function paces(){
+    const list=pace.view([...await route(true),...await wallet.rows()]),set=[db.pacing,db.floors,db.reserves].flatMap(x=>Object.keys(x??{})).map(k=>k.split('/')[0]),used=all().flatMap(({o})=>[o.planner,...o.items.map(x=>x.selection),...o.runs.map(x=>x.selection)]).map(s=>s?.provider).filter(Boolean).map(account)
+    const gone=new Set(await unusable(ctx,[...new Set([...list.map(v=>v.id),...set,...used])],{allowed:db.providers,viaTools:wallet.has}))
+    return [...list.filter(v=>!gone.has(v.id)).map(v=>wallet.has(v.id)?{...v,tools:true,each:wallet.each(v.id)}:v),...[...gone].map(id=>({id,gone:true}))]
   }
   // Whether sound reaches a model here: true, false, or undefined while the list of models was never read.
   const hears=s=>!s||!db.hear?undefined:!!player(ctx)&&db.hear.list.includes(bare(s.model))&&!barred(db,'hear',s)
@@ -2629,5 +2635,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   }
   // Which version ran since when, for the charts on the page Costs.
   const ran=version=>{if(db.versions?.at(-1)?.version===version)return;db.versions=[...(db.versions??[]),{at:Date.now(),version}].slice(-200);commit()}
-  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,gave,save:commit,offer,recall,over,paces:async()=>pace.view([...await route(true),...await wallet.rows()]).map(v=>wallet.has(v.id)?{...v,tools:true,each:wallet.each(v.id)}:v),charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,mains,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,gave,save:commit,offer,recall,over,paces,charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,mains,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }

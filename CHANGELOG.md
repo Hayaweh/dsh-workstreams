@@ -2,6 +2,12 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.28.1 - 2027-01-02
+
+### Fixed
+
+- **Quota no longer shows subscriptions you cannot use.** One that has no active plan, or whose provider is off, kept an empty card because its limits and pacing were saved. Its card is gone now, and the lead no longer hears of it. Your settings stay saved and come back with it.
+
 ## 0.28.0 - 2027-01-02
 
 ### New

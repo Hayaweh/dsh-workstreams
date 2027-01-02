@@ -2153,7 +2153,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   // How many more steps of a role fit into each subscription, per model. Roles are rows, so one role can be compared across subscriptions.
   // Prices come from the session logs, which are read first after a start. Until then nothing is known, which is not the same as nothing used.
-  const counting=paces=>!paces||paces.some(v=>!v.read),reading1='Being worked out from your session logs. The numbers appear by themselves.'
+  const counting=paces=>!paces||paces.some(v=>!v.read&&!v.gone),reading1='Being worked out from your session logs. The numbers appear by themselves.'
   function Fits({db,paces,plan,all,show}){
     const cols=new Map(),rows=new Map()
     for(const v of paces||[])if(v.price&&v.left!==undefined)for(const s of v.steps||[]){
@@ -2185,7 +2185,9 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     if(db.metered&&models.length)for(const r of db.projects.flatMap(p=>p.objectives).flatMap(o=>o.runs))if(r.at>Date.now()-7*day&&(!db.providers||db.providers.includes(r.selection?.provider))){const id=accountOf(r.selection?.provider);if(id&&!names.has(id)&&!models.some(m=>m.account===id))names.set(id,plans[id]||id)}
     // Used through tools instead of models. They have cards of their own.
     const tools=(paces||[]).filter(v=>v.tools)
-    for(const k of [db.pacing,db.floors,db.reserves].flatMap(x=>Object.keys(x||{})).map(k=>k.split('/')[0]))if(!names.has(k)&&!Object.hasOwn(db.uses||{},k))names.set(k,plans[k]||k)
+    for(const k of [db.pacing,db.floors,db.reserves].flatMap(x=>Object.keys(x||{})).map(k=>k.split('/')[0]))if(paces&&!names.has(k)&&!Object.hasOwn(db.uses||{},k))names.set(k,plans[k]||k)
+    // Nobody can use these now. What was set for them stays saved. One that a session still runs on stays too.
+    for(const v of paces||[])if(v.gone&&!onQuota(db,v.id))names.delete(v.id)
     const now=id=>{const n=onQuota(db,id),free=freeOf(db,id),kept=db.reserves?.[id]||0,more=free?n*each:0,most=Math.max(free,kept)+more,least=free+more;return (n?plural(n,'session')+' running now: ':'Nothing running now: ')+(most>least?`planning and building start above ${most}%, reviews above ${least}%`:`a new session starts above ${least}%`)+'.'}
     const reserve=(key,label)=>h(NumberField,{key:key+(db.reserves?.[key]||0),label:'Keep for reviews: '+label,value:db.reserves?.[key]||0,min:0,max:90,unit:'%',save:n=>run('settings',{reserve:{key,keep:n}})})
     // A lower limit for one model of a subscription

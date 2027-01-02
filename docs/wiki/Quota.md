@@ -2,6 +2,8 @@ The page **Quota** shows what is left of each subscription, what it is worth, an
 
 The forecast says what will be left at the reset if you go on like this. Right after a reset it goes by your use in the week before, and the new week counts more every day.
 
+A subscription without an active plan, or whose provider is off, is not shown. Its settings stay saved for when it comes back.
+
 ![Two subscriptions with what is left, what one percent is worth, limits and pacing](../images/quota.webp)
 
 ## When quota runs out

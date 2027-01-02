@@ -42,7 +42,7 @@ Both return the same object, or the same as a JSON string:
 | --- | --- | --- |
 | `provider` | yes | The provider ID in DSH. |
 | `label` | no | Name shown on the page. |
-| `active` | no | `false`: no active plan. Its models are never used. |
+| `active` | no | `false`: no active plan, or nothing can use it now. Its models are never used, and the Quota page leaves it out. |
 | `stale`, `error` | no | Anything truthy: the reading is not used. |
 | `measuredMinutesAgo` | yes | Age of the reading. Older than 15 minutes is not used. The Quota page shows it, and asks your source again every 15 seconds while it is open, elsewhere every minute. So your source should keep its last answer and decide when to ask the provider. |
 | `tools` | no | For a subscription that sessions use through tools instead of models: how the names of those tools begin, for example `["mcp__my-images__"]`. See [below](#subscriptions-for-tools). |

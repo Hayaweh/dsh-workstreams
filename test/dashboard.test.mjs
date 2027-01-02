@@ -790,6 +790,9 @@ assert.equal(control('Worktree folder').props.value,'W:\\Trees');assert.ok(keepF
       db.uses={higgsfield:[]};db.pacing={...was,higgsfield:{mode:'steady'}};const list=()=>all().filter(x=>/^Pacing: Higgsfield/.test(x.props?.['aria-label']||''))
       assert.match(card(),/Higgsfield71% left9% to spareCompared with an even pace\. Sessions may use it without asking\./);assert.match(card(),/One use takes about0\.4%/);assert.match(card({spare:.1}),/Nothing to spareSessions ask you first/);assert.match(card({left:undefined,line:undefined}),/No fresh reading/)
       assert.ok(!control('Keep for reviews: Higgsfield'));card();control('Always keep free: Higgsfield').props.save?.(10);db.pacing=was;delete db.uses;window.dshWorkstreams.set('paces',kept);state.length=2}
+    // Settings of a subscription that nobody can use now bring no card. Without a reading it has one
+    {const kept=window.dshWorkstreams.get('paces'),was=db.pacing,look=list=>{window.dshWorkstreams.set('paces',list);state.length=2;return words(render().find(x=>x.props?.className==='usage'))};db.pacing={...was,openai:{mode:'off'}}
+      assert.match(look(kept),/ChatGPT/);assert.doesNotMatch(look([...kept,{id:'openai',gone:true}]),/ChatGPT|openai/);assert.match(look([...kept,{id:'openai',gone:true}]),/My plan/);db.pacing=was;window.dshWorkstreams.set('paces',kept);state.length=2}
     control('Share between projects').props.onClick();assert.equal(sent.at(-1).shares,null);delete db.shares;delete db.pacing;window.dshWorkstreams.delete('paces');state[1]=old
   }
   global.fetch=was

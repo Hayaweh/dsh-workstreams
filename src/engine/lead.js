@@ -102,7 +102,7 @@ export function happened(p,from,to){
 /** Subscriptions, and what the project cost. paces: what the Quota page shows. costs: what the Costs page shows. */
 export function money(p,paces,costs){
   const own=costs?.projects?.find(x=>x.id===p.id)?.cost,sums=c=>c.map((x,i)=>usd(x)+' '+['today','this week','this month','in all'][i]).join(', ')
-  return [...section('Subscriptions',(paces||[]).map(x=>`${x.plan||x.id}: ${x.left===undefined?'no reading':Math.round(x.left)+'% left'+(x.resetsAt?', resets '+stamp(Date.parse(x.resetsAt)):'')}, pacing ${{steady:'continuous',budget:'by budget'}[x.mode]??'off'}`)),
+  return [...section('Subscriptions',(paces||[]).filter(x=>!x.gone).map(x=>`${x.plan||x.id}: ${x.left===undefined?'no reading':Math.round(x.left)+'% left'+(x.resetsAt?', resets '+stamp(Date.parse(x.resetsAt)):'')}, pacing ${{steady:'continuous',budget:'by budget'}[x.mode]??'off'}`)),
     own?`\nThis project at API prices, an estimate and not a bill: ${sums(own)}`:'',costs?.total?'All projects: '+sums(costs.total):'The costs are still being read.'].filter(Boolean).join('\n').trim()
 }
 

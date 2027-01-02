@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {suiteBy,engine} from '../src/engine/core.js'
-import {catalog} from '../src/quota/quota.js'
+import {catalog,unusable} from '../src/quota/quota.js'
 import {evidence,prose,demands} from '../src/engine/review.js'
 import {slot,slotTool,jobsOf} from '../src/engine/slot.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs'
@@ -34,6 +34,12 @@ const read={provider:'anthropic',label:'My plan',measuredMinutesAgo:1,windows:[w
 assert.deepEqual(await names(service(read)),['anthropic-big:10','anthropic-small:40'],'a window can cover some models');assert.deepEqual(await names(service(read),{unmetered:true,allowed:['paid']}),['paid-big:null','paid-small:null'])
 assert.deepEqual(await names(service({...read,active:false}),{unmetered:true}),['paid-big:null','paid-small:null'],'an inactive plan is never taken for an unmetered one');assert.deepEqual(await names(service({...read,measuredMinutesAgo:30})),[])
 assert.deepEqual(await names({tools:{get:k=>k==='plan_quota'?{execute:async()=>JSON.stringify({providers:[read]})}:undefined}}),['anthropic-big:10','anthropic-small:40'],'the tool gives the same');await assert.rejects(catalog({llm,get:()=>({read:async()=>({})})}),/list of providers/)
+{
+  const ids=['openai','anthropic','credits'],off=(ctx,o)=>unusable({llm,get:()=>undefined,...ctx},ids,{viaTools:x=>x==='credits',...o})
+  assert.deepEqual(await off({}),['openai'],'no provider belongs to it');assert.deepEqual(await off(service(read,{provider:'credits',active:false})),['openai','credits']);assert.deepEqual(await off(service({...read,stale:true})),['openai'],'an old reading is not an inactive plan')
+  const both={listProviders:()=>[{id:'anthropic'},{id:'codex-runtime'}]};assert.deepEqual(await off({llm:both}),[],'another route of the same subscription');assert.deepEqual(await off({llm:both,...service({provider:'openai',active:false})}),['openai']);assert.deepEqual(await off({llm:both},{allowed:['codex-runtime']}),['anthropic'])
+  assert.deepEqual(await off({llm:both,get:()=>({read:async()=>{throw Error('down')}})}),[],'a source that fails hides nothing')
+}
 console.log('PASS quota from a service, a tool or nowhere')
 
 // --- Test slot: a limit that can change, and more time for whoever asks
