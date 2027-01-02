@@ -2,6 +2,13 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.28.3 - 2027-01-02
+
+### Fixed
+
+- **A message from the lead no longer gets stuck when a step ends.** Its card only worked for the session it was written for, and after that the button was just grey. Now it goes to whoever works on the objective, and the button says who that is. If nobody does, the next step gets it.
+- **A card that cannot be used says why at its top.**
+
 ## 0.28.2 - 2027-01-02
 
 ### Better

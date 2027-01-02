@@ -16,6 +16,8 @@ The lead cannot change anything. What it wants to do becomes a card, and nothing
 
 It can propose to add work or remove it, change the text of something in the backlog, take back a plan that has not started, change the order, pause or resume something, send a message to a session, write the lists of what counts as done, close known gaps of finished work, or change the direction. Files you gave it in the chat can go along with new work, changed work or a message, and the card lists them. It cannot approve plans, accept results, allow commands or change settings.
 
+A message goes to the session that works on the objective when you press the button. If the step it was written for is over, the card says so and the button names who gets it instead. If nobody works on it, the message is kept with your decisions, and every later step gets it.
+
 ## The direction
 
 The direction is a text of yours: the goals, what comes first, what waits, and decisions with their reason. Write it yourself, or let the lead suggest changes.
