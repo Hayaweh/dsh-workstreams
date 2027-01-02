@@ -20,6 +20,7 @@ const pictures={
   plan:[sample.plans,v=>v.press('.tile','Plan the meals'),{height:1130}],
   milestone:[sample.board,v=>v.press('.tile','Shopping list for'),{from:'.crumbs',to:'.stages'}],
   review:[sample.board,async v=>{await v.press('.tile','Search the recipe');await v.ev("for(const e of document.querySelectorAll('.wsb *')){const c=getComputedStyle(e);if(/auto|scroll/.test(c.overflowY)&&e.scrollHeight>e.clientHeight+4&&e.clientHeight<600)e.style.maxHeight='none'}")},{from:'.crumbs',to:'^.task .views'}],
+  answer:[sample.question,async v=>{await v.press('.tile','Search the recipe');await v.press('.optrow','A: make');await v.press('summary','Something else')},{alone:'.decide'}],
   gates:[sample.pairs,v=>v.press('.tile','Cooking mode'),{alone:'.gates'}],
   together:[sample.both,v=>v.press('.tile','Keep the recipe list'),{from:'.crumbs',to:'.steps'}],
   gaps:[sample.plans,v=>v.press('.tile','A page for printing'),{alone:'.gaps'}],

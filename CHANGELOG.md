@@ -2,6 +2,18 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.29.0 - 2027-01-02
+
+### New
+
+- **Picking an option also decides the next step.** Each option of a question now says what it leads to, such as "Engineer fixes it, then QA checks again". After you pick one, a single button does exactly that. The other ways are under **Something else**. Questions asked before this update do not say it yet.
+
+### Better
+
+- **No more guessing after a review.** When you answer in your own words, no button is marked as the right one, and each says plainly what it does: **Fix this**, **Check again** or **Next step**. Discord asks the same before it sends anything.
+- **Several answers at once:** when they lead to different steps, a fix comes first.
+- **Discord:** `answer A` picks an option.
+
 ## 0.28.5 - 2027-01-02
 
 ### Fixed

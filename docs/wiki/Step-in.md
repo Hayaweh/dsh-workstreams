@@ -4,13 +4,21 @@ You can leave the teams alone, but you never have to.
 
 When a session has a question, its card moves to **Needs attention**. Open it to see the question with its options, and answer there. You can add files.
 
-When a **review** asks, you choose what your answer means:
+Under each option stands what it leads to. Pick one, and the button below does exactly that, for example **Send A: fix and check again**. The other ways are under **Something else**.
+
+![A question with two options and what each leads to](../images/answer.webp)
+
+If you answer several questions at once and they lead to different steps, a fix comes first, then another check, then going on.
+
+With an answer in your own words, Workstreams does not guess what should follow. When a **review** asks, you choose:
 
 | Button | When |
 |---|---|
-| **Answer & go on to …** or **Answer & finish the review** | It is fine. The reviewer does not look again. |
-| **Answer & back to …** | The reviewer still has to check what you wrote. It looks only at that and at what was open. |
-| **Send to …** | Something has to be changed first, then the reviewer looks again. |
+| **Fix this** | Something has to be changed first, then the reviewer checks again. |
+| **Check again** | The reviewer checks again with your answer. Nothing is changed first. |
+| **Next step: …** or **Finish the review** | It is fine. The reviewer does not check again. |
+
+Options of older questions do not say what they lead to, so there you choose too.
 
 If the last step of a piece of work asks, the work is not finished or merged before you answer. **Answer & continue** sends your answer to the role that asked, **Finish as it is** takes the work as it stands. Other objectives of the milestone go on, unless they build on this one.
 

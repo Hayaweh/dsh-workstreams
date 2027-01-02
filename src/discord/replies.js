@@ -1,7 +1,8 @@
 // What people may do in Discord, with buttons or by replying. Deciding (approve, accept, merge, allow, continue anyway) needs a right
 // of its own. Deleting, choosing another team and merging changed hook scripts stay in Workstreams.
 import {cut} from './cards.js'
-import {choices,advises,pending} from '../engine/choices.js'
+import {choices,advises,pending,picked} from '../engine/choices.js'
+import {ways,follow} from '../engine/follow.js'
 export const decisive=w=>['approve','later','accept','merge','allow','refuse','next'].includes(w)
 const many=q=>q.length>1
 
@@ -33,7 +34,21 @@ const waits=(o,a)=>!!a&&a.op!=='decide'&&!replans(o)
 // Stopped without saying what it needs.
 const silent=x=>x&&!x.question&&!x.team&&!x.misfit&&!x.changes&&!x.research
 // Going on although this role is not satisfied, or not done.
-const passes=o=>['paused','blocked'].includes(o.state)&&!o.live&&o.asks&&!o.asks.research&&(o.review||o.asks.next||o.asks.done)?o.asks.done?'Finish as it is':o.asks.changes?'Continue anyway':o.asks.next?(o.review?'Go on to ':'Skip to ')+o.asks.next:'Go on without another review':undefined
+const passes=o=>['paused','blocked'].includes(o.state)&&!o.live&&o.asks&&!o.asks.research&&(o.review||o.asks.next||o.asks.done)?o.asks.done?'Finish as it is':o.asks.next&&!o.asks.changes&&o.review?.fixer===o.asks.next?ways(o).next?.label??'Go on to '+o.asks.next:o.asks.changes?'Continue anyway':o.asks.next?(o.review?'Go on to ':'Skip to ')+o.asks.next:'Go on without another review':undefined
+/** Whether the question is the one the work waits for, and not one that lets it go on meanwhile. */
+export const holds=o=>!!o.asks&&!(o.open?.length&&o.state!=='blocked')
+/** What an answer leads to, if that is known. at: the picked options. own: he wrote something himself. */
+export const leads=(o,at=[])=>!holds(o)?'retry':at.some(i=>i!=null)?follow(o,at):follow(o)??(o.asks.research?'next':undefined)
+const said2={fix:'fix',check:'retry',next:'next'}
+/** The ways as Discord can offer them, in order. may: this person may decide. Going on past a review needs that. */
+export const turns=(o,may)=>Object.entries(ways(o)).filter(([k,w])=>w.label&&(k!=='next'||may||o.asks.research))
+// Without buttons: the same ways as words before the answer.
+const spelled=(o,may)=>turns(o,may).map(([k,w])=>`\`answer ${Object.keys(said2).find(x=>said2[x]===k)}: …\` ${w.says}.`).join('\n')
+// The letters of options, for each question one: A, or A B.
+function lettered(text,list){
+  const keys=text.trim().replace(/^option\s+/i,'').toUpperCase().split(/[\s,]+/);if(!list.length||keys.length!==list.length)return
+  const at=keys.map((k,i)=>list[i].options.findIndex(y=>y.key===k));return at.includes(-1)?undefined:at
+}
 // The same step as the main button in Workstreams, with the model already chosen for it.
 export function nextStep(o){
   if(o.live&&o.still&&o.state==='paused')return {op:'unpause'}
@@ -66,6 +81,7 @@ export function hint(o,may,a){
   if(o.asks?.research)return `_Reply \`answer\` and your decision to go on${o.asks.next?' to '+o.asks.next:''}, or \`more\` and what is missing to send it back to ${o.asks.role}._`
   if(o.asks?.team)return '_Approve the team in Workstreams. To keep the current one, reply `answer` and your decision._'
   if(o.asks?.misfit)return '_Choose the team in Workstreams. To keep the current one, reply `answer` and your decision._'
+  if(o.asks?.question&&!o.asks.changes&&!leads(o))return `_Reply \`answer\` and ${choices(pending(o)).length?'the letter of an option. For your own words, say':'your own words, and say'} what follows:_\n${spelled(o,may)}`+(also?`\n_${also.trim()}_`:'')
   if(o.asks&&!o.asks.changes)return '_Reply `answer` and your decision. '+o.asks.role+(o.asks.done?' then goes on with it.':' then tries again with it.')+also+'_'
   if(step)return `_Reply \`continue\` ${step.op==='again'?'to have it fixed and reviewed again':step.op==='recheck'?'to try this step again':step.op==='continue'?'to go on':step.then==='retry'?'to let '+o.asks.role+' try again':'to start a new attempt'}.${also}_`
   return ''
@@ -74,6 +90,8 @@ export function hint(o,may,a){
 // done: the answers so far, because several questions are answered one after another. whole: the message holds all there is to read.
 export function buttons(o,e,q,{done=[],may=false,a,whole=true}={}){
   const b=(id,label,style=2)=>({type:2,style,label:cut(label,80),custom_id:'ws:'+id}),list=[],first=[],inform=!whole
+  // Where the details are private, a button does not tell them either.
+  const quiet=s=>e.covered?s.replace(/^(Next step): .*/s,'$1'):s
   if(e.input){
     if(!q||q.guarded&&!may)return []
     if(q.permission){if(!inform&&!e.blind)list.push(b('allow','Allow once',3));list.push(b('refuse','Do not allow',4))}
@@ -88,6 +106,8 @@ export function buttons(o,e,q,{done=[],may=false,a,whole=true}={}){
   }else{
     const step=nextStep(o),skip=may&&passes(o),asks=pending(o),own=choices(asks),k=done.length,options=own[k]?.options||[],plain=!options.length&&advises(asks)
     // What a session wrote as options can be picked. Answer… stays for everything else, also with files.
+    // The answer is there, but not what follows it. Nothing has been sent yet.
+    if(done.settled&&o.asks){for(const [k,w] of turns(o,may))list.push(b('then:'+k,quiet(w.label),2));list.push(b('undo','Answer again'));return [{type:1,components:list}]}
     for(let i=0;i<options.length;i+=5)first.push({type:1,components:options.slice(i,i+5).map((x,j)=>b(`say:${k}:${i+j+1}`,x.label,1))})
     if(plain)list.push(b('agree','Agree with the recommendation',1))
     if(may&&a&&!inform)list.push(b('approve',a.op==='decide'?'Use this team':replans(o)?'Approve the steps':'Approve and start',3))
@@ -100,7 +120,7 @@ export function buttons(o,e,q,{done=[],may=false,a,whole=true}={}){
     if(o.asks&&!o.asks.changes&&!silent(o.asks))list.push(b('answer',o.asks.research?'Answer and go on…':o.asks.team?'Keep the team and answer…':free,o.asks.team?2:light))
     if(o.asks?.research)list.push(b('more','Send back…'))
     if(step)list.push(b('continue',step.op==='again'?'Fix and review again':step.op==='recheck'?'Try this step again':step.op==='continue'?'Continue':step.then==='retry'?'Try again':step.op==='decide'?'Go on':'New attempt',list.length?2:1))
-    if(skip)list.push(b('next',skip))
+    if(skip)list.push(b('next',quiet(skip)))
   }
   const rows=first;while(list.length)rows.push({type:1,components:list.splice(0,5)})
   return rows
@@ -120,7 +140,8 @@ export const mayNot='You may reply here, but not approve. That is a separate cho
 
 // post: the bot message this replies to, if known. run: does one thing at a time with the board.
 // may: this person has the right to decide. text: what was written, or the answers when they were given with buttons.
-export async function reply({text,post,board,asked,needs,run,action,may=false,offer=()=>undefined,files=[],bring=async()=>[],give=(q,list)=>q.answer({answers:list})}){
+// then: what follows an answer, when a button or an option said so.
+export async function reply({text,then,post,board,asked,needs,run,action,may=false,offer=()=>undefined,files=[],bring=async()=>[],give=(q,list)=>q.answer({answers:list})}){
   // files: what came along in Discord. Loaded only once it is clear that they are wanted.
   const extra=files.length>0,none='Files go with an answer, `feedback` or `more`, so nothing was done.'
   if(post?.input){
@@ -192,8 +213,18 @@ export async function reply({text,post,board,asked,needs,run,action,may=false,of
       if(o.open?.length&&!(o.state==='blocked'&&o.asks)&&word==='answer'){const x=o.open[0];await go({op:'reply',sid:x.sid,text:rest,...with1});return `Sent. Every step of ${o.key} that starts from now on gets your answer to ${x.role}.`}
       if(!o.asks||o.asks.changes)return `${o.key} is not waiting for an answer. It is: ${o.state}.`
       const {role,next,research}=o.asks
-      if(research&&word==='answer'){await go({op:'decide',then:'next',text:rest,...with1});return next?`Sent. ${next} goes on with the report and your answer.`:'Sent. The research is finished.'}
-      await go({op:'decide',then:'retry',text:rest,...with1});return `Sent. ${role} ${o.asks?.done?'goes on':'tries again'} with your answer.`
+      const w=ways(o)
+      if(word==='answer'&&!then){
+        const list=choices(pending(o)),at=lettered(rest,list);if(at){rest=picked(list,at.map((n,i)=>list[i].options[n].value));then=leads(o,at)}else then=leads(o)
+        const m=!then&&rest.match(/^(fix|check|next)\s*:\s*([\s\S]+)$/i),k=m&&said2[m[1].toLowerCase()];if(k&&w[k]){then=k;rest=m[2].trim()}
+        if(!then)return 'Nothing was sent yet, because it is not clear what should follow. Send your answer again in one of these ways:\n'+spelled(o,may)
+      }
+      if(word==='answer'&&then==='next'&&!research&&!may)return mayNot
+      if(research&&then==='next'&&word==='answer'){await go({op:'decide',then:'next',text:rest,...with1});return next?`Sent. ${next} goes on with the report and your answer.`:'Sent. The research is finished.'}
+      if(word==='more'){await go({op:'decide',then:'retry',text:rest,...with1});return `Sent. ${role} tries again with your answer.`}
+      // Said before the board moves on.
+      const sent=o.review||then!=='retry'?`Sent. ${w[then].says}.`:`Sent. ${role} ${o.asks.done?'goes on':'tries again'} with your answer.`
+      await go({op:'decide',then,text:rest,...with1});return sent
     }
     const step=nextStep(o)
     if(!step)return `${o.key} can't be continued from here. Open it in Workstreams.`

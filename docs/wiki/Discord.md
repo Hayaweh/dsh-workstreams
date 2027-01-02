@@ -34,7 +34,7 @@ What is hidden has a button, such as **Show the command**. Only the person who p
 
 Reply to a message, or add an ID, for example `pause WEB-12`.
 
-- **With May reply:** `status`, `pause`, `continue`, `answer`, `more`, `feedback`
+- **With May reply:** `status`, `pause`, `continue`, `answer`, `more`, `feedback`. `answer A` picks an option. When it is not clear what should follow your own words, say it: `answer fix: …`, `answer check: …` or `answer next: …`. With buttons, you are asked. Going on past a review needs **May approve**.
 - **With May approve:** `approve`, `later` (approve now, start another time), `accept`, `merge`, `next`, `allow`, `refuse`
 
 ## Progress and daily report

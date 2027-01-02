@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import {engine} from '../src/engine/core.js'
+import {picks} from '../src/engine/choices.js'
+import {reply} from '../src/discord/replies.js'
 import {mkdtempSync,realpathSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync,chmodSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
@@ -48,9 +50,25 @@ try{
   const sel=x=>({...x,selection:claude}),now=Date.now;let ahead=0;Date.now=()=>now()+ahead
   const minute=async()=>{ahead+=61000;await ticks(8)},one=async goal=>{await act('plan',null,{goal,selection:claude});const id=by(goal).id;await ticks();await turn(id,JSON.stringify({team:'Feature team',tasks:['do','check']}));await act('approve',id,{items:get(id).items.map(sel)});await ticks();return id}
   const F='```',wish=steps=>`Two faults.\n${F}team\n${JSON.stringify({why:'It has to be fixed.',steps})}\n${F}\nBLOCKED`
+  // --- The options of a review decide what follows, also when the fixer and the next step are the same role
+  {
+    const begin=async goal=>{await act('plan',null,{goal,selection:claude});const id=by(goal).id;await ticks();await turn(id,JSON.stringify({team:'Feature team',tasks:['do','check']}));const [x,y]=get(id).items.map(sel);await act('approve',id,{items:[x,y,{...x,task:'Delete the old tools.'}]});await ticks();await turn(id,'Built\nWORK_DONE',at=>put(at,goal+'.txt','59\n'));assert.equal(get(id).live.role,'Reviewer');return id}
+    const ask=(...list)=>'Looked.\nOWNER DECISION\n'+list.map((x,i)=>(list.length>1?i+1+'. ':'')+x+'?\n  - A (recommended): set 60 [then: fix]\n  - B: leave it [then: next]').join('\n')+'\n\nBLOCKED',shape=id=>get(id).items.map(x=>x.role[0]).join('')
+    const card=id=>picks(app.db.projects)[get(id).asks.sid],page=(id,...at)=>{const c=card(id),l=c.list.map((q,i)=>q.options[at[i]].then),then=l.includes('fix')?'fix':l[0];return act('decide',id,{then,text:'',picks:at})}
+    const post=(id,text)=>reply({text,may:true,post:{o:id,key:'k'},board:()=>app.db,needs:()=>({key:'k'}),run:f=>f(),action:a=>app.action(a)})
+    for(const [way,send] of [['page',(id,i)=>page(id,i)],['discord',(id,i)=>post(id,'answer '+'AB'[i])]]){
+      let id=await begin(way+'Fix');assert.match(prompt(get(id)),/\[then: fix\]/);await turn(id,ask('Is 59 fine'));assert.doesNotMatch(JSON.stringify(get(id)),/\[then/,'no mark anywhere on the board');assert.deepEqual(get(id).asks.then,[['fix','next']]);assert.equal(card(id).ways.next.label,'Next step: delete the old tools')
+      await send(id,0);await ticks();assert.deepEqual([shape(id),get(id).index,get(id).live?.role,get(id).items[2].round],['ERERE',2,'Engineer',2],way+': the fix');assert.match(prompt(get(id)),/Option A: set 60/)
+      await turn(id,'Fixed\nWORK_DONE',at=>put(at,way+'Fix.txt','60\n'));assert.equal(get(id).live.role,'Reviewer','then it checks again')
+      id=await begin(way+'Keep');await turn(id,ask('Is 59 fine'));await send(id,1);await ticks();assert.deepEqual([shape(id),get(id).index,get(id).live?.role],['ERE',2,'Engineer'],way+': the next step');assert.match(prompt(get(id)),/Delete the old tools/)
+    }
+    // Two questions: the fix runs first
+    const id=await begin('Both');await turn(id,ask('Is 59 fine','Is the name fine'));await page(id,1,0);await ticks();assert.deepEqual([shape(id),get(id).index],['ERERE',2])
+    console.log('PASS picking an option starts the right step')
+  }
   // --- A review that names its own author and itself as "another team" asks for a normal round
   const a=await one('Rounds');await turn(a,'Built\nWORK_DONE',at=>put(at,'a.txt','1\n'));assert.equal(get(a).live.role,'Reviewer')
-  assert.match(prompt(get(a)),/end with CHANGES_NEEDED, and every review runs again by itself/);assert.match(prompt(get(a)),/"- A \(recommended\): what happens"/);assert.doesNotMatch(prompt(get(a)),/Other teams change the same notes/)
+  assert.match(prompt(get(a)),/end with CHANGES_NEEDED, and every review runs again by itself/);assert.match(prompt(get(a)),/"- A \(recommended\): what happens \[then: fix\]"/);assert.doesNotMatch(prompt(get(a)),/Other teams change the same notes/)
   await turn(a,wish([{role:'Engineer',task:'Fix both'},{role:'Reviewer',task:'Look again'}]));assert.equal(get(a).live?.role,'Engineer',get(a).note);assert.deepEqual(get(a).items.map(x=>[x.role,x.round]),[['Engineer',undefined],['Reviewer',undefined],['Engineer',2],['Reviewer',2]]);assert.match(prompt(get(a)),/Fix these findings from Reviewer[^]*Fix both/);assert.match(prompt(get(a)),/Other teams change the same notes/)
   // With a question, or with a role that is not there, the owner decides
   await turn(a,'Built\nWORK_DONE',at=>put(at,'a.txt','2\n'));await turn(a,wish([{role:'Painter',mandate:'Paint',scope:'workspace edits',task:'Paint it'},{role:'Reviewer'}]));assert.equal(get(a).state,'blocked');assert.match(get(a).note,/suggests a different team/)

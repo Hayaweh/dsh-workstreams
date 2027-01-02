@@ -426,10 +426,24 @@ assert.equal(seenIn('findings prose'),'The wheel is square','without its closing
 {
   // An agent's question: the answer goes out once, with the chosen next step
   const sent=[],was=global.fetch,find=label=>render().find(x=>x.type==='button'&&x.children[0]===label),box=()=>render().find(x=>x.props?.['aria-label']==='Your decision')
+  const box1=()=>render().find(x=>x.type==='textarea'&&/^(Or write|Anything to add)/.test(x.props['aria-label']))
   const kept={...fail};delete fail.review;Object.assign(fail,{index:0,runs:[{sid:'r',role:'Engineer',index:0,selection,at:1,endedAt:180001,reply:'# Found\n\n| A | B |\n|---|---|\n| **one** | [two](<C:/x y.md>) |\n\n- <b>raw</b>\n\nOWNER DECISION\nRed or blue?\nBLOCKED'}],asks:{sid:'r',role:'Engineer',changes:false,question:'Red or blue?',next:'QA'}})
   global.fetch=async(_,q)=>{sent.push(JSON.parse(q.body));return {ok:true,json:async()=>db}}
   // A review that asks: first to take the answer as it is, then to have only the answer checked
-  fail.review={sid:'r',role:'Engineer',fixer:'Builder'};assert.ok(find('Answer & go on to QA').props.disabled);assert.ok(find('Answer & back to Engineer').props.disabled);assert.ok(!find('Go on to QA'));assert.equal(find('Answer & go on to QA').props.className,'primary');box().props.onChange({target:{value:'Fine'}});await find('Answer & go on to QA').props.onClick();assert.deepEqual([sent.at(-1).then,sent.at(-1).text],['next','Fine']);delete fail.review;sent.length=0
+  {
+    const primary=()=>render().filter(x=>x.type==='button'&&x.props.className==='primary'&&x.props.onClick).map(x=>x.children[0]).filter(x=>/^(Send|Fix|Check|Next|Answer)/.test(x)),pick=k=>render().find(x=>x.props?.role==='radio'&&text(x).startsWith(k)),was=fail.asks.question;fail.review={sid:'r',role:'Engineer',fixer:'Builder'};fail.asks.question='Is 59 fine?'
+    const ways={fix:{then:'fix',send:'fix and check again',label:'Fix this',says:'Builder fixes it, then Engineer checks again'},retry:{then:'retry',send:'check again',label:'Check again',says:'Engineer checks again'},next:{then:'next',send:'go on',label:'Next step: test it',says:'QA goes on'}},q=(question,...then)=>({question,options:then.map((k,i)=>({key:'AB'[i],text:'AB'[i]+': '+question+i,...(k?{then:k}:{})}))})
+    // Every option says what it leads to. A picked one leaves one main button, and the other ways under it
+    db.picks={r:{ways,rest:'',list:[q('Fine','fix','next')]}};assert.match(text(pick('A')),/Builder fixes it, then Engineer checks again\./);assert.deepEqual(primary(),[]);assert.ok(find('Check again').props.disabled)
+    pick('A').props.onClick();assert.deepEqual(primary(),['Send A: fix and check again']);assert.ok(!find('Fix this'));assert.ok(find('Something else')||render().some(x=>x.children?.[0]==='Something else'));assert.ok(find('Next step: test it'));await find('Send A: fix and check again').props.onClick();assert.deepEqual([sent.at(-1).then,sent.at(-1).picks],['fix',[0]])
+    pick('B').props.onClick();assert.deepEqual(primary(),['Send B: go on']);await find('Send B: go on').props.onClick();assert.equal(sent.at(-1).then,'next')
+    // His own words, or an option that says nothing: no button is marked as the right one
+    box1().props.onChange({target:{value:'Mine'}});assert.deepEqual(primary(),[]);assert.ok(!find('Next step: test it').props.disabled);box1().props.onChange({target:{value:''}})
+    db.picks.r.list=[q('Fine',undefined,'next')];pick('A').props.onClick();assert.deepEqual(primary(),[]);await find('Check again').props.onClick();assert.deepEqual([sent.at(-1).then,sent.at(-1).picks],['retry',[0]])
+    // Several answers: the fix comes first
+    db.picks.r.list=[q('One','fix','next'),q('Two','fix','next')];pick('A: One').props.onClick();assert.deepEqual(primary(),[]);pick('B: Two').props.onClick();assert.deepEqual(primary(),['Send your answers: fix and check again']);await find('Send your answers: fix and check again').props.onClick();assert.deepEqual([sent.at(-1).then,sent.at(-1).picks],['fix',[0,1]])
+    delete db.picks;delete fail.review;fail.asks.question=was;sent.length=0
+  }
   assert.equal(seenIn('question'),'Red or blue?');assert.ok(find('Answer & continue').props.disabled);assert.ok(!find('Skip to QA').props.disabled);assert.ok(!find('Run one more round'))
   box().props.onChange({target:{value:'x'.repeat(50001)}});assert.ok(find('Answer & continue').props.disabled);box().props.onChange({target:{value:'Blue'}});await find('Answer & continue').props.onClick()
   const a=sent.find(x=>x.op==='decide');assert.deepEqual([a.then,a.text,a.id],['retry','Blue',fail.id]);assert.equal(box().props.value,'','the box is empty after sending');assert.equal(a.picks,undefined)

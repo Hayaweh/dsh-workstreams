@@ -1,3 +1,4 @@
+import {picks} from '../src/engine/choices.js'
 // Made-up projects for the pictures in the README and the wiki. Nothing in here is real work.
 const H=36e5,now=Date.now(),ago=h=>now-h*H;let n=0;const id=()=>'s'+ ++n
 const opus=e=>({provider:'anthropic',model:'claude-opus-5-6',reasoningEffort:e}),sonnet=e=>({provider:'anthropic',model:'claude-sonnet-5-6',reasoningEffort:e}),astra=e=>({provider:'openai',model:'gpt-6.3-astra',reasoningEffort:e})
@@ -111,3 +112,10 @@ const can=(model,context,hear,used,on={})=>({model,context,see:true,hear,on:{use
 export const able=[{provider:'anthropic',models:[can('claude-opus-5-6',1e6,false,5),can('claude-sonnet-5-6',1e6,false,2,{use:false}),can('claude-fable-5-2',1e6,false)]},{provider:'openai',models:[can('gpt-6.3-astra',25e4,true,3,{hear:false}),can('gpt-6.2-sol',25e4,false)]}]
 export {db,db5 as computers,paces,tests,models}
 export const both={...board,rev:9,machines:[{id:'m2',name:'Laptop',limit:2}],projects:[{...first,together:true,objectives:[facing(smooth),...web]},board.projects[1]]}
+// A review that asks the owner. Each option says what it leads to, and who fixes it is also who does the next step.
+export const question=structuredClone(board)
+{
+  const o=question.projects[0].objectives.find(o=>o.key==='WEB-2'),q='The search takes 59 ms for a long list. The goal says 50 ms at most. What should count?\n- A (recommended): make it 50 ms, as the goal says.\n- B: 59 ms is fine, leave it.',[x,y]=o.items
+  Object.assign(x,{role:'Tool Installer'});o.items=[x,{...y,role:'QA'},{...x,task:'Delete the old tools.',result:undefined}];o.note='QA needs your decision: What should count?'
+  o.review={sid:'sr',role:'QA',fixer:'Tool Installer'};o.asks={sid:'sr',role:'QA',changes:false,next:'Tool Installer',question:q,then:[['fix','next']]};o.runs[0].role='Tool Installer';Object.assign(o.runs[1],{role:'QA',review:undefined,reply:'The search works everywhere.\n\nOWNER DECISION\n'+q+'\n\nBLOCKED'});question.picks=picks(question.projects)
+}
