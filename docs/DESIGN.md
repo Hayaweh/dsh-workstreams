@@ -217,7 +217,7 @@ Also:
 
 ## What the page loads
 
-- A board grows by its reports, which never change again. The page says which board it has (header `x-workstreams-have`), and gets the objectives that changed since then, with only the IDs of the others (`changed.js`). `joinBoard` in `client.js` puts the board together again. When something does not fit, the page asks for all of it. A page from before 0.2.74 does not send the header and gets the whole board.
+- A board grows by its reports, which never change again. The page says which board it has (header `x-workstreams-have`), and gets the objectives that changed since then, with only the IDs of the others (`changed.js`). Each save keeps the text of every objective (`writer()`), and the answers use the same texts, so the board is not turned into JSON twice. `joinBoard` in `client.js` puts the board together again. When something does not fit, the page asks for all of it. A page from before 0.2.74 does not send the header and gets the whole board.
 - What changed goes into one field (`changed`), because the board has fields of its own with common names.
 - Reading the board does not wait for the engine, which can be busy with Git or a slow session. Clicks do wait for it, so that two changes never mix.
 - Teams and Project keep what was typed in them, so they stay on the page behind the other tabs. They are drawn only while they are shown, and not before the first visit. So the styles of the whole page belong to `Page`, not to a part of it.

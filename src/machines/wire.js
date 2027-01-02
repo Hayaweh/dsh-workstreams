@@ -24,7 +24,7 @@ export class Away extends Error{constructor(message){super(message);this.code='m
 
 /** Requests and files over one socket, in both directions. on: {op: async data => answer}. got: (path, about) => answer for a file. */
 export function line(socket,{on={},flows={},got,into,ended=()=>{},beat=10000,quiet=35000,now=()=>performance.now()}){
-  const asked=new Map(),files=new Map(),streams=new Map(),serving=new Map();let n=0,kept=[],size=0,heard=now(),open=true
+  const asked=new Map(),files=new Map(),streams=new Map(),serving=new Map();let n=0,kept=[],size=0,need=4,heard=now(),open=true
   socket.setNoDelay?.(true);socket.setTimeout?.(0)
   // Frame: length, kind (0 a message, 1 a part of a file), content.
   const put=(kind,body)=>{if(!open)throw new Away('The connection was lost.');const head=Buffer.allocUnsafe(5);head.writeUInt32BE(body.length+1);head[4]=kind;return socket.write(Buffer.concat([head,body]))}
@@ -77,10 +77,11 @@ export function line(socket,{on={},flows={},got,into,ended=()=>{},beat=10000,qui
   socket.on('data',d=>{
     heard=now();kept.push(d);size+=d.length
     try{
-      if(size<4)return
+      // Joined only when the next frame is complete: a long one comes in thousands of pieces.
+      if(size<need)return
       let all=kept.length>1?Buffer.concat(kept):kept[0]
       while(all.length>=4){const len=all.readUInt32BE(0);if(len<1||len>most)throw Error('Bad frame');if(all.length<4+len)break;frame(all.subarray(4,4+len));all=all.subarray(4+len)}
-      kept=all.length?[all]:[];size=all.length
+      kept=all.length?[all]:[];size=all.length;need=size<4?4:4+all.readUInt32BE(0);if(need>4+most)throw Error('Bad frame')
     }catch{close()}
   })
   socket.on('error',()=>close());socket.on('close',()=>close());socket.on('end',()=>close())

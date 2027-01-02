@@ -1,5 +1,4 @@
 import {createHash} from 'node:crypto'
-import {parts} from './match.js'
 
 // How a tool that Workstreams does not know gets onto a computer. A session writes that down once, as a recipe; carrying it out needs no model.
 // Most of it is data: where its makers keep the files, their checksums, where things are in them and how to ask for the version. A script is for what
@@ -7,7 +6,7 @@ import {parts} from './match.js'
 
 const systems=['windows','macos','linux'],builtIn=['node','python','godot','dotnet','blender']
 const line=(s,n)=>typeof s==='string'?s.replace(/\s+/g,' ').trim().slice(0,n):'',number=/^\d+(\.\d+){0,3}$/
-const more=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<4;i++)if((x[i]??0)!==(y[i]??0))return (x[i]??0)-(y[i]??0);return 0}
+export const more=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<4;i++)if((x[i]??0)!==(y[i]??0))return (x[i]??0)-(y[i]??0);return 0}
 /** A path inside of the tool: no way out of its folder. */
 const inner=s=>{const x=line(s,300).replaceAll('\\','/').replace(/^\.\//,'');return !x||/^([a-z]:|\/)/i.test(x)||x.split('/').includes('..')||/[<>"|?*\0]/.test(x)?'':x}
 const web=s=>{try{const u=new URL(line(s,600));return u.protocol==='https:'&&!u.username?line(s,600):''}catch{return ''}}
@@ -42,11 +41,11 @@ export function checked(x){
   const version=line(x.version,40);if(!number.test(version))fail(tool,'"version" has to be one to four numbers with dots, such as 1.4.370. What else belongs to it goes into the addresses')
   const out={tool,name,about:line(x.about,200),version,names:[...new Set([tool,tool.replaceAll('-',' '),name.toLowerCase(),...(Array.isArray(x.names)?x.names:[]).map(n=>line(n,60).toLowerCase())].filter(n=>n&&!/ \d+(\.\d+)*$/.test(n)))].slice(0,12)}
   if(x.latest){const url=web(x.latest.url);if(!url||!pattern(x.latest.find))fail(tool,'"latest" needs an https address and a pattern "find" with one group, without repeats inside of repeats');out.latest={url,find:line(x.latest.find,300)}}
-  for(const s of systems)if(x[s])out[s]=forSystem(tool,x[s],s)
+  for(const s of systems)if(x[s])out[s]=forSystem(tool,x[s])
   if(!systemsOf(out).length)fail(tool,'It says nothing for windows, macos or linux')
   return out
 }
-function forSystem(tool,x,system){
+function forSystem(tool,x){
   const files=(Array.isArray(x.files)?x.files:[]).slice(0,60).map(f=>{
     const url=web(f?.url);if(!url)fail(tool,'Every file needs an https address')
     const sum=line(f.sum,160).toLowerCase(),hex=sum.replace(/^sha\d+:/,'');if(sum&&!/^([a-f\d]{64}|[a-f\d]{96}|[a-f\d]{128})$/.test(hex))fail(tool,'"sum" has to be a SHA-256, SHA-384 or SHA-512 in hex')
@@ -122,4 +121,3 @@ export const correction=list=>`${list.length===1?'One recipe does':'These recipe
 /** Whether two versions are the same as far as the shorter one goes. Programs often print fewer numbers than their makers use. */
 export const agrees=(said,version)=>{const a=String(said).split('.').map(Number),b=version.split('.').map(Number),n=Math.min(a.length,b.length);return n>0&&a.slice(0,n).every((x,i)=>x===b[i])&&(n>1||a.length===b.length)}
 /** The versions that fit a need, newest first. */
-export const fitFor=(need,versions,versionsOf)=>versionsOf(need,versions.map(version=>({name:parts(need).tool,version})))

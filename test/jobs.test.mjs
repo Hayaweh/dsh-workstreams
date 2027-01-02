@@ -58,7 +58,7 @@ try{
   const act=(op,id,data={})=>app.action({op,project:P()?.id,id,prev:P()?.rev||0,orev:P()&&id?get(id)?.rev||0:0,...data})
   const ticks=async(k=5)=>{for(let i=0;i<k;i++){ahead+=31000;await app.tick()}}
   const turn=async(o,text)=>{const s=S(get(o).live.sid);log(s,'assistant/message',{message:{source:s.model,content:[{type:'text',text}]}});log(s,'turn/end',{reason:{kind:'completed'}});s.running=false;await ticks()}
-  const last=()=>started.at(-1)[1],put=(o,f)=>writeFileSync(join(get(o).tree.cwd,f),f+'\n'),begin=async goal=>{await act('plan',null,{goal,selection:claude});const {id}=by(goal);await ticks();await turn(id,'{}');await act('approve',id,{items:feature,preset:''});await ticks();return id}
+  const last=()=>started.at(-1)[1],put=(o,f)=>writeFileSync(join(get(o).tree.cwd,f),f+'\n')
   const team=id=>get(id).runs.at(-1).team
   const make=(role,job,task,scope='full access')=>({role,job,task,mandate:'General '+role,scope,selection:job==='Reviewer'?gpt:claude}),jobs=()=>app.db.jobs.map(j=>j.name)
   await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:10});assert.deepEqual(jobs(),starters.map(j=>j.name))

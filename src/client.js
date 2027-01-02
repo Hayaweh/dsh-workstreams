@@ -278,7 +278,6 @@ window.__ModuleLoader__.load({id:'@local/dsh-workstreams',factory:require=>{
   }
   const row=(...children)=>h('div',{className:'row'},...children)
   const card=(title,...children)=>h('section',null,h('h2',null,title),...children)
-  const spread=(title,...children)=>h('section',{className:'spread'},h('h2',null,title),...children)
   const input=(label,value,set,multi=false)=>h(multi?'textarea':'input',{placeholder:label,'aria-label':label,value,onChange:e=>set(e.target.value)})
   const btn=(label,onClick,className='')=>h('button',{className,onClick},label)
   // What a role may do. Full access needs a second click, after a warning.
@@ -826,7 +825,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [bad,say]=S(''),[busy,wait]=S(false),go=e=>{e.preventDefault();e.stopPropagation();if(busy)return;say('');const t=setTimeout(()=>wait(true),400);post('show',{path:to}).then(v=>say(v?.error||v?.note||''),x=>say(x.message)).finally(()=>{clearTimeout(t);wait(false)})}
     // Right click: the path as it is on this computer now. The file may be in another place than when the report was written.
     const [done,tell]=S(''),copy=async e=>{
-      e.preventDefault();e.stopPropagation();if(busy)return;say('');tell('');const t=setTimeout(()=>wait(true),400);let path='',why='',from=''
+      e.preventDefault();e.stopPropagation();if(busy)return;say('');tell('');const t=setTimeout(()=>wait(true),400);let path='',why,from=''
       try{const v=await post('show',{path:to,copy:true});path=v?.path||'';why=v?.error||'';from=v?.from||''}catch(x){why=x.message}
       clearTimeout(t);wait(false)
       try{
@@ -977,7 +976,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       steps:c=>['In your agent preset, set "thresholdRatio" of the plugin compaction-basic to '+(c.to/c.window).toFixed(2)+'. That is '+thousand(c.to)+' of the '+thousand(c.window)+' tokens this model can hold.'],note:c=>'It counts for every chat with this preset, from its next session on.'+(c.mixed?' Your models hold different amounts, and this is a part of what each one holds. So set it under "modelPolicies" for this model only.':'')},
     tools:{name:'Tools',fine:c=>c.unused?c.unused+' of '+c.all+' tools were not used, '+thousand(c.tokens)+' tokens. Not worth a change.':'No group of tools is unused.',
       title:c=>'Turn off '+c.unused+' tools that no session uses',found:c=>'Every new session gets their descriptions, '+thousand(c.tokens)+' tokens in all: '+listed(c.groups.slice(0,5).map(g=>g.name+' ('+g.count+' tools, '+thousand(g.tokens)+')'))+(c.groups.length>5?' and more':'')+'. No session in the projects of the board used them in two weeks.',
-      steps:c=>['Turn off the plugins they come from, if you do not need them in other chats either. Some plugins have a setting for only their tools.','Tools of DSH itself are listed in your agent preset.'],note:'It counts for every chat, from its next session on.'},
+      steps:()=>['Turn off the plugins they come from, if you do not need them in other chats either. Some plugins have a setting for only their tools.','Tools of DSH itself are listed in your agent preset.'],note:'It counts for every chat, from its next session on.'},
     skills:{name:'Skills',fine:c=>c.names.length+' of '+c.all+' skills were not loaded, '+thousand(c.tokens)+' tokens. Not worth a change.',
       title:c=>'Hide '+c.names.length+' skills that no session loads',found:c=>'The newest session got a list of '+c.all+' skills. These take '+thousand(c.tokens)+' tokens of it, and no session in the projects of the board loaded one of them in two weeks. Hiding deletes nothing.',
       steps:()=>['In your agent preset, add their names to "excludedSkills" of the plugin tool-skill.'],note:'It counts for every chat with this preset, so leave out the ones you use elsewhere.'},
@@ -1097,7 +1096,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   const minus=(list,cuts)=>cuts.reduce((l,c)=>l.flatMap(x=>c.to<=x.from||c.from>=x.to?[x]:[{...x,to:c.from},{...x,from:c.to}].filter(y=>y.to>y.from)),list)
   const joined=list=>{const out=[];for(const x of [...list].sort((a,b)=>a.from-b.from)){const y=out.at(-1);if(y&&x.from<=y.to){if(x.to-x.from>y.long){y.what=x.what;y.long=x.to-x.from}y.to=Math.max(y.to,x.to)}else out.push({...x,long:x.to-x.from})}return out}
   function segments(p,o,now,tests={}){
-    const still=w=>w.why==='rest'||w.why==='still'||w.why==='gate',out=[],h=o.history,runs=o.runs.map((r,i)=>{
+    const still=w=>w.why==='rest'||w.why==='still'||w.why==='gate',out=[],h=o.history,runs=o.runs.map(r=>{
       const live=isNow(o,r),item=o.items[r.index],round=item?.role===r.role&&item.round>1?' · Round '+item.round:''
       const kind=planned(o,r)?'plan':r.access?.sandbox==='read-only'?'review':'edit',bad=!live&&!r.passed&&!planned(o,r)&&!(r.vets&&r.asked!==undefined)&&!r.half
       return {kind,r,live:live&&!r.rested,bad,gaps:(r.waits||[]).filter(still).map(w=>({from:w.at,to:w.end??now})),label:r.role+round,from:r.at,to:live?now:r.endedAt??h.find(e=>e.at>r.at&&e.state!=='running')?.at??r.at,
@@ -1282,7 +1281,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const stripes=h('svg',{width:0,height:0,style:{position:'absolute'},'aria-hidden':true},h('defs',null,...Object.keys(kinds).filter(waits).map(k=>h('pattern',{key:k,id:'wsWait-'+k,patternUnits:'userSpaceOnUse',width:9,height:9,patternTransform:'rotate(25)'},h('rect',{width:9,height:9,fill:kinds[k][1],opacity:.55}),h('rect',{width:5,height:9,fill:kinds[k][1]})))))
     const speckAt=(row,e)=>{
       const b=e.currentTarget.getBoundingClientRect(),at=from+(e.clientX-b.left)/b.width*span,near=3/wide*span,y=e.clientY-b.top-b.height/2+24
-      return row.bars.filter(b=>{if(b.id===picked||b.to<at-near||b.from>at+near||!seen(b)||!fits(b)||!narrow(b)||b.kind==='off'||b.kind==='rest')return;const [a,high]=level1(b);return y>=a-2&&y<=a+high+2}).sort((a,b)=>!!b.inside-!!a.inside||a.to-a.from-(b.to-b.from))[0]
+      return row.bars.filter(b=>{if(b.id===picked||b.to<at-near||b.from>at+near||!seen(b)||!fits(b)||!narrow(b)||b.kind==='off'||b.kind==='rest')return false;const [a,high]=level1(b);return y>=a-2&&y<=a+high+2}).sort((a,b)=>!!b.inside-!!a.inside||a.to-a.from-(b.to-b.from))[0]
     }
     const hint=(row,e)=>{const el=e.target.closest('.bar')||e.currentTarget,b=e.buttons?null:speckAt(row,e);if(me.tip&&(me.tip.el!==el||!b)){me.tip.el.title=me.tip.was;me.tip=null}if(b){me.tip??={el,was:el.title};el.title=b.label+' · '+lasted(b.time)+(b.result?' · '+b.result:'')}}
     // A collapsed milestone counts its parts and shows when they worked.
@@ -1475,7 +1474,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const is={all:()=>true,done:c=>c.end[1]==='good',you:c=>c.needed},all=byDay(ever,c=>c.d),shown=byDay(list.filter(is[show]),c=>c.d)
     // Whole days, until there is enough to read.
     let days=0;for(let n=0;days<shown.length&&n<most;days++)n+=shown[days][1].length
-    const steps=({p,o,d,ev,runs})=>[...runs.map(r=>({at:r.at,r})),...cutOff(o).filter(x=>dayOf(x.from)===d).map(x=>({at:x.from,e:{note:wasOff(x)}})),...ev.filter(e=>e.note&&!(e.state==='running'&&runs.some(r=>r.role===e.note))).map(e=>({at:e.at,e}))].sort((a,b)=>a.at-b.at)
+    const steps=({o,d,ev,runs})=>[...runs.map(r=>({at:r.at,r})),...cutOff(o).filter(x=>dayOf(x.from)===d).map(x=>({at:x.from,e:{note:wasOff(x)}})),...ev.filter(e=>e.note&&!(e.state==='running'&&runs.some(r=>r.role===e.note))).map(e=>({at:e.at,e}))].sort((a,b)=>a.at-b.at)
     return h('section',null,h('h2',null,'Objectives'),choices([['all','Everything'],['done','Finished'],['you','Needed you']].map(x=>[...x,list.filter(is[x[0]]).length]),show,k=>{more(40);setShow(k)}),
       ...shown.slice(0,days).map(([d,cs])=>{
         const whole=all.find(x=>x[0]===d)[1],runs=whole.flatMap(c=>c.runs.map(r=>took(c.o,r))),done=whole.filter(is.done).length
@@ -1849,7 +1848,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
     const vets=o.vet?.phase==='check',next=vets?'the plan reviewer':o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?firstPlanner(p,projects):vets?o.checker:o.index<0?o.planner:spareOf(models,o.items[o.index]),at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,firstOnes.merger??latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false),[vetted,pickVetter]=K('checker '+o.id),vetter=vetted!==undefined?vetted:o.checker!==undefined?o.checker:firstOnes.checker??(o.milestone&&p.checker||null)
     const clash=(o.clash||[]).filter(c=>(c.id??null)===(o.parent??null)),merging=o.items[o.index]?.merge
-    const done=Math.max(0,o.index),up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
+    const up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
     const rival=up?named(up):'the current project version',asking=['verification','accepted'].includes(o.state)&&!o.merged&&o.tree?.head&&o.scripts
     // Conflicts come first once the owner can do something about them. Hooks stay above every early return.
     const canResolve=o.tree&&!o.tree.removed&&!o.live&&['paused','blocked','verification','accepted'].includes(o.state)
@@ -2472,7 +2471,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const box=(need,name,can=true)=>can&&!jobOf(need)&&recipeOf(need)?.next?.state!=='trying'?h('label',{className:'tick'},h('input',{type:'checkbox','aria-label':'Select '+name,checked:chosen.includes(need),onChange:()=>tick(chosen.includes(need)?chosen.filter(x=>x!==need):[...chosen,need])})):h('i')
     const sysNames={windows:'Windows',linux:'Linux',macos:'macOS'}
     // How far the recipe of a tool is, and what the owner has to decide about it.
-    const recipeLine=(need,tool,name)=>{
+    const recipeLine=(need,tool)=>{
       const job=jobOf(need),next=recipeOf(need,tool)?.next,it=made.find(r=>r.next===next),no=db.unmade?.[need],say=(k,...x)=>h('div',{key:need+' recipe',className:'kRecipe'+(k?' '+k:'')},...x),yes=()=>go('machineRecipe',{tool:it.tool,yes:true}),drop1=()=>go('machineRecipe',{tool:it.tool})
       if(next?.state==='trying')return say('',h('p',null,'It is tried in an empty folder first'+(next.run?.total?' · '+Math.min(99,Math.round(100*(next.run.got||0)/next.run.total))+'%':next.run?.state==='setup'?' · being set up':'')+'…'))
       if(next?.state==='ask'){const scripted=next.parts.filter(x=>x.script),admin=next.parts.some(x=>x.admin);return say('decide',h('div',null,h('strong',null,'May '+it.name+' '+next.version+' be installed like this?'),h('small',null,(next.from.length?'Loaded from '+listOf(next.from)+'.':'')+(scripted.length?' It runs the script below with your rights'+(admin?', and Windows asks for administrator rights on each computer':'')+'.':' It is only unpacked, and nothing of it runs except to ask for its version.')+(admin?' The trial already installs it on this PC.':'')+' If the trial works, all computers get it.'),
@@ -2486,7 +2485,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       h('div',{className:'fChips'},same.length>0&&(x.able||versions.size<2)&&h('span',{className:'kChip good',title:same.map(y=>named(y.id)).join('\n')},'✓ '+(same.length>3?plural(same.length,'computer'):listOf(same.map(y=>named(y.id)))),!x.able&&same[0].version&&h('small',null,same[0].version)),
         ...(!x.able&&versions.size>1?same.map(y=>h('span',{key:y.id,className:'kChip'},named(y.id),h('small',null,y.version||'version unknown'))):[]),
         ...other.slice(0,6).map(y=>h('span',{key:y.id,className:'kChip'+(y.unknown?'':' off')},named(y.id),h('small',null,state1(x,y)))),other.length>6&&h('small',null,'and '+(other.length-6)+' more'),...open.map(id=>h('button',{key:'+'+id,className:'fChip',title:'Install it there too',onClick:()=>go('machinePlace',{tool:x.tool,id})},'+ '+named(id))),x.able&&!x.loose&&!x.only&&(plus[x.need]===undefined?h('button',{className:'kPlus',title:'Another version of it beside this one, for the same projects','aria-label':'Another version of '+x.label,onClick:()=>grow1({[x.need]:''})},'+ version'):h('input',{className:'fTool',autoFocus:true,'aria-label':'Another version of '+x.label,placeholder:'such as 3.14',maxLength:30,value:plus[x.need],onChange:e=>grow1({[x.need]:e.target.value}),onKeyDown:e=>{if(e.key==='Enter')addV();if(e.key==='Escape')grow1({})}})),plus[x.need]?.trim()&&btn('Add',addV)),
-      h('small',{title:x.only?.length?'Only for '+listOf(x.only)+' until that is accepted':undefined},x.loose?'No project names it':x.only?.length&&x.projects.length<2?'for '+listOf(x.only):listOf(x.projects.map(id=>db.projects.find(p=>p.id===id)?.name).filter(Boolean)))),recipeLine(x.need,x.tool,x.label)]}
+      h('small',{title:x.only?.length?'Only for '+listOf(x.only)+' until that is accepted':undefined},x.loose?'No project names it':x.only?.length&&x.projects.length<2?'for '+listOf(x.only):listOf(x.projects.map(id=>db.projects.find(p=>p.id===id)?.name).filter(Boolean)))),recipeLine(x.need,x.tool)]}
     const total=all.reduce((n,m)=>n+m.busy.length,0),space=all.filter(m=>!m.why).reduce((n,m)=>n+m.limit,0),pair=v.pair
     return h('div',{className:'fleet'},
       notes.length>0&&h('section',{className:'fAsk'},...notes.map(x=>h('div',{key:x[0]},h('div',null,h('strong',null,x[1]),x[2]&&h('small',null,x[2])),h('div',{className:'fActs'},x[3],btn(x[5]||(x[4]&&x[0][0]==='l'?'Back':'Hide'),x[4]||(()=>hide(hidden+'|'+x[0]+'|'))))))),
@@ -2500,7 +2499,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         free.length>0&&h('div',{className:'fRest'},h('span',null,'Free'),h('div',{className:'fChips'},...free.map(m=>chipOf(m,tight(m)?m.limit+' · only '+amount(m.facts.disk)+' free':m.limit)))),gone.length>0&&h('div',{className:'fRest'},h('span',null,'Not available'),h('div',{className:'fChips'},...gone.map(m=>chipOf(m,m.why)))),!seen.length&&h('div',{className:'fRest'},'No computer matches.')),
       toolsOn&&h('header',{key:'tools',className:'fHead kHead'},h('h2',null,'Tools'),h('small',null,'One version for all computers, in the folder '+kit.at+' here.'),off.length>0&&h('button',{className:'primary',disabled:busy||!ready1.length||all.some(m=>underway(m).length),title:'Installs the agreed version in the folder for tools wherever it is missing. What is installed elsewhere stays, but sessions no longer use it.',onClick:()=>go('machineKit',{})},all.some(m=>underway(m).length)?'Installing…':'Install the same everywhere'),h('button',{disabled:busy||!chosen.length||!(by||lastPlanner(db.projects[0]||{objectives:[]},db.projects)),title:'One session looks up how they are installed and writes that down. It uses quota once. After that, every computer installs and updates them without any.',onClick:async()=>{if(await go('recipes',{items:chosen,selection:by||lastPlanner(db.projects[0],db.projects)}))tick([])}},'Make the selected tools installable')),
       toolsOn&&(chosen.length>0||lacking.length>0)&&h('div',{key:'make',className:'kBar'},chosen.length?h('span',null,plural(chosen.length,'tool')+' selected. A session writes down how to install '+(chosen.length===1?'it':'them')+', which uses quota once.'):h('span',null,plural(lacking.length,'tool')+' cannot be installed from here yet.'),chosen.length>0&&picker(models||[],by||lastPlanner(db.projects[0]||{objectives:[]},db.projects),pickBy),lacking.some(n=>!chosen.includes(n))&&btn('Select all of them',()=>tick([...new Set([...chosen,...lacking])])),chosen.length>0&&btn('Select none',()=>tick([]))),
-      toolsOn&&h('div',{key:'kit',className:'fList kit'},...kit.rows.flatMap(toolRow),kit.without&&h('p',{key:'without',className:'kNote'},listOf(kit.without)+(kit.without.length===1?' is':' are')+' not made for Python '+kit.python+', so '+(kit.without.length===1?'it is':'they are')+' left out. If a script needs '+(kit.without.length===1?'it':'them')+', type an older version of Python above, such as '+kit.python.replace(/^3\.(\d+).*/,(_,n)=>'3.'+(n-1))+'.'),...kit.others.flatMap(x=>[h('div',{key:x.name+x.version,className:'kRow'},box(x.name,x.name),h('strong',null,x.name),h('small',null,x.version||'no version'),h('div',{className:'fChips'},...x.on.map(id=>h('span',{key:id,className:'kChip'},named(id)))),h('small',{title:x.about},x.about)),recipeLine(x.name,x.name,x.name)]),...more1.flatMap(x=>[h('div',{key:'more '+x.need,className:'kRow'},box(x.need,x.label),h('strong',null,x.label),h('small',null,'not checked'),h('small',{className:'kWhy'},x.why),h('small',null,listOf(x.projects.map(id=>db.projects.find(p=>p.id===id)?.name).filter(Boolean)))),recipeLine(x.need,undefined,x.label)])),
+      toolsOn&&h('div',{key:'kit',className:'fList kit'},...kit.rows.flatMap(toolRow),kit.without&&h('p',{key:'without',className:'kNote'},listOf(kit.without)+(kit.without.length===1?' is':' are')+' not made for Python '+kit.python+', so '+(kit.without.length===1?'it is':'they are')+' left out. If a script needs '+(kit.without.length===1?'it':'them')+', type an older version of Python above, such as '+kit.python.replace(/^3\.(\d+).*/,(_,n)=>'3.'+(n-1))+'.'),...kit.others.flatMap(x=>[h('div',{key:x.name+x.version,className:'kRow'},box(x.name,x.name),h('strong',null,x.name),h('small',null,x.version||'no version'),h('div',{className:'fChips'},...x.on.map(id=>h('span',{key:id,className:'kChip'},named(id)))),h('small',{title:x.about},x.about)),recipeLine(x.name,x.name)]),...more1.flatMap(x=>[h('div',{key:'more '+x.need,className:'kRow'},box(x.need,x.label),h('strong',null,x.label),h('small',null,'not checked'),h('small',{className:'kWhy'},x.why),h('small',null,listOf(x.projects.map(id=>db.projects.find(p=>p.id===id)?.name).filter(Boolean)))),recipeLine(x.need)])),
       ...(all.length>1?(rows=>[h('header',{key:'roles',className:'fHead rHead'},h('h2',null,'Roles'),h('small',null,'These exceptions hold in every project. What a project says about the same role goes before.'),form?.p!=='*'&&btn('+ Add an exception',()=>draw({p:'*',role:'',kind:'only',to:'',words:''}))),
         (rows.length>0||form?.p==='*')&&h('div',{key:'rules',className:'fList rules1'},form?.p==='*'&&h('div',{className:'rForm'},ruleForm(form)),...rows)])(roleRows()):[]),
       db.projects.length>0&&h('header',{className:'fHead'},h('h2',null,'Projects'),h('small',null,all.length>1?'A step goes to any free computer that has what its project needs.':'What each one needs. Other computers get only work they have the tools for.')),
@@ -2814,7 +2813,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
       named.length>2&&h('nav',{className:'inside1','aria-label':'Parts of the direction'},h('small',null,'On this page'),...named.map(([x,i])=>h('button',{key:i,value:i,onClick:show},x.name))))
   }
   // Work that was planned before there were lists of what counts as done. The lead writes them, the owner decides on its card.
-  function Listless({p,run,done}){
+  function Listless({p,done}){
     const list=noted(p,'listless',()=>p.objectives.filter(listless)),[busy,lock]=S(false),[bad,tell]=S(''),[sent,mark]=K('lists asked '+p.id,0),[mine]=S({})
     if(!list.length||(p.cards||[]).some(x=>x.state==='open'&&x.kind==='done'))return null
     const ask=async()=>{

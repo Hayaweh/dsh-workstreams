@@ -2,6 +2,18 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.28.2 - 2027-01-02
+
+### Better
+
+- **Less work for DSH while the page is open.** After each change, the page used to make DSH go through the whole board a second time. With a board of 20 MB, its answer now takes about 4 ms instead of 80.
+- **Faster contact between computers.** Long messages, such as a request with a long conversation, took far more memory and time than needed.
+
+### Fixed
+
+- **Fetching finished work from another computer holds nothing up.** When you pressed **Retry commit**, every other click could wait for up to 20 seconds, and a longer transfer had to be asked for again. Now the step goes on by itself as soon as the work is here, also after the contact was lost.
+- **A change that is refused changes nothing.** Saving a goal with an attached file that is gone, or settings with one wrong value, could still change the rest until the next restart.
+
 ## 0.28.1 - 2027-01-02
 
 ### Fixed

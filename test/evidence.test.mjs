@@ -155,7 +155,7 @@ try{
   }
 
   // --- Quota kept for reviews
-  await assert.rejects(app.action({op:'settings',reserve:{key:'openai',keep:95}}),/0–90/);await app.action({op:'settings',reserve:{key:'openai',keep:30}});left.openai=25
+  await assert.rejects(app.action({op:'settings',each:3,free:{key:'openai',keep:20},reserve:{key:'openai',keep:95}}),/0–90/);assert.deepEqual([app.db.each,app.db.floors?.openai],[undefined,undefined],'a part that is refused leaves the others as they were');await app.action({op:'settings',reserve:{key:'openai',keep:30}});left.openai=25
   await act('plan',null,{goal:'Two',selection:gpt});const b=by('Two').id;await ticks();assert.equal(get(b).state,'queued');assert.match(get(b).note,/25% left, and a new session needs more than 30%\. Of that, 30% is kept for reviews/)
   const c=await team('Three',claude,gpt,[{role:'QA',mandate:'Test',scope:'workspace edits',selection:gpt}]);writeFileSync(join(get(c).tree.cwd,'b.txt'),'b\n');await turn(c,'Built\nWORK_DONE');assert.equal(get(c).live.role,'Reviewer','a review may use what is kept');await turn(c,'ok\nWORK_DONE');assert.equal(get(c).live?.role,'QA','QA too, also with rights to write');await turn(c,'ok\nWORK_DONE')
   await app.action({op:'settings',reserve:{key:'openai/astra',keep:20}});await app.action({op:'settings',reserve:{key:'openai',keep:0}});assert.deepEqual(app.db.reserves,{'openai/astra':20});await ticks();assert.ok(get(b).live,'the lower limit for one model applies')

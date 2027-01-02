@@ -1,13 +1,13 @@
 import {execFile} from 'node:child_process'
 import {createHash,randomUUID as uid} from 'node:crypto'
-import {createReadStream,createWriteStream,existsSync,linkSync,mkdirSync,readdirSync,readFileSync,renameSync,statfsSync,statSync,writeFileSync} from 'node:fs'
+import {createReadStream,createWriteStream,existsSync,linkSync,mkdirSync,readdirSync,renameSync,statfsSync,statSync,writeFileSync} from 'node:fs'
 import {access,copyFile,cp,lstat,readdir,readFile,rm,stat} from 'node:fs/promises'
 import {pipeline} from 'node:stream/promises'
 import {basename,delimiter,dirname,isAbsolute,join,parse,relative} from 'node:path'
 import os from 'node:os'
 import {fitting} from './wheels.js'
 import {parts,meets,pick,label,able,packages,teach,versionsOf} from './match.js'
-import {agrees,fill,flexible,offered,partFor,pattern,sumIn,systemsOf} from './recipes.js'
+import {agrees,fill,flexible,more,offered,partFor,pattern,sumIn,systemsOf} from './recipes.js'
 export {able}
 
 // The tools of this computer: which ones it has, and how to get one that is missing. What is installed from here only has to be
@@ -18,7 +18,6 @@ const ask=(file,args,env)=>new Promise(done=>{try{execFile(file,args,{windowsHid
 const ask2=(file,args,{cwd,env,timeout})=>new Promise(done=>{try{execFile(file,args,{cwd,env,timeout,windowsHide:true,maxBuffer:64e6},(e,out,err)=>done({code:e?typeof e.code==='number'?e.code:1:0,out:String(out)+String(err)+(e&&typeof e.code!=='number'&&e.message?'\n'+(e.killed?'It took too long':e.message):'')}))}catch(e){done({code:1,out:String(e.message)})}})
 const exists=path=>access(path).then(()=>true,()=>false),listed=path=>readdir(path,{withFileTypes:true}).catch(()=>[])
 const number=s=>/(\d+(?:\.\d+)+)/.exec(s)?.[1]
-const more=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<4;i++)if((x[i]??0)!==(y[i]??0))return (x[i]??0)-(y[i]??0);return 0}
 /** An installer adds its folder to the search path, but DSH keeps the one it was started with. The new folders go behind the others here, as
     after a restart, so that sessions and Git find the tool too. Nothing is taken away. */
 export async function widen(){

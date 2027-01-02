@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomBytes} from 'node:crypto'
 import assert from 'node:assert/strict'
+import {EventEmitter} from 'node:events'
 import {pack,unpack,repository,known,has} from '../src/machines/copy.js'
 import {execFileSync as runGit} from 'node:child_process'
 import {mkdtempSync as makeDir,writeFileSync as writeTo,rmSync as removeAll} from 'node:fs'
@@ -26,6 +27,13 @@ try{
   await assert.rejects(mine.call('gone'),e=>e.code==='session/not-found');await assert.rejects(mine.call('constructor'),/Unknown request/)
   await assert.rejects(mine.call('wait',{},50),e=>e.code==='machine/slow')
   const long='å'.repeat(700000);assert.equal((await mine.call('add',{a:long,b:'!'})).length,700001)
+  // A long message comes in many pieces, and they are joined once
+  {
+    const far=new EventEmitter();let said='',copied=0;far.write=b=>{said+=b.subarray(5)};far.destroy=()=>{};const it=line(far,{on:{size:x=>x.length}}),join1=Buffer.concat
+    const body=Buffer.from(JSON.stringify({id:1,op:'size',data:'x'.repeat(8e6)})),head=Buffer.alloc(5);head.writeUInt32BE(body.length+1);const all=Buffer.concat([head,body,Buffer.from([255,255])])
+    Buffer.concat=(l,...x)=>{const b=join1(l,...x);copied+=b.length;return b};try{for(let i=0;i<all.length;i+=16384)far.emit('data',all.subarray(i,i+16384))}finally{Buffer.concat=join1}
+    await new Promise(r=>setTimeout(r,20));assert.equal(JSON.parse(said).data,8e6);assert.ok(copied<all.length*1.5,'copied '+copied);assert.ok(it.open());far.emit('data',Buffer.from([255,255]));assert.ok(!it.open(),'a length that cannot be ends it')
+  }
   console.log('PASS requests and refusals pass in both directions, and long ones too')
 
   const all=async(to,signal,until=99)=>{const out=[];for await(const x of mine.flow('count',{to},signal)){out.push(x);if(out.length===until)break}return out}

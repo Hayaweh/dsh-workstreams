@@ -4,11 +4,11 @@ import {randomUUID as uid,randomBytes} from 'node:crypto'
 import os from 'node:os'
 import {listen,line,fits,Away} from './wire.js'
 import {compare} from '../changelog.js'
-import {facts,room,words,lacks} from './facts.js'
+import {facts,room,words} from './facts.js'
 import {screens,chosen,windowsOn} from './screens.js'
 import {lender} from './models.js'
 import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
-import {needsOf,toolsOf,equipped,variants,hints,extras,shortOf,barred as barredBy,rulesOf,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
+import {needsOf,equipped,variants,hints,extras,shortOf,barred as barredBy,rulesOf,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
 import {able,command} from './tools.js'
 import {viewer,offered} from './clips.js'
 import {correction,flexible,origins,pledge,request,systemsOf,written} from './recipes.js'
@@ -418,10 +418,10 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       if(m.id&&!may(m,p))return {no:`${m.name} does not work on this project`}
       const no=because(p,role,{...m,facts:m.id?lines.get(m.id)?.hello?.facts??m.facts:m.facts});return no?{no:`not on ${m.name}, because ${no}`}:{on:m.id}
     },
-    /** What a session is told about the tools it has. */
     /** Where its windows may open. Looks again first when it matters. */
     look:async id=>{if(!id&&db().screen)await view1(60000)},
     window:id=>id?windowsOn(lines.get(id)?.hello?.facts?.screens??find(id)?.facts?.screens,find(id)?.screen):windowsOn(mine?.screens,db().screen),
+    /** What a session is told about the tools it has. */
     tools(p,id,how={}){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{};return said(needsOf(p),f.tools??[],db().kit)+shelf(f,{...how,others:how.plans?everyone().filter(m=>m.id&&may(m,p)&&m.facts?.toolsAt).map(m=>({name:m.name,facts:m.facts})):[]})},
     /** Work that begins needs these versions: [{need,latest}]. They are agreed on and installed like all others. What cannot be looked up now is tried again with the next button. */
     demand,
@@ -558,7 +558,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       await soon(steps().filter(({o})=>o.runs.at(-1)?.host===m.id&&o.runs.at(-1).void).map(({p,o})=>mark(p,o)));if(!find(m.id))return
       delete keys[m.id];await secrets.set(JSON.stringify(keys));db().machines=list().filter(x=>x!==m);for(const p of [db(),...db().projects])if(p.rules)p.rules=p.rules.map(r=>r.words?r:{...r,on:r.on.filter(x=>x!==m.id)}).filter(r=>r.words||r.kind==='any'||r.on.length);lines.get(m.id)?.line.close();save();if(!list().length&&!pairs.size)stop()
     },
-    close(){closed=true;clearInterval(timer);clearInterval(tooled);stop();for(const l of lines.values())l.line.close()}
+    close(){closed=true;clearInterval(timer);clearInterval(tooled);clearTimeout(first);stop();for(const l of lines.values())l.line.close()}
   }
 }
 /** Without other computers everything runs here. For tests, and until the hub is there. */

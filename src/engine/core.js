@@ -33,7 +33,8 @@ import {userInfo} from 'node:os'
 import {alone} from '../machines/hub.js'
 import {renamed} from '../open.js'
 import {tip} from '../machines/copy.js'
-import {stilled as own,laid,takes} from './places.js'
+import {stilled as own,takes} from './places.js'
+import {writer} from '../changed.js'
 import {squad,squads,root,mates,twin,hydrate,half,fold,without,disband,putBy,alongside,paired} from './together.js'
 import {along,pairOf,cutsOf,due,checking as inCheck,reach,reopen,judge as judgeGate,forBuilder,forGate,gateEnding,forEnd} from './gates.js'
 import {stageOf,stand,carry as carryOver,drop as dropCopy,bring} from './copies.js'
@@ -314,12 +315,13 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   tint()
   // Merged work has no conflicts. Versions before 0.2.45 also listed those with other unfinished work.
   for(const p of db.projects)for(const o of p.objectives)if(o.clash)o.clash=o.state==='accepted'&&(o.parent||o.merged)?[]:o.clash.filter(c=>(c.id??null)===(o.parent??null))
+  const words=writer()
   function commit(){
     check(!closed,'Workstreams stopped');tint();db.rev++
     for(const p of db.projects)for(const o of p.objectives){const list=unanswered(p,o);if(list.length)o.open=list;else delete o.open
       const all=['verification','accepted'].includes(o.state)?gaps(p,o):[],who=o.state==='verification'&&all.length?hands(p,o,all,judging,db.jobs):new Map(),left=all.map(g=>({key:g.key,...(g.in?{in:g.in}:who.get(g.key))}));if(left.length)o.gaps=left;else delete o.gaps}
     // Work that is not written down could be done twice, so without a place to save nothing goes on.
-    try{disk.save(JSON.stringify(db))}catch(e){closed=true;db.stopped={at:Date.now(),code:e.code||'unknown'};throw e}
+    try{disk.save(words.all(db))}catch(e){closed=true;db.stopped={at:Date.now(),code:e.code||'unknown'};throw e}
   }
   function mark(o,state,note=''){
     if(!o.main&&o.still&&state!=='paused'){delete o.still;for(const x of [o,...parts(homeOf(o),o)].flatMap(squad))if(x.live)later.delete(x.live.sid)}
@@ -644,7 +646,6 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   const hears=s=>!s||!db.hear?undefined:!!player(ctx)&&db.hear.list.includes(bare(s.model))&&!barred(db,'hear',s)
   // Whether pictures reach it: false when DSH says that it takes none, or the owner switched them off. undefined while nobody knows.
   const eyes=new Map(),sees=s=>!s?undefined:barred(db,'see',s)?false:eyes.get(s.provider+'/'+s.model)
-  const ears=()=>{const used=new Map([...db.presets.flatMap(t=>t.roles),...(db.roles||[]),...all().flatMap(({o})=>o.items)].map(x=>x.selection?.model).filter(Boolean).map(m=>[bare(m),m]));return {known:!!db.hear,tool:player(ctx),models:[...used].filter(([k])=>db.hear?.list.includes(k)).map(([k,name])=>({id:k,name,on:!db.deaf?.includes(k)}))}}
   // Who still works with a model: roles, steps that are not finished, and the owner's defaults for plans.
   function usedBy(s){
     const has=x=>sameModel(x?.selection,s)||!!x?.fallbacks?.some(y=>sameModel(y,s))
@@ -832,7 +833,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.sift===undefined||typeof a.sift==='boolean','Choose whether known gaps are checked first')
       check(a.warm===undefined||typeof a.warm==='boolean','Choose on or off')
       check(a.planRounds===undefined||Number.isInteger(a.planRounds)&&a.planRounds>=0&&a.planRounds<=10,'Choose 0–10 extra rounds')
-    check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
+      check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
       // The models that new plans start with. null: none chosen.
       const first={};for(const k of ['planner','checker','merger','adviser','sifter'])if(a[k]!==undefined)first[k]=a[k]&&named(a[k])
       if(a.pacing!==undefined){
@@ -846,21 +847,19 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.cleanup===undefined||Number.isInteger(a.cleanup)&&a.cleanup>=0&&a.cleanup<=8760,'Choose 1–8760 hours, or 0 to keep worktrees')
       check(a.unmetered===undefined||typeof a.unmetered==='boolean','Choose what happens to models without quota data')
       check(a.able===undefined||abilities.includes(a.able?.kind)&&typeof a.able.on==='boolean'&&[a.able.provider,a.able.model].every(x=>typeof x==='string'&&x&&x.length<=200),'Choose a model, and what to switch')
-    check(a.providers===undefined||a.providers===null||Array.isArray(a.providers)&&a.providers.length&&a.providers.every(x=>ctx.llm.listProviders().some(y=>y.id===x)||db.providers?.includes(x)),'Choose at least one provider')
+      check(a.providers===undefined||a.providers===null||Array.isArray(a.providers)&&a.providers.length&&a.providers.every(x=>ctx.llm.listProviders().some(y=>y.id===x)||db.providers?.includes(x)),'Choose at least one provider')
       check(a.each===undefined||Number.isInteger(a.each)&&a.each>=0&&a.each<=20,'Choose 0–20% for each running session')
-      if(a.free!==undefined){
-        const {key,keep}=a.free??{};check(typeof key==='string'&&/^[\w.:-]{1,120}$/.test(key)&&Number.isInteger(keep)&&keep>=0&&keep<=90,'Choose a subscription and 0–90%')
-        const {[key]:_,...rest}=db.floors??{};db.floors=keep===5?rest:{...rest,[key]:keep}
-      }
-      if(a.each!==undefined)db.each=a.each
-      if(a.reserve!==undefined){
-        const {key,keep}=a.reserve??{};check(typeof key==='string'&&/^[\w.:-]+(\/[^\s]+)?$/.test(key)&&key.length<=300&&Number.isInteger(keep)&&keep>=0&&keep<=90,'Choose a model and 0–90%')
-        const {[key]:_,...rest}=db.reserves??{};db.reserves=keep?{...rest,[key]:keep}:rest
-      }
+      const share=(x,like)=>typeof x?.key==='string'&&like.test(x.key)&&x.key.length<=300&&Number.isInteger(x.keep)&&x.keep>=0&&x.keep<=90
+      check(a.free===undefined||share(a.free,/^[\w.:-]{1,120}$/),'Choose a subscription and 0–90%')
+      check(a.reserve===undefined||share(a.reserve,/^[\w.:-]+(\/[^\s]+)?$/),'Choose a model and 0–90%')
+      // Everything that can be refused is above this line or in the next block, so that nothing is changed halfway.
       if(a.home!==undefined){
         const path=text(a.home,200);check(isAbsolute(path)&&(process.platform!=='win32'||/^[a-z]:[\\/]/i.test(path)),'Use a full folder path, for example D:\\Worktrees')
         db.home=await folder(resolve(path));folders.clear();delete db.denied;await usable(db.home)
       }
+      if(a.free){const {key,keep}=a.free,{[key]:_,...rest}=db.floors??{};db.floors=keep===5?rest:{...rest,[key]:keep}}
+      if(a.reserve){const {key,keep}=a.reserve,{[key]:_,...rest}=db.reserves??{};db.reserves=keep?{...rest,[key]:keep}:rest}
+      if(a.each!==undefined)db.each=a.each
       if(a.limit!==undefined)db.limit=a.limit
       if(a.rounds!==undefined)db.rounds=a.rounds
       if(a.planRounds!==undefined)db.planRounds=a.planRounds
@@ -1105,7 +1104,8 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='goal'){
       check(o.state==='backlog'&&!o.ready,'A plan was requested already, so its text is fixed')
       check(!(a.milestone===true&&o.parent),'A part of a milestone cannot be a milestone itself')
-      o.goal=text(a.goal);if(a.milestone===true)o.milestone=true;else if(a.milestone===false)delete o.milestone
+      const goal=text(a.goal);if(a.files!==undefined)desk.take(a.files)
+      o.goal=goal;if(a.milestone===true)o.milestone=true;else if(a.milestone===false)delete o.milestone
       if(a.files===undefined){o.rev=(o.rev||0)+1;return commit()}
     }
     if(a.op==='files'||a.op==='goal'){
@@ -1311,7 +1311,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         db.presets.unshift(...fresh.map(({name,about,roles})=>({name,project:null,...(about?{about}:{}),roles})))
         o.proposal={objectives:a.objectives,teams:a.teams.map(t=>({...t,fresh:false,roles:t.roles.map(({novel,why,...r})=>r)}))};o.ready=true;delete o.mine;keepRoles(plan.teams.flatMap(t=>t.roles));return mark(o,'backlog','Plan approved. Its work has not started.')
       }
-      const made=new Map(),keys=[];for(const x of plan.objectives)keys.push(await number(p))
+      const made=new Map(),keys=[];while(keys.length<plan.objectives.length)keys.push(await number(p))
       plan.objectives.forEach((x,i)=>made.set(x.id,{id:uid(),key:keys[i],parent:o.id,goal:x.goal,team:x.team,...(x.light?{light:true}:{}),...from[i],after:x.after.map(id=>made.get(id).id),brief:o.brief,planner:o.planner,...(x.files?.length?{given:x.files}:{}),...(x.done?{checklist:{at:Date.now(),by:'planner',list:x.done}}:{}),...(x.gates?{gates:{cuts:x.gates}}:{}),
         state:'waiting',note:'',history:[{at:Date.now(),state:'waiting',note:'Plan approved'}],runs:[],items:x.items,index:0}))
       db.presets.unshift(...fresh.map(({name,about,roles})=>({name,project:null,...(about?{about}:{}),roles})))
@@ -1964,17 +1964,29 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     try{o.clash=await clashes(p,o);delete o.unchecked}catch{o.unchecked=true}
   }
   // Work that could not be fetched from another computer. After a restart it is tried once more by itself: the reason may be gone.
-  const refetched=new Set()
-  async function finish(p,o,r){
+  // fetching: still on its way. tick() looks again, so that nobody has to wait for it.
+  const refetched=new Set(),fetching=new Set()
+  async function finish(p,o,r,looks=3){
+    let lost
     try{
       if(r.host&&!r.home){
-        let b;for(let i=0;i<40&&!(b=hosts.bring(r.host,p,o,r));i++)await new Promise(go=>setTimeout(go,500))
-        if(b?.state!=='home')throw new RangeError(b?.why??`Its work is still on the way from ${hosts.name(r.host)}. Try again in a moment.`);r.home=true
+        // A moment, because it is often here at once.
+        let b;for(let i=0;!(b=hosts.bring(r.host,p,o,r))&&i<looks;i++)await new Promise(go=>setTimeout(go,500))
+        if(!b){
+          const note=`Its work is still on the way from ${hosts.name(r.host)}. This step goes on by itself when it is here.`;fetching.add(r.sid);o.unsaved=true
+          if(o.state!=='blocked')mark(o,'blocked',note);else if(o.note!==note){o.note=note;commit()}
+          return
+        }
+        lost=b.lost;if(b.state!=='home')throw new RangeError(b.why);r.home=true;fetching.delete(r.sid)
       }
       const head=r.apart?undefined:await save(p,o,r);if(head)r.commit=head
     }catch(e){
-      o.unsaved=true;refetched.add(r.sid)
-      return mark(o,'blocked',(e instanceof RangeError||e?.code==='machine/away'?e.message:'Could not commit the changes.')+(r.host&&!r.home?` The work is kept on ${hosts.name(r.host)}.`:' The work is kept in the worktree.'))
+      // Without contact it is tried again as soon as there is some.
+      o.unsaved=true;fetching.delete(r.sid);lost||=e?.code==='machine/away';if(lost)refetched.delete(r.sid);else refetched.add(r.sid)
+      const why=(e instanceof RangeError||e?.code==='machine/away'?e.message:'Could not commit the changes.')+(r.host&&!r.home?` The work is kept on ${hosts.name(r.host)}.`:' The work is kept in the worktree.')
+      // Lost again after a retry: no new event for it, or Discord would hear of every one.
+      if(lost&&o.state==='blocked'){o.note=why;return commit()}
+      return mark(o,'blocked',why)
     }
     // The last step is done, but a question is open and nobody comes after it who could use the answer. So it is not finished yet.
     const end=o.items[o.index]
@@ -2535,6 +2547,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       if(!o.live)mark(o,'blocked',e instanceof RangeError?e.message:'Could not finish this session. Inspect it in DSH.')
       else if(Date.now()-missed.get(o.id)>300000&&['running','queued'].includes(o.state))mark(o,'paused','Monitoring unavailable. Inspect DSH session.')
     })))
+    if(fetching.size)for(const {p,o} of all()){const r=o.runs.at(-1);if(r&&fetching.has(r.sid)&&o.unsaved&&o.state==='blocked'&&!o.live&&hosts.has(r.host)){await finish(p,o,r,0);if(closed)return}}
     if(Date.now()>=fileAt){
       fileAt=Date.now()+60000
       for(const [sid,{at}] of dormant)if(Date.now()-at>600000)dormant.delete(sid)
@@ -2635,5 +2648,5 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   }
   // Which version ran since when, for the charts on the page Costs.
   const ran=version=>{if(db.versions?.at(-1)?.version===version)return;db.versions=[...(db.versions??[]),{at:Date.now(),version}].slice(-200);commit()}
-  return {db,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,gave,save:commit,offer,recall,over,paces,charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,mains,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
+  return {db,saved:words.of,action,reach:arrive,gated:sid=>!!live().find(({o})=>o.live.sid===sid)?.o.live.gates,ran,suggest:propose1,gave,save:commit,offer,recall,over,paces,charge:wallet.charge,hand,attach:desk.add,tick,peek,overhear,speak,hush,used,route,supply,hear(list){db.hear={at:Date.now(),list};commit()},onboard,find,sources,mains,close(){if(!closed)try{disk.flush()}catch{ /* The next start does it. */ }closed=true}}
 }
