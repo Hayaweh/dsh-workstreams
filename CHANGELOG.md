@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.27.0 - 2027-01-02
+
+### New
+
+- **Several versions of a tool.** Press **+ version** beside a tool under **Machines → Tools** to have another one next to it. Each is pinned or follows the newest version on its own. Sessions use the first one and are told where the others are.
+- **An upgrade no longer touches other work.** A milestone or objective can need another version than its project, for example the next Godot. Its plan shows that before you approve it. The rest of the project keeps its version until that work is accepted, and then goes on with the new one.
+- **The lead can propose versions,** pinned or always the newest, for the whole project or for one milestone.
+
 ## 0.26.0 - 2027-01-02
 
 ### New

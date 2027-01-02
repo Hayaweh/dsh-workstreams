@@ -58,6 +58,25 @@ export function needsOf(p){
   const n=p.needs??{},add=n.add??[],no=new Set(n.no??[]),named=new Set(add.map(x=>parts(x).tool).filter(x=>x&&x!=='dotnet'))
   return [...new Set([...(n.sure??[]).filter(x=>!named.has(parts(x).tool)),...add])].filter(x=>!no.has(x))
 }
+// An objective or a milestone can need a tool in another version than its project: o.tools=[{need,label,why,latest,also}]. Its objectives follow the milestone.
+// also: beside the version that is there, not instead of it. The first one is the one that commands find.
+const joined=(needs,list)=>{let out=[...needs];for(const {need,also} of list){const {tool}=parts(need);if(tool&&tool!=='dotnet'&&!also)out=out.filter(x=>parts(x).tool!==tool);if(!out.includes(need))out.push(need)}return out}
+/** What an objective asked for beyond its project, the newest word last. */
+export const toolsOf=(p,o)=>{o=o?.main??o;const up=o?.parent&&p.objectives.find(x=>x.id===o.parent);return [...(up?.tools??[]),...(o?.tools??[])]}
+/** The project as one objective needs it: the same, or with its own tools. */
+export function equipped(p,o){const list=toolsOf(p,o);return list.length?{...p,needs:{...p.needs,sure:[],maybe:[],found:[],no:[],add:joined(needsOf(p),list)}}:p}
+/** The project, and once more for every way in which unfinished work needs it differently. */
+export const variants=p=>[p,...new Map(p.objectives.filter(o=>o.state!=='accepted'&&o.tools?.length).map(o=>{const x=equipped(p,o);return [needsOf(x).join(),x]})).values()]
+/** What a planner or a lead wants, checked: [{need,label,why,latest,pin}]. Nothing for what is there already in that version. firm: latest:false pins what follows the newest version now. */
+export function choices(list,have=[],kit,firm){
+  const out=new Map();for(const x of (Array.isArray(list)?list:[]).slice(0,12)){
+    const said=String(x?.need??'').replace(/\s+/g,' ').trim();if(!said||said.length>60||/ =/.test(said))continue
+    const need=tidy(said),now=!!kit?.['#latest']?.[need],pin=firm&&(x.latest===false||x.pin===true);if(have.includes(need)&&!(x.latest===true&&!now)&&!(pin&&now))continue;const why=String(x.why??'').replace(/\s+/g,' ').trim().slice(0,300);out.set(need,{need,label:parts(need).tool?label(need):said,...(why?{why}:{}),...(x.also===true&&have.some(y=>parts(y).tool&&parts(y).tool===parts(need).tool)?{also:true}:{}),...(x.latest===true?{latest:true}:pin?{pin:true}:{})})
+  }
+  return [...out.values()]
+}
+/** The tools of a project in words, with the versions that were agreed on. */
+export const agreedOn=(p,kit)=>needsOf(p).filter(n=>parts(n).tool).map(n=>label(n)+(kit?.[n]?` (${kit[n]}, ${kit['#latest']?.[n]?'follows the newest':'pinned'})`:'')).join(', ')
 /** Whether Workstreams can tell by itself if a computer has it: a tool it knows, or an amount of memory. */
 export const known=need=>!!parts(need).tool||/^\d+ gb( graphics)?$/.test(need)
 /** What a session found beyond that. There are more tools than any list could hold, so each is shown, and none stops anything: [{need,name,why}]. */
@@ -93,11 +112,11 @@ export function surroundings(needs,tools,shy,kit){
   for(const {tool:t} of used(needs,tools,kit)){
     if(shy&&!t.own)continue
     // Its file is called differently in every version, so a folder in the search path would not help.
-    if(t.name==='godot'){if(shy||!process.env.GODOT)out.GODOT=t.at;continue}
-    if(t.name==='blender'&&(shy||!process.env.BLENDER))out.BLENDER=t.at
+    if(t.name==='godot'){if(shy||!process.env.GODOT)out.GODOT??=t.at;continue}
+    if(t.name==='blender'&&(shy||!process.env.BLENDER))out.BLENDER??=t.at
     if(t.first||t.name==='git-lfs')continue
     // One from a recipe says itself what belongs to it.
-    if(t.made){for(const x of t.path??[])if(!list.includes(x))list.push(x);Object.assign(out,t.env);continue}
+    if(t.made){for(const x of t.path??[])if(!list.includes(x))list.push(x);for(const [k,v] of Object.entries(t.env??{}))out[k]??=v;continue}
     const dir=dirname(t.at);if(list.includes(dir))continue;list.push(dir)
     if(t.name==='python'&&process.platform==='win32')list.push(join(dir,'Scripts'))
     if(t.name==='dotnet'){out.DOTNET_ROOT=dir;out.DOTNET_CLI_TELEMETRY_OPTOUT='1';out.DOTNET_NOLOGO='1'}

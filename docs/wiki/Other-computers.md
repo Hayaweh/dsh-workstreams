@@ -36,10 +36,17 @@ The section **Tools** on the page **Machines** lists what your projects need, an
 - **Install the same everywhere** installs one version on all computers, into the folder `tools` beside the worktrees. One that is off now follows when it is back. What you installed elsewhere stays, but sessions no longer use it.
 - **The version** is the newest one that is in a `tools` folder already, or else the one you have. To change it, type another one.
 - **Pinned or latest:** a pinned tool stays at its version. For one on **Latest**, Workstreams looks for a newer version every six hours, within what your projects allow, and installs it everywhere. Typing a version pins it again.
+- **+ version** adds another version beside the first, for the same projects. Each has its own line. Commands of a session find the first one, and its text names the places of the others. **×** removes one from the list.
 - **Python** gets the packages that the scripts of your projects import, in the versions you use now. If one does not exist for the agreed Python, the newest that fits is taken. What nobody makes for it is left out, and the page tells you.
 - A computer without the agreed version gets no work of that project until it is installed. Your main computer goes on with what it has.
 
 Workstreams can do this for Node, Python, .NET, Godot and Blender by itself. Any other tool needs a recipe first.
+
+### Another version for one milestone
+
+An upgrade does not have to touch the work beside it. The planner of a milestone or an objective can ask for another version, or for one more tool. The plan then shows **This plan needs**, with the reason, and **×** leaves it out. The lead can propose the same with a card, also for the whole project.
+
+Approved versions are installed by themselves and count for that work alone. When it is accepted, the project goes on with them. Old versions that nobody needs are offered for removal after a month.
 
 ### Make any tool installable
 

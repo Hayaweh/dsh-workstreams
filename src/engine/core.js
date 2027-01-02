@@ -2,7 +2,7 @@ import {chosen} from '../machines/screens.js'
 import {randomUUID as uid} from 'node:crypto'
 import {talk,enclosed,queued} from './talk.js'
 import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
-import {needsOf} from '../machines/match.js'
+import {needsOf,equipped,choices,agreedOn,able as installable,parts as toolIn} from '../machines/match.js'
 import {fault} from './fault.js'
 import {scan,context} from './memory.js'
 import {revocable,unstarted} from './unplan.js'
@@ -325,7 +325,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(!o.main&&o.still&&state!=='paused'){delete o.still;for(const x of [o,...parts(homeOf(o),o)].flatMap(squad))if(x.live)later.delete(x.live.sid)}
     // aside: the owner paused or stopped it himself. Then it is something to do later, and nothing he has to look at now.
     if(!['paused','stopping'].includes(state)&&!(state==='blocked'&&/^Stopped/.test(note)))delete o.aside
-    o.state=state;o.note=note;if(state!=='queued'){delete o.thirst;delete o.lacks;refusals.delete(o.id)}review(o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
+    o.state=state;o.note=note;if(state!=='queued'){delete o.thirst;delete o.lacks;refusals.delete(o.id)}review(o);if(state==='accepted'&&!o.main)passTools(homeOf(o),o);o.rev=(o.rev||0)+1;retryAt=0;o.history.push({at:Date.now(),state,note});commit()
   }
   // A change that leaves the state and its note as they are.
   function amend(o,note){o.rev=(o.rev||0)+1;later.delete(o.id);refusals.delete(o.id);o.history.push({at:Date.now(),state:o.state,note})}
@@ -441,7 +441,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   }
   // Which computer takes the next step of an objective: {host} (none for this PC), or why it has to wait. stuck: waiting does not help.
   function seat(p,o,item,s){
-    const last=o.runs.at(-1),role=vetting(o)?'Plan reviewer':item?.role??'Orchestrator',list=item?.merge?[]:(db.machines||[]).filter(m=>hosts.open(m,p)),on=vetting(o)||item?.plan||item?.merge?undefined:item?.on,no=refusals.get(o.id),nope=m=>no?.get(m.id)??(taken.has(m.id)?'another test of this work runs there':undefined)??hosts.unfit(m,{p,role,scope:item?.scope,on})
+    const last=o.runs.at(-1),role=vetting(o)?'Plan reviewer':item?.role??'Orchestrator',list=item?.merge?[]:(db.machines||[]).filter(m=>hosts.open(m,p)),on=vetting(o)||item?.plan||item?.merge?undefined:item?.on,no=refusals.get(o.id),nope=m=>no?.get(m.id)??(taken.has(m.id)?'another test of this work runs there':undefined)??hosts.unfit(m,{p:equipped(p,o),role,scope:item?.scope,on})
     // Tests that run at the same time need a computer each.
     const taken=new Set(squad(root(o)).filter(x=>x!==o&&x.live).map(x=>x.live.host??''))
     // The reviewer beside the work has its copy on this computer.
@@ -809,7 +809,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='recipes'){
       const list=[...new Set((Array.isArray(a.items)?a.items:[]).filter(x=>typeof x==='string').map(x=>text(x,80).toLowerCase()))];check(list.length&&list.length<=20,'Choose 1–20 tools');check(db.projects.length,'Add a project first');const s=named(a.selection)
       check(!list.some(n=>db.making?.some(j=>j.items.some(x=>x.need===n))),'A session writes the recipe of one of these already')
-      const groups=new Map();for(const need of list){const p=db.projects.find(p=>needsOf(p).includes(need)||p.needs?.found?.some(x=>x.need===need))??db.projects[0];if(!groups.has(p))groups.set(p,[]);groups.get(p).push(hosts.lacking(need,p))}
+      const groups=new Map();for(const need of list){const p=db.projects.find(p=>needsOf(p).includes(need)||p.needs?.found?.some(x=>x.need===need))??db.projects.find(p=>p.objectives.some(o=>[...o.tools??[],...o.wanted??[]].some(x=>x.need===need)))??db.projects[0];if(!groups.has(p))groups.set(p,[]);groups.get(p).push(hosts.lacking(need,p))}
       for(const [p,items] of groups){
         const {sid}=await chat(p,s,'Tools');await api.prompt({sessionId:sid,requestId:uid(),mode:'queue',content:[{type:'text',text:hosts.brief(items)}]},AbortSignal.timeout(10000))
         ;(db.making??=[]).push({id:uid(),project:p.id,sid,selection:s,at:Date.now(),round:1,state:'writing',items});for(const x of items)if(db.unmade){delete db.unmade[x.need];if(!Object.keys(db.unmade).length)delete db.unmade}
@@ -939,7 +939,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     }
     const p=db.projects.find(x=>x.id===a.project);check(p,'Select a project')
     // Other sessions' progress must not reject the owner's click, so only the item being changed is compared.
-    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','trunk','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','together','pairs','selfcheck','lead','direction','card','needsAsk','park','leadModel'].includes(a.op)
+    const target=p.objectives.find(x=>x.id===a.id),onProject=['key','trunk','brief','refresh','memory','removeProject','backlog','plan','sync','autosync','auto','fast','together','pairs','selfcheck','lead','direction','card','needsAsk','park','leadModel'].includes(a.op)||a.op==='tools'&&!a.id
     check(onProject?a.prev===(p.rev||0):target&&a.orev===(target.rev||0),'This changed while you were looking. Check it and try again.')
     if(onProject)p.rev=(p.rev||0)+1
     // Existing IDs stay, because folders and branches carry them.
@@ -1031,6 +1031,14 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       lead.selection=s;return commit()
     }
     if(a.op==='lead'){p.lead=await chat(p,named(a.selection));for(const x of p.cards||[])if(awaited(x))delete x.wish;return commit()}
+    // Which version the project works with, or one objective or milestone alone. drop: takes one back.
+    if(a.op==='tools'){
+      const own=a.id&&p.objectives.find(x=>x.id===a.id);check(!a.id||own&&own.state!=='accepted','Action no longer available')
+      if(a.drop!==undefined){check(own&&[...own.wanted??[],...own.tools??[]].some(x=>x.need===a.drop),'This tool is not on the list any more');for(const k of ['wanted','tools'])if(own[k]){own[k]=own[k].filter(x=>x.need!==a.drop);if(!own[k].length)delete own[k]}own.rev=(own.rev||0)+1;return commit()}
+      const list=choices(a.list,needsOf(own?equipped(p,own):p),db.kit,true);check(list.length,'These tools are there already')
+      if(own){const was=own.wanted;own.wanted=list;grant(own);if(was)own.wanted=was;own.rev=(own.rev||0)+1}else{hosts.adopt?.(p,list);Promise.resolve(hosts.demand?.(list)).catch(()=>{})}
+      return commit()
+    }
     if(a.op==='needsAsk'){
       check(!p.needs?.asking,'It is being checked already');const {sid}=await chat(p,named(a.selection),'Tools')
       await api.prompt({sessionId:sid,requestId:uid(),mode:'queue',content:[{type:'text',text:whatTools(p)}]},AbortSignal.timeout(10000));const {asked:_,...rest}=p.needs??{};p.needs={...rest,asking:{sid,at:Date.now()}};return commit()
@@ -1264,7 +1272,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
         const sid=x.preflight?.sid
         // It became a milestone only because its last planner said so.
         if(x.grown)delete x.milestone
-        for(const k of ['proposal','ready','mine','first','hold','from','checklist','gates','vet','novel','unmet','adrift','feedback','grown','preflight','unsaved','thirst','lacks','raised','limit','stale','moved','fresh'])delete x[k]
+        for(const k of ['proposal','ready','mine','first','hold','from','checklist','gates','vet','novel','unmet','adrift','wanted','feedback','grown','preflight','unsaved','thirst','lacks','raised','limit','stale','moved','fresh'])delete x[k]
         x.items=[];x.index=-1;if(sid)await tidy(x,[sid])
         // Without any work in it, the worktree moves to the newest version, and to another main branch, before the next planner looks.
         if(x.tree){x.anew=true;if(!x.parent&&!x.tree.head&&!x.branch){if(p.trunk)x.tree.trunk=p.trunk;else delete x.tree.trunk}}
@@ -1280,7 +1288,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(a.op==='start'){
       check(o.ready&&o.state==='backlog','Action no longer available')
       cleared(p,o)
-      if(!o.milestone){for(const k of ['ready','hold','first'])delete o[k];o.index=0;return enqueue(o,a.auto?'Approved plan started automatically':'Approved plan started')}
+      if(!o.milestone){for(const k of ['ready','hold','first'])delete o[k];grant(o);o.index=0;return enqueue(o,a.auto?'Approved plan started automatically':'Approved plan started')}
       a={...a,...o.proposal,op:'approveMilestone'}
     }
     if(a.op==='approveMilestone'){
@@ -1303,7 +1311,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       db.presets.unshift(...fresh.map(({name,about,roles})=>({name,project:null,...(about?{about}:{}),roles})))
       p.objectives.splice(p.objectives.indexOf(parts(p,o).at(-1)??o)+1,0,...made.values())
       keepRoles(plan.teams.flatMap(t=>t.roles))
-      const was=o.ready;for(const k of ['proposal','ready','mine','hold','first'])delete o[k]
+      grant(o);const was=o.ready;for(const k of ['proposal','ready','mine','hold','first'])delete o[k]
       const more=planning(o);if(more){o.items[o.index].result='done';o.index++}else o.index=0
       return mark(o,'running',`${was?'Approved plan started':more?'Plan for your changes approved':'Plan approved'}${a.auto?' automatically':''}: ${made.size} objective${made.size>1?'s':''}`)
     }
@@ -1498,7 +1506,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       delete o.preflight;delete o.unsaved;delete o.from;delete o.mine;delete o.unmet;delete o.novel;delete o.adrift;delete o.feedback
       if(more)prefix.at(-1).result='done'
       if(a.later===true&&!revise&&!o.parent){o.items=items;o.ready=true;return mark(o,'backlog','Plan approved. Its work has not started.')}
-      delete o.hold;delete o.first
+      delete o.hold;delete o.first;grant(o)
       o.items=[...prefix,...items];o.index=prefix.length;return enqueue(o,more?(a.auto?'Steps for your changes approved automatically: ':'Owner approved the steps for the changes: ')+items.map(x=>x.role).join(', '):revise?'Owner approved revised staffing: '+items.map(x=>x.role).join(', '):'Staffing approved')
     }
     // The owner does not want to wait for the check of a plan, or for what comes of it.
@@ -1582,7 +1590,19 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   function propose(o){o.vet.phase='done';return mark(o,'staffing',[o.vet.says,verdict(o.vet)].filter(Boolean).join(' '))}
   const pickVetter=(p,o)=>{const s=db.checker??(o.milestone?p.checker:undefined);if(o.checker===undefined&&s)o.checker=s}
   const plannable=rows=>[...new Map(rows.filter(x=>!x.unused).map(x=>[x.model,x.model+(x.efforts?.length?` (effort: ${x.efforts.join(', ')})`:'')+(hears(x)?' (can hear sound)':'')+(sees(x)===false?' (cannot see pictures)':'')])).values()]
-  const planRules=(p,o,names)=>(o.milestone?milestonePrompt:teamPrompt)(library(db.presets,p.id,db.roles),names,hosts.spots(p),db.jobs,speeds(p,o),grows(p,o),p.together,p.pairs)+passOn(o)
+  const planRules=(p,o,names)=>(o.milestone?milestonePrompt:teamPrompt)(library(db.presets,p.id,db.roles),names,hosts.spots(p),db.jobs,speeds(p,o),grows(p,o),p.together,p.pairs)+passOn(o)+toolTalk(p,o)
+  // Which versions it works with. Work can need another one than its project; the owner sees that in the plan.
+  const toolTalk=(p,o)=>`\n\nTools of this project: ${agreedOn(equipped(p,o),db.kit)||'none known'}. They stay as they are, unless this very work needs another version or a tool that is missing in this list, for example because it is an upgrade. Only then add to the top level of the JSON: "tools":[{"need":"godot 4.9 .net","latest":false,"why":"reason for the owner, under 30 words"}]. "need" is the name and as much of the version as matters. "latest":true keeps it at the newest version from then on; use it only if the work gains from that, else the version is pinned. Several versions can be there side by side, so other work keeps its own. If this work needs the new version and the old one, for example to compare them, add "also":true; commands then still find the old one first, and sessions are told the path of the other. Workstreams installs it before the work starts, so plan no step for installing. Once this work is accepted, the project goes on with it. Never ask for a version only because it is newer.`
+  const reply1=s=>{const t=String(s),a=t.indexOf('{'),z=t.lastIndexOf('}');try{return JSON.parse(t.slice(a,z+1))}catch{}}
+  // Approved with its tools: from now on the work needs them, and every computer that may take it gets them.
+  const instead=(y,x)=>!y.also&&!!toolIn(y.need).tool&&toolIn(y.need).tool===toolIn(x.need).tool
+  function grant(o){if(!o.wanted)return;const list=o.wanted;delete o.wanted;o.tools=[...(o.tools??[]).filter(x=>!list.some(y=>y.need===x.need||instead(y,x))),...list.map(({hand,...x})=>x)];Promise.resolve(hosts.demand?.(list)).catch(()=>{})}
+  // Accepted: what it needed, its milestone or project needs from now on.
+  function passTools(p,o){
+    if(!o.tools?.length||!o.parent&&!o.merged)return;const up=o.parent&&p.objectives.find(x=>x.id===o.parent)
+    if(up){up.tools=[...(up.tools??[]).filter(x=>!o.tools.some(y=>y.need===x.need||instead(y,x))),...o.tools];return}
+    hosts.adopt?.(p,o.tools)
+  }
   // The planner decides who opens what.
   const passOn=o=>!goods(o).length?'':`\n\nNobody after you sees ${goods(o).map((y,i)=>`F${i+1} (${y.name})`).join(', ')} unless you pass it on. Write what ${o.milestone?'an objective':'a role'} has to know from it into its ${o.milestone?'goal':'task'}, with every requirement and number that matters there. Pass a file on only to ${o.milestone?'an objective whose team':'a role that'} has to open it itself, for example a picture to work from; usually that is none, and rarely a whole text. ${o.milestone?'Add "files":["F1"] to such an objective, and leave it out for the others.':'For that, add "files":[["F1"],[]] to the JSON: one list per role, in the order of the tasks.'}`
   async function launch(p,o,rows,{s,instead},host){
@@ -1706,8 +1726,8 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     // Tests at the same time all name the version, so that the reports can be compared.
     // target: the version a reviewer has in front of it.
     const target=item&&!plan&&!item.advice&&!item.sift&&grades(o)&&(gate?.commit??o.tree.head??o.tree.base)
-    const shelf=hosts.shelf?.(p,host);hosts.touch?.(p,host)
-    const run={sid,...(target?{target}:{}),...(earlier?{earlier}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,...(item?{set:{scope:item.scope,...(looksAgain(p,o)?{self:true}:{}),...(shelf?{shelf}:{})}}:{}),...(mixed?{apart:true}:{}),...(gate?{copy:true,gate:gate.n}:{}),...(pairing?{gates:true}:{}),quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(p,host,{plans:plan||checking,installs:!!item&&!plan&&(item.scope==='full access'||/install/i.test(item.role+' '+(item.job||'')))})+continues+constraints+prompt}}
+    const shelf=hosts.shelf?.(equipped(p,o),host);hosts.touch?.(equipped(p,o),host)
+    const run={sid,...(target?{target}:{}),...(earlier?{earlier}:{}),access,cwd:at,...(host?{host}:{}),cursor,selection:s,...(instead?{instead}:{}),role:checking?'Plan reviewer':item?.role??'Orchestrator',...(checking?{vets:true}:{}),at:Date.now(),index:o.index,...(item?{set:{scope:item.scope,...(looksAgain(p,o)?{self:true}:{}),...(shelf?{shelf}:{})}}:{}),...(mixed?{apart:true}:{}),...(gate?{copy:true,gate:gate.n}:{}),...(pairing?{gates:true}:{}),quota:[rows.find(x=>x.provider===s.provider&&x.model===s.model)?.left],ask:{id:uid(),text:(host?`You work on the computer ${hosts.name(host)}, in a copy of the project's Git history. What Git ignores there, such as build output and imported files, may have to be made first, and programs or files of the main computer are not here. Never use a path outside your worktree that you only know from a report.\n`:'')+hosts.tools(equipped(p,o),host,{plans:plan||checking,installs:!!item&&!plan&&(item.scope==='full access'||/install/i.test(item.role+' '+(item.job||'')))})+continues+constraints+prompt}}
     if(gate)gate.state='checking'
     delete o.tries;o.runs.push(run);o.live=run;mark(o,'running',run.role);equip(sid)
     await tell(run)
@@ -2045,18 +2065,19 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       return mark(o,o.state==='paused'?'paused':'queued','The plan is checked before you get it.')
     }
     const teams=library(db.presets,p.id,db.roles),pick=wanted(await route(true)),off=[],spot=(role,said)=>{const x=hosts.spot(p,role,said);if(x.no)off.push(role+': '+x.no);return x.on},say=({asked,unmet,novel})=>{if(off.length)o.adrift=[...new Set(off)];if(unmet?.length)o.unmet=unmet;if(novel?.length)o.novel=novel;return (asked?.length?` Uses the models you named: ${asked.join(', ')}.`:'')+(unmet?.length?` You asked for ${unmet.join(', ')}, which is not possible here. Choose a model.`:'')+(novel?.length?` New role${novel.length>1?'s':''}: ${novel.join(', ')}. Check the responsibilities and the model before you approve.`:'')+(off.length?` The computer it asked for is not possible for ${o.adrift.join('; ')}. Check where these steps run before you approve.`:'')}
-    delete o.unmet;delete o.novel;delete o.adrift;let more=''
+    delete o.unmet;delete o.novel;delete o.adrift;let more='';const asks1=choices(reply1(r.reply)?.tools,needsOf(equipped(p,o)),db.kit);delete o.wanted
+    if(asks1.length){o.wanted=asks1.map(x=>({...x,...(installable(x.need)?{}:{hand:true})}));more=` It needs ${asks1.map(x=>x.label).join(' and ')}.`}
     if(o.milestone){
       delete o.feedback
       try{
-        const {asked,unmet,novel,...plan}=proposal(r.reply,teams,pick,goods(o),spot,db.jobs,speeds(p,o));more=say({asked,unmet,novel})
+        const {asked,unmet,novel,...plan}=proposal(r.reply,teams,pick,goods(o),spot,db.jobs,speeds(p,o));more+=say({asked,unmet,novel})
         for(const x of plan.objectives){const {branch}=await source(p,x.branch).catch(()=>({}));if(branch)x.branch=branch;else delete x.branch}
         o.proposal=plan
       }catch(e){if(old&&o.proposal){old.unclear=true;return propose(o)}return mark(o,'blocked',`The plan could not be used${e instanceof RangeError?': '+e.message:''}. Ask for a new one.`)}
       return ready((planning(o)?'Review the objectives for your changes before they start.':(o.grown?'The planner made this a milestone: '+o.grown.replace(/[.\s]*$/,'. '):'')+'Review the objectives, teams and models before anything starts.')+more+risky(o))
     }
     delete o.from;delete o.feedback;o.items=o.items.slice(0,o.index+1)
-    try{const s=staffing(r.reply,teams,pick,goods(o),spot,db.jobs,speeds(p,o));o.items=[...o.items,...s.items];more=say(s);if(s.from)o.from=s.from;if(s.done?.length){o.checklist={at:Date.now(),by:'planner',list:s.done};const copy=o.gates?.copy;delete o.gates;if(s.gates?.length&&p.pairs&&pairOf(s.items)>=0)o.gates={cuts:s.gates};if(copy)o.gates={cuts:[],...o.gates,copy}}}catch{if(old){o.items=before;old.unclear=true;return propose(o)}return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
+    try{const s=staffing(r.reply,teams,pick,goods(o),spot,db.jobs,speeds(p,o));o.items=[...o.items,...s.items];more+=say(s);if(s.from)o.from=s.from;if(s.done?.length){o.checklist={at:Date.now(),by:'planner',list:s.done};const copy=o.gates?.copy;delete o.gates;if(s.gates?.length&&p.pairs&&pairOf(s.items)>=0)o.gates={cuts:s.gates};if(copy)o.gates={cuts:[],...o.gates,copy}}}catch{if(old){o.items=before;old.unclear=true;return propose(o)}return mark(o,'staffing','Invalid proposal. Edit assignments manually.')}
     return ready((planning(o)?'Review the steps for your changes. ':'')+(!o.from?'Review proposed team before starting.':o.from.fresh?`No team in your library fits. Review the new team ${o.from.name}.`:`Uses ${o.from.name} from your library.`)+more+risky(o))
   }
   // The newest message of a session since its assignment. Nothing at all: it wrote something new meanwhile.
@@ -2421,7 +2442,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
         handled.set(o.id,version);try{await fn()}catch(e){if(closed)throw e;const note=(o.note||'').split(' Not done automatically')[0];wait(o,(note?note+' ':'')+'Not done automatically: '+(e instanceof RangeError?e.message:'something failed.'))}
       }
       // A role the owner has not seen yet needs his approval, with its responsibilities and model.
-      if(plans)for(const o of p.objectives.filter(x=>x.state==='staffing'&&!held(p,x)&&!x.hold&&!x.mine&&!x.unmet&&!x.novel&&!x.adrift&&!armed(x).length&&!stillOpen(x.vet).length))await once(o,'plan'+(o.rev||0),async()=>{
+      if(plans)for(const o of p.objectives.filter(x=>x.state==='staffing'&&!held(p,x)&&!x.hold&&!x.mine&&!x.unmet&&!x.novel&&!x.adrift&&!x.wanted?.some(y=>y.hand)&&!armed(x).length&&!stillOpen(x.vet).length))await once(o,'plan'+(o.rev||0),async()=>{
         const full=x=>({...x,selection:x.selection??usual(x)??o.planner}),later=!start&&!planning(o),items=planning(o)?o.items.slice(o.index+1):o.items
         if(o.milestone)return action({op:'approveMilestone',auto:true,later,project:p.id,id:o.id,orev:o.rev||0,teams:o.proposal.teams.map(t=>({...t,roles:t.roles.map(full)})),objectives:o.proposal.objectives})
         check(items.length,'The plan has no usable team.')
@@ -2492,6 +2513,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     if(closed)return
     disk.flush();pace.note(false);until=Date.now()+patience;if(db.rest?.until<=Date.now())wake()
     for(const p of db.projects)if(p.needs?.asking)await inquire(p).catch(()=>{})
+    for(const p of db.projects)for(const o of p.objectives)for(const x of o.wanted??[])if(!!x.hand===installable(x.need)){if(x.hand)delete x.hand;else x.hand=true;o.rev=(o.rev||0)+1;commit()}
     for(const job of [...db.making??[]])await craft(job).catch(()=>{})
     // One session's failure must not hold up the others.
     await Promise.all(live().map(({p,o})=>observe(p,o).then(()=>{

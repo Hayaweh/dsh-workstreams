@@ -8,7 +8,7 @@ import {facts,room,words,lacks} from './facts.js'
 import {screens,chosen,windowsOn} from './screens.js'
 import {lender} from './models.js'
 import {kept,lacks as unsent,putKept,fileOf} from './keep.js'
-import {needsOf,hints,extras,shortOf,barred as barredBy,rulesOf,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
+import {needsOf,toolsOf,equipped,variants,hints,extras,shortOf,barred as barredBy,rulesOf,parts,pick,label,tidy,said,fixed,versionsOf,strays,shelf,used,folderOf} from './match.js'
 import {able,command} from './tools.js'
 import {viewer,offered} from './clips.js'
 import {correction,flexible,origins,pledge,request,systemsOf,written} from './recipes.js'
@@ -119,12 +119,23 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     const list=Object.entries(cook).filter(([,x])=>x.next?.job===job.id);return {open:list.some(([,x])=>x.next.state!=='failed'),failed:list.filter(([,x])=>x.next.state==='failed'&&!x.next.owner).map(([,x])=>x.next.need+': '+x.next.why)}
   }
   function recipes(){
-    return Object.entries(cook).map(([tool,{on,next}])=>({tool,name:(on??next?.recipe)?.name??tool,...(on?{version:on.version,systems:systemsOf(on),from:origins(on),...(on.latest&&systemsOf(on).every(s=>flexible(on,s))?{latest:true}:{}),...(systemsOf(on).some(s=>on[s].admin)?{admin:true}:{})}:{}),
+    return Object.entries(cook).map(([tool,{on,next}])=>({tool,name:(on??next?.recipe)?.name??tool,...(on?{version:on.version,names:on.names,systems:systemsOf(on),from:origins(on),...(on.latest&&systemsOf(on).every(s=>flexible(on,s))?{latest:true}:{}),...(systemsOf(on).some(s=>on[s].admin)?{admin:true}:{})}:{}),
       ...(next?{next:{need:next.need,state:next.state,version:next.recipe.version,about:next.recipe.about,from:origins(next.recipe),...(next.why?{why:next.why}:{}),...(next.owner?{owner:true}:{}),...(trials.get(tool)?{run:trials.get(tool)}:{}),
         parts:next.state==='ask'||next.state==='failed'?systemsOf(next.recipe).map(s=>({system:s,files:next.recipe[s].files.map(f=>f.url.replaceAll('{version}',next.recipe.version)),...(next.recipe[s].script?{script:next.recipe[s].script}:{}),...(next.recipe[s].admin?{admin:true}:{}),...(next.recipe[s].outside?{outside:next.recipe[s].outside}:{})})):undefined}}:{})}))
   }
   // Installs the agreed versions wherever they are missing. Without all only what was not tried yet: a computer that was off, or a tool a project needs only now.
   const sent=new Set(),withBook=needs=>{const list=[...new Set(needs.map(ofNeed).filter(Boolean))].map(t=>cook[t].on);return list.length?{recipes:list}:{}}
+  function takeOn(p,list){
+    const n=p.needs??={};for(const {need,also} of list){
+      const {tool}=parts(need),same=y=>tool&&tool!=='dotnet'&&parts(y).tool===tool,had=also?needsOf(p).filter(y=>same(y)&&y!==need):[];n.no=(n.no??[]).filter(x=>x!==need)
+      n.add=[...(n.add??[]).filter(y=>y!==need&&!same(y)),...had,need]
+    }
+  }
+  async function demand(list){
+      const k0=db().kit??{},now2={...k0['#latest'],...Object.fromEntries(list.filter(x=>x.latest&&able(x.need)).map(x=>[x.need,true]))};for(const x of list)if(x.pin)delete now2[x.need];const {'#latest':_,...rest0}=k0;let next={...rest0,...(Object.keys(now2).length?{'#latest':now2}:{})}
+      for(const {need} of list)if(able(need)&&!next[need]){const v=await (now2[need]?kit.resolve(need):settle(need)).catch(()=>undefined);if(v)next[need]=v}
+      if(closed)return;if(list.some(x=>parts(x.need).tool==='python'))next=await suited(next).catch(()=>next);if(JSON.stringify(next)!==JSON.stringify(k0))agreed(next);await spread(true)
+  }
   async function spread(all){
     if(!db().kit)return 0;let n=0
     // Agreed before this was checked. Without contact it is tried again at the next look.
@@ -132,7 +143,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     for(const m of everyone()){
       const l=m.id&&lines.get(m.id);if(!m.facts?.tools||m.id&&!(l?.hello?.tools&&l.hello.exact&&!old(l)))continue
       const set=fixed(Object.entries(placed()).filter(([t,on])=>on.includes(m.id)&&db().kit[t]).map(([t])=>t),db().kit,m.facts.system),extra=pick(set,m.facts.tools.filter(t=>t.own)).missing.filter(n=>able(n,m.facts.system))
-      const needs=[...new Set([...db().projects.filter(p=>welcome(p,m)).flatMap(p=>wanting(p,m)),...extra].filter(x=>parts(x).exact&&(all||!sent.has(m.id+x))&&(!m.id||!ofNeed(x)||l.hello.recipes)))];if(!needs.length)continue
+      const needs=[...new Set([...db().projects.filter(p=>welcome(p,m)).flatMap(variants).flatMap(p=>wanting(p,m)),...extra].filter(x=>parts(x).exact&&(all||!sent.has(m.id+x))&&(!m.id||!ofNeed(x)||l.hello.recipes)))];if(!needs.length)continue
       for(const x of needs)if(ofNeed(x))await weighed(parts(x).tool,parts(x).version).catch(()=>{})
       for(const x of needs)sent.add(m.id+x);n+=needs.length;if(m.id)await call(m.id,'tools',{...withBook(needs),needs}).catch(()=>{for(const x of needs)sent.delete(m.id+x)});else kit.install(needs)
     }
@@ -145,15 +156,16 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     const u=db().use;if(!u)return []
     return everyone().flatMap(m=>{const f=m.facts??{};if(!f.folders?.length)return []
       // What a project needs now stays, also when it rests: it would only be installed again.
-      const loose=Object.entries(placed()).filter(([,on])=>on.includes(m.id)).map(([t])=>t),keep=new Set([...db().projects.filter(p=>welcome(p,m)).flatMap(needsOf),...loose].flatMap(n=>used([n],f.tools??[],db().kit).map(x=>folderOf(x.tool,f))))
+      const loose=Object.entries(placed()).filter(([,on])=>on.includes(m.id)).map(([t])=>t),keep=new Set([...db().projects.filter(p=>welcome(p,m)).flatMap(variants).flatMap(needsOf),...loose].flatMap(n=>used([n],f.tools??[],db().kit).map(x=>folderOf(x.tool,f))))
       return f.folders.filter(x=>!keep.has(x.name)&&now()-Math.max(u.from,x.since||0,u.on[m.id]?.[x.name]||0)>30*day).map(x=>({id:m.id,name:x.name,size:x.size,...(u.on[m.id]?.[x.name]?{last:u.on[m.id][x.name]}:{from:Math.max(u.from,x.since||0)})}))})
   }
   // A tool with a recipe that no project names stays on the computers that have it, or where the owner put it.
-  const placed=()=>db().kit?.['#placed']??{},wishes=()=>{const all=db().projects.flatMap(needsOf);return [...new Set([...all,...Object.keys(placed()).filter(t=>!all.some(n=>parts(n).tool===t))])]}
+  const placed=()=>db().kit?.['#placed']??{},wishes=()=>{const all=db().projects.flatMap(p=>[...variants(p).flatMap(needsOf),...p.objectives.flatMap(o=>o.state==='accepted'?[]:o.wanted??[]).map(x=>x.need).filter(n=>!able(n))]);return [...new Set([...all,...Object.keys(placed()).filter(t=>!all.some(n=>parts(n).tool===t))])]}
   function shelfView(){
+    const tool1=need=>{const {tool}=parts(need);return [...new Set(db().projects.filter(p=>needsOf(p).includes(need)).flatMap(needsOf).filter(n=>parts(n).tool===tool))]}
     const all=everyone(),rows=wishes().filter(n=>parts(n).tool).map(need=>{
-      const of=db().projects.filter(p=>needsOf(p).includes(need)),want=able(need)?db().kit?.[need]:undefined,{tool}=parts(need),loose=!of.length&&(placed()[tool]??[])
-      return {need,label:label(need),...(want?{want}:{}),...(able(need)?{able:true}:{}),tool,...(cook[tool]?.on?{made:true}:{}),...(db().kit?.['#latest']?.[need]?{latest:true,...(astray.get(need)?{astray:astray.get(need)}:{})}:{}),...(able(need)&&(!cook[tool]?.on||cook[tool].on.latest)?{follows:true}:{}),...(loose?{loose:true,more:all.filter(m=>!loose.includes(m.id)&&m.facts?.tools&&able(need,m.facts.system)).map(m=>m.id)}:{}),projects:of.map(p=>p.id),on:all.filter(m=>loose?loose.includes(m.id):of.some(p=>welcome(p,m))).map(m=>{
+      const base=db().projects.filter(p=>needsOf(p).includes(need)),own=db().projects.flatMap(p=>base.includes(p)?[]:p.objectives.filter(o=>o.state!=='accepted'&&[...o.tools??[],...o.wanted??[]].some(x=>x.need===need)).map(o=>({p,o}))),of=[...base,...new Set(own.map(x=>x.p))],want=able(need)?db().kit?.[need]:undefined,{tool}=parts(need),loose=!of.length&&(placed()[tool]??[])
+      return {need,label:label(need),...(tool1(need).length>1?{several:true}:{}),...(want?{want}:{}),...(able(need)?{able:true}:{}),tool,...(cook[tool]?.on?{made:true}:{}),...(db().kit?.['#latest']?.[need]?{latest:true,...(astray.get(need)?{astray:astray.get(need)}:{})}:{}),...(able(need)&&(!cook[tool]?.on||cook[tool].on.latest)?{follows:true}:{}),...(loose?{loose:true,more:all.filter(m=>!loose.includes(m.id)&&m.facts?.tools&&able(need,m.facts.system)).map(m=>m.id)}:{}),projects:of.map(p=>p.id),...(own.length?{only:own.map(x=>x.o.key??x.o.goal.slice(0,40))}:{}),on:all.filter(m=>loose?loose.includes(m.id):of.some(p=>welcome(p,m))).map(m=>{
         const tools=m.facts?.tools;if(!tools)return {id:m.id,unknown:true};if(able(need)&&!able(need,m.facts.system))return {id:m.id,hand:true,version:versionsOf(need,tools)[0]??'',...(versionsOf(need,tools).length?{same:true}:{})}
         const [exact]=want?pick(fixed([need],db().kit,m.facts.system),tools).found:[];if(exact)return {id:m.id,version:want,own:true,same:true}
         const {found}=pick([need],tools),t=found[0]?.tool;return t?{id:m.id,version:versionsOf(need,tools)[0]??t.version??'',...(t.own?{own:true}:{}),...(able(need)?{}:{same:true})}:{id:m.id}
@@ -411,6 +423,10 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     look:async id=>{if(!id&&db().screen)await view1(60000)},
     window:id=>id?windowsOn(lines.get(id)?.hello?.facts?.screens??find(id)?.facts?.screens,find(id)?.screen):windowsOn(mine?.screens,db().screen),
     tools(p,id,how={}){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{};return said(needsOf(p),f.tools??[],db().kit)+shelf(f,{...how,others:how.plans?everyone().filter(m=>m.id&&may(m,p)&&m.facts?.toolsAt).map(m=>({name:m.name,facts:m.facts})):[]})},
+    /** Work that begins needs these versions: [{need,latest}]. They are agreed on and installed like all others. What cannot be looked up now is tried again with the next button. */
+    demand,
+    /** A project needs these from now on, instead of what it had of the same tool. */
+    adopt:takeOn,
     touch,wrote,progress,brief,correction,
     /** Whether a tool can get a recipe, and what is known about it: {need,label,why,here,tool}. */
     lacking(need,p){const low=String(need).toLowerCase(),x=parts(low),f=(p?.needs?.found??[]).find(y=>y.need===low),here=everyone().flatMap(m=>(m.facts?.tools??[]).filter(t=>!t.made&&(x.tool?t.name===x.tool:t.other&&(low+' ').startsWith(t.name+' '))).map(t=>t.at+(m.id?' on '+m.name:''))).slice(0,3);return {need:low,label:f?.name??label(low),...(f?.why?{why:f.why}:{}),...(here.length?{here}:{}),...(x.tool?{tool:x.tool}:{})}},
@@ -418,7 +434,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
     named(id,names,at){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{};let any=false;for(const x of f.folders??[])if(names.some(n=>n.toLowerCase()===x.name.toLowerCase())&&mark1(id??'',x.name,at))any=true;return any},
     /** For the audit: where tools belong there, and which ones of the project are not the agreed version. */
     shelf(p,id){const f=(id?lines.get(id)?.hello?.facts??find(id)?.facts:self().facts)??{},off=strays(needsOf(p),f.tools??[],db().kit);return f.toolsAt?{at:f.toolsAt,...(off.length?{off}:{})}:undefined},
-    begin:async(id,x)=>call(id,'begin',{...x,needs:needsOf(steps().find(({o})=>o.id===x.oid).p),agreed:db().kit,info:await about(x.selection)},30000),
+    begin:async(id,x)=>call(id,'begin',{...x,needs:(({p,o})=>needsOf(equipped(p,o)))(steps().find(({o})=>o.id===x.oid)),agreed:db().kit,info:await about(x.selection)},30000),
     async api(id,method,args,ms=method==='events'?8000:3500){
       const l=at(id),out=await l.line.call('api',{name:method,args,ms},ms+500),sid=args.sessionId??args.address?.sessionId
       if('testing' in out||'job' in out||method==='state'||method==='wait')l.info.set(sid,{testing:out.testing,job:out.job});return out.v
@@ -478,6 +494,14 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         if(a.yes){ok(['ask','failed'].includes(x.next.state),'It is being tried already');x.pledge=pledge(x.next.recipe);attempt(a.tool);return}
         ok(x.next.state!=='trying','It is being tried. Wait until that is done');if(x.on){delete x.next;x.pledge=pledge(x.on)}else delete cook[a.tool];keepBook();return
       }
+      // One more version of a tool beside the one that is there, for the projects that use that, or one of several not any longer.
+      if(a.op==='machineVersion'){
+        const all=db().projects.filter(p=>needsOf(p).includes(a.need)),x=parts(a.need);ok(all.length&&x.tool,'No project needs this tool')
+        if(a.off){for(const p of all){ok(needsOf(p).filter(n=>parts(n).tool===x.tool).length>1,'It is the only version there');p.needs.add=(p.needs.add??[]).filter(y=>y!==a.need);if((p.needs.sure??[]).includes(a.need))p.needs.no=[...new Set([...p.needs.no??[],a.need])]}return save()}
+        const v=String(a.version??'').trim().replace(/^v/i,'');ok(/^\d+(\.\d+){0,3}$/.test(v),'Write a version, such as 3.14 or 5.3.1');const need=tidy(x.tool+' '+v+(x.net?' .net':''));ok(need!==a.need&&!all.every(p=>needsOf(p).includes(need)),label(need)+' is on the list already')
+        ok(able(need),'Workstreams cannot install this tool yet');const got=await kit.resolve(need).catch(()=>undefined);ok(got,'Its makers have no '+label(need));for(const p of all)takeOn(p,[{need,also:true}])
+        await demand([{need}]);return
+      }
       // A tool that no project names, on one more computer, or not any longer.
       if(a.op==='machinePlace'){
         const on=placed()[a.tool];ok(on&&(!a.id||find(a.id)),'This tool is not on the list any more');db().kit={...db().kit,'#placed':{...placed(),[a.tool]:a.off?on.filter(x=>x!==(a.id??'')):[...new Set([...on,a.id??''])]}};save();if(!a.off)await spread(true);return
@@ -511,7 +535,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
         ok(!a.id||l?.hello,m.name+' is not connected');ok(!a.id||l.hello.tools,m.name+' has a version that cannot install tools yet. Update it first.')
         if(a.forget){if(a.id)await call(a.id,'tools',{forget:a.forget});else kit.forget(a.forget);return}
         if(a.look){if(a.id)await call(a.id,'tools',{look:true},60000);else await kit.refresh();return}
-        const needs=[...new Set((p?[p]:db().projects.filter(p=>(!a.id||may(m,p)&&!p.needs?.modules)&&!barred(p,'',a.id??'',x))).flatMap(p=>wanting(p,x)))];ok(needs.length,'Nothing is missing there that Workstreams can install');for(const n of needs)if(ofNeed(n)&&parts(n).version)await weighed(parts(n).tool,parts(n).version).catch(()=>{});if(a.id){ok(l.hello.recipes||!needs.some(ofNeed),m.name+' has a version that does not know recipes yet. Update it first.');await call(a.id,'tools',{...withBook(needs),needs})}else kit.install(needs);return
+        const needs=[...new Set((p?[p]:db().projects.filter(p=>(!a.id||may(m,p)&&!p.needs?.modules)&&!barred(p,'',a.id??'',x))).flatMap(p=>p.needs?variants(p):[p]).flatMap(p=>wanting(p,x)))];ok(needs.length,'Nothing is missing there that Workstreams can install');for(const n of needs)if(ofNeed(n)&&parts(n).version)await weighed(parts(n).tool,parts(n).version).catch(()=>{});if(a.id){ok(l.hello.recipes||!needs.some(ofNeed),m.name+' has a version that does not know recipes yet. Update it first.');await call(a.id,'tools',{...withBook(needs),needs})}else kit.install(needs);return
       }
       const m=find(a.id);ok(m,'This computer is no longer in the list')
       if(a.op==='machineUpdate'){

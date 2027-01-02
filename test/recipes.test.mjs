@@ -2,7 +2,7 @@ import {checked,written,pledge,origins,offered,sumIn,fill,pattern,agrees,request
 import {toolbox} from '../src/machines/tools.js'
 import {hub,alone} from '../src/machines/hub.js'
 import {engine} from '../src/engine/core.js'
-import {parts,label,surroundings,needsOf} from '../src/machines/match.js'
+import {parts,label,surroundings,needsOf,equipped,variants,choices,said} from '../src/machines/match.js'
 import {copyFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,rmSync,realpathSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -72,6 +72,23 @@ try{
   const f=h.view().kit.rows.find(x=>x.need==='forge');assert.ok(f.loose);await step();assert.equal(app.db.making,undefined)
   // Putting one away ends its session too.
   await app.action({op:'recipes',items:['melt 1'],selection:claude});say(app.db.making[0].sid,list([{...melt,version:'1.5.0',...os}]));await step();assert.equal(row().next.state,'ask','its makers are others now');await h.action({op:'machineRecipe',tool:'melt'});await step();assert.equal(app.db.making,undefined);assert.equal(row().version,'1.2.0')
+  // Work can need another version than its project. Both are agreed on, and the project goes on with it once that is accepted.
+  P().needs.add=['node 24'];P().needs.no=[];app.db.kit={'node 24':'24.1.0'};newest='26.2.0';installed.length=0;await app.action({op:'plan',project:P().id,goal:'Newer Node',selection:claude,prev:P().rev||0,orev:0});const o=()=>P().objectives.find(x=>/Newer Node/.test(x.goal)),act=(op,x={})=>app.action({op,project:P().id,id:o().id,prev:P().rev||0,orev:o().rev||0,...x})
+  for(let i=0;i<40&&!o().live;i++){ahead+=31000;await app.tick();await new Promise(r=>setTimeout(r,10))}assert.match(d.started.findLast(x=>x[0]===o().live.sid)[1],/Tools of this project: Node 24 \(24\.1\.0, pinned\)/)
+  say(o().live.sid,JSON.stringify({newTeam:{name:'Solo',useFor:'x',roles:[{role:'Engineer',mandate:'Build',job:'Engineer',scope:'workspace edits'}]},tasks:['Build'],tools:[{need:'node 26',latest:true,why:'Upgrade'},{need:'node 24'}]}));for(let i=0;i<40&&o().state!=='staffing';i++){ahead+=31000;await app.tick();await new Promise(r=>setTimeout(r,10))}
+  assert.deepEqual(o().wanted,[{need:'node 26',label:'Node 26',why:'Upgrade',latest:true}],'what is there already is no wish');assert.deepEqual(variants(P()).length,1);await act('approve',{items:[{role:'Engineer',mandate:'M',task:'T',scope:'workspace edits',selection:claude}]});assert.deepEqual(needsOf(equipped(P(),o())),['node 26']);assert.deepEqual(needsOf(P()),['node 24'])
+  await till(()=>app.db.kit['node 26'],'agreed');assert.deepEqual([app.db.kit['node 26'],app.db.kit['node 24'],app.db.kit['#latest']],['26.2.0','24.1.0',{'node 26':true}]);await till(()=>installed.includes('node =26.2.0'),'installed');const rows=h.view().kit.rows.filter(x=>/^node/.test(x.need));assert.deepEqual(rows.map(x=>[x.need,x.only]).sort(),[['node 24',undefined],['node 26',[o().key]]])
+  // The lead pins it again, for this work and for the project
+  const offer=x=>{app.suggest(P().id,{why:'W',...x});return P().carded},card=n=>app.action({op:'card',project:P().id,n,yes:true,prev:P().rev||0,orev:0});await card(offer({kind:'tools',key:o().key,tools:[{need:'node 26',latest:false}]}));await till(()=>!app.db.kit['#latest'],'pinned');assert.throws(()=>offer({kind:'tools',tools:[{need:'node 24'}]}),/used already/)
+  await card(offer({kind:'tools',tools:[{need:'blender 5.3'}]}));assert.deepEqual(needsOf(P()),['node 24','blender 5.3']);await till(()=>app.db.kit['blender 5.3'],'agreed for the project')
+  // A list of versions: each is a line of its own, and sessions find the first one and are told about the others
+  installed.length=0;newest='22.9.0';await h.action({op:'machineVersion',need:'node 24',version:'22'});assert.deepEqual(needsOf(P()),['blender 5.3','node 24','node 22']);await till(()=>installed.includes('node =22.9.0'),'the second one');assert.deepEqual(h.view().kit.rows.filter(x=>x.several).map(x=>x.need),['node 22','node 24'])
+  await assert.rejects(h.action({op:'machineVersion',need:'node 24',version:'22'}),/on the list already/);await assert.rejects(h.action({op:'machineVersion',need:'node 24',version:'new'}),/Write a version/)
+  {const at=v=>({name:'node',version:v,own:true,at:join(temp,'n'+v,'node.exe')}),tools=[at('22.9.0'),at('24.1.0')],e=surroundings(['node 24','node 22'],tools,true,app.db.kit),path=e.PATH??e.Path;assert.ok(path.indexOf('n24.1.0')>=0&&path.indexOf('n24.1.0')<path.indexOf('n22.9.0'));assert.match(said(['node 24','node 22'],tools,app.db.kit),/Node 24\.1\.0: .*Node 22\.9\.0: /)}
+  await h.action({op:'machineVersion',need:'node 22',off:true});assert.deepEqual(needsOf(P()),['blender 5.3','node 24']);await assert.rejects(h.action({op:'machineVersion',need:'node 24',off:true}),/only version/)
+  assert.deepEqual(needsOf(equipped(P(),{tools:[{need:'node 20',also:true}]})),['blender 5.3','node 24','node 20']);assert.equal(choices([{need:'node 20',also:true}],['node 24'])[0].also,true)
+  const x=o();x.live=null;x.state='verification';x.merged={into:'main',at:1};await act('accept');assert.equal(o().state,'accepted');assert.deepEqual(needsOf(P()),['blender 5.3','node 26'])
+  assert.deepEqual(choices([{need:'x =1'},{need:'dotnet 10'},null],['dotnet 10']),[]);
   tool.close();console.log('PASS a session writes recipes, the owner allows them, and every computer gets the tool')
 }finally{Date.now=now;app?.close();h?.close();await new Promise(r=>setTimeout(r,200));try{rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}catch{/* Windows may still hold a file. */}}
 process.exit(process.exitCode??0)

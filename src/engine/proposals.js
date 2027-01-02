@@ -3,6 +3,7 @@
 import {points,listable} from './rounds.js'
 import {revocable,unstarted} from './unplan.js'
 import {gaps,numbered} from './gaps.js'
+import {choices,needsOf,equipped} from '../machines/match.js'
 const check=(ok,msg)=>{if(!ok)throw new RangeError(msg)}
 const cut=(s,n)=>s.length>n?s.slice(0,n-1).trimEnd()+'…':s,name=o=>o.key+' '+cut(o.goal.trim().split('\n')[0],90)
 const words=(s,n,what)=>{s=typeof s==='string'?s.trim():'';check(s&&s.length<=n,`Give ${what} with 1 to ${n} characters`);return s}
@@ -32,6 +33,7 @@ export function hindered(p,x){
   const o=x.id&&find(p,x.id);if(x.id&&!o)return 'This objective was deleted.'
   if(x.kind==='done')return x.lists.some(y=>{const o=find(p,y.id);return o&&listable(o)})?undefined:'This work is finished or deleted.'
   if(x.kind==='gaps')return closable(p,x).length?undefined:'These gaps are off the list already.'
+  if(x.kind==='tools')return o?.state==='accepted'?o.key+' is finished. Propose it for the project.':choices(x.tools,needsOf(o?equipped(p,o):p)).length||x.tools.some(y=>y.latest||y.pin)?undefined:'These tools are used already.'
   if(x.kind==='message')return !o.live||x.sid&&o.live.sid!==x.sid||o.state==='stopping'?(x.sid?'The session it was meant for has ended.':'No session works on '+o.key+' now.'):undefined
   if(x.kind==='order')return !queued(o)?o.key+' is not in the queue.':x.top||queued(find(p,x.before??x.behind))?undefined:'The objective it should be next to is not in the queue.'
   if(x.kind==='next')return o.state!=='backlog'?o.key+' has started already.':p.auto?.start&&(p.auto.plans||o.ready)?undefined:'This project does not start '+o.key+' by itself, so nothing can come next. The owner starts it with a plan.'
@@ -69,6 +71,9 @@ export function suggest(p,a,now=Date.now(),keep=list=>list){
     }
     check(x.gaps.length<=300,'Close at most 300 gaps with one card')
   }
+  else if(a.kind==='tools'){
+    const o=a.key?at(a.key):undefined;if(o)x.id=o.id;check(Array.isArray(a.tools)&&a.tools.length&&a.tools.length<=12,'Give "tools" with 1 to 12 entries');x.tools=choices(a.tools,a.tools.some(y=>typeof y?.latest==='boolean')?[]:needsOf(o?equipped(p,o):p),undefined,true);check(x.tools.length,'These tools are used already, or "need" is missing')
+  }
   else if(a.kind==='direction')x.text=words(a.text,12000,'"text", the whole new direction,')
   else{
     check(['message','order','next','after','edit','unplan','pause','resume','drop'].includes(a.kind),'Unknown kind')
@@ -86,7 +91,7 @@ export function suggest(p,a,now=Date.now(),keep=list=>list){
   check(!only(x)||x.files,'Nothing would change')
   // A card can wait for another card, so that alone does not stop it.
   const no=hindered(p,x.after?{...x,after:x.after.filter(r=>r[0]!=='#')}:x);check(!no,no)
-  const same=x.kind!=='add'&&x.kind!=='message'&&opens(p).find(y=>y!==old&&y.kind===x.kind&&(x.gaps?y.gaps.some(z=>x.gaps.some(w=>w.gap===z.gap)):x.lists?y.lists.some(z=>x.lists.some(w=>w.id===z.id)):y.id===x.id));check(!same,same&&`Proposal #${same.n} is about the same. Replace it with "replaces".`)
+  const same=x.kind!=='add'&&x.kind!=='message'&&opens(p).find(y=>y!==old&&y.kind===x.kind&&(x.gaps?y.gaps.some(z=>x.gaps.some(w=>w.gap===z.gap)):x.lists?y.lists.some(z=>x.lists.some(w=>w.id===z.id)):y.id===x.id&&(x.kind!=='tools'||y.tools.some(t=>x.tools.some(w=>w.need===t.need)))));check(!same,same&&`Proposal #${same.n} is about the same. Replace it with "replaces".`)
   check(opens(p).length-(old?1:0)<12,'12 proposals wait already. The owner should decide on those first, or you withdraw some.')
   if(x.files)x.files=keep(x.files)
   // The owner sees what he asked for, and what became different.
@@ -108,6 +113,7 @@ export function settle(p,x,state,{to,...more}={},now=Date.now()){
 export function carry(p,x,a){
   const files=x.files?{files:x.kind==='edit'?[...(find(p,x.id).files||[]),...x.files]:x.files}:{}
   if(x.kind==='add')return {op:'backlog',...files,goal:a.goal??x.goal,milestone:a.milestone??!!x.milestone,after:refs(p,x)}
+  if(x.kind==='tools')return {op:'tools',list:x.tools,...(x.id?{id:x.id}:{})}
   if(x.kind==='direction')return {op:'direction',text:words(a.text??x.text,12000,'the direction')}
   if(x.kind==='message')return {op:'message',...files,id:x.id,sid:x.sid,text:a.text??x.text}
   if(x.kind==='order')return {op:'queue',id:x.id,...(x.top?{top:true}:x.before?{before:x.before}:{after:x.behind})}
@@ -121,13 +127,13 @@ const several=(p,x)=>[...new Set(x.gaps.map(g=>g.id))].map(id=>find(p,id))
 /** In a few words, what is done. */
 export function head(p,x){
   const o=x.id&&find(p,x.id),k=o?name(o):'a deleted objective',by=id=>find(p,id)?.key??'a deleted objective'
-  return {add:()=>`Add ${x.milestone?'a milestone':'an objective'}: ${cut((x.goal||'').split('\n')[0],90)}`,direction:()=>'Change the direction',done:()=>x.lists.length===1?`Say what counts as done for ${find(p,x.lists[0].id)?name(find(p,x.lists[0].id)):'a deleted objective'}`:`Say what counts as done for ${x.lists.length} objectives`,gaps:()=>{const l=several(p,x),n=x.gaps.length;return `Close ${n===1?'a known gap':n+' known gaps'} of ${l.length===1?l[0]?name(l[0]):'a deleted objective':l.length<4?and(l.map(o=>o?.key??'a deleted objective')):l.length+' objectives'}`},message:()=>`Send a message to ${x.role} of ${k}`,order:()=>`Move ${k} ${x.top?'to the top of the queue':(x.before?'before ':'behind ')+by(x.before??x.behind)+' in the queue'}`,
+  return {tools:()=>`Use ${and(x.tools.map(t=>t.label+(t.also?' beside the version there is':'')+(t.latest?', always the newest,':t.pin?', pinned,':'')))} for ${x.id?k:'the whole project'}`,add:()=>`Add ${x.milestone?'a milestone':'an objective'}: ${cut((x.goal||'').split('\n')[0],90)}`,direction:()=>'Change the direction',done:()=>x.lists.length===1?`Say what counts as done for ${find(p,x.lists[0].id)?name(find(p,x.lists[0].id)):'a deleted objective'}`:`Say what counts as done for ${x.lists.length} objectives`,gaps:()=>{const l=several(p,x),n=x.gaps.length;return `Close ${n===1?'a known gap':n+' known gaps'} of ${l.length===1?l[0]?name(l[0]):'a deleted objective':l.length<4?and(l.map(o=>o?.key??'a deleted objective')):l.length+' objectives'}`},message:()=>`Send a message to ${x.role} of ${k}`,order:()=>`Move ${k} ${x.top?'to the top of the queue':(x.before?'before ':'behind ')+by(x.before??x.behind)+' in the queue'}`,
     after:()=>called(p,x)?`Let ${k} wait for ${called(p,x)}`:`Let ${k} wait for nothing`,edit:()=>{if(only(x))return `Attach ${x.files.length===1?'a file':x.files.length+' files'} to ${k}`;const kind=x.milestone===undefined?'':x.milestone?'a milestone':'one objective';return x.goal===x.was?`Make ${k} ${kind}`:`Change what ${k} should do`+(kind&&', and make it '+kind)},next:()=>'Do next: '+k,unplan:()=>o&&revocable(p,o)==='rest'?`Plan the objectives of ${k} again that have not started`:'Take back the plan of '+k,pause:()=>'Pause '+k,resume:()=>'Go on with '+k,drop:()=>'Give up '+k}[x.kind]()
 }
 // What happens then, as far as the first line does not say it.
 function effect(p,x){
   const o=x.id&&find(p,x.id);if(x.id&&!o)return ''
-  return {add:()=>(p.auto?.start&&p.auto.plans?'It goes to the backlog, and starts by itself when it is its turn':'It goes to the backlog. Nothing starts before you plan it')+(called(p,x)?`. It waits for ${called(p,x)}.`:'.'),direction:()=>'Planners, plan reviewers and roles that are told to follow it get the new text from their next session on. Green lines are new, red ones go.',done:()=>'From the next step on, the team works by these points and its reviews judge by them. Goals and assignments stay as they are, and a session that works now keeps its text.',gaps:()=>'They come off the lists of known gaps, and nothing is made for them. Untick what should stay. Each one can be put back in its objective.',message:()=>'The session gets it with its next step, as a message from you. Later steps know it too.',
+  return {tools:()=>'It is installed on the computers that work on it, from its makers. Other versions stay beside it. '+(x.id?'The rest of the project keeps its version until this work is accepted.':'Work that runs now keeps what it started with.'),add:()=>(p.auto?.start&&p.auto.plans?'It goes to the backlog, and starts by itself when it is its turn':'It goes to the backlog. Nothing starts before you plan it')+(called(p,x)?`. It waits for ${called(p,x)}.`:'.'),direction:()=>'Planners, plan reviewers and roles that are told to follow it get the new text from their next session on. Green lines are new, red ones go.',done:()=>'From the next step on, the team works by these points and its reviews judge by them. Goals and assignments stay as they are, and a session that works now keeps its text.',gaps:()=>'They come off the lists of known gaps, and nothing is made for them. Untick what should stay. Each one can be put back in its objective.',message:()=>'The session gets it with its next step, as a message from you. Later steps know it too.',
     order:()=>x.top?'It gets the next free session, before the work of other projects too.':'',after:()=>called(p,x)?'It cannot start before that is accepted.':'It can start at any time.',next:()=>'It starts before the rest of the backlog.',edit:()=>only(x)?'Its text and its other files stay.'+(o.state==='backlog'&&!o.ready?'':o.milestone?' Only its planner opens them, when you ask for changes.':' Every step that starts from now on can open them.'):x.goal===x.was?'Its text stays as it is.':'Its ID, its files and what it waits for stay. Green lines are new, red ones go.',
     unplan:()=>revocable(p,o)==='rest'?`This is about ${and(unstarted(p,o).map(y=>y.key))}. Each gets a new plan when it is its turn. What they should do and their order stay.`:(o.milestone&&parts(p,o).length?`Its ${parts(p,o).length} objectives are removed, none has started. `:'')+'It goes back to the backlog with its text and files. There you can change it and request a new plan.',
     pause:()=>o.live?'Its session finishes this step first.':o.milestone&&o.index>=0?'Nothing new starts. Sessions that are working finish their step first.':'It keeps everything that was done.',resume:()=>o.still?'What was stopped goes on where it was.':o.live?'Its session just goes on after this step.':'It goes back to the queue, on the model it had.',
