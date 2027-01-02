@@ -13,6 +13,7 @@
 | **Adviser** | A session that looks for another way when fixes do not help. |
 | **Lead** | A chat that knows one project and proposes what to do. |
 | **Direction** | Your text about where the project goes. |
+| **Gap checker** | A session that compares the known gaps with the finished work before you get the list. |
 | **Known gap** | Something a review found but let pass. |
 | **Gate** | A group of these points that the reviewer checks [while the work goes on](Reviews.md#review-while-building). |
 | **Counts as done** | The list of points that decides whether work is finished. |

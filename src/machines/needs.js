@@ -15,10 +15,12 @@ Name what is really needed, with the version if the project says one, and whethe
 [{"need":"python 3.13","why":"The asset checks are Python scripts"}]
 \`\`\`
 Write a need like these: godot 4.8 .net, dotnet 10, node 24, python 3.13, blender 5.2, git-lfs, go 1.24, cargo, cmake, ffmpeg, java, docker. Name every other tool as its makers write it, with its version: Vulkan SDK 1.4, LLVM 23.1. None is too special for the list. Hardware counts only when the project cannot work without it: 32 gb, 8 gb graphics.`
+// Python packages come with Python, in versions that are kept the same: no tools to ask about.
+const fetched=new Set(Object.values(packages))
 /** Its answer: [{need,why}], or nothing when there is no list. */
 export function answer(text){
   const all=[...String(text).matchAll(/```needs\s*([\s\S]*?)```/g)].at(-1)?.[1];if(!all)return
-  try{const list=JSON.parse(all);if(!Array.isArray(list))return;const out=[];for(const x of list.slice(0,60)){if(typeof x?.need!=='string')continue;const name=x.need.trim().replace(/\s+/g,' ').slice(0,60).trim(),tool=parts(name).tool,low=name.toLowerCase(),need=tool?tidy(name):low;if(need&&!out.some(y=>y.need===need))out.push({need,...(known(need)?{}:{name}),why:String(x.why??'').slice(0,200)})}return out}catch{ /* Not a list. */ }
+  try{const list=JSON.parse(all);if(!Array.isArray(list))return;const out=[];for(const x of list.slice(0,60)){if(typeof x?.need!=='string')continue;const name=x.need.trim().replace(/\s+/g,' ').slice(0,60).trim(),tool=parts(name).tool,low=name.toLowerCase(),need=tool?tidy(name):low;if(need&&(tool||!fetched.has(low.split(' ')[0]))&&!out.some(y=>y.need===need))out.push({need,...(known(need)?{}:{name}),why:String(x.why??'').slice(0,200)})}return out}catch{ /* Not a list. */ }
 }
 export async function scan(cwd){
   const out=await git(cwd,'ls-files','-z'),all=String(out.stdout??out).split('\0').filter(Boolean),sure=new Set(),maybe=[]

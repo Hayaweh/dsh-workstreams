@@ -23,6 +23,7 @@ These are the settings for everything. Each [project](#project-settings) has its
 - **Default planner:** the model that plans
 - **Default plan reviewer:** the model that checks plans, if you want one
 - **Integrator:** the model that combines work after a conflict, if it should not be the one that did the work
+- **Adviser** and **Gap checker:** the models of these two, if they should not be those of the reviewers ([what they do](Glossary.md))
 - **Providers:** which ones may be used
 - **Models without quota data:** whether they are offered
 - **What models may do:** switch off a model, or only its pictures or sound ([more](Models.md#what-models-may-do))

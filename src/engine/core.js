@@ -254,10 +254,12 @@ export const again=(items,round,merged)=>inForce(items,merged).map(({result,rech
 // stay: findings that several fixes did not change. Then that session looks for another approach instead.
 // The next step is the first of a fix round, and nobody has begun it.
 const mendAhead=o=>!!o.items[o.index]?.mend&&o.items[o.index-1]?.mend?.at!==o.items[o.index].mend.at&&!o.runs.some(r=>r.index>=o.index)
-function sendBack(o,r,fresh=0,stay=[]){
+/** The model of a session that Workstreams adds by itself: the one the owner named, else that of a role of the team, which also takes over without quota. */
+const lent=(own,by)=>{const spares=own&&by?.selection?[by.selection,...(by.fallbacks??[])].filter(x=>!sameModel(x,own)).slice(0,3):by?.fallbacks;return {selection:own??by?.selection,...(spares?.length?{fallbacks:spares}:{})}}
+function sendBack(o,r,fresh=0,stay=[],adviser){
   const at=author(o),round=extra(o)+2,{result,...fix}=o.items[at]
   r.returned=true;o.findings={sid:r.sid,role:r.role}
-  const by=o.items[o.index],advice=stay.length||fresh&&(round-1)%fresh===0?[{role:'Adviser',mandate:stay.length?'Find another approach when fixes no longer help.':'Look at all review rounds together and say how to finish.',scope:'read only',tools:by.tools||'',selection:by.selection,...(by.fallbacks?{fallbacks:by.fallbacks}:{}),instance:1,instances:1,round,advice:true,...(stay.length?{turn:true}:{}),
+  const by=o.items[o.index],advice=stay.length||fresh&&(round-1)%fresh===0?[{role:'Adviser',mandate:stay.length?'Find another approach when fixes no longer help.':'Look at all review rounds together and say how to finish.',scope:'read only',tools:by.tools||'',...lent(adviser,by),instance:1,instances:1,round,advice:true,...(stay.length?{turn:true}:{}),
     task:stay.length?turning(fix.role,stay):`Say how to finish after ${round-1} rounds of changes\nThe same work has now been sent back ${round-1} times. Read the findings of all rounds, not only the last ones, and the code as it is now. Find out why each round brings up something new: a wrong approach, a missing requirement, tests that check too little, a reviewer who asks for more than the objective, or simply much work. Then tell ${fix.role} what to do so that the next round can be the last: which approach, in which order, what has to be proven once and for all, and what to leave alone. Name findings that go beyond the objective: those can be known gaps. Change nothing yourself.`}]:[]
   o.items.splice(o.index+1,0,...advice,{...fix,round},...again(o.items.slice(at+1,o.index+1),round))
   o.items[o.index++].result='returned'
@@ -374,7 +376,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     if(db.sift===false||o.items.at(-1)?.mend)return false
     const list=stale(p,o),team=[...parts(p,o).flatMap(x=>x.items),...o.items].filter(x=>!x.merge&&!x.plan&&!x.advice&&!x.sift&&x.selection),by=team.findLast(x=>kindOf(x)==='check')??team.findLast(judging)??team.at(-1)
     if(!list.length||!by||!o.tree||o.tree.removed)return false
-    o.items.push({role:'Gap checker',mandate:'Compare the list of known gaps with the finished work.',scope:'read only',tools:'',selection:by.selection,...(by.fallbacks?{fallbacks:by.fallbacks}:{}),instance:1,instances:1,sift:list.map(g=>g.key),
+    o.items.push({role:'Gap checker',mandate:'Compare the list of known gaps with the finished work.',scope:'read only',tools:'',...lent(db.sifter,by),instance:1,instances:1,sift:list.map(g=>g.key),
       task:`Check ${list.length===1?'the known gap':'the '+list.length+' known gaps'} before the owner gets the list\nReviews let these points pass at different times. Find out which ones later work has fixed, which ones are the same fault, and which ones another objective already covers. Look for nothing new, judge nothing else and change nothing.`})
     const note='Checking the known gaps against the finished work';if(o.state==='paused')mark(o,'paused',note);else enqueue(o,note);return true
   }
@@ -617,7 +619,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Who still works with a model: roles, steps that are not finished, and the owner's defaults for plans.
   function usedBy(s){
     const has=x=>sameModel(x?.selection,s)||!!x?.fallbacks?.some(y=>sameModel(y,s))
-    return {roles:new Set([...db.presets.flatMap(t=>t.roles),...(db.roles||[])].filter(has).map(x=>x.role)).size,steps:all().filter(({o})=>o.state!=='accepted').flatMap(({o})=>o.items.slice(Math.max(0,o.index))).filter(has).length,plans:[db.planner,db.checker,db.merger].some(x=>sameModel(x,s))}
+    return {roles:new Set([...db.presets.flatMap(t=>t.roles),...(db.roles||[])].filter(has).map(x=>x.role)).size,steps:all().filter(({o})=>o.state!=='accepted').flatMap(({o})=>o.items.slice(Math.max(0,o.index))).filter(has).length,plans:[db.planner,db.checker,db.merger,db.adviser,db.sifter].some(x=>sameModel(x,s))}
   }
   // Every model of the providers that are on, with what it can do and what the owner switched off. can: null means that nobody knows.
   async function able(){
@@ -791,7 +793,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.planRounds===undefined||Number.isInteger(a.planRounds)&&a.planRounds>=0&&a.planRounds<=10,'Choose 0–10 extra rounds')
     check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
       // The models that new plans start with. null: none chosen.
-      const first={};for(const k of ['planner','checker','merger'])if(a[k]!==undefined)first[k]=a[k]&&named(a[k])
+      const first={};for(const k of ['planner','checker','merger','adviser','sifter'])if(a[k]!==undefined)first[k]=a[k]&&named(a[k])
       if(a.pacing!==undefined){
         const x=a.pacing??{},whole=(n,from,to)=>n===undefined||Number.isInteger(n)&&n>=from&&n<=to;check(typeof x.account==='string'&&/^[\w.:-]{1,120}$/.test(x.account),'Choose a subscription')
         check(x.mode===undefined||['off','steady','budget'].includes(x.mode),'Choose off, continuous or a budget');check(whole(x.keep,0,90),'Choose a target of 0–90%');check(whole(x.last,0,72),'Choose 0–72 hours')
@@ -1323,7 +1325,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(then==='fix'){
         if(a.unlimited===true)o.unlimited=true
         delete o.preflight
-        return enqueue(o,`Owner approved round ${sendBack(o,r,db.fresh??5,said?[]:unmoved(o,judging,r).list)}`+(a.unlimited===true?' and removed the round limit':''))
+        return enqueue(o,`Owner approved round ${sendBack(o,r,db.fresh??5,said?[]:unmoved(o,judging,r).list,db.adviser)}`+(a.unlimited===true?' and removed the round limit':''))
       }
       r.overruled=true;o.items[o.index++].result='overruled';if(!o.items[o.index-1].advice)delete o.findings;delete o.preflight
       const note='Owner continued despite the findings from '+r.role
@@ -1521,11 +1523,10 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // The model that did the work also combines it. Files such as 3D models cannot be merged as text, so prefer another role.
     const editors=team.filter(x=>!judging(x)),by=editors.filter(x=>!special(x,db.jobs)).at(-1)??editors.at(-1)
     if(o.unchecked||!clash||clash.files.length>100)return false
-    // The owner can name a model for all merges. If it has no quota, the one that did the work takes its place.
-    const own=db.merger,spares=by&&own?[by.selection,...(by.fallbacks??[])].filter(x=>!sameModel(x,own)).slice(0,3):by?.fallbacks
+    const with1=lent(db.merger,by)
     // The same conflict again and again needs the owner, but notes are free.
     only||=!by||o.items.filter(x=>x.merge?.auto).length>=5;if(only&&!clash.files.every(isDoc))return false
-    try{const how=await integrate(p,o,other,own??by?.selection,clash,team.findLast(x=>kindOf(x)==='check')??team.findLast(isQA)??true,spares?.length?spares:undefined,only);return how===undefined?true:how}
+    try{const how=await integrate(p,o,other,with1.selection,clash,team.findLast(x=>kindOf(x)==='check')??team.findLast(isQA)??true,with1.fallbacks,only);return how===undefined?true:how}
     catch(e){if(closed)throw e;return false}
   }
   // Finished work that waits for the owner: keep it mergeable when the project moves on.
@@ -2333,7 +2334,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
       const from=o.findings?o.runs.findIndex(x=>x.sid===o.findings.sid):-1,idle=from>=0&&!o.runs.slice(from+1).some(x=>x.commit),used=extra(o),{list:stay,turns}=unmoved(o,judging,r),what=many1(stay.length,'finding')
       // Fixing the same thing again would end the same way. Another approach is tried once by itself, then it is the owner's turn.
       if(!idle&&stay.length&&turns&&!o.unlimited)return mark(o,'blocked',`${r.role} asks for changes: ${what} did not change, also after another approach.`)
-      if(!idle&&(o.unlimited||used<(db.rounds??2)))return mark(o,o.state==='paused'?'paused':'queued',`${r.role} asked for changes. ${stay.length?what[0].toUpperCase()+what.slice(1)+' did not change after two fixes, so another approach is looked for first. ':''}Round ${sendBack(o,r,db.fresh??5,stay)} starts with ${o.items[o.index].role}.`)
+      if(!idle&&(o.unlimited||used<(db.rounds??2)))return mark(o,o.state==='paused'?'paused':'queued',`${r.role} asked for changes. ${stay.length?what[0].toUpperCase()+what.slice(1)+' did not change after two fixes, so another approach is looked for first. ':''}Round ${sendBack(o,r,db.fresh??5,stay,db.adviser)} starts with ${o.items[o.index].role}.`)
       return mark(o,'blocked',idle?`${r.role} still asks for changes, but the last round changed no files.`:`${r.role} asks for changes${used?` after ${used} extra round${used>1?'s':''}`:''}.`)
     }
     return finish(p,o,r)

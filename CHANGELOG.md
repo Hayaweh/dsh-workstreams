@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.25.6 - 2027-01-02
+
+### New
+
+- **Settings → Models → Sessions that Workstreams adds:** choose the model and effort of the **Adviser** and the **Gap checker** as well. Together with the **Integrator**, these were the only sessions that got a model without telling you which.
+
+### Fixed
+
+- **Also needed** no longer lists Python packages that Workstreams installs with Python anyway.
+
 ## 0.25.5 - 2027-01-02
 
 ### New
