@@ -12,7 +12,7 @@ const claude={provider:'anthropic',model:'opus'}
 const sessions=new Map(),prompts=new Map(),archived=new Set();let app
 const ctx={
   tools:{get:()=>({execute:()=>JSON.stringify({providers:[plan('anthropic')]})})},
-  llm:{listProviders:()=>[{id:'anthropic'}],listModels:async()=>[{id:'opus'}],resolveModelInfo:async()=>({})},get:()=>undefined,
+  llm:{listProviders:()=>[{id:'anthropic'}],listModels:async()=>[{id:'opus'},{id:'sonnet'}],resolveModelInfo:async()=>({})},get:()=>undefined,
   workspaceRegistry:{create:async()=>({id:'w'}),archiveSession:async sid=>archived.add(sid)},
   workingDirectory:{get:s=>sessions.get(s.id).cwd,set:async(a,path)=>{sessions.get(a.session.id).cwd=path}},
   agents:{get:id=>({session:{id,header:{cwd}},model:{select(){}}})},
@@ -22,7 +22,7 @@ const ctx={
     resolveAgent:async()=>{},cancel:async({sessionId})=>{sessions.get(sessionId).busy=false},state:async()=>({cursor:1,pendingInput:[]}),prompt:async a=>{prompts.set(a.sessionId,a.content[0].text)},
     events:async({address:{sessionId}})=>({cursor:1,hasMore:false,records:[{event:{seq:0,type:'sandbox/mode',data:{mode:sessions.get(sessionId).mode}}},{event:{seq:1,type:'approval/policy',data:{policy:'ask'}}}]}),
     projections:async({sessionId})=>({kind:'sequenced',asOfSeq:1,values:{workingDirectory:sessions.get(sessionId).cwd,permissions:{currentValue:sessions.get(sessionId).mode}}}),
-    wait:async({sessionId})=>{const s=sessions.get(sessionId);return {state:{cursor:42,running:s.busy,pendingInput:[]},reason:s.busy?'timeout':'idle',output:{records:s.reply?[{event:{type:'assistant/message',seq:40,data:{message:{source:claude,content:[{type:'text',text:s.reply}]}}}}]:[]}}}
+    wait:async({sessionId})=>{const s=sessions.get(sessionId);return {state:{cursor:42,running:s.busy,pendingInput:[]},reason:s.busy?'timeout':'idle',output:{records:s.reply?[{event:{type:'assistant/message',seq:40,data:{message:{source:s.source??claude,content:[{type:'text',text:s.reply}]}}}}]:[]}}}
   }}
 try{
   const feature={name:'Feature team',project:null,roles:[{role:'Engineer',mandate:'Build',scope:'workspace edits',tools:'',count:1,selection:claude},{role:'Reviewer',mandate:'Check',scope:'read only',tools:'',count:1,selection:claude}]}
@@ -41,7 +41,7 @@ try{
   const ticks=async(n=6)=>{for(let i=0;i<n;i++)await app.tick()}
   const prompt=o=>prompts.get(o.runs.at(-1).sid)
   // Ends the running session of an objective and lets the scheduler continue.
-  const turn=async(id,reply,edit)=>{const o=get(id);assert.ok(o.live,o.key+' '+o.state+' '+o.note);edit?.(o.tree.cwd);const s=sessions.get(o.live.sid);s.reply=reply;s.busy=false;await ticks()}
+  const turn=async(id,reply,edit)=>{const o=get(id);assert.ok(o.live,o.key+' '+o.state+' '+o.note);edit?.(o.tree.cwd);const s=sessions.get(o.live.sid);s.reply=reply;s.source=o.live.selection;s.busy=false;await ticks()}
   await app.action({op:'project',name:'Racer',cwd});await app.action({op:'settings',limit:20})
   await app.action({op:'savePreset',name:'Feature team',about:'Normal features',roles:feature.roles})
 
@@ -60,7 +60,8 @@ try{
 
   // Two parts of one milestone change the same line: resolved and reviewed again without a click
   await pass(a,at=>put(at,'car.txt','body\npaint\n'));assert.equal(get(a).state,'accepted')
-  await pass(b,at=>put(at,'car.txt','body\ndoors\n'));assert.equal(get(b).live?.role,'Integrator',get(b).note);assert.deepEqual(get(b).live.selection,claude)
+  // By itself the model that did the work combines it. The owner can name another one, and then the first takes its place when it has no quota
+  await app.action({op:'settings',merger:{...claude,model:'sonnet'}});await pass(b,at=>put(at,'car.txt','body\ndoors\n'));assert.equal(get(b).live?.role,'Integrator',get(b).note);assert.deepEqual(get(b).live.selection,{...claude,model:'sonnet'});assert.deepEqual(get(b).items.find(x=>x.merge).fallbacks,[claude]);await app.action({op:'settings',merger:null});assert.equal(app.db.merger,undefined)
   assert.doesNotMatch(prompt(get(b)),/codegraph|graphify/,'resolving a merge is a different job')
   assert.match(prompt(get(b)),/These files conflict:\ncar\.txt/);assert.match(prompt(get(b)),/HEAD\.\.MERGE_HEAD/);assert.match(read(get(b).tree.cwd,'car.txt'),/<<<<<<</)
   // Left-over markers are never accepted

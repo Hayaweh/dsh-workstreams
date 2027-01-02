@@ -31,7 +31,7 @@ The excerpts for planners and the chat with the lead read your project folder as
 ## Conflicts
 
 - **In notes and documents,** additions from both sides are joined by themselves.
-- **In code,** a session that knows both goals combines them, and the reviews run again.
+- **In code,** a session that knows both goals combines them, and the reviews run again. You choose its model under **Settings → Models → Integrator**.
 - **If the goals contradict each other,** you are asked.
 
 ## Syncing

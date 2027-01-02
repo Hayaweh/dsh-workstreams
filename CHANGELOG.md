@@ -4,6 +4,10 @@ What each version brings, newest first. Workstreams shows these points after an 
 
 ## 0.25.5 - 2027-01-02
 
+### New
+
+- **Settings → Models → Integrator:** choose the model and effort for combining work that changed the same lines. Before, it was always the one of the role that built last, and nothing said so. That one now takes over when your choice has no quota left.
+
 ### Fixed
 
 - **Check what … needs** now shows everything the session found. Before, tools that Workstreams does not know, such as an SDK or a compiler, were left out without a word. They stand under **Also needed** with the reason and stop nothing, because Workstreams cannot check or install them. Run the check once more for projects you checked before.

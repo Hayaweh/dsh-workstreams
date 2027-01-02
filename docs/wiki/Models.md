@@ -4,6 +4,7 @@ Under **Settings → Models**:
 
 - **Providers:** Workstreams uses only those that are on.
 - **Default planner** and **Default plan reviewer:** the model that plans, and the one that checks plans. You can choose others for a single plan.
+- **Integrator:** the model that combines work that changed the same lines. Without a choice it is the one that did the work.
 - **Models without quota data:** off at first when you have a [quota source](Quota.md#quota-source), so that no work goes to a provider that bills per use.
 
 - **What models may do:** what each model can do, and whether you want it ([more](#what-models-may-do)).

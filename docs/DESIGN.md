@@ -119,7 +119,7 @@ A prompt asked the one who builds to go through what counts as done, and that al
 - When something is merged into the project, the other branches are compared again.
 - Documents (Markdown, reStructuredText, AsciiDoc) are combined first, without a session (`blend.js`): lines that both sides added are both kept, what is merged already first, and changes to different sentences or table cells are joined. If both sides changed the same sentence, the conflict stays. Code is never combined this way.
 - If only documents are left in conflict, a session resolves them, but the work is not reviewed again.
-- Any other conflict is resolved by a session that knows both goals, then the reviews run again. The owner is asked if the goals contradict each other.
+- Any other conflict is resolved by a session that knows both goals, then the reviews run again. The owner is asked if the goals contradict each other. Its model is the owner's choice (`db.merger`), or else the one that did the work.
 - A clean merge does not prove that the result works.
 
 ## Sessions and quota

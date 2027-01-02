@@ -617,7 +617,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
   // Who still works with a model: roles, steps that are not finished, and the owner's defaults for plans.
   function usedBy(s){
     const has=x=>sameModel(x?.selection,s)||!!x?.fallbacks?.some(y=>sameModel(y,s))
-    return {roles:new Set([...db.presets.flatMap(t=>t.roles),...(db.roles||[])].filter(has).map(x=>x.role)).size,steps:all().filter(({o})=>o.state!=='accepted').flatMap(({o})=>o.items.slice(Math.max(0,o.index))).filter(has).length,plans:[db.planner,db.checker].some(x=>sameModel(x,s))}
+    return {roles:new Set([...db.presets.flatMap(t=>t.roles),...(db.roles||[])].filter(has).map(x=>x.role)).size,steps:all().filter(({o})=>o.state!=='accepted').flatMap(({o})=>o.items.slice(Math.max(0,o.index))).filter(has).length,plans:[db.planner,db.checker,db.merger].some(x=>sameModel(x,s))}
   }
   // Every model of the providers that are on, with what it can do and what the owner switched off. can: null means that nobody knows.
   async function able(){
@@ -791,7 +791,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       check(a.planRounds===undefined||Number.isInteger(a.planRounds)&&a.planRounds>=0&&a.planRounds<=10,'Choose 0–10 extra rounds')
     check(a.fresh===undefined||Number.isInteger(a.fresh)&&a.fresh>=0&&a.fresh<=100,'Choose 0–100 rounds')
       // The models that new plans start with. null: none chosen.
-      const first={};for(const k of ['planner','checker'])if(a[k]!==undefined)first[k]=a[k]&&named(a[k])
+      const first={};for(const k of ['planner','checker','merger'])if(a[k]!==undefined)first[k]=a[k]&&named(a[k])
       if(a.pacing!==undefined){
         const x=a.pacing??{},whole=(n,from,to)=>n===undefined||Number.isInteger(n)&&n>=from&&n<=to;check(typeof x.account==='string'&&/^[\w.:-]{1,120}$/.test(x.account),'Choose a subscription')
         check(x.mode===undefined||['off','steady','budget'].includes(x.mode),'Choose off, continuous or a budget');check(whole(x.keep,0,90),'Choose a target of 0–90%');check(whole(x.last,0,72),'Choose 0–72 hours')
@@ -1521,9 +1521,11 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     // The model that did the work also combines it. Files such as 3D models cannot be merged as text, so prefer another role.
     const editors=team.filter(x=>!judging(x)),by=editors.filter(x=>!special(x,db.jobs)).at(-1)??editors.at(-1)
     if(o.unchecked||!clash||clash.files.length>100)return false
+    // The owner can name a model for all merges. If it has no quota, the one that did the work takes its place.
+    const own=db.merger,spares=by&&own?[by.selection,...(by.fallbacks??[])].filter(x=>!sameModel(x,own)).slice(0,3):by?.fallbacks
     // The same conflict again and again needs the owner, but notes are free.
     only||=!by||o.items.filter(x=>x.merge?.auto).length>=5;if(only&&!clash.files.every(isDoc))return false
-    try{const how=await integrate(p,o,other,by?.selection,clash,team.findLast(x=>kindOf(x)==='check')??team.findLast(isQA)??true,by?.fallbacks,only);return how===undefined?true:how}
+    try{const how=await integrate(p,o,other,own??by?.selection,clash,team.findLast(x=>kindOf(x)==='check')??team.findLast(isQA)??true,spares?.length?spares:undefined,only);return how===undefined?true:how}
     catch(e){if(closed)throw e;return false}
   }
   // Finished work that waits for the owner: keep it mergeable when the project moves on.

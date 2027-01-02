@@ -1840,7 +1840,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
   }
   function Objective({o,act,models,presets,p,projects,rounds,most,combine,show,prompts=[]}){
     const asks=o.asks,asked=asks&&o.runs.find(r=>r.sid===asks.sid)
-    const vets=o.vet?.phase==='check',next=vets?'the plan reviewer':o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?firstPlanner(p,projects):vets?o.checker:o.index<0?o.planner:spareOf(models,o.items[o.index]),at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false),[vetted,pickVetter]=K('checker '+o.id),vetter=vetted!==undefined?vetted:o.checker!==undefined?o.checker:firstOnes.checker??(o.milestone&&p.checker||null)
+    const vets=o.vet?.phase==='check',next=vets?'the plan reviewer':o.items[o.index]?.role??(o.index<0?'the planner':'the next step'),at=`models ${o.id} ${o.runs.length} `,[choice,choose]=remembered(models,o.state==='backlog'?firstPlanner(p,projects):vets?o.checker:o.index<0?o.planner:spareOf(models,o.items[o.index]),at+'next'),[remove,confirmRemoval]=S(false),[fixer,pickFixer]=remembered(models,firstOnes.merger??latest([o],r=>r.index>=0&&r.access?.sandbox!=='read-only'),at+'fixer'),[drop,confirmDrop]=S(false),[vetted,pickVetter]=K('checker '+o.id),vetter=vetted!==undefined?vetted:o.checker!==undefined?o.checker:firstOnes.checker??(o.milestone&&p.checker||null)
     const clash=(o.clash||[]).filter(c=>(c.id??null)===(o.parent??null)),merging=o.items[o.index]?.merge
     const done=Math.max(0,o.index),up=o.parent&&p.objectives.find(x=>x.id===o.parent),running=o.milestone&&o.index>=0,resting=running&&!o.items[o.index]
     const rival=up?named(up):'the current project version',asking=['verification','accepted'].includes(o.state)&&!o.merged&&o.tree?.head&&o.scripts
@@ -2265,14 +2265,15 @@ const Waits=({p,ids,set,skip=new Set()})=>{
         h('p',null,'Pacing: running steps are never stopped for it. When there is room again, the work that began first goes on first, and nothing overtakes it. Only a step that costs more than a whole budget is passed by the others. Costs come from your own finished steps, so one step can cost more than expected; that comes off the next budget. A budget that is not used up is not saved for later, but an automatic one is worked out again from what is left.'))))
   }
   // What the form for a new plan starts with. Plans that start by themselves use it as well.
-  const Defaults=({db,models,run})=>themed('Planning',
+  const Defaults=({db,models,run})=>themed('Planning and merging',
     setting('Default planner',anyPicker(models,db.planner,planner=>run('settings',{planner}),'The one used last','Default planner'),'Makes the plan of each new objective or milestone, also when the backlog starts by itself. You can choose another one for each plan.',undefined,true),
-    setting('Default plan reviewer',anyPicker(models,db.checker,checker=>run('settings',{checker}),'No default','Default plan reviewer'),'Checks each new plan before you get it. '+(db.checker?'To leave the check out for one plan, choose None there.':'Without a default, an objective starts without one, and a milestone with the one you chose last in that project.'),undefined,true))
+    setting('Default plan reviewer',anyPicker(models,db.checker,checker=>run('settings',{checker}),'No default','Default plan reviewer'),'Checks each new plan before you get it. '+(db.checker?'To leave the check out for one plan, choose None there.':'Without a default, an objective starts without one, and a milestone with the one you chose last in that project.'),undefined,true),
+    setting('Integrator',anyPicker(models,db.merger,merger=>run('settings',{merger}),'The one that did the work','Integrator'),'Combines work that changed the same lines. '+(db.merger?'If it has no quota left, the model that did the work takes over.':'Without a choice here, it gets the model and effort of the role that built last.'),undefined,true))
   // What each model can do and may do here. A dash: it cannot, so there is nothing to switch.
   function Abilities({s,run}){
     const [open,show]=S([]),short=n=>n>=1e6?+(n/1e6).toFixed(1)+'M':Math.round(n/1000)+'k'
     const cell=(p,m,kind,can,name)=>h('td',{key:kind},can===false?h('span',{title:'This model cannot do it'},'–'):h('input',{type:'checkbox','aria-label':name+': '+m.model+' ('+p+')',checked:m.on[kind],onChange:e=>run('settings',{able:{provider:p,model:m.model,kind,on:e.target.checked}})}))
-    const still=u=>[u.roles&&many(u.roles,'role'),u.steps&&many(u.steps,'open step'),u.plans&&'your planning defaults'].filter(Boolean).join(', ').replace(/, ([^,]*)$/,' and $1')
+    const still=u=>[u.roles&&many(u.roles,'role'),u.steps&&many(u.steps,'open step'),u.plans&&'your default models'].filter(Boolean).join(', ').replace(/, ([^,]*)$/,' and $1')
     return h('div',{className:'ables'},h('table',null,h('thead',null,h('tr',null,...['Model','Use it','Pictures','Sound','Context'].map(x=>h('th',{key:x,scope:'col'},x)))),
       ...s.able.map(({provider:p,models:list})=>{const used=list.filter(m=>m.used),all=open.includes(p),shown=all?[...used,...list.filter(m=>!m.used)]:used,rest=list.length-used.length
         return h('tbody',{key:p},h('tr',{key:'who',className:'who'},h('th',{colSpan:5,scope:'rowgroup'},h('div',{className:'whoRow'},h('span',null,p),!used.length&&!all&&h('small',null,'None is used in your teams'),rest>0&&btn(all?'Show only used ones':'Show all '+list.length,()=>show(all?open.filter(x=>x!==p):[...open,p]))))),
@@ -2852,7 +2853,7 @@ const Waits=({p,ids,set,skip=new Set()})=>{
     const [seat1,change]=K('tab',''),front=pageNow(db.front)||'board',tab=pageNow(seat1)||front,[target,point]=K('objective','')
     const [adding,add]=K('adding',false),[acro,setAcro]=K('new acronym',''),[moved,setTour]=S(null)
     // Offered by itself on an empty board. step -1: ended, so only the button brings it back.
-    firstOnes={planner:db.planner,checker:db.checker};downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[]]);timeKey=JSON.stringify([downs,naps.map(x=>x.to>Date.now()-1000?[x.from]:[x.from,x.to])]);prompted=db.prompts||[]
+    firstOnes={planner:db.planner,checker:db.checker,merger:db.merger};downs=db.off||[];naps=joined([...db.rests||[],...db.rest?[{from:db.rest.at,to:Date.now()}]:[]]);timeKey=JSON.stringify([downs,naps.map(x=>x.to>Date.now()-1000?[x.from]:[x.from,x.to])]);prompted=db.prompts||[]
     under=new Map();for(const x of db.projects)for(const m of x.objectives)if(m.milestone&&m.aside&&m.state==='paused')for(const o of parts(x,m))under.set(o.id,m)
     const loaded=db.rev>=0,tour=moved??db.tour,touring=tour?.step>=0?tour:!tour&&loaded&&!db.projects.length?{step:0,base:{at:0,projects:0}}:null
     const go=n=>{
