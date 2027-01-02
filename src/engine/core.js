@@ -1965,11 +1965,13 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
   }
   // Work that could not be fetched from another computer. After a restart it is tried once more by itself: the reason may be gone.
   // fetching: still on its way. tick() looks again, so that nobody has to wait for it.
-  const refetched=new Set(),fetching=new Set()
+  // unfetched: why it failed for the last time, for finish() right after that.
+  const refetched=new Set(),fetching=new Set(),unfetched=new Map()
   async function finish(p,o,r,looks=3){
     let lost
     try{
       if(r.host&&!r.home){
+        const no=unfetched.get(r.sid);unfetched.delete(r.sid);if(no)throw new RangeError(no)
         // A moment, because it is often here at once.
         let b;for(let i=0;!(b=hosts.bring(r.host,p,o,r))&&i<looks;i++)await new Promise(go=>setTimeout(go,500))
         if(!b){
@@ -2223,7 +2225,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     // Work from another computer comes home first. Until then the step is not over.
     if(r.host&&!r.home&&whole&&o.state!=='stopping'){
       const b=hosts.bring(r.host,p,o,r);if(!b||b.lost)return
-      if(b.state==='home')r.home=true;else if((r.astray=(r.astray||0)+1)<4)return
+      if(b.state==='home')r.home=true;else if((r.astray=(r.astray||0)+1)<4)return;else unfetched.set(r.sid,b.why)
     }
     if(r.said){reply=joined(r.said,reply,r.held);delete r.said;delete r.held}
     if(r.host||r.copy)reply=renamed(reply,r.cwd,o.tree.cwd)

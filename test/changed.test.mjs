@@ -4,7 +4,7 @@ import {changes,writer} from '../src/changed.js'
 // The save and the page share one text per objective.
 const o=(id,more={})=>({id,goal:'Goal "'+id+'"\n\u2028 åäö',runs:[{sid:'s'+id,reply:'x'.repeat(50)}],...more}),db={rev:1,projects:[{id:'p',objectives:[o('a'),o('b')],name:'After'},{id:'q',objectives:[]}],limit:4,gone:undefined}
 const w=writer();assert.equal(w.of(db.projects[0].objectives[0]),undefined)
-assert.deepEqual(JSON.parse(w.all(db)),JSON.parse(JSON.stringify(db)));assert.match(w.all(db),/^\{"rev":1/,'rev stays in front');assert.deepEqual(JSON.parse(w.all({rev:1,projects:[]})),{rev:1,projects:[]})
+assert.equal(w.all(db),JSON.stringify(db));assert.equal(w.all(db),JSON.stringify(db),'and again');assert.equal(w.all({rev:1,projects:[]}),'{"rev":1,"projects":[]}')
 const [a,b]=db.projects[0].objectives;assert.equal(w.of(a),JSON.stringify(a))
 console.log('PASS a board is saved whole')
 

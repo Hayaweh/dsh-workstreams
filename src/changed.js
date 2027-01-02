@@ -1,13 +1,15 @@
 import {randomUUID} from 'node:crypto'
 
 const alive=o=>!!o.live||!!o.twins?.some(t=>t.live)||!!o.side?.live
-/** The board as JSON, put together from one text per objective. The page needs the same texts a moment later, so they are kept. */
+/** The board as JSON, letter for letter what JSON.stringify gives, but put together from one text per objective. The page needs the
+ *  same texts a moment later, so they are kept. */
 export function writer(){
   const texts=new WeakMap(),list=(x,f)=>'['+x.map(f).join()+']'
+  const whole=(x,key,f)=>'{'+Object.keys(x).flatMap(k=>{const v=k===key?f(x[k]):JSON.stringify(x[k]);return v===undefined?[]:[JSON.stringify(k)+':'+v]}).join()+'}'
   // The same string again when nothing changed, so that it is in memory once and quick to compare.
   const one=o=>{const now=JSON.stringify(o),old=texts.get(o);if(old===now)return old;texts.set(o,now);return now}
   return {
-    all:({projects,...top})=>JSON.stringify(top).slice(0,-1)+',"projects":'+list(projects,({objectives,...p})=>JSON.stringify(p).slice(0,-1)+',"objectives":'+list(objectives,one)+'}')+'}',
+    all:db=>whole(db,'projects',x=>list(x,p=>whole(p,'objectives',y=>list(y,one)))),
     /** An objective as it was saved last, or nothing before the first time. */
     of:o=>texts.get(o)
   }
