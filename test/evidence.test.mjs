@@ -15,6 +15,7 @@ const F='```',block=(v,kind='review')=>`${F}${kind}\n${typeof v==='string'?v:JSO
 const good={commit:'ABCDEF1234',tests:[{name:'unit',result:'passed',detail:42},{name:'smoke',result:'FAILED'},{name:'ui',result:'n/a'}],findings:[{severity:'Critical',title:'Wheel is square',where:'wheel.js:4',detail:'x'},{severity:'major',title:'b'},{title:'c'},'junk']}
 const v=evidence('Looked at it.\n'+block(good)+'\nCHANGES_NEEDED')
 assert.equal(v.commit,'abcdef1234');assert.deepEqual(v.tests.map(x=>x.result),['pass','fail','skipped']);assert.equal(v.tests[0].detail,'42');assert.deepEqual(v.findings.map(x=>x.severity),['must','should','idea'])
+assert.deepEqual(evidence(block({...good,findings:['bug','Requirement','unclear plan','missing test','taste',undefined].map(reason=>({title:'x',reason}))})).findings.map(x=>x.reason),['bug','requirement','plan','proof',undefined,undefined])
 assert.equal(prose('Looked at it.\n'+block(good)+'\nCHANGES_NEEDED'),'Looked at it.\nCHANGES_NEEDED')
 assert.ok(evidence('```json\n{"commit":"abcdef1","tests":[],"findings":[]}\n```\nWORK_DONE'),'json with the same fields counts');assert.equal(evidence('```json\n{"findings":[]}\n```'),undefined,'other json does not')
 for(const x of ['plain\nWORK_DONE',block('{oops')+'\nWORK_DONE',block([1]),block('null')]){assert.equal(evidence(x),undefined);assert.equal(prose(x),x)}

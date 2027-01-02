@@ -77,7 +77,7 @@ A provider with `tools` that has no models in DSH is a subscription for tools, s
 - Before a session of Workstreams calls such a tool, `src/quota/paid.js` checks what is left above **Always keep free** and, with **Continuous**, above an even line to the reset. What calls since the last reading took is estimated from the last 20.
 - Without room, or without a fresh reading, the call waits for the owner (`spend` in `src/engine/asks.js`). DSH's own request for permission is not used, because it refuses by itself in sessions with full access.
 - Tools whose names say that they only look something up (`get_…`, `…_status`, `balance`) are free.
-- For `higgsfield`, `known` in `src/quota/paid.js` lists what spends credits, and what always asks because it runs until it is stopped. `pays` names the tools that could charge a payment method. They are refused in every session, before anything else is looked at. A new tool there counts as free unless its name has a verb such as `generate`.
+- For `higgsfield`, `known` in `src/quota/paid.js` lists what spends credits, and what always asks because it runs until it is stopped. A call that the owner allowed is in the `WeakSet` `globalThis[Symbol.for('dsh-workstreams.granted')]`, so that another plugin need not ask again. `pays` names the tools that could charge a payment method. They are refused in every session, before anything else is looked at. A new tool there counts as free unless its name has a verb such as `generate`.
 - For `higgsfield`, commands of its program that generate something count as well. A script that starts the program is not recognised.
 
 ### Without a quota source
@@ -368,11 +368,12 @@ Reviewers end their report with this block and then a last line with `WORK_DONE`
 ```review
 {"commit":"1a2b3c4d5e6f",
  "tests":[{"name":"npm test","result":"pass","detail":"212 passed"}],
- "findings":[{"severity":"must","title":"Search fails on an empty page","why":"The page is blank for new users","where":"search.js:42, list.js:9","detail":"…"}]}
+ "findings":[{"severity":"must","reason":"bug","title":"Search fails on an empty page","why":"The page is blank for new users","where":"search.js:42, list.js:9","detail":"…"}]}
 ```
 ````
 
 - `result`: `pass`, `fail` or `skipped`. `severity`: `must`, `should` or `idea`.
+- `reason`: `bug`, `requirement`, `plan` or `proof` (a missing test or document). Optional. The answer of `efficiency` counts those of the `must` findings of the last 7 days in `causes`.
 - A `must` finding sends the work back, even if the last line says `WORK_DONE`.
 - The page warns when the named commit is not the one the session had in front of it.
 - A report without the block is still accepted.

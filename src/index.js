@@ -55,6 +55,8 @@ async function pickFolder(){
   return stdout
 }
 
+// Calls the owner allowed on the board. Another plugin that asks for the same can look here, so that he is not asked twice.
+const granted=globalThis[Symbol.for('dsh-workstreams.granted')]??=new WeakSet()
 export const inject=['agents','sessionController','tools','webServer','llm','permissionPresets','sandboxPolicy','workspaceRegistry','workingDirectory','systemPrompt']
 // Settings for this computer that are not on the page: {"worktrees":"D:\\Worktrees","sharedFolders":["name"]}.
 function machine(ctx,dir){
@@ -118,7 +120,7 @@ export function apply(ctx){
       const sid=payer(exec.agent?.session),x=sid&&await app.charge(exec,!!far.live(sid))
       if(x){
         if(!await prompts.spend(sid,exec,x))return {kind:'deny',reason:`The owner did not allow this use of ${x.plan}. ${x.why} Nothing was spent. Do not get the same in another way. Go on without it, or say in your report what is missing.`}
-        x.note()
+        x.note();granted.add(exec)
       }
       return next()
     })

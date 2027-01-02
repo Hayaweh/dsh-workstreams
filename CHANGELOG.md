@@ -2,6 +2,16 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.28.0 - 2027-01-02
+
+### New
+
+- **Why work comes back.** Reviewers name one reason for each finding: a bug, a missed requirement, an unclear plan, or a missing test or document. You see it on the finding. **Costs → Efficiency** counts the reasons of the last 7 days, so that you know what to improve.
+
+### Fixed
+
+- **A session could rent a graphics card on Higgsfield without asking you.** One tool that makes pictures and videos rents a card by itself when none is running, and counted like any other picture. It now asks each time, like the other tools that rent.
+
 ## 0.27.0 - 2027-01-02
 
 ### New

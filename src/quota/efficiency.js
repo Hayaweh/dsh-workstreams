@@ -37,7 +37,7 @@ export function efficiency(usage,board,{by='day',project,model,now=Date.now()}={
     const back=o.runs.findIndex(r=>r.returned),since=back<0?Infinity:o.runs[back].endedAt??o.runs[back].at,x={id:o.id,project:p.id,at:o.acceptedAt,first:0,merge:0,rework:0,fix:0,check:0,other:0,steps:0,began:o.runs[0]?.at},sessions=(helpers.get(o.id)??[]).map(s=>[s,s.created>=since?'other':'first',s.created,'help']);let complete=true
     o.runs.forEach((r,i)=>{
       // Only a review of work. A plan review has no version in front of it.
-      if(r.target&&r.endedAt&&(r.passed||r.returned)){reviews.push({at:r.endedAt,began:o.runs.slice(0,i).findLast(x=>!x.target)?.at??r.at,returned:!!r.returned});const c=judge(r.endedAt);if(c)c[r.returned?'returned':'passed']++}
+      if(r.target&&r.endedAt&&(r.passed||r.returned)){reviews.push({at:r.endedAt,began:o.runs.slice(0,i).findLast(x=>!x.target)?.at??r.at,returned:!!r.returned,why:r.returned?(r.review?.findings??[]).filter(f=>f.severity==='must'&&!f.earlier).map(f=>f.reason):[]});const c=judge(r.endedAt);if(c)c[r.returned?'returned':'passed']++}
       // A check that was planned from the start and comes after the first return is no rework. Nor are a merge and the checks that follow
       // only because of it: nobody did anything wrong there.
       const list=files.get(r.sid),item=o.items[r.index],again=back>=0&&i>back&&!(item&&!item.round&&!item.advice),part=item?.merge||item?.recheck?'merge':!again?'first':item?.advice?'other':r.target||kindOf(o,r)==='review'?'check':'fix';if(!list)complete=false;else for(const s of list)sessions.push([s,part,s.created??r.at,r.role])
@@ -60,6 +60,8 @@ export function efficiency(usage,board,{by='day',project,model,now=Date.now()}={
     const [input,output,read,write]=x.row;c.steps+=x.n;c.context+=input+read+write;c.carried+=x.part(0,0,read,0);c.written+=x.part(input,0,0,write);c.output+=x.part(0,output,0,0)
   }
   done.sort((a,b)=>a.at-b.at)
+  // What sent work back, each finding once. Reports from before 0.28.0 name no reason.
+  const lastReviews=reviews.filter(x=>x.at>=week),causes={};for(const k of lastReviews.flatMap(x=>x.why))if(k)causes[k]=(causes[k]||0)+1
   const daily=own.filter(x=>x.unit==='day'),about=(used,ended,judged)=>{const again=sum(ended,'rework'),spent=sum(ended.map(x=>({v:whole(x)})),'v')
     return {steps:sum(used,'n'),cost:sum(used,'cost'),objectives:ended.length,median:median(ended.map(whole)),length:median(ended.map(x=>x.steps)),...(spent?{rework:again/spent,redo:Object.fromEntries(redo.map(k=>[k,sum(ended,k)/spent]))}:{}),reviews:judged.length,returned:judged.filter(x=>x.returned).length}
   }
@@ -89,6 +91,6 @@ export function efficiency(usage,board,{by='day',project,model,now=Date.now()}={
     const seen=({used,...x})=>x;return {id,at,text,...(hope?{hope}:{}),before:seen(before),after:seen(after),...(start<i?{first:start+1}:{}),...(next?{next:i+2}:{}),...(ok(before)&&ok(after)?compare(before,after):{})}
   })
   const cut=(list,used)=>{const i=list.findIndex(used);return i<0?[]:list.slice(Math.min(i,list.length-7))},shown=cut(points,x=>x.steps),costs=done.map(whole)
-  return {by,model:of,enough,points:shown,quality:cut(quality,x=>x.passed||x.returned||x.finished),recent:about(daily.filter(x=>x.t>=week),done.filter(x=>x.at>=week),reviews.filter(x=>x.at>=week)),objectives:done.map((x,i)=>({...x,median:median(costs.slice(Math.max(0,i-8),i+1))})).slice(-60),finished:done.length,partial,tweaks,
+  return {by,model:of,enough,points:shown,quality:cut(quality,x=>x.passed||x.returned||x.finished),recent:about(daily.filter(x=>x.t>=week),done.filter(x=>x.at>=week),lastReviews),...(Object.keys(causes).length?{causes}:{}),objectives:done.map((x,i)=>({...x,median:median(costs.slice(Math.max(0,i-8),i+1))})).slice(-60),finished:done.length,partial,tweaks,
     versions:(board.versions??[]).filter(x=>x.at>=(shown[0]?.at??Infinity)),models:[...models].sort((a,b)=>b[1]-a[1]).map(x=>x[0])}
 }

@@ -4,11 +4,11 @@ const hour=3600000
 
 // Tools that belong to such a subscription, and commands that spend it. A quota source can name more, see docs/INTERFACES.md.
 // spends: what costs credits there, from its list of 308 tools on 1 January 2027. Of the others, only a name with one of the verbs does.
-// always: asked however much is left.
+// always: asked however much is left. A function looks at what the tool is called with.
 const rent='This rents a computer, which takes credits every second until it is stopped.'
 const known={higgsfield:{plan:'Higgsfield',tools:['mcp__higgsfield__'],verbs:/(?:^|_)(?:generate|upscale|train|animate|invoke|execute)(?:_|$)/,
   spends:new Set('build_ai_influencer,canvas_run,create_voice_from_confirmed_audio,edit_image_objects,marketing_studio_v2_create,motion_control,outpaint_image,reframe,remove_background,separate_stems,video_analysis_create,virality_predictor,voice_change'.split(',')),
-  always:{gpu_rent:rent,gpu_job_start:rent},
+  always:{gpu_rent:rent,gpu_job_start:rent,gpu_generate:a=>a?.session_id?undefined:'If no rented computer with this model is running, this rents one, which takes credits every second until it is stopped.'},
   command:/(?:^|[\s"'\\/&|;(=])(?:higgsfield|higgs|hf)(?:\.(?:exe|cmd|ps1))?["']?\s+(?:generate\s+(?:create|workflow)|product-photoshoot\s+create|marketplace-cards\s+create|marketing-studio\s+dtc-ads\s+(?:create|generate)|soul-id\s+create)\b(?![^|;&\n]*\s--?h(?:elp)?\b)/i}}
 
 // Looking something up, asking for a price, or waiting for a result costs nothing. Anything else may. A tool tells this only by its name.
@@ -24,6 +24,7 @@ export function pays(name,args){
   const x=flat(/^mcp__.+?__(.+)$/.exec(String(name??''))?.[1])
   return !!x&&x!=='cancel_trial_auto_renewal'&&(money.test(x)||doors.has(x)||x==='apps_invoke'&&money.test(flat(args?.action)))
 }
+const must=(id,name,a)=>{const x=known[id]?.always?.[name];return typeof x==='function'?x(a):x}
 /** Whether a call of a tool costs nothing. id: whose tool it is. a: what it is called with. */
 function costless(id,name,a={}){
   // Asking for the price of something, or trying what would happen
@@ -67,7 +68,7 @@ export function purse({read,db,commit,floor,pace,clock=Date.now}){
   /** The subscription that a call spends, if any: {id,always}. */
   function which({name='',arguments:a}){
     // The owner names the server, so it can have capitals.
-    for(const [id,{tools}] of names)for(const t of tools)if(name.toLowerCase().startsWith(t.toLowerCase())){const x=name.slice(t.length);return costless(id,x,a)?undefined:{id,always:known[id]?.always?.[x]}}
+    for(const [id,{tools}] of names)for(const t of tools)if(name.toLowerCase().startsWith(t.toLowerCase())){const x=name.slice(t.length);return costless(id,x,a)?undefined:{id,always:must(id,x,a)}}
     if(/^(pwsh|powershell|bash|sh)$/i.test(name)&&typeof a?.command==='string')for(const [id,x] of Object.entries(known))if(x.command.test(a.command))return {id}
   }
   const round=n=>+n.toFixed(1)

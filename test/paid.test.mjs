@@ -64,6 +64,10 @@ function setup(plans,pacing){
   // Rented computers, also with a full quota or when nobody reported it
   for(const y of [setup([reading(99)]),setup([])]){(await y.purse.charge(tool('gpu_rent'))).note();assert.ok(!y.db.uses?.higgsfield?.length,'says nothing about what a picture takes')}
 }
+// Something that rents by itself asks as well, unless it names a rented computer that runs
+{
+  const x=setup([reading(99)]);assert.match((await x.purse.charge(tool('gpu_generate',{model_id:'m'}))).why,/this rents one/);assert.equal(await x.purse.charge(tool('gpu_generate',{model_id:'m',session_id:'s'})),undefined)
+}
 // Real money: never, whatever is left and whoever asks
 {
   for(const t of ['confirm_billing_purchase','renew_trial_auto_renewal','show_plans_and_credits','use_higgsfield','get_account_overview','schedule_trial_downgrade','meta_ads_write'])assert.equal(pays('mcp__Higgsfield__'+t),true,t)

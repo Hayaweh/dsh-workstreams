@@ -24,6 +24,15 @@ Did a change make the work cheaper? **Costs → Efficiency** shows it.
 | **Checking again** | Reviews and tests of the fixes | Fewer rounds, or a smaller team |
 | **Other rework** | Advice after several rounds, and helper sessions | |
 
+**Why work came back** counts the reasons that reviewers gave in the last 7 days:
+
+| Reason | What may help |
+|---|---|
+| **Bug** | More effort for the role that builds |
+| **Missed requirement** | A list of what counts as done, with a check for each point |
+| **Unclear plan** | A clearer goal, or a plan review |
+| **Missing test or doc** | Name tests and documents in the list of what counts as done |
+
 **Merging** is no rework: it combines the objective with other finished work and checks the result. Steps that were planned from the start are no rework either.
 
 ## Ideas

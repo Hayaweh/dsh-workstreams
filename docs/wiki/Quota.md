@@ -35,7 +35,7 @@ Some subscriptions are not for models. Sessions spend them through tools, for ex
 - **Enough left:** sessions may use it without asking.
 - **Below "Always keep free", or ahead of an even pace:** the call waits and you are asked, on the board and in Discord. Allow it once, or not. If you refuse, the session goes on without it and is told not to get it another way.
 - **No fresh reading:** you are asked each time.
-- **Renting a graphics card:** always asks, however much is left.
+- **Renting a graphics card:** always asks, however much is left. This includes a tool that makes a picture and rents a card for it.
 - **Real money:** tools that buy, subscribe, renew or lead to a checkout are always refused, in every session and for every MCP server. There is no setting for it, and nobody can approve it. What Higgsfield itself charges, such as its auto-refill, is set on its website.
 - Looking up prices, results and what is left never asks.
 

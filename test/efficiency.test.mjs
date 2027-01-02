@@ -25,6 +25,8 @@ g.objectives.push(done('a',now-2*D,[run('a1',now-3*D),run('a2',now-3*D+2*H,{targ
 {const e=eff(),[x]=e.objectives;near(x.first,17);near(x.rework,5);assert.equal(x.steps,22);near(e.recent.cost,22);near(e.recent.rework,5/22);assert.equal(e.points.length,7,'a week at least');assert.equal(e.quality.at(-3).finished,1)}
 // A plan review is no review of work. A milestone, unfinished work and one with lost logs are no finished objectives. The last is counted
 g.objectives.push(done('m',now-D,[run('m1',now-D)],{milestone:true}),{...done('w',undefined,[run('w1',now-D,{passed:true}),run('w2',now-D,{target:'y',passed:true})]),state:'running'},done('lost',now-D,[run('gone',now-D)]));for(const x of ['m1','w1','w2'])spend(x,now-D,1,1)
+// Why work came back: every must once, and nothing for reports that name no reason
+{const r=g.objectives[0].runs[1];assert.equal(eff().causes,undefined);r.review={findings:[{severity:'must',reason:'bug'},{severity:'must',reason:'bug'},{severity:'must',reason:'plan',earlier:1},{severity:'should',reason:'proof'},{severity:'must',reason:'requirement'},{severity:'must'}]};assert.deepEqual(eff().causes,{bug:2,requirement:1});delete r.review}
 {const e=eff();assert.equal(e.finished,1);assert.equal(e.partial,1);assert.deepEqual([e.recent.reviews,e.recent.returned],[2,1])}
 // One model at a time, the one with the most steps lately, and one project
 spend('n1',now-10*D,900,1,{model:'openai/n'});o.objectives.push(done('n',now-9*D,[run('n1',now-10*D)]))
@@ -106,6 +108,8 @@ board.tweaks=[{id:'r',at:at-3*H,text:'Zero'},{id:'s',at:at-2*H,text:'First'},{id
   for(const x of [{objectives:4},{hours:60},{length:undefined}]){const c=say({length:90,...x});assert.match(c.out,/30% cheaper per step.*shows when enough are finished/);assert.deepEqual([c.count.good,c.count.mixed],[undefined,undefined])}
   const d=say({cost:2700,length:30});assert.match(d.out,/50% more expensive per step.*But objectives take 50% fewer steps/);assert.deepEqual([d.count.bad,d.count.mixed],[undefined,1]);assert.equal(say({cost:2700}).count.bad,1);assert.equal(say({cost:2700,length:undefined}).count.bad,1)
   assert.match(page({},{models:['anthropic/m','openai/n']}).out,/only for m\. To judge a move of roles to another model, choose All models/);assert.doesNotMatch(a.out,/To judge a move/)}
+// Why work came back, the most frequent first
+assert.match(page({},{causes:{plan:1,bug:3}}).out,/Why work came back, last 7 days +3 bugs +1 unclear plan /);assert.doesNotMatch(page({}).out,/Why work came back/)
 // A model that costs nothing
 {const e=eff();delete e.tweaks[0].chance;delete e.tweaks[0].same;assert.match(drawn(e).out,/This model has no price/)}
 // The model says for what it counts

@@ -44,6 +44,8 @@ Good for work with several parts that build on each other. For small work, the u
 | **Should** | A small fault. The work can pass with it. |
 | **Idea** | A suggestion |
 
+Each finding also has a reason: **Bug**, **Missed requirement**, **Unclear plan**, or **Missing test or doc**. [Costs → Efficiency](Costs.md#rework) counts them.
+
 ## Known gaps
 
 What a review lets pass is not lost. You get it as a list when the work is finished.
