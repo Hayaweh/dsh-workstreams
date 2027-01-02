@@ -15,7 +15,7 @@ const most=48*1024*1024,part=256*1024
  * one would get something wrong. Two that do not fit count as without contact: nothing starts and what runs waits. Only `hello`,
  * `about` and `update` pass then, so they must never change in a way that an older one cannot read.
  */
-export const speaks=11,hears=1
+export const speaks=12,hears=1
 export const fits=(x,y={speaks,hears})=>(x?.speaks??1)>=y.hears&&y.speaks>=(x?.hears??x?.speaks??1)
 /** For the test that watches what is said. */
 export const tap={}

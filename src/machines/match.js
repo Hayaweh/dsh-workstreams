@@ -5,13 +5,18 @@ import {lacks,words} from './facts.js'
 // or a tag of a computer such as "headset".
 const names={godot:'Godot',dotnet:'.NET',node:'Node',python:'Python',blender:'Blender','git-lfs':'Git LFS',git:'Git',go:'Go',cargo:'Rust',cmake:'CMake',ninja:'Ninja',java:'Java',ffmpeg:'FFmpeg',docker:'Docker',pnpm:'pnpm',yarn:'Yarn',bun:'Bun',deno:'Deno',ruby:'Ruby',php:'PHP',make:'Make',gcc:'GCC',clang:'Clang'}
 const other={'.net':'dotnet','.net sdk':'dotnet','dotnet sdk':'dotnet','node.js':'node',nodejs:'node',rust:'cargo',python3:'python','git lfs':'git-lfs',golang:'go'}
+// Tools that got a recipe, on top of those above: {tool: {name, names, systems}}. by: who says so. The main computer knows the recipes, and every computer
+// reads in its folder for tools what was made from one.
+const taught=new Map(),all=()=>[...taught.values()].flat(),ofTool=tool=>all().find(x=>x.tool===tool)
+export const teach=(by,list)=>{taught.set(by,list.map(({tool,name,names=[],systems=[]})=>({tool,name,names:names.map(n=>String(n).toLowerCase()),systems})))}
+const titled=tool=>Object.hasOwn(names,tool)?names[tool]:ofTool(tool)?.name??tool
 export function parts(need){
-  const [s,also]=String(need).trim().toLowerCase().replace(/\s+/g,' ').split(' +'),m=/^(.+?)(?: (=?)v?(\d+(?:\.\d+){0,3}))?( (?:\.net|mono|c#))?$/.exec(s),said=m?.[1]??s,tool=Object.hasOwn(other,said)?other[said]:said
-  return Object.hasOwn(names,tool)?{tool,...(m[3]?{version:m[3]}:{}),...(m[2]?{exact:true}:{}),...(m[2]&&also?{packs:Object.fromEntries(also.split(',').map(x=>x.split('==')))}:{}),...(tool==='godot'&&m[4]?{net:true}:{})}:{tool:''}
+  const [s,also]=String(need).trim().toLowerCase().replace(/\s+/g,' ').split(' +'),m=/^(.+?)(?: (=?)v?(\d+(?:\.\d+){0,3}))?( (?:\.net|mono|c#))?$/.exec(s),said=m?.[1]??s,tool=Object.hasOwn(other,said)?other[said]:Object.hasOwn(names,said)?said:all().find(x=>x.tool===said||x.names.includes(said))?.tool??said
+  return Object.hasOwn(names,tool)||ofTool(tool)?{tool,...(m[3]?{version:m[3]}:{}),...(m[2]?{exact:true}:{}),...(m[2]&&also?{packs:Object.fromEntries(also.split(',').map(x=>x.split('==')))}:{}),...(tool==='godot'&&m[4]?{net:true}:{})}:{tool:''}
 }
 /** The same need in the same words, however it was typed. */
 export function tidy(need){const x=parts(need);return x.tool?x.tool+(x.version?' '+x.version:'')+(x.net?' .net':''):words(need)[0]??''}
-export function label(need){const x=parts(need);return x.tool?names[x.tool]+(x.version?' '+x.version:'')+(x.net?' (.NET)':''):need.replace(/\bgb\b/,'GB').replace(/^./,c=>c.toUpperCase())}
+export function label(need){const x=parts(need);return x.tool?titled(x.tool)+(x.version?' '+x.version:'')+(x.net?' (.NET)':''):need.replace(/\bgb\b/,'GB').replace(/^./,c=>c.toUpperCase())}
 /** Godot changes a project when a newer version opens it, so there it has to be the same one. Elsewhere newer is fine within reason. */
 export function meets(tool,has,want){
   if(!want)return true;if(!has)return true
@@ -21,7 +26,7 @@ export function meets(tool,has,want){
 }
 const makes=['node','python','godot','dotnet','blender']
 /** Whether Workstreams can put this tool on a computer with that system by itself. */
-export const able=(need,sys=process.platform==='win32'?'windows':process.platform==='darwin'?'macos':'linux')=>{const {tool}=parts(need);return makes.includes(tool)&&!(tool==='python'&&sys!=='windows')&&!(['blender','godot'].includes(tool)&&sys==='macos')}
+export const able=(need,sys=process.platform==='win32'?'windows':process.platform==='darwin'?'macos':'linux')=>{const {tool}=parts(need);return !!ofTool(tool)?.systems.includes(sys)||makes.includes(tool)&&!(tool==='python'&&sys!=='windows')&&!(['blender','godot'].includes(tool)&&sys==='macos')}
 /** The Python packages that are kept the same too: what scripts import, and what it is called where it comes from. No other ones are ever fetched. */
 export const packages={numpy:'numpy',scipy:'scipy',pil:'pillow',cv2:'opencv-python',skimage:'scikit-image',sklearn:'scikit-learn',matplotlib:'matplotlib',pandas:'pandas',shapely:'shapely',pyproj:'pyproj',laspy:'laspy',trimesh:'trimesh',soundfile:'soundfile',sounddevice:'sounddevice',librosa:'librosa',imageio:'imageio',requests:'requests',yaml:'pyyaml',psutil:'psutil',networkx:'networkx',tqdm:'tqdm',pytest:'pytest',mutagen:'mutagen',fonttools:'fonttools',lxml:'lxml',openpyxl:'openpyxl'}
 /** The same needs, each in the version that all computers agreed on. kit: {need: version}. Such a one only counts from the folder for tools. */
@@ -91,6 +96,8 @@ export function surroundings(needs,tools,shy,kit){
     if(t.name==='godot'){if(shy||!process.env.GODOT)out.GODOT=t.at;continue}
     if(t.name==='blender'&&(shy||!process.env.BLENDER))out.BLENDER=t.at
     if(t.first||t.name==='git-lfs')continue
+    // One from a recipe says itself what belongs to it.
+    if(t.made){for(const x of t.path??[])if(!list.includes(x))list.push(x);Object.assign(out,t.env);continue}
     const dir=dirname(t.at);if(list.includes(dir))continue;list.push(dir)
     if(t.name==='python'&&process.platform==='win32')list.push(join(dir,'Scripts'))
     if(t.name==='dotnet'){out.DOTNET_ROOT=dir;out.DOTNET_CLI_TELEMETRY_OPTOUT='1';out.DOTNET_NOLOGO='1'}
@@ -99,7 +106,7 @@ export function surroundings(needs,tools,shy,kit){
 }
 /** The same for the session to read. */
 export function said(needs,tools,kit){
-  const list=used(needs,tools,kit).filter(x=>x.tool.at!=='git lfs').map(({need,tool:t})=>{const v=t.name==='dotnet'?label(need):names[t.name]+(t.version?' '+t.version:'')+(t.early?'-'+t.early:'')+(t.net?' (.NET)':'');return `${v}: ${t.at}`})
+  const list=used(needs,tools,kit).filter(x=>x.tool.at!=='git lfs').map(({need,tool:t})=>{const v=t.name==='dotnet'?label(need):titled(t.name)+(t.version?' '+t.version:'')+(t.early?'-'+t.early:'')+(t.net?' (.NET)':'');return `${v}: ${t.at}`})
   return list.length?`Tools for this project on this computer: ${[...new Set(list)].join('; ')}. Use these when a text names another path.\n`:''
 }
 /** The tools of a project that a session has in another version than all computers agreed on: [{want, has}]. */
@@ -107,7 +114,7 @@ export function strays(needs,tools,kit){
   const list=fixed(needs,kit),miss=new Set(pick(list,tools).missing);return needs.flatMap((n,i)=>miss.has(list[i])&&parts(list[i]).exact?[{want:label(list[i]),has:versionsOf(n,tools)[0]??''}]:[])
 }
 /** The folder that a tool of the folder for tools lies in. */
-export const folderOf=(t,f)=>{const root=(f?.toolsAt??'').replace(/\\/g,'/').toLowerCase()+'/',at=String(t?.at).replace(/\\/g,'/');return t?.own&&root.length>1&&at.toLowerCase().startsWith(root)?at.slice(root.length).split('/')[0]:undefined}
+export const folderOf=(t,f)=>{if(t?.folder)return t.folder;const root=(f?.toolsAt??'').replace(/\\/g,'/').toLowerCase()+'/',at=String(t?.at).replace(/\\/g,'/');return t?.own&&root.length>1&&at.toLowerCase().startsWith(root)?at.slice(root.length).split('/')[0]:undefined}
 const big=f=>(f.tools??[]).filter(t=>t.other).map(t=>`${t.name}${t.version?' '+t.version:''}: ${t.at}${t.about?` (${t.about})`:''}`)
 /** The one place for tools, for the session to read. f: the facts of its computer. plans: it plans or checks a plan, others: [{name,facts}] of the other
  *  computers. installs: its step is there to install something. */

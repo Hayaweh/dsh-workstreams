@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.26.0 - 2027-01-02
+
+### New
+
+- **Make any tool installable.** Under **Machines → Tools** you now see every tool your projects need, also those that Workstreams did not know. Select some and press **Make the selected tools installable**: one session looks up how they are installed and writes that down as a recipe. That uses quota once. After that, every computer installs, checks and updates the tool without any.
+- **You decide before anything runs.** You see where a tool comes from and the script it runs, if it needs one. Then it is tried in an empty folder, and only what works is used. When a try fails, the session corrects its recipe.
+- **Pinned or latest:** choose for each tool whether it stays at one version or follows the newest one.
+
 ## 0.25.6 - 2027-01-02
 
 ### New

@@ -2,6 +2,7 @@ import {chosen} from '../machines/screens.js'
 import {randomUUID as uid} from 'node:crypto'
 import {talk,enclosed,queued} from './talk.js'
 import {question as whatTools,answer as toolsIn} from '../machines/needs.js'
+import {needsOf} from '../machines/match.js'
 import {fault} from './fault.js'
 import {scan,context} from './memory.js'
 import {revocable,unstarted} from './unplan.js'
@@ -562,6 +563,28 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
     const page=await api.events({address:{kind:'session',sessionId:q.sid},maxMessages:20},AbortSignal.timeout(8000)),found=toolsIn(page.records.map(x=>wrote(x.event)).filter(Boolean).at(-1)??'')
     if(found)over({found});else if(Date.now()-q.at>60000)over({failed:'It ended without a list.'})
   }
+  // Sessions that write recipes, so that a tool can be installed without a model: db.making=[{id,project,sid,selection,at,round,state,items,wrong}].
+  // state: writing, or trying while hub.js waits for the owner and tries them. What failed goes back to the same session, twice at most.
+  const atMost=3
+  async function craft(job){
+    const over=why=>{
+      if(closed||!db.making?.includes(job))return;db.making=db.making.filter(x=>x!==job);if(!db.making.length)delete db.making
+      for(const x of job.items){const said=x.cannot??(x.tool&&!(job.wrong||[]).some(w=>w.startsWith(x.need+':'))?undefined:why??job.wrong?.find(w=>w.startsWith(x.need))??'The session wrote no recipe for it.');if(said)(db.unmade??={})[x.need]={why:String(said).slice(0,600),at:Date.now(),...(x.cannot?{never:true}:{})}}
+      ctx.workspaceRegistry.archiveSession(job.sid).catch(()=>{});commit()
+    }
+    if(job.state==='trying'){
+      const x=hosts.progress(job);if(x.open||db.stopped)return
+      const bad=[...(job.wrong??[]),...x.failed];if(!bad.length||job.round>=atMost)return over()
+      try{await api.resolveAgent(job.sid);await api.prompt({sessionId:job.sid,requestId:uid(),mode:'queue',content:[{type:'text',text:hosts.correction(bad)}]},AbortSignal.timeout(10000))}catch{return over('Its session could not go on.')}
+      delete job.wrong;Object.assign(job,{state:'writing',round:job.round+1,at:Date.now()});return commit()
+    }
+    if(!ctx.agents.get(job.sid))return over('DSH was started again meanwhile.')
+    const s=await api.state({sessionId:job.sid},AbortSignal.timeout(5000));if(Date.now()-job.at>3600000){await api.cancel({sessionId:job.sid}).catch(()=>{});return over('It took more than an hour.')}
+    if(s.running||s.queue?.length||Date.now()-job.at<5000)return
+    const page=await api.events({address:{kind:'session',sessionId:job.sid},maxMessages:20},AbortSignal.timeout(8000)),said=page.records.map(x=>wrote(x.event)).filter(Boolean).at(-1)??''
+    if(closed||!db.making?.includes(job))return;if(!said.includes('```recipes')&&Date.now()-job.at<60000)return
+    job.wrong=hosts.wrote(job,said);if(!job.wrong.length)delete job.wrong;job.state='trying';commit()
+  }
   async function askLead(p,id,said){
     check(p.lead,'Start a chat with the lead first');await peek(p.lead.sid).then(x=>check(!x.gone,'The chat with the lead is gone. Start a new one below, then ask again.'))
     await api.prompt({sessionId:p.lead.sid,requestId:id,mode:'queue',content:[{type:'text',text:said}]},AbortSignal.timeout(10000))
@@ -781,6 +804,18 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       if(!a.on)return wake()
       check(a.now===undefined||typeof a.now==='boolean','Choose when to pause');check(a.hours===undefined||Number.isInteger(a.hours)&&a.hours>=1&&a.hours<=168,'Choose 1–168 hours')
       db.rest={at:db.rest?.at??Date.now(),now:!!a.now,...(a.hours?{until:Date.now()+a.hours*3600000}:a.keep&&db.rest?.until?{until:db.rest.until}:{})};return commit()
+    }
+    // Recipes for tools: one session for each project that the tools belong to.
+    if(a.op==='recipes'){
+      const list=[...new Set((Array.isArray(a.items)?a.items:[]).filter(x=>typeof x==='string').map(x=>text(x,80).toLowerCase()))];check(list.length&&list.length<=20,'Choose 1–20 tools');check(db.projects.length,'Add a project first');const s=named(a.selection)
+      check(!list.some(n=>db.making?.some(j=>j.items.some(x=>x.need===n))),'A session writes the recipe of one of these already')
+      const groups=new Map();for(const need of list){const p=db.projects.find(p=>needsOf(p).includes(need)||p.needs?.found?.some(x=>x.need===need))??db.projects[0];if(!groups.has(p))groups.set(p,[]);groups.get(p).push(hosts.lacking(need,p))}
+      for(const [p,items] of groups){
+        const {sid}=await chat(p,s,'Tools');await api.prompt({sessionId:sid,requestId:uid(),mode:'queue',content:[{type:'text',text:hosts.brief(items)}]},AbortSignal.timeout(10000))
+        ;(db.making??=[]).push({id:uid(),project:p.id,sid,selection:s,at:Date.now(),round:1,state:'writing',items});for(const x of items)if(db.unmade){delete db.unmade[x.need];if(!Object.keys(db.unmade).length)delete db.unmade}
+        commit()
+      }
+      return
     }
     if(a.op==='settings'){
       check(a.limit===undefined||Number.isInteger(a.limit)&&a.limit>=1&&a.limit<=100,'Choose 1–100 sessions')
@@ -1013,7 +1048,7 @@ export function engine(ctx,file,home,{settle:pause=0,access=controllable,chase=f
       for(const x of trees)await removable(p,x,api,commit)
       for(const x of trees){await clearCopy(p,x);await discard(p,x,commit)}
       for(const x of p.objectives)await tidy(x)
-      desk.drop([...holds(p.objectives),...told1(p)]);db.projects=db.projects.filter(x=>x!==p);db.presets=db.presets.filter(x=>x.project!==p.id);return commit()
+      desk.drop([...holds(p.objectives),...told1(p)]);db.projects=db.projects.filter(x=>x!==p);if(db.making){for(const j of db.making.filter(j=>j.project===p.id))api.cancel({sessionId:j.sid}).catch(()=>{});db.making=db.making.filter(j=>j.project!==p.id);if(!db.making.length)delete db.making}db.presets=db.presets.filter(x=>x.project!==p.id);return commit()
     }
     // Who checks the plan of an objective, if anyone. Without a choice it is the one of the settings, else a milestone takes the last choice of the project.
     const vetter=(o,a={})=>{
@@ -2457,6 +2492,7 @@ ${fixing||drafted?.length?fixing||`Your earlier plan for these changes: ${JSON.s
     if(closed)return
     disk.flush();pace.note(false);until=Date.now()+patience;if(db.rest?.until<=Date.now())wake()
     for(const p of db.projects)if(p.needs?.asking)await inquire(p).catch(()=>{})
+    for(const job of [...db.making??[]])await craft(job).catch(()=>{})
     // One session's failure must not hold up the others.
     await Promise.all(live().map(({p,o})=>observe(p,o).then(()=>{
       if(o.away){delete o.away;commit()}

@@ -4,6 +4,7 @@
 | **Objective** | One job that one team can finish. |
 | **Milestone** | A bigger goal that is split into objectives. |
 | **Team** | Roles that take turns, such as Engineer, then Reviewer. |
+| **Recipe** | Written by a session once: how a tool is [installed on every computer](Other-computers.md#make-any-tool-installable). |
 | **Role** | A member of a team, with its task, rights and model. |
 | **Job** | What a role does: make, check, test or research. |
 | **Step** or **assignment** | The turn of one role in an objective. |

@@ -252,8 +252,25 @@ Folders with samples, docs, add-ons and other people's code are left out.
 
 - `kit` of the board: `{"blender": "5.3.1", "#packages": {"numpy": "2.5.1"}}`, by need. `#for` and `#without` belong to the packages: the Python they were checked for, and those that do not exist for it. The action `machineKit` without more agrees on all versions and installs them; with `{need, version}` it only sets one.
 - A tool that Workstreams does not know describes itself in `<tools>/<name>/tool.json`: `{"name": "comfyui", "version": "0.50.0", "start": "start.cmd", "about": "one line"}`. Only `name` has to be there. `start` is a path inside the folder. The name can be used as a need, like a tag.
+- `#latest` in `kit` holds the needs that follow the newest version (`machineKit{need, latest}`), and `#placed` the computers of tools that have a recipe but that no project names (`machinePlace{tool, id, off}`).
 - `use` of the board: `{from, on: {<computer>: {<folder>: time}}}`. The action `machineIdle{id, name, keep}` keeps a tool from `kit.idle` for another month, or without `keep` deletes it.
 - `set.shelf` of a run: `{at, off: [{want, has}]}`, where tools belong on its computer, and which ones were not the agreed version.
+
+## Recipes for tools
+
+How a tool that Workstreams does not know is installed. The action `recipes{items, selection}` starts one session that only reads for each project. It ends with this list; `checked()` in `src/machines/recipes.js` is the exact rule for every field, and `request()` there explains them to the session:
+
+```recipes
+[{"need":"ninja","tool":"ninja","name":"Ninja","about":"Small build system","version":"1.13.1",
+  "latest":{"url":"https://…/releases","find":"\"v(\\d+\\.\\d+\\.\\d+)\""},
+  "windows":{"files":[{"url":"https://…/v{version}/ninja-win.zip","sumAt":"https://…/v{version}"}],
+    "start":"ninja.exe","check":{"run":["ninja.exe","--version"],"find":"(\\d+\\.\\d+\\.\\d+)"},"path":["."]}}]
+```
+
+- Each system (`windows`, `macos`, `linux`) has its own part. `script` is for what files alone cannot do; `admin` with `outside` for an installer that needs administrator rights. `{"need", "cannot": "why"}` says that there is no way.
+- `making` of the board: the sessions at work, `[{id, project, sid, round, state, items}]`. `unmade`: `{<need>: {why, at}}`, where none came out.
+- `~/.dsh/workstreams/recipes.json`: `{<tool>: {on, next, pledge}}`, the recipe in use and the one that waits (`state`: `ask`, `trying`, `failed`). The action `machineRecipe{tool, yes}` lets it run, or without `yes` puts it away.
+- An installed one has `"made": true` in its `tool.json`, with `path` and `env` for the commands of sessions.
 
 ## Computer of a step
 

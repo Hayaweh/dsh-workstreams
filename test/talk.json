@@ -1,5 +1,5 @@
 {
- "speaks": 11,
+ "speaks": 12,
  "talk": [
   "call about asks.clips: boolean",
   "call about asks.exact: boolean",
@@ -38,6 +38,7 @@
   "call about asks.marks: boolean",
   "call about asks.name: string",
   "call about asks.paused: boolean",
+  "call about asks.recipes: boolean",
   "call about asks.speaks: number",
   "call about asks.suites: number",
   "call about asks.tools: boolean",
@@ -133,6 +134,7 @@
   "call hello asks.marks: boolean",
   "call hello asks.name: string",
   "call hello asks.paused: boolean",
+  "call hello asks.recipes: boolean",
   "call hello asks.speaks: number",
   "call hello asks.suites: number",
   "call hello asks.tools: boolean",

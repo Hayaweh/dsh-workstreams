@@ -15,7 +15,7 @@ The other computer must be able to reach the main one, for example in your home 
 ## Where work runs
 
 - **Workstreams checks what a project needs,** such as Node, .NET, Python, Godot or Blender, and gives a computer only work it has the tools for.
-- **Check what … needs** lets a session look for everything else. Tools that Workstreams cannot check or install itself stand under **Also needed**, with the reason. They stop nothing, and **×** removes one.
+- **Check what … needs** lets a session look for everything else. Tools that Workstreams cannot check or install yet stand under **Also needed**, with the reason. They stop nothing, and **×** removes one. You can [make them installable](#make-any-tool-installable).
 - **Install** puts a missing tool on that computer, into the folder `tools` beside the worktrees. For others you get the command.
 - **Exceptions** are yours: a project or role never runs on a computer, or only on one. Under **Roles** you set them for a role in every project. What a project says about the same role goes before, and is marked **overrides**.
 - **One step** can be bound to a computer under **Runs on**, for example a test that only makes sense on the laptop.
@@ -35,12 +35,23 @@ The section **Tools** on the page **Machines** lists what your projects need, an
 
 - **Install the same everywhere** installs one version on all computers, into the folder `tools` beside the worktrees. One that is off now follows when it is back. What you installed elsewhere stays, but sessions no longer use it.
 - **The version** is the newest one that is in a `tools` folder already, or else the one you have. To change it, type another one.
+- **Pinned or latest:** a pinned tool stays at its version. For one on **Latest**, Workstreams looks for a newer version every six hours, within what your projects allow, and installs it everywhere. Typing a version pins it again.
 - **Python** gets the packages that the scripts of your projects import, in the versions you use now. If one does not exist for the agreed Python, the newest that fits is taken. What nobody makes for it is left out, and the page tells you.
 - A computer without the agreed version gets no work of that project until it is installed. Your main computer goes on with what it has.
 
-Workstreams can do this for Node, Python, .NET, Godot and Blender. Others, such as Git LFS, you install by hand with the command it shows.
+Workstreams can do this for Node, Python, .NET, Godot and Blender by itself. Any other tool needs a recipe first.
 
-**Big tools** such as ComfyUI are installed by a session. It puts them into the same folder, models included, and describes them there, so that later sessions find them.
+### Make any tool installable
+
+1. Tick the tools in the list, choose a model and press **Make the selected tools installable**. One session looks up how they are installed and writes a recipe for each. This is the only part that uses quota.
+2. Look at each recipe: where the tool comes from, and the script it runs, if it needs one. Press **Allow and try it**.
+3. Workstreams tries it in an empty folder. If that works, all computers that need the tool get it. If not, the session corrects its recipe, twice at most. A recipe that comes from another place or runs another script then asks you again.
+
+Most tools are only downloaded, compared with the checksum of their makers and unpacked into `tools`. What you installed by hand stays as it is. Some tools, such as the C++ tools of Microsoft, need administrator rights and cannot be tried in an empty folder, so the trial installs them on this PC. Windows then asks on each computer, and somebody has to agree there.
+
+**Does a recipe no longer work,** for example because the makers moved? Tick the tool again and have a new one written. The old one stays in use until the new one works.
+
+**Tools that no project names,** such as ComfyUI, stay on the computers that have them. **+ Laptop** in their line installs them there as well.
 
 **Tools nobody uses:** when no session used one for a month and no project needs it, **Machines** gets an amber mark. **Remove…** deletes its folder after a second question, **Keep** asks again in a month. Workstreams only sees what its own sessions do, so keep a tool you use yourself.
 
