@@ -2,6 +2,14 @@
 
 What each version brings, newest first. Workstreams shows these points after an update, so they are written for the people who use it.
 
+## 0.25.4 - 2027-01-02
+
+### Fixed
+
+- **Install the same everywhere** no longer chooses Python packages that do not exist for the agreed Python. It keeps the version you have if its makers offer it, and otherwise takes the newest one that fits, also to the other packages. This is checked again when you change the Python version, and boards with such a combination are put right by themselves.
+- If packages are missing, the page says that Python itself is there, which package does not fit and what to do. **Find versions that fit** chooses others.
+- Under **Tools** you can type a short Python version, such as 3.13, for the newest one of that line.
+
 ## 0.25.3 - 2027-01-02
 
 ### Fixed

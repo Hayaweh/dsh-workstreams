@@ -250,7 +250,7 @@ Folders with samples, docs, add-ons and other people's code are left out.
 
 `tools` beside the worktrees, on every computer. Commands of a session find it in `WORKSTREAMS_TOOLS`.
 
-- `kit` of the board: `{"blender": "5.3.1", "#packages": {"numpy": "2.5.1"}}`, by need. The action `machineKit` without more agrees on all versions and installs them; with `{need, version}` it only sets one.
+- `kit` of the board: `{"blender": "5.3.1", "#packages": {"numpy": "2.5.1"}}`, by need. `#for` and `#without` belong to the packages: the Python they were checked for, and those that do not exist for it. The action `machineKit` without more agrees on all versions and installs them; with `{need, version}` it only sets one.
 - A tool that Workstreams does not know describes itself in `<tools>/<name>/tool.json`: `{"name": "comfyui", "version": "0.50.0", "start": "start.cmd", "about": "one line"}`. Only `name` has to be there. `start` is a path inside the folder. The name can be used as a need, like a tag.
 - `use` of the board: `{from, on: {<computer>: {<folder>: time}}}`. The action `machineIdle{id, name, keep}` keeps a tool from `kit.idle` for another month, or without `keep` deletes it.
 - `set.shelf` of a run: `{at, off: [{want, has}]}`, where tools belong on its computer, and which ones were not the agreed version.

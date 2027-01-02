@@ -5,6 +5,7 @@ import {access,cp,lstat,readdir,readFile,rm,stat} from 'node:fs/promises'
 import {pipeline} from 'node:stream/promises'
 import {basename,delimiter,dirname,isAbsolute,join,parse,relative} from 'node:path'
 import os from 'node:os'
+import {fitting} from './wheels.js'
 import {parts,meets,pick,label,able,packages} from './match.js'
 export {able}
 
@@ -101,7 +102,7 @@ const sources={
     if(!win)return
     const id=arch==='arm64'?'pythonarm64':'python',all=(await json(`https://api.nuget.org/v3-flatcontainer/${id}/index.json`)).versions.filter(x=>/^3\.\d+\.\d+$/.test(x)).sort(more),lines=[...new Set(all.map(x=>x.split('.').slice(0,2).join('.')))]
     // Without a wish the line before the newest one: packages are there for it.
-    const line=version?version.split('.').length>1?version.split('.').slice(0,2).join('.'):lines.at(-2):lines.at(-2)??lines.at(-1),v=exact?all.find(x=>x===version):all.filter(x=>x.startsWith(line+'.')).at(-1);if(!v)return
+    const line=version?version.split('.').length>1?version.split('.').slice(0,2).join('.'):lines.at(-2):lines.at(-2)??lines.at(-1),v=exact&&version.split('.').length>2?all.find(x=>x===version):all.filter(x=>x.startsWith(line+'.')).at(-1);if(!v)return
     const entry=await json((await json(`https://api.nuget.org/v3/registration5-gz-semver2/${id}/${v}.json`)).catalogEntry)
     return {version:v,url:`https://api.nuget.org/v3-flatcontainer/${id}/${v}/${id}.${v}.nupkg`,algo:'sha512',sum:Buffer.from(entry.packageHash,'base64').toString('hex')}
   },
@@ -129,8 +130,8 @@ export const command=(need,sys)=>{const {tool,net}=parts(need);return tool==='go
 
 export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
   let found,looked,shelf=[],closed=false,looking,turn=Promise.resolve();const jobs=new Map(),stopper=new AbortController()
-  const fetched=async(u,ms=30000)=>{const r=await get(u,{headers:{'user-agent':'workstreams'},signal:AbortSignal.any([stopper.signal,AbortSignal.timeout(ms)])});if(!r.ok)throw new RangeError(`${new URL(u).host} answered ${r.status}`);return r}
-  const net={json:async u=>(await fetched(u)).json(),text:async u=>(await fetched(u)).text()}
+  const fetched=async(u,ms=30000,accept)=>{const r=await get(u,{headers:{'user-agent':'workstreams',...(accept?{accept}:{})},signal:AbortSignal.any([stopper.signal,AbortSignal.timeout(ms)])});if(!r.ok)throw new RangeError(`${new URL(u).host} answered ${r.status}`);return r}
+  const net={json:async(u,accept)=>(await fetched(u,30000,accept)).json(),text:async u=>(await fetched(u)).text()}
   // The folders of the tools with their age. Their sizes come later and once a day: a big one has very many files.
   const sizes=new Map();let weighing
   async function stock(){
@@ -147,7 +148,7 @@ export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
   // Only ready-made packages: nothing of them is run while they are put in.
   async function packs(at,want,need,job){
     job.state='packages';changed()
-    const list=Object.entries(want.packs??{}).map(([k,v])=>k+'=='+v);if(list.length)await new Promise((yes,no)=>execFile(at,['-m','pip','install','--only-binary',':all:','--no-input','--disable-pip-version-check','--no-warn-script-location',...list],{windowsHide:true,timeout:1800000,maxBuffer:16e6,signal:stopper.signal,env:{...process.env,PYTHONNOUSERSITE:'1',PIP_USER:'0',PIP_CONFIG_FILE:os.devNull}},(e,out,err)=>{if(!e)return yes();log('pip: '+String(err).slice(-600));no(new RangeError('Python is there, but not all of its packages could be fetched: '+(/No matching distribution found for (\S+)/.exec(err)?.[1]??list.join(', '))))}))
+    const list=Object.entries(want.packs??{}).map(([k,v])=>k+'=='+v);if(list.length)await new Promise((yes,no)=>execFile(at,['-m','pip','install','--only-binary',':all:','--no-input','--disable-pip-version-check','--no-warn-script-location',...list],{windowsHide:true,timeout:1800000,maxBuffer:16e6,signal:stopper.signal,env:{...process.env,PYTHONNOUSERSITE:'1',PIP_USER:'0',PIP_CONFIG_FILE:os.devNull}},(e,out,err)=>{if(!e)return yes();log('pip: '+String(err).slice(-600));const none=/No matching distribution found for (\S+)/.exec(err)?.[1]?.replace('==',' '),clash=/ResolutionImpossible|conflicting dependencies/.test(err);no(Object.assign(new RangeError(none||clash?`Python ${want.version} is installed, but ${none?none+' is not made for it':'its packages do not go together'}. Let Workstreams find versions that fit, or type another Python version under Tools, such as ${want.version.replace(/^3\.(\d+).*/,(_,n)=>'3.'+(n-1))}`:`Python ${want.version} is installed, but its packages could not be fetched. Check the connection`),{there:true,unfit:!!none||clash}))}))
     found=await look(dir());if(pick([need],found.filter(x=>x.own)).missing.length)throw new RangeError(label(need)+' does not find its packages')
   }
   async function one(need,job){
@@ -177,6 +178,8 @@ export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
     refresh,
     /** The exact version that an installation of this need would bring, or nothing when its makers do not have it. */
     async resolve(need,version){const x=parts(need);if(!able(need))return;const s=await sources[x.tool](version?{...x,version,exact:true}:x,net);return s?.version.replace(/-net$/,'')},
+    /** The versions of Python packages that exist for these versions of Python and go together: {packs, without}. */
+    fit:(want,pythons)=>fitting(want,pythons,{...net,plat:win&&arch==='arm64'?'win_arm64':'win_amd64'}),
     /** undefined until they were looked for. */
     list:()=>found,
     /** When that was. */
@@ -192,13 +195,13 @@ export function toolbox({dir,changed=()=>{},get=(u,o)=>fetch(u,o),log=()=>{}}){
       sizes.delete(name);await rm(gone,{recursive:true,force:true,maxRetries:5,retryDelay:300}).catch(()=>{});await refresh()
     },
     /** What is being installed, and what went wrong. */
-    jobs:()=>[...jobs.values()].map(({need,state,got,total,why})=>({need,state,...(total?{part:Math.round(got/total*20)*5}:{}),...(why?{why}:{})})),
+    jobs:()=>[...jobs.values()].map(({need,state,got,total,why,there,unfit})=>({need,state,...(there?{there}:{}),...(unfit?{unfit}:{}),...(total?{part:Math.round(got/total*20)*5}:{}),...(why?{why}:{})})),
     install(needs){
       for(const need of needs){
         if(typeof need!=='string'||need.length>1000||!able(need))throw new RangeError('Workstreams cannot install '+String(need).slice(0,60)+' by itself')
         if(jobs.has(need)&&jobs.get(need).state!=='failed')continue
         const job={need,state:'waiting',got:0,total:0};jobs.set(need,job)
-        turn=turn.then(async()=>{if(closed)return;job.state='loading';changed();try{await one(need,job);jobs.delete(need);await stock()}catch(e){job.state='failed';job.why=e instanceof RangeError?e.message:'The download was interrupted';log(`${need}: ${e.message}`)}changed()})
+        turn=turn.then(async()=>{if(closed)return;job.state='loading';changed();try{await one(need,job);jobs.delete(need);await stock()}catch(e){job.state='failed';job.why=e instanceof RangeError?e.message:'The download was interrupted';Object.assign(job,{there:!!e.there,unfit:!!e.unfit});log(`${need}: ${e.message}`)}changed()})
       }
       changed();return turn
     },

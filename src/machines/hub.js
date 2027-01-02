@@ -53,10 +53,25 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
   async function settle(need){
     for(const v of [...versionsOf(need,everyone().flatMap(m=>m.facts?.tools??[])).slice(0,4),undefined]){const got=await kit.resolve(need,v);if(got)return got}
   }
+  // The packages have to exist for the agreed Python, and go together. #for: the versions of Python that was asked for. #without: what nobody makes for them,
+  // kept with its version, because another Python may have it again.
+  const pythons=k=>[...new Set(Object.entries(k).filter(([n])=>n[0]!=='#'&&parts(n).tool==='python').map(([,v])=>v))].sort()
+  async function suited(k){
+    const on=pythons(k),want={...k['#without'],...k['#packages']};if(!kit.fit||!on.length)return k
+    const {'#without':_,'#packages':__,...rest}=k,got=Object.keys(want).length?await kit.fit(want,on):{packs:{},without:{}}
+    return {...rest,...(Object.keys(got.packs).length?{'#packages':got.packs}:{}),...(Object.keys(got.without).length?{'#without':got.without}:{}),'#for':on.join()}
+  }
+  // A failed installation of versions that nobody wants any more is no news.
+  function agreed(k){
+    db().kit=k;save();const now1=new Set(['windows','macos','linux'].flatMap(s=>fixed(wishes(),k,s)))
+    for(const m of everyone())for(const j of (m.id?lines.get(m.id)?.hello?.jobs:kit.jobs())??[])if(j.state==='failed'&&parts(j.need).tool==='python'&&!now1.has(j.need)){if(m.id)call(m.id,'tools',{forget:j.need}).catch(()=>{});else kit.forget(j.need)}
+  }
   // Installs the agreed versions wherever they are missing. Without all only what was not tried yet: a computer that was off, or a tool a project needs only now.
   const sent=new Set()
   async function spread(all){
     if(!db().kit)return 0;let n=0
+    // Agreed before this was checked. Without contact it is tried again at the next look.
+    const k=db().kit;if(kit.fit&&pythons(k).length&&k['#for']!==pythons(k).join())try{const next=await suited(k);if(db().kit===k)agreed(next)}catch{ /* Later. */ }
     for(const m of everyone()){
       const l=m.id&&lines.get(m.id);if(!m.facts?.tools||m.id&&!(l?.hello?.tools&&l.hello.exact&&!old(l)))continue
       const needs=[...new Set(db().projects.filter(p=>welcome(p,m)).flatMap(p=>wanting(p,m)).filter(x=>parts(x).exact&&(all||!sent.has(m.id+x))))];if(!needs.length)continue
@@ -85,7 +100,7 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       })}
     })
     const others=new Map();for(const m of all)for(const t of m.facts?.tools??[])if(t.other){const k=t.name+' '+t.version;if(!others.has(k))others.set(k,{name:t.name,version:t.version,about:t.about,on:[]});others.get(k).on.push(m.id)}
-    return {at:self().facts.toolsAt,rows:rows.sort((a,b)=>!!b.able-!!a.able||a.label.localeCompare(b.label)),others:[...others.values()],idle:idle()}
+    return {...(db().kit?.['#without']?{without:Object.keys(db().kit['#without']),python:pythons(db().kit).at(-1)}:{}),at:self().facts.toolsAt,rows:rows.sort((a,b)=>!!b.able-!!a.able||a.label.localeCompare(b.label)),others:[...others.values()],idle:idle()}
   }
   // Until 0.4 every project named its computers, and roles had rules of their own.
   function carry(){
@@ -394,16 +409,17 @@ export function hub({ctx,dir,db,save,version,secrets,prompts=()=>new Map(),over=
       }
       // The same version of a tool on every computer: a version the owner typed, or all of them at once, installed wherever it is missing.
       if(a.op==='machineKit'){
+        const unreached=()=>{throw new RangeError('The list of Python packages could not be reached, so nothing was changed. Try again later')}
         if(a.need!==undefined){
           ok(wishes().includes(a.need)&&able(a.need),'No project needs this tool');const v=String(a.version??'').trim().replace(/^v/i,'');ok(/^\d+(\.\d+){0,3}$/.test(v),'Write a version, such as 5.3.1')
           const x=parts(a.need);ok(versionsOf(a.need,[{name:x.tool,version:v,all:[v],net:x.net}]).length,label(a.need)+' is what the projects need. Change it there first')
-          const got=await kit.resolve(a.need,v);ok(got,'Its makers have no '+label(a.need)+' in version '+v);db().kit={...db().kit,[a.need]:got};save();await spread(true);return
+          const got=await kit.resolve(a.need,v);ok(got,'Its makers have no '+label(a.need)+' in version '+v);const next={...db().kit,[a.need]:got};agreed(parts(a.need).tool==='python'?await suited(next).catch(unreached):next);await spread(true);return
         }
         const open=wishes().filter(n=>able(n)&&!db().kit?.[n]),got=await Promise.all(open.map(n=>settle(n).catch(()=>undefined)))
         const packs={...db().kit?.['#packages']},have=everyone().flatMap(m=>m.facts?.tools??[]).filter(t=>t.name==='python'&&t.packs)
         // What the scripts of the projects import, in the version that is in use here. One that is on no computer is not missed.
-        for(const k of new Set(db().projects.filter(p=>needsOf(p).some(n=>parts(n).tool==='python')).flatMap(p=>p.needs?.packs??[])))if(!packs[k]){const v=(have.find(t=>t.first&&t.packs[k])??have.find(t=>t.packs[k]))?.packs[k];if(v)packs[k]=v}
-        db().kit={...db().kit,...Object.fromEntries(open.flatMap((n,i)=>got[i]?[[n,got[i]]]:[])),...(Object.keys(packs).length?{'#packages':packs}:{})};save()
+        for(const k of new Set(db().projects.filter(p=>needsOf(p).some(n=>parts(n).tool==='python')).flatMap(p=>p.needs?.packs??[])))if(!packs[k]&&!db().kit?.['#without']?.[k]){const v=(have.find(t=>t.first&&t.packs[k])??have.find(t=>t.packs[k]))?.packs[k];if(v)packs[k]=v}
+        agreed(await suited({...db().kit,...Object.fromEntries(open.flatMap((n,i)=>got[i]?[[n,got[i]]]:[])),...(Object.keys(packs).length?{'#packages':packs}:{})}).catch(unreached))
         ok(await spread(true)||!got.some(x=>!x),'The pages of the makers could not be reached. Try again later');return
       }
       // A tool that nobody used for a month: the owner keeps it for another one, or frees the space.

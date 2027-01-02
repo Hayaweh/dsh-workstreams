@@ -34,7 +34,7 @@ The section **Tools** on the page **Machines** lists what your projects need, an
 
 - **Install the same everywhere** installs one version on all computers, into the folder `tools` beside the worktrees. One that is off now follows when it is back. What you installed elsewhere stays, but sessions no longer use it.
 - **The version** is the newest one that is in a `tools` folder already, or else the one you have. To change it, type another one.
-- **Python** gets the packages that the scripts of your projects import, in the versions you use now.
+- **Python** gets the packages that the scripts of your projects import, in the versions you use now. If one does not exist for the agreed Python, the newest that fits is taken. What nobody makes for it is left out, and the page tells you.
 - A computer without the agreed version gets no work of that project until it is installed. Your main computer goes on with what it has.
 
 Workstreams can do this for Node, Python, .NET, Godot and Blender. Others, such as Git LFS, you install by hand with the command it shows.

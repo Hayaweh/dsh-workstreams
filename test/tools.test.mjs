@@ -1,4 +1,5 @@
 import {pick,needsOf,hints,shortOf,barred,parts,tidy,label,meets,surroundings,said,fixed,versionsOf,strays,shelf} from '../src/machines/match.js'
+import {made,within,asks,fitting} from '../src/machines/wheels.js'
 import {toolbox,able,command,widen} from '../src/machines/tools.js'
 import {scan} from '../src/machines/needs.js'
 import {hub} from '../src/machines/hub.js'
@@ -75,6 +76,27 @@ try{
   const seen=await scan(repo);assert.deepEqual([...seen.sure].sort(),['dotnet 10','dotnet 8','git-lfs','godot 4.8 .net','node 22']);assert.deepEqual(seen.maybe,[{need:'python',why:'There is a Python script'},{need:'blender',why:'A script uses it'}]);assert.equal(seen.modules,undefined)
   put('repo/.gitmodules','x');put('repo/pyproject.toml','requires-python = ">=3.12"');git('add','-A');git('-c','user.name=T','-c','user.email=t@example.invalid','-c','commit.gpgSign=false','-c','core.hooksPath=NUL','commit','-qm','a');const next=await scan(repo);assert.ok(next.modules);assert.ok(next.sure.includes('python 3.12'))
   console.log('PASS a project tells its needs')
+
+  {// Python packages: only versions that exist for the agreed Python, and that take each other. Reported from a computer with Python 3.10 and numpy 2.2.6.
+    assert.ok(made('numpy-2.2.6-cp313-cp313-win_amd64.whl','3.13.1','win_amd64'));for(const x of ['numpy-2.2.6-cp313-cp313t-win_amd64.whl','numpy-2.2.6-cp313-cp313-win32.whl','numpy-2.2.6-cp312-cp312-win_amd64.whl'])assert.ok(!made(x,'3.13.1','win_amd64'),x)
+    assert.ok(made('opencv_python-4.1-cp37-abi3-win_amd64.whl','3.14.1','win_amd64'));assert.ok(made('laspy-2.5-py3-none-any.whl','3.14.1','win_amd64'));assert.ok(made('six-1-py2.py3-none-any.whl','3.14.1','win_amd64'));assert.ok(!made('x-1-py2-none-any.whl','3.14.1','win_amd64'))
+    assert.ok(within('2.3.2','>=1.26,<2.5')&&!within('2.5.0','>=1.26,<2.5')&&within('1.4.9','~=1.4.2')&&!within('1.5','~=1.4.2')&&!within('2.1.3','!=2.1.*')&&within('2.10','>2.9'))
+    assert.deepEqual(asks(["numpy<2; python_version < '3.9'",'numpy (>=2,<3) ; python_version >= "3.9"',"pytest; extra == 'test'",'Typing_Extensions'],'3.14.1'),[{name:'numpy',spec:'>=2,<3'},{name:'typing-extensions',spec:''}])
+    const shop={numpy:{'2.2.6':[10,13],'2.3.2':[11,14],'2.4.0':[11,14],'2.5.0rc1':[11,14]},scipy:{'1.15.3':[10,13],'1.17.0':[11,14]},librosa:{'0.10':[8,12]}},need={'scipy 1.17.0':['numpy<2.4,>=1.26'],'scipy 1.15.3':['numpy<2.5,>=1.23']},seen1=[]
+    const json=async(u,accept)=>{seen1.push(u);const [,simple]=/simple\/([^/]+)\/$/.exec(u)??[];if(simple){assert.match(accept,/simple\.v1\+json/);return {files:Object.entries(shop[simple]).flatMap(([v,[a,b]])=>Array.from({length:b-a+1},(_,i)=>({filename:`${simple}-${v}-cp3${a+i}-cp3${a+i}-win_amd64.whl`,'requires-python':'>=3.'+a})))}}const [,k,v]=/pypi\/([^/]+)\/([^/]+)\/json$/.exec(u);return {info:{requires_dist:need[k+' '+v]??null}}}
+    assert.deepEqual(await fitting({numpy:'2.2.6'},['3.14.10'],{json}),{packs:{numpy:'2.4.0'},without:{}});assert.deepEqual(await fitting({numpy:'2.2.6'},['3.13.17'],{json}),{packs:{numpy:'2.2.6'},without:{}},'kept where it exists')
+    assert.deepEqual(await fitting({numpy:'2.2.6',scipy:'1.15.3',librosa:'0.10'},['3.14.10'],{json}),{packs:{numpy:'2.3.2',scipy:'1.17.0'},without:{librosa:'0.10'}},'not the newest numpy, because scipy does not take it');assert.deepEqual((await fitting({numpy:'2.4.0'},['3.10.2','3.13.1'],{json})).packs,{numpy:'2.2.6'},'one for all versions of Python')
+    // The hub: agreed once, checked again when Python changes, and a board from before is put right by itself
+    let off=false;const put1=[],forgot=[],jobs1=[],fit=async(w,p)=>{if(off)throw TypeError('fetch failed');return fitting(w,p,{json})},d9={home:temp,network:{port:0},machines:[],projects:[{id:'q',name:'Q',cwd:repo,objectives:[],needs:{head:execFileSync('git',['-C',repo,'rev-parse','HEAD']).toString().trim(),packs:['numpy'],sure:['python']}}]}
+    const h9=hub({ctx:{},dir:temp,db:()=>d9,save(){},version:'1',secrets:{get:async()=>'{}'},network:()=>[],bind:'127.0.0.1',every:20,kit:{fit,list:()=>[{name:'python',version:'3.10.11',packs:{numpy:'2.2.6'},first:true,at:'/p'}],jobs:()=>jobs1,refresh:async()=>{},install:x=>put1.push(...x),forget:x=>forgot.push(x),resolve:async(n,v)=>v==='3.10.11'?undefined:v??'3.14.10'}});await h9.begun
+    if(process.platform==='win32'){
+      await h9.action({op:'machineKit'});assert.deepEqual([d9.kit.python,d9.kit['#packages'],put1.at(-1)],['3.14.10',{numpy:'2.4.0'},'python =3.14.10 +numpy==2.4.0'])
+      off=true;await assert.rejects(h9.action({op:'machineKit',need:'python',version:'3.13.17'}),/could not be reached, so nothing was changed/);assert.equal(d9.kit.python,'3.14.10');off=false;d9.kit['#packages'].librosa='0.10';await h9.action({op:'machineKit',need:'python',version:'3.13.17'});assert.deepEqual(d9.kit['#packages'],{numpy:'2.4.0'});assert.deepEqual([h9.view().kit.without,h9.view().kit.python],[['librosa'],'3.13.17'])
+      await h9.action({op:'machineKit',need:'python',version:'3.12.9'});assert.equal(d9.kit['#packages'].librosa,'0.10','another Python has it again');assert.equal(h9.view().kit.without,undefined)
+      jobs1.push({need:'python =3.14.10 +numpy==2.2.6',state:'failed',why:'x'});d9.kit={python:'3.14.10','#packages':{numpy:'2.2.6'}};for(let i=0;i<50&&!d9.kit['#for'];i++)await new Promise(r=>setTimeout(r,20));assert.deepEqual(d9.kit['#packages'],{numpy:'2.4.0'});assert.deepEqual(forgot,['python =3.14.10 +numpy==2.2.6'],'the old failure is no news any more')
+    }
+    h9.close();console.log('PASS Python packages that fit')
+  }
 
   // Installing: from the makers' page, only with the right checksum, in one folder, and nothing half done stays. Never from the network here.
   assert.ok(able('node 24'));assert.ok(!able('git-lfs'));assert.ok(!able('headset'));assert.ok(!able('blender','macos'));assert.equal(command('git-lfs','windows'),'winget install GitHub.GitLFS')
